@@ -1,24 +1,21 @@
 // CamUsageWin.cpp
-// Windows Desktop app (Win32) that shows LIVE and recent webcam usage.
+// Windows Desktop app (Win32) that shows LIVE and recent CAMERA + MICROPHONE usage.
 //
 // Sources of information
-//   1) LIVE  : Media Foundation Sensor Activity Monitor (same API Island uses).
-//              Windows pushes a callback whenever a camera starts/stops streaming and tells us
-//              which process IDs are streaming. WebView2 child processes are resolved to the host app.
-//   2) HISTORY: HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam
-//              (+ \NonPackaged for classic desktop apps).
+//   CAMERA     LIVE   : Media Foundation Sensor Activity Monitor (push callback, gives streaming PIDs).
+//   MICROPHONE LIVE   : WASAPI audio sessions on every active capture endpoint
+//                       (IAudioSessionManager2 -> sessions in state Active -> process ID).
+//                       Event driven: new-session / state-change / device-change callbacks.
+//   BOTH       HISTORY: HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\
+//                       webcam | microphone   (+ \NonPackaged for classic desktop apps).
 //
-// Design (optimized / robust version)
-//   * Event driven: no 1-second polling. Refresh is triggered by
-//         - the sensor callback (camera started/stopped),
-//         - RegNotifyChangeKeyValue on the webcam registry key (dedicated watcher thread),
-//         - a slow 5 s safety timer (re-checks stale entries, retries a failed sensor start).
-//     Triggers are debounced (150 ms) so bursts cause only one refresh.
-//   * The list view is rebuilt only when the data actually changed (no flicker, no selection loss).
+// Design
+//   * Event driven, no 1-second polling. A refresh is triggered by
+//         - the camera sensor callback, - the audio worker thread, - RegNotifyChangeKeyValue on both
+//           registry keys, - a slow 5 s safety timer. Triggers are debounced (150 ms).
+//   * The list is rebuilt only when the data actually changed.
 //   * Registry rule identical to Island:  in use  <=>  Start != 0 && Stop == 0, both REG_QWORD.
-//     A missing/invalid Stop value counts as "not in use" (the old code treated it as 0 = in use).
-//   * Stale protection: a desktop app marked in-use by the registry but with no running process is "Stale?".
-//   * PID-reuse protection when walking from msedgewebview2.exe up to its parent.
+//   * Stale protection for desktop apps, PID-reuse protection when resolving WebView2 -> host app.
 //
 // Build: Visual Studio 2022 -> Win32 Project (Empty), add this file, Unicode, C++14 or newer,
 //        Windows SDK 10.0.18362+ (for the sensor-activity interfaces).
@@ -28,14 +25,19 @@
 #include <windowsx.h>
 #include <commctrl.h>
 #include <tlhelp32.h>
-#include <mfapi.h>     // MFStartup
-#include <mfidl.h>     // IMFSensorActivityMonitor & friends (SDK 10.0.18362+)
+#include <mfapi.h>          // MFStartup
+#include <mfidl.h>          // IMFSensorActivityMonitor & friends (SDK 10.0.18362+)
+#include <mmdeviceapi.h>    // IMMDeviceEnumerator
+#include <audiopolicy.h>    // IAudioSessionManager2 / IAudioSessionControl2
+#include <propsys.h>        // IPropertyStore (device friendly name)
 
 #include <algorithm>
 #include <atomic>
 #include <cwctype>
 #include <functional>
+#include <iterator>
 #include <mutex>
+#include <new>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -43,10 +45,11 @@
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "mfplat.lib")
+#pragma comment(lib, "ole32.lib")
 
 // ---------------------- Constants & IDs ----------------------
 static const wchar_t kAppClass[] = L"CamUsageWin32App";
-static const wchar_t kAppTitle[] = L"Camera Usage Viewer (Win32)";
+static const wchar_t kAppTitle[] = L"Camera & Microphone Usage Viewer (Win32)";
 
 #define IDC_LIST        1001
 #define IDC_REFRESH     1002
@@ -57,12 +60,13 @@ static const UINT     WM_APP_TRIGGER  = WM_APP + 1;   // "something changed, ple
 static const UINT_PTR TIMER_SLOW      = 1;            // 5 s safety net
 static const UINT_PTR TIMER_DEBOUNCE  = 2;            // 150 ms trailing-edge debounce
 
-static const wchar_t* const REG_WEBCAM_BASE =
-    L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam";
+static const wchar_t* const REG_BASE_PREFIX =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\";
 
 // ---------------------- Data Model --------------------------
 struct CamRow {
-    std::wstring kind;          // "LIVE (sensor)" | "Packaged" | "Desktop"
+    std::wstring kind;          // "LIVE (sensor)" | "LIVE (audio)" | "Packaged" | "Desktop"
+    std::wstring device;        // "Camera" | "Microphone"
     std::wstring app;           // App key or friendly name
     std::wstring exe;           // Full path (Desktop / LIVE rows)
     bool         activeNow{ false };
@@ -76,6 +80,12 @@ static HINSTANCE g_hInst = nullptr;
 static HWND g_hList = nullptr, g_hBtnRefresh = nullptr, g_hChkCurrent = nullptr, g_hStatus = nullptr;
 static std::atomic<HWND> g_hMain{ nullptr };      // read from other threads to PostMessage
 static std::wstring g_lastSig, g_lastStatus;      // change detection for list / status bar
+static HANDLE g_hStopEvt = nullptr;               // manual-reset, signals all worker threads to stop
+
+static void PostTrigger() {
+    HWND h = g_hMain.load();
+    if (h) PostMessageW(h, WM_APP_TRIGGER, 0, 0);
+}
 
 // ---------------------- Small helpers -----------------------
 static std::wstring ReplaceAll(const std::wstring& s, wchar_t from, wchar_t to) {
@@ -90,7 +100,7 @@ static std::wstring LeafName(const std::wstring& path) {
 }
 
 static std::wstring ToLower(std::wstring s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return (wchar_t)::towlower(c); });
+    std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return (wchar_t)std::towlower(c); });
     return s;
 }
 
@@ -100,7 +110,7 @@ static ULONGLONG NowFileTime() {
 }
 
 static std::wstring FtToLocalString(ULONGLONG ft) {
-    if (ft <= 1) return L"";                       // 0 = none, 1 = our "invalid" marker
+    if (ft <= 1) return L"";                       // 0 = none
     FILETIME ftUtc{};
     ftUtc.dwLowDateTime  = static_cast<DWORD>(ft & 0xFFFFFFFFULL);
     ftUtc.dwHighDateTime = static_cast<DWORD>(ft >> 32);
@@ -162,9 +172,9 @@ static bool GetCreateTime(DWORD pid, ULONGLONG& t) {
     return true;
 }
 
-// WebView2 apps (WhatsApp, Teams, ...) stream from a child "msedgewebview2.exe". Walk up (max 6 hops)
-// to the first ancestor that is not msedgewebview2.exe. Falls back to the original PID if the chain
-// is broken (parent exited) or looks like a reused PID (a parent can't be younger than its child).
+// WebView2 apps (WhatsApp, Teams, ...) use a child "msedgewebview2.exe". Walk up (max 6 hops) to the
+// first ancestor that is not msedgewebview2.exe. Falls back to the original PID if the chain is broken
+// (parent exited) or looks like a reused PID (a parent can't be younger than its child).
 static DWORD ResolveHostPid(DWORD pid, const ProcMap& procs) {
     DWORD cur = pid;
     for (int hop = 0; hop < 7; ++hop) {
@@ -226,9 +236,11 @@ static void ReadTimes(HKEY hKey, CamRow& row) {
     row.activeNow = okStart && okStop && (start != 0) && (stop == 0);
 }
 
-static void LoadRegistryRows(std::vector<CamRow>& out) {
+// capName: "webcam" | "microphone"      deviceLabel: text for the Device column
+static void LoadRegistryRows(const wchar_t* capName, const wchar_t* deviceLabel, std::vector<CamRow>& out) {
+    const std::wstring basePath = std::wstring(REG_BASE_PREFIX) + capName;
     HKEY hBase = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_WEBCAM_BASE, 0, KEY_READ, &hBase) != ERROR_SUCCESS) return;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, basePath.c_str(), 0, KEY_READ, &hBase) != ERROR_SUCCESS) return;
 
     ForEachSubKey(hBase, [&](const std::wstring& name) {
         if (_wcsicmp(name.c_str(), L"NonPackaged") == 0) {
@@ -238,9 +250,10 @@ static void LoadRegistryRows(std::vector<CamRow>& out) {
                 HKEY hItem = nullptr;
                 if (RegOpenKeyExW(hNp, raw.c_str(), 0, KEY_READ, &hItem) != ERROR_SUCCESS) return;
                 CamRow row;
-                row.kind = L"Desktop";
-                row.exe  = ReplaceAll(raw, L'#', L'\\');
-                row.app  = LeafName(row.exe);
+                row.kind   = L"Desktop";
+                row.device = deviceLabel;
+                row.exe    = ReplaceAll(raw, L'#', L'\\');
+                row.app    = LeafName(row.exe);
                 ReadTimes(hItem, row);
                 RegCloseKey(hItem);
                 out.push_back(std::move(row));
@@ -251,65 +264,94 @@ static void LoadRegistryRows(std::vector<CamRow>& out) {
             HKEY hChild = nullptr;
             if (RegOpenKeyExW(hBase, name.c_str(), 0, KEY_READ, &hChild) != ERROR_SUCCESS) return;
             CamRow row;
-            row.kind = L"Packaged";
-            row.app  = name;
+            row.kind   = L"Packaged";
+            row.device = deviceLabel;
+            row.app    = name;
             ReadTimes(hChild, row);
             RegCloseKey(hChild);
             out.push_back(std::move(row));
         }
     });
     RegCloseKey(hBase);
-
-    std::sort(out.begin(), out.end(), [](const CamRow& a, const CamRow& b) {
-        if (a.activeNow != b.activeNow) return a.activeNow > b.activeNow;
-        return a.startFt > b.startFt;
-    });
 }
 
-// Registry watcher thread: wakes the UI whenever anything under the webcam key changes.
-static HANDLE g_hStopEvt = nullptr, g_hRegThread = nullptr;
+// Registry watcher thread: wakes the UI whenever anything under the webcam or microphone key changes.
+static HANDLE g_hRegThread = nullptr;
 
 static DWORD WINAPI RegWatchProc(LPVOID) {
-    HANDLE hEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);          // auto-reset
-    if (!hEvt) return 0;
-    HKEY hKey = nullptr;
+    const wchar_t* caps[2] = { L"webcam", L"microphone" };
+    HKEY   keys[2]  = { nullptr, nullptr };
+    HANDLE evt[2]   = { CreateEventW(nullptr, FALSE, FALSE, nullptr), CreateEventW(nullptr, FALSE, FALSE, nullptr) };
+    bool   armed[2] = { false, false };
 
     for (;;) {
-        if (!hKey) {
-            if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_WEBCAM_BASE, 0, KEY_NOTIFY | KEY_READ, &hKey) != ERROR_SUCCESS) {
-                hKey = nullptr;                                          // key may not exist yet: retry later
-                if (WaitForSingleObject(g_hStopEvt, 5000) == WAIT_OBJECT_0) break;
-                continue;
+        // (Re)arm only the keys whose notification already fired - never arm twice.
+        for (int i = 0; i < 2; ++i) {
+            if (armed[i] || !evt[i]) continue;
+            if (!keys[i]) {
+                std::wstring p = std::wstring(REG_BASE_PREFIX) + caps[i];
+                if (RegOpenKeyExW(HKEY_CURRENT_USER, p.c_str(), 0, KEY_NOTIFY | KEY_READ, &keys[i]) != ERROR_SUCCESS) {
+                    keys[i] = nullptr;                                   // key may not exist yet
+                    continue;
+                }
             }
+            if (RegNotifyChangeKeyValue(keys[i], TRUE,
+                    REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, evt[i], TRUE) == ERROR_SUCCESS)
+                armed[i] = true;
+            else { RegCloseKey(keys[i]); keys[i] = nullptr; }
         }
-        if (RegNotifyChangeKeyValue(hKey, TRUE,
-                REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, hEvt, TRUE) != ERROR_SUCCESS) {
-            RegCloseKey(hKey); hKey = nullptr;
-            if (WaitForSingleObject(g_hStopEvt, 5000) == WAIT_OBJECT_0) break;
-            continue;
-        }
-        HANDLE waits[2] = { g_hStopEvt, hEvt };
-        DWORD w = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
-        if (w == WAIT_OBJECT_0) break;                                   // stop requested
-        if (w == WAIT_OBJECT_0 + 1) {
-            HWND h = g_hMain.load();
-            if (h) PostMessageW(h, WM_APP_TRIGGER, 0, 0);
+
+        HANDLE waits[3]; int which[3]; DWORD n = 0;
+        waits[n] = g_hStopEvt; which[n++] = -1;
+        for (int i = 0; i < 2; ++i) if (armed[i]) { waits[n] = evt[i]; which[n++] = i; }
+
+        DWORD w = WaitForMultipleObjects(n, waits, FALSE, 30000);        // timeout => retry opening missing keys
+        if (w == WAIT_TIMEOUT) continue;
+        if (w >= WAIT_OBJECT_0 && w < WAIT_OBJECT_0 + n) {
+            int idx = which[w - WAIT_OBJECT_0];
+            if (idx < 0) break;                                          // stop requested
+            armed[idx] = false;
+            PostTrigger();
         }
         else break;                                                      // unexpected error
     }
-    if (hKey) RegCloseKey(hKey);
-    CloseHandle(hEvt);
+    for (int i = 0; i < 2; ++i) { if (keys[i]) RegCloseKey(keys[i]); if (evt[i]) CloseHandle(evt[i]); }
     return 0;
 }
 
-// ---------------------- Sensor Activity Monitor (live) ------
-struct LiveCam { DWORD pid; std::wstring camera; };
+// ---------------------- Live hardware item (camera + mic) ---
+struct LiveCam { DWORD pid; std::wstring camera; };          // 'camera' = hardware name (camera or microphone)
 
 static bool LiveLess(const LiveCam& a, const LiveCam& b) {
     return a.pid != b.pid ? a.pid < b.pid : a.camera < b.camera;
 }
 static bool LiveEq(const LiveCam& a, const LiveCam& b) { return a.pid == b.pid && a.camera == b.camera; }
 
+// Small COM boilerplate for our callback objects
+template <class Iface>
+class ComSink : public Iface {
+    LONG m_ref = 1;
+public:
+    virtual ~ComSink() {}
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == __uuidof(IUnknown) || riid == __uuidof(Iface)) {
+            *ppv = static_cast<Iface*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release() override {
+        ULONG r = InterlockedDecrement(&m_ref);
+        if (r == 0) delete this;
+        return r;
+    }
+};
+
+// ---------------------- CAMERA: Sensor Activity Monitor -----
 class SensorCallback : public IMFSensorActivitiesReportCallback {
     LONG m_ref = 1;
 public:
@@ -376,10 +418,7 @@ public:
                 if (changed) live.swap(now);       // replace the whole list, exactly like Island
             }
             InterlockedIncrement(&reports);
-            if (changed) {
-                HWND h = g_hMain.load();
-                if (h) PostMessageW(h, WM_APP_TRIGGER, 0, 0);
-            }
+            if (changed) PostTrigger();
         }
         catch (...) { /* swallow: exceptions must not cross the COM boundary */ }
         return S_OK;
@@ -406,7 +445,8 @@ static void StartSensorMonitor() {
     if (g_monitor) return;                                       // already running
 
     g_sensorStep = L"LoadLibrary(mfsensorgroup.dll)";
-    HMODULE h = LoadLibraryW(L"mfsensorgroup.dll");
+    static HMODULE h = nullptr;                                  // load once, even if we retry later
+    if (!h) h = LoadLibraryW(L"mfsensorgroup.dll");
     if (!h) { g_sensorHr = HRESULT_FROM_WIN32(GetLastError()); g_sensorSupported = false; return; }
 
     g_sensorStep = L"GetProcAddress(MFCreateSensorActivityMonitor)";
@@ -431,47 +471,262 @@ static void StartSensorMonitor() {
     g_sensorStep = L"running";
 }
 
+// ---------------------- MICROPHONE: WASAPI audio sessions ----
+// A capture session in state Active == some process is recording from that microphone right now.
+// Everything below runs on ONE dedicated worker thread (MTA). The COM callbacks only set an event.
+static std::mutex            g_micMtx;
+static std::vector<LiveCam>  g_micLive;                 // sorted; guarded by g_micMtx
+static std::atomic<int>      g_micState{ 0 };           // 0 starting, 1 running, 2 audio service unavailable
+static HANDLE                g_hMicWake = nullptr;      // auto-reset: "rescan please"
+static HANDLE                g_hMicThread = nullptr;
+static std::atomic<ULONGLONG> g_micIgnoreUntil{ 0 };    // callbacks are ignored while we (re)register
+
+static void WakeMic() {
+    // Registering a notification can make Windows call us back for already-existing sessions.
+    // Ignoring callbacks during the registration window prevents a rescan feedback loop.
+    if (GetTickCount64() < g_micIgnoreUntil.load()) return;
+    if (g_hMicWake) SetEvent(g_hMicWake);
+}
+
+class MicSessEvents : public ComSink<IAudioSessionEvents> {
+public:
+    STDMETHODIMP OnDisplayNameChanged(LPCWSTR, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnIconPathChanged(LPCWSTR, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnSimpleVolumeChanged(float, BOOL, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnChannelVolumeChanged(DWORD, float[], DWORD, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnGroupingParamChanged(LPCGUID, LPCGUID) override { return S_OK; }
+    STDMETHODIMP OnStateChanged(AudioSessionState) override { WakeMic(); return S_OK; }
+    STDMETHODIMP OnSessionDisconnected(AudioSessionDisconnectReason) override { WakeMic(); return S_OK; }
+};
+
+class MicNewSession : public ComSink<IAudioSessionNotification> {
+public:
+    STDMETHODIMP OnSessionCreated(IAudioSessionControl*) override { WakeMic(); return S_OK; }
+};
+
+class MicDeviceNotify : public ComSink<IMMNotificationClient> {
+public:
+    STDMETHODIMP OnDeviceStateChanged(LPCWSTR, DWORD) override { WakeMic(); return S_OK; }
+    STDMETHODIMP OnDeviceAdded(LPCWSTR) override { WakeMic(); return S_OK; }
+    STDMETHODIMP OnDeviceRemoved(LPCWSTR) override { WakeMic(); return S_OK; }
+    STDMETHODIMP OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override { WakeMic(); return S_OK; }
+    STDMETHODIMP OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }   // too chatty
+};
+
+struct MicDev  { IAudioSessionManager2* mgr; IAudioSessionNotification* notif; std::wstring name; };
+struct MicSess { IAudioSessionControl* ctl; IAudioSessionEvents* ev; };
+
+// PKEY_Device_FriendlyName ({a45c254e-df1c-4efd-8020-67d146a850e0}, 14) - declared here to avoid link issues
+static const PROPERTYKEY kPkeyFriendlyName =
+    { { 0xa45c254e, 0xdf1c, 0x4efd, { 0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0 } }, 14 };
+
+static std::wstring DeviceName(IMMDevice* dev) {
+    std::wstring name;
+    IPropertyStore* ps = nullptr;
+    if (SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &ps)) && ps) {
+        PROPVARIANT pv; PropVariantInit(&pv);
+        if (SUCCEEDED(ps->GetValue(kPkeyFriendlyName, &pv)) && pv.vt == VT_LPWSTR && pv.pwszVal)
+            name = pv.pwszVal;
+        PropVariantClear(&pv);
+        ps->Release();
+    }
+    return name;
+}
+
+static void MicTeardown(std::vector<MicDev>& devs, std::vector<MicSess>& sess) {
+    for (auto& s : sess) {                                        // unregister BEFORE releasing
+        s.ctl->UnregisterAudioSessionNotification(s.ev);
+        s.ev->Release();
+        s.ctl->Release();
+    }
+    sess.clear();
+    for (auto& d : devs) {
+        d.mgr->UnregisterSessionNotification(d.notif);
+        d.notif->Release();
+        d.mgr->Release();
+    }
+    devs.clear();
+}
+
+// Register for events on every active capture endpoint and on each of its existing sessions.
+static void MicRegisterAll(IMMDeviceEnumerator* en, std::vector<MicDev>& devs, std::vector<MicSess>& sess) {
+    IMMDeviceCollection* col = nullptr;
+    if (FAILED(en->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &col)) || !col) return;
+    UINT n = 0; col->GetCount(&n);
+
+    for (UINT i = 0; i < n; ++i) {
+        IMMDevice* dev = nullptr;
+        if (FAILED(col->Item(i, &dev)) || !dev) continue;
+        std::wstring name = DeviceName(dev);
+
+        IAudioSessionManager2* mgr = nullptr;
+        if (SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, (void**)&mgr)) && mgr) {
+            MicNewSession* notif = new (std::nothrow) MicNewSession();
+            bool registered = notif && SUCCEEDED(mgr->RegisterSessionNotification(notif));
+
+            IAudioSessionEnumerator* se = nullptr;
+            if (SUCCEEDED(mgr->GetSessionEnumerator(&se)) && se) {
+                int cnt = 0; se->GetCount(&cnt);
+                for (int j = 0; j < cnt; ++j) {
+                    IAudioSessionControl* ctl = nullptr;
+                    if (FAILED(se->GetSession(j, &ctl)) || !ctl) continue;
+                    MicSessEvents* ev = new (std::nothrow) MicSessEvents();
+                    if (ev && SUCCEEDED(ctl->RegisterAudioSessionNotification(ev))) {
+                        sess.push_back(MicSess{ ctl, ev });       // we keep both references
+                        continue;
+                    }
+                    if (ev) ev->Release();
+                    ctl->Release();
+                }
+                se->Release();
+            }
+
+            if (registered) devs.push_back(MicDev{ mgr, notif, name });   // keeps mgr + notif
+            else { if (notif) notif->Release(); mgr->Release(); }
+        }
+        dev->Release();
+    }
+    col->Release();
+}
+
+// Authoritative read: which processes have an ACTIVE capture session right now?
+static void MicCollectLive(const std::vector<MicDev>& devs, std::vector<LiveCam>& out) {
+    for (const auto& d : devs) {
+        IAudioSessionEnumerator* se = nullptr;
+        if (FAILED(d.mgr->GetSessionEnumerator(&se)) || !se) continue;
+        int cnt = 0; se->GetCount(&cnt);
+        for (int j = 0; j < cnt; ++j) {
+            IAudioSessionControl* ctl = nullptr;
+            if (FAILED(se->GetSession(j, &ctl)) || !ctl) continue;
+            IAudioSessionControl2* c2 = nullptr;
+            if (SUCCEEDED(ctl->QueryInterface(__uuidof(IAudioSessionControl2), (void**)&c2)) && c2) {
+                AudioSessionState st = AudioSessionStateInactive;
+                DWORD pid = 0;
+                if (SUCCEEDED(c2->GetState(&st)) && st == AudioSessionStateActive &&
+                    SUCCEEDED(c2->GetProcessId(&pid)) && pid != 0 &&
+                    c2->IsSystemSoundsSession() != S_OK) {
+                    out.push_back(LiveCam{ pid, d.name });
+                }
+                c2->Release();
+            }
+            ctl->Release();
+        }
+        se->Release();
+    }
+    std::sort(out.begin(), out.end(), LiveLess);
+    out.erase(std::unique(out.begin(), out.end(), LiveEq), out.end());
+}
+
+static DWORD WINAPI MicWorkerProc(LPVOID) {
+    HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    IMMDeviceEnumerator* en = nullptr;
+    MicDeviceNotify* dn = nullptr;
+    std::vector<MicDev> devs;
+    std::vector<MicSess> sess;
+    int lastState = -1;
+
+    for (;;) {
+        // (Re)create the enumerator if the audio service wasn't available before
+        if (!en) {
+            if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                           __uuidof(IMMDeviceEnumerator), (void**)&en)) && en) {
+                dn = new (std::nothrow) MicDeviceNotify();
+                if (dn && FAILED(en->RegisterEndpointNotificationCallback(dn))) { dn->Release(); dn = nullptr; }
+            } else en = nullptr;
+        }
+
+        std::vector<LiveCam> now;
+        if (en) {
+            MicTeardown(devs, sess);
+            ResetEvent(g_hMicWake);
+            g_micIgnoreUntil.store(GetTickCount64() + 400);       // swallow registration-time callbacks
+            MicRegisterAll(en, devs, sess);
+
+            // let the ignore window pass (interruptible), then read the authoritative state
+            ULONGLONG until = g_micIgnoreUntil.load(), tick = GetTickCount64();
+            if (until > tick && WaitForSingleObject(g_hStopEvt, (DWORD)(until - tick)) == WAIT_OBJECT_0) break;
+            MicCollectLive(devs, now);
+            g_micState.store(1);
+        }
+        else g_micState.store(2);
+
+        bool changed;
+        {
+            std::lock_guard<std::mutex> lk(g_micMtx);
+            changed = !(now.size() == g_micLive.size() &&
+                        std::equal(now.begin(), now.end(), g_micLive.begin(), LiveEq));
+            if (changed) g_micLive.swap(now);
+        }
+        if (changed || lastState != g_micState.load()) { lastState = g_micState.load(); PostTrigger(); }
+
+        HANDLE waits[2] = { g_hStopEvt, g_hMicWake };
+        DWORD w = WaitForMultipleObjects(2, waits, FALSE, en ? 10000 : 5000);   // timeouts = safety rescan / retry
+        if (w == WAIT_OBJECT_0) break;
+        if (w == WAIT_OBJECT_0 + 1)                                              // burst? let it settle
+            if (WaitForSingleObject(g_hStopEvt, 150) == WAIT_OBJECT_0) break;
+    }
+
+    MicTeardown(devs, sess);
+    if (en && dn) en->UnregisterEndpointNotificationCallback(dn);
+    if (dn) dn->Release();
+    if (en) en->Release();
+    if (SUCCEEDED(hrCom)) CoUninitialize();
+    return 0;
+}
+
+// ---------------------- LIVE rows (camera + mic) ------------
 // LIVE rows keep a stable "first seen" time, so the row doesn't change every refresh.
 static std::unordered_map<std::wstring, ULONGLONG> g_firstSeen;
 
+struct LiveItem { DWORD pid; std::wstring hw; const wchar_t* kind; const wchar_t* device; };
+
 static void BuildLiveRows(std::vector<CamRow>& rows, const std::function<const ProcMap&()>& getProcs) {
-    if (!g_cb) { g_firstSeen.clear(); return; }
-    std::vector<LiveCam> snap;
-    { std::lock_guard<std::mutex> lk(g_cb->mtx); snap = g_cb->live; }
-    if (snap.empty()) { g_firstSeen.clear(); return; }
+    std::vector<LiveItem> items;
+    if (g_cb) {
+        std::lock_guard<std::mutex> lk(g_cb->mtx);
+        for (const auto& c : g_cb->live) items.push_back(LiveItem{ c.pid, c.camera, L"LIVE (sensor)", L"Camera" });
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_micMtx);
+        for (const auto& m : g_micLive) items.push_back(LiveItem{ m.pid, m.camera, L"LIVE (audio)", L"Microphone" });
+    }
+    if (items.empty()) { g_firstSeen.clear(); return; }
 
     const ProcMap& procs = getProcs();
     const DWORD selfPid = GetCurrentProcessId();
     const ULONGLONG now = NowFileTime();
     std::set<std::wstring> seen;
 
-    for (const auto& c : snap) {
-        DWORD host = ResolveHostPid(c.pid, procs);
+    for (const auto& it : items) {
+        DWORD host = ResolveHostPid(it.pid, procs);
         if (host == selfPid) continue;                           // ignore ourselves
 
         std::wstring path = PidToExePath(host);
         if (path.empty()) {                                      // elevated/protected: use snapshot name
-            auto it = procs.find(host);
-            if (it != procs.end()) path = it->second.exe;
+            auto p = procs.find(host);
+            if (p != procs.end()) path = p->second.exe;
         }
-        std::wstring key = ToLower(path.empty() ? (L"pid:" + std::to_wstring(host)) : path) + L"|" + c.camera;
-        if (!seen.insert(key).second) continue;                  // several WebView2 procs -> one row
+        std::wstring key = ToLower(path.empty() ? (L"pid:" + std::to_wstring(host)) : path)
+                         + L"|" + it.device + L"|" + it.hw;
+        if (!seen.insert(key).second) continue;                  // several procs of one app -> one row
 
         auto fs = g_firstSeen.find(key);
         if (fs == g_firstSeen.end()) fs = g_firstSeen.emplace(key, now).first;
 
         CamRow r;
-        r.kind      = L"LIVE (sensor)";
+        r.kind      = it.kind;
+        r.device    = it.device;
         r.exe       = path;
         r.app       = path.empty() ? (L"PID " + std::to_wstring(host)) : LeafName(path);
-        if (!c.camera.empty()) r.app += L"  [" + c.camera + L"]";
+        if (!it.hw.empty()) r.app += L"  [" + it.hw + L"]";
         r.activeNow = true;
         r.startFt   = fs->second;
         r.stopFt    = 0;
         rows.push_back(std::move(r));
     }
-    for (auto it = g_firstSeen.begin(); it != g_firstSeen.end();)   // forget sessions that ended
-        it = seen.count(it->first) ? std::next(it) : g_firstSeen.erase(it);
+    for (auto g = g_firstSeen.begin(); g != g_firstSeen.end();)  // forget sessions that ended
+        g = seen.count(g->first) ? std::next(g) : g_firstSeen.erase(g);
 }
 
 // ---------------------- UI ----------------------------------
@@ -482,12 +737,13 @@ static void ListView_SetupColumns(HWND hList) {
     LVCOLUMNW col{};
     col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
 
-    col.pszText = const_cast<wchar_t*>(L"Kind");       col.cx = 100; col.iSubItem = 0; ListView_InsertColumn(hList, 0, &col);
-    col.pszText = const_cast<wchar_t*>(L"App");        col.cx = 260; col.iSubItem = 1; ListView_InsertColumn(hList, 1, &col);
-    col.pszText = const_cast<wchar_t*>(L"EXE");        col.cx = 360; col.iSubItem = 2; ListView_InsertColumn(hList, 2, &col);
-    col.pszText = const_cast<wchar_t*>(L"Active");     col.cx = 70;  col.iSubItem = 3; ListView_InsertColumn(hList, 3, &col);
-    col.pszText = const_cast<wchar_t*>(L"Last Start"); col.cx = 140; col.iSubItem = 4; ListView_InsertColumn(hList, 4, &col);
-    col.pszText = const_cast<wchar_t*>(L"Last Stop");  col.cx = 140; col.iSubItem = 5; ListView_InsertColumn(hList, 5, &col);
+    col.pszText = const_cast<wchar_t*>(L"Kind");       col.cx = 105; col.iSubItem = 0; ListView_InsertColumn(hList, 0, &col);
+    col.pszText = const_cast<wchar_t*>(L"Device");     col.cx = 85;  col.iSubItem = 1; ListView_InsertColumn(hList, 1, &col);
+    col.pszText = const_cast<wchar_t*>(L"App");        col.cx = 280; col.iSubItem = 2; ListView_InsertColumn(hList, 2, &col);
+    col.pszText = const_cast<wchar_t*>(L"EXE");        col.cx = 340; col.iSubItem = 3; ListView_InsertColumn(hList, 3, &col);
+    col.pszText = const_cast<wchar_t*>(L"Active");     col.cx = 65;  col.iSubItem = 4; ListView_InsertColumn(hList, 4, &col);
+    col.pszText = const_cast<wchar_t*>(L"Last Start"); col.cx = 140; col.iSubItem = 5; ListView_InsertColumn(hList, 5, &col);
+    col.pszText = const_cast<wchar_t*>(L"Last Stop");  col.cx = 140; col.iSubItem = 6; ListView_InsertColumn(hList, 6, &col);
 }
 
 static void ListView_Populate(HWND hList, const std::vector<CamRow>& src, bool currentOnly) {
@@ -509,11 +765,12 @@ static void ListView_Populate(HWND hList, const std::vector<CamRow>& src, bool c
         int idx = ListView_InsertItem(hList, &item);
         if (idx < 0) continue;
 
-        ListView_SetItemText(hList, idx, 1, const_cast<wchar_t*>(r.app.c_str()));
-        ListView_SetItemText(hList, idx, 2, const_cast<wchar_t*>(r.exe.c_str()));
-        ListView_SetItemText(hList, idx, 3, const_cast<wchar_t*>(active.c_str()));
-        ListView_SetItemText(hList, idx, 4, const_cast<wchar_t*>(startS.c_str()));
-        ListView_SetItemText(hList, idx, 5, const_cast<wchar_t*>(stopS.c_str()));
+        ListView_SetItemText(hList, idx, 1, const_cast<wchar_t*>(r.device.c_str()));
+        ListView_SetItemText(hList, idx, 2, const_cast<wchar_t*>(r.app.c_str()));
+        ListView_SetItemText(hList, idx, 3, const_cast<wchar_t*>(r.exe.c_str()));
+        ListView_SetItemText(hList, idx, 4, const_cast<wchar_t*>(active.c_str()));
+        ListView_SetItemText(hList, idx, 5, const_cast<wchar_t*>(startS.c_str()));
+        ListView_SetItemText(hList, idx, 6, const_cast<wchar_t*>(stopS.c_str()));
         ++i;
     }
     SendMessageW(hList, WM_SETREDRAW, TRUE, 0);
@@ -538,7 +795,12 @@ static void DoRefresh(bool force) {
         };
 
         std::vector<CamRow> reg;
-        LoadRegistryRows(reg);
+        LoadRegistryRows(L"webcam", L"Camera", reg);
+        LoadRegistryRows(L"microphone", L"Microphone", reg);
+        std::sort(reg.begin(), reg.end(), [](const CamRow& a, const CamRow& b) {
+            if (a.activeNow != b.activeNow) return a.activeNow > b.activeNow;
+            return a.startFt > b.startFt;
+        });
 
         // Stale protection for registry entries of desktop apps
         for (auto& r : reg) {
@@ -557,7 +819,8 @@ static void DoRefresh(bool force) {
         // Rebuild the list only when something visible changed
         std::wstring sig = curOnly ? L"1" : L"0";
         for (const auto& r : rows) {
-            sig += r.kind; sig += L'\x1f'; sig += r.app; sig += L'\x1f'; sig += r.exe; sig += L'\x1f';
+            sig += r.kind; sig += L'\x1f'; sig += r.device; sig += L'\x1f'; sig += r.app; sig += L'\x1f';
+            sig += r.exe; sig += L'\x1f';
             sig += (r.activeNow ? L'Y' : (r.stale ? L'S' : L'N')); sig += L'\x1f';
             sig += std::to_wstring(r.startFt); sig += L'\x1f'; sig += std::to_wstring(r.stopFt); sig += L'\x1e';
         }
@@ -566,13 +829,12 @@ static void DoRefresh(bool force) {
             ListView_Populate(g_hList, rows, curOnly);
         }
 
-        wchar_t st[512];
-        if (g_monitor)
-            swprintf_s(st, L"Ready - Bob Paydar | Live sensor: running | reports: %ld | rows: %zu",
-                (long)(g_cb ? g_cb->reports : 0), rows.size());
-        else
-            swprintf_s(st, L"Ready - Bob Paydar | Live sensor: %s (hr=0x%08X) - registry only | rows: %zu",
-                g_sensorStep, (unsigned)g_sensorHr, rows.size());
+        wchar_t cam[200], st[512];
+        if (g_monitor) wcscpy_s(cam, L"running");
+        else swprintf_s(cam, L"%s (0x%08X), registry only", g_sensorStep, (unsigned)g_sensorHr);
+        const int ms = g_micState.load();
+        const wchar_t* mic = (ms == 1) ? L"running" : (ms == 2 ? L"audio service unavailable, registry only" : L"starting");
+        swprintf_s(st, L"Ready - Bob Paydar | Camera live: %s | Mic live: %s | rows: %zu", cam, mic, rows.size());
         SetStatus(st);
     }
     catch (...) {
@@ -581,6 +843,7 @@ static void DoRefresh(bool force) {
 }
 
 static void ResizeLayout(HWND hWnd) {
+    if (!g_hStatus || !g_hList || !g_hBtnRefresh || !g_hChkCurrent) return;   // WM_SIZE can arrive early
     RECT rc{}; GetClientRect(hWnd, &rc);
 
     SendMessageW(g_hStatus, WM_SIZE, 0, 0);
@@ -631,17 +894,19 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
         InitListView(g_hList);
         ResizeLayout(hWnd);
 
-        StartSensorMonitor();                                  // live source (push, no polling)
+        g_hStopEvt  = CreateEventW(nullptr, TRUE, FALSE, nullptr);    // manual-reset
+        g_hMicWake  = CreateEventW(nullptr, FALSE, FALSE, nullptr);   // auto-reset
 
-        g_hStopEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);   // manual-reset
+        StartSensorMonitor();                                         // camera live source (push)
         if (g_hStopEvt) g_hRegThread = CreateThread(nullptr, 0, RegWatchProc, nullptr, 0, nullptr);
+        if (g_hStopEvt && g_hMicWake) g_hMicThread = CreateThread(nullptr, 0, MicWorkerProc, nullptr, 0, nullptr);
 
         DoRefresh(true);
-        SetTimer(hWnd, TIMER_SLOW, 5000, nullptr);             // safety net only
+        SetTimer(hWnd, TIMER_SLOW, 5000, nullptr);                    // safety net only
         return 0;
 
     case WM_APP_TRIGGER:
-        SetTimer(hWnd, TIMER_DEBOUNCE, 150, nullptr);          // coalesce bursts into one refresh
+        SetTimer(hWnd, TIMER_DEBOUNCE, 150, nullptr);                 // coalesce bursts into one refresh
         return 0;
 
     case WM_TIMER:
@@ -651,7 +916,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
         else if (wParam == TIMER_SLOW) {
             if (!g_monitor && g_sensorSupported) StartSensorMonitor();   // retry a failed start
-            DoRefresh(false);                                  // re-evaluates stale entries
+            DoRefresh(false);                                         // re-evaluates stale entries
         }
         return 0;
 
@@ -665,7 +930,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             DoRefresh(true);
             return 0;
         case IDC_CURONLY:
-            DoRefresh(false);                                  // signature includes the filter flag
+            DoRefresh(false);                                         // signature includes the filter flag
             return 0;
         }
         break;
@@ -673,9 +938,11 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_DESTROY:
         KillTimer(hWnd, TIMER_SLOW);
         KillTimer(hWnd, TIMER_DEBOUNCE);
-        g_hMain.store(nullptr);                                // background threads stop posting
+        g_hMain.store(nullptr);                                       // background threads stop posting
         if (g_hStopEvt) SetEvent(g_hStopEvt);
         if (g_hRegThread) { WaitForSingleObject(g_hRegThread, 3000); CloseHandle(g_hRegThread); g_hRegThread = nullptr; }
+        if (g_hMicThread) { WaitForSingleObject(g_hMicThread, 5000); CloseHandle(g_hMicThread); g_hMicThread = nullptr; }
+        if (g_hMicWake) { CloseHandle(g_hMicWake); g_hMicWake = nullptr; }
         if (g_hStopEvt) { CloseHandle(g_hStopEvt); g_hStopEvt = nullptr; }
         StopSensorMonitor();
         PostQuitMessage(0);
@@ -707,7 +974,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
     if (RegisterClassExW(&wc)) {
         HWND hWnd = CreateWindowExW(0, kAppClass, kAppTitle,
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-            CW_USEDEFAULT, CW_USEDEFAULT, 1050, 560,
+            CW_USEDEFAULT, CW_USEDEFAULT, 1150, 560,
             nullptr, nullptr, hInstance, nullptr);
 
         if (hWnd) {
@@ -715,7 +982,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
             UpdateWindow(hWnd);
 
             MSG msg{};
-            while (GetMessageW(&msg, nullptr, 0, 0) > 0) {     // > 0: also stops on -1 (error)
+            while (GetMessageW(&msg, nullptr, 0, 0) > 0) {            // > 0: also stops on -1 (error)
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

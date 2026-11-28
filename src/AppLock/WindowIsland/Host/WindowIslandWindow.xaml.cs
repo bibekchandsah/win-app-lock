@@ -617,7 +617,7 @@ public sealed partial class WindowIslandWindow : Window
         SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ShowWindow(_hwnd, 4 /* SW_SHOWNOACTIVATE */);
 
-        WindowIslandNotificationService.CaptureSessionFallback = IsCaptureAudioSessionActive;
+        WindowIslandNotificationService.CaptureSessionFallback = IsCaptureAudioSessionActive; // fallback if WASAPI monitor misses something
         WindowIslandNotificationService.CameraFallback = () => (_cameraMonitorInUse, _cameraMonitorApp ?? string.Empty);
         WindowIslandNotificationService.Instance.SetLowBatteryThresholds(settings.GetEffectiveLowBatteryThresholds());
         if (_cameraMonitor == null)
@@ -3900,7 +3900,7 @@ public sealed partial class WindowIslandWindow : Window
                 Detail: deviceName,
                 AccentHex: accentHex,
                 Priority: WindowIslandCardPriority.Notification,
-                StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 4000) : 4000,
+                StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 3000) : 3000,
                 IsStacked: true));
         });
     }
@@ -3923,7 +3923,7 @@ public sealed partial class WindowIslandWindow : Window
                 Detail: deviceName,
                 AccentHex: accentHex,
                 Priority: WindowIslandCardPriority.Notification,
-                StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 4000) : 4000,
+                StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 3000) : 3000,
                 IsStacked: true));
         });
     }

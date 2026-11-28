@@ -532,7 +532,7 @@ fixed - auto lock pc in scheduled time
 fixed - speed meter exclusion app list 
 
 icon difference, cpu, ram, disk, gpu, bandwith, 
-optimize microphone detection
+fixed - optimize microphone detection
 
 
 

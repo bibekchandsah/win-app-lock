@@ -85,6 +85,11 @@ public sealed class WindowIslandNotificationService : IDisposable
     private int _pollTick;
     private bool _disposed;
 
+    // ── Microphone WASAPI live monitor ────────────────────────────────────────
+    private AppLock.Services.RingLight.MicrophoneUsageMonitor? _micMonitor;
+    private volatile bool   _micMonitorActive;
+    private volatile string? _micMonitorApp;
+
     // ── P/Invoke ──────────────────────────────────────────────────────────────
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
@@ -107,10 +112,26 @@ public sealed class WindowIslandNotificationService : IDisposable
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
 
-        // Poll mic/cam every 1 s (battery every 10 s); initial poll after 500 ms
+        // Start the event-driven WASAPI microphone monitor (matches CamUsageWin.cpp MicWorkerProc).
+        // It fires OnMicMonitorChanged whenever the set of active capture sessions changes —
+        // no 1-second polling needed for microphone detection.
+        _micMonitor = new AppLock.Services.RingLight.MicrophoneUsageMonitor();
+        _micMonitor.MicrophoneUsageChanged += OnMicMonitorChanged;
+        _micMonitor.Start();
+
+        // Poll cam (registry) every 1 s; battery every 10 s.  Mic is now event-driven.
         _pollTimer = new Timer(OnPollTimer, null,
             dueTime: TimeSpan.FromMilliseconds(500),
             period:  TimeSpan.FromSeconds(1));
+    }
+
+    private void OnMicMonitorChanged(object? sender, (bool InUse, System.Collections.Generic.IReadOnlyList<string> ActiveApps) e)
+    {
+        string apps = e.ActiveApps.Count > 0 ? string.Join(", ", e.ActiveApps) : string.Empty;
+        _micMonitorActive = e.InUse;
+        _micMonitorApp    = apps;
+        // Trigger an immediate mic/cam state check so the Island card fires promptly
+        try { CheckMicCamState(); } catch { }
     }
 
     // ── VPN Detection ─────────────────────────────────────────────────────────
@@ -266,7 +287,19 @@ public sealed class WindowIslandNotificationService : IDisposable
         bool micActive = false, camActive = false;
         string micApp = string.Empty, camApp = string.Empty;
 
+        // 1) Registry ConsentStore (packaged + NonPackaged desktop apps)
         try { (micActive, micApp) = IsDeviceInUse(MicConsentKey); } catch { }
+
+        // 2) WASAPI live microphone monitor (event-driven, matches CamUsageWin.cpp MicWorkerProc)
+        //    Takes priority: it detects capture sessions in real-time before the registry is updated.
+        var svc = _instance;
+        if (svc != null && svc._micMonitorActive)
+        {
+            micActive = true;
+            micApp    = MergeCommaApps(micApp, svc._micMonitorApp ?? string.Empty);
+        }
+
+        // 3) Optional WASAPI capture-session fallback wired by host window (legacy path, kept for compat)
         if (CaptureSessionFallback != null)
         {
             try
@@ -280,9 +313,8 @@ public sealed class WindowIslandNotificationService : IDisposable
             }
             catch { }
         }
-        // Windows' own per-app camera records decide *who* is capturing; the shared reader also turns
-        // raw keys (msedge.exe, package family names) into product names and lists the newest session
-        // first, so the app shown is the one that just started.
+
+        // 4) Camera: Windows per-app consent records (CameraUsageMonitor shared reader)
         try
         {
             var camApps = AppLock.Services.RingLight.CameraUsageMonitor.GetActiveCameraAppNames();
@@ -293,6 +325,8 @@ public sealed class WindowIslandNotificationService : IDisposable
             }
         }
         catch { }
+
+        // 5) Optional live camera-usage fallback (Ring Light sensor monitor) wired by host window
         if (CameraFallback != null)
         {
             try
@@ -486,6 +520,8 @@ public sealed class WindowIslandNotificationService : IDisposable
         _disposed = true;
         _pollTimer?.Dispose();
         _pollTimer = null;
+        try { _micMonitor?.Stop(); _micMonitor?.Dispose(); } catch { }
+        _micMonitor = null;
         NetworkChange.NetworkAddressChanged      -= OnNetworkAddressChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         if (_instance == this) _instance = null;
