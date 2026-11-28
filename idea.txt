@@ -530,9 +530,9 @@ fixed - theme sync hover effect for play/pause icon, check icon for timer & rema
 fixed - home recent copied and clipboard tab don't sync instantly with theme
 fixed - auto lock pc in scheduled time
 fixed - speed meter exclusion app list 
-
-icon difference, cpu, ram, disk, gpu, bandwith, 
 fixed - optimize microphone detection
+
+icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
 
 
 

@@ -2504,6 +2504,21 @@ public sealed partial class WindowIslandWindow : Window
                     CardDismissActionIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x11, 0x11, 0x11));
                     ToolTipService.SetToolTip(CardDismissActionBtn, micMuted ? "Unmute microphone" : "Mute microphone system-wide");
                 }
+                else if (card.Kind == "auto-lock")
+                {
+                    CardPrimaryActionBtn.Visibility = Visibility.Visible;
+                    CardPrimaryActionBtn.Width = double.NaN;
+                    CardPrimaryActionBtn.Height = 28;
+                    CardPrimaryActionBtn.Padding = new Thickness(12, 0, 12, 0);
+                    CardPrimaryActionBtn.CornerRadius = new CornerRadius(14);
+                    CardPrimaryActionBtn.Content = card.PrimaryActionLabel;
+                    ToolTipService.SetToolTip(CardPrimaryActionBtn, null);
+                    CardDismissActionBtn.Visibility = Visibility.Visible;
+                    CardDismissActionBtn.ClearValue(Button.BackgroundProperty);
+                    CardDismissActionIcon.Glyph = "\uE711"; // Cancel/X — dismiss = cancel the lock
+                    CardDismissActionIcon.Foreground = new SolidColorBrush(AdaptiveInverseInkColor(255));
+                    ToolTipService.SetToolTip(CardDismissActionBtn, "Cancel lock");
+                }
                 else if (card.PrimaryActionLabel == "__open_folder__")
                 {
                     CardPrimaryActionBtn.Visibility = Visibility.Visible;
