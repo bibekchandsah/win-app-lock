@@ -1,0 +1,10 @@
+{
+  "projectId": "your-project-id",
+  "apiKey": "AIzaSy-your-public-web-api-key",
+  "databaseUrl": "https://your-project-id-default-rtdb.europe-west1.firebasedatabase.app",
+  "googleClientId": "000000000000-abcdefghijklmnop.apps.googleusercontent.com",
+  "googleClientSecret": "GOCSPX-desktop-client-secret",
+  "useEmulator": false,
+  "emulatorHost": "127.0.0.1",
+  "authEmulatorPort": 9099
+}

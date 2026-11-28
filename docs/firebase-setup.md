@@ -107,3 +107,40 @@ npx firebase --config firebase.json emulators:start --only database,auth
   ```bash
   grep -ril "private_key\|serviceAccount\|refresh_token" web/dist src docs
   ```
+
+## Connecting the PC app
+
+The desktop app reads the **public** Firebase client config from `sync.config.json`. Nothing in that
+file is a secret (the same values ship in every Firebase web app); the refresh token is stored
+separately with DPAPI.
+
+1. Copy `sync.config.example.json` to `sync.config.json` and fill in:
+   - `projectId`, `apiKey` (the web API key) and `databaseUrl` from Firebase console → Project settings.
+   - `googleClientId` / `googleClientSecret` from the **Desktop** OAuth client (step 4).
+2. Put the file next to `AppLock.exe`, or in `%APPDATA%\AppLock\sync.config.json` (this one wins and
+   survives rebuilds).
+3. Start the app → **Others → Sync** and sign in. Email/password works as soon as Authentication is
+   enabled; the Google button appears only when the Desktop OAuth client is filled in.
+
+Environment variables override the file, which is how development and tests avoid shipping config:
+
+| Variable | Meaning |
+|---|---|
+| `APPLOCK_SYNC_PROJECT_ID` | Firebase project id |
+| `APPLOCK_SYNC_API_KEY` | Web API key (any value for the emulator) |
+| `APPLOCK_SYNC_DATABASE_URL` | Realtime Database URL |
+| `APPLOCK_SYNC_GOOGLE_CLIENT_ID` / `APPLOCK_SYNC_GOOGLE_CLIENT_SECRET` | Desktop OAuth client |
+| `APPLOCK_SYNC_EMULATOR` | `1` to use the emulator |
+| `APPLOCK_SYNC_EMULATOR_HOST` | `127.0.0.1:9099` (implies the emulator) |
+
+### Verifying the PC auth against the emulator
+
+```bash
+cd firebase
+npx firebase --config firebase.json emulators:exec --only auth --project demo-applock   "dotnet test ../tests/AppLock.Tests/AppLock.Tests.csproj -c Release --filter FullyQualifiedName~SyncAuth"
+```
+
+The emulator run signs up an account, looks it up, requests the verification email, refreshes the
+token and deletes the account. Google sign-in cannot be tested against the emulator: it needs the
+real Desktop OAuth client and a Google account, so verify it once against your test project.
+

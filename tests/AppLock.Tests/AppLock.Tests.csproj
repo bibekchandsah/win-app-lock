@@ -198,6 +198,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Sync add-on (milestone 1): the UI-free auth core -->
+    <Compile Include="..\..\src\AppLock\Models\SyncConfig.cs" Link="Models\SyncConfig.cs" />
+    <Compile Include="..\..\src\AppLock\Models\SyncSettings.cs" Link="Models\SyncSettings.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Auth\IdentityToolkitClient.cs" Link="Sync\Auth\IdentityToolkitClient.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Auth\SyncTokenStore.cs" Link="Sync\Auth\SyncTokenStore.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Auth\SyncPasswordPolicy.cs" Link="Sync\Auth\SyncPasswordPolicy.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Auth\GoogleLoopbackAuth.cs" Link="Sync\Auth\GoogleLoopbackAuth.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Auth\SyncAuthService.cs" Link="Sync\Auth\SyncAuthService.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\AppLock.WebFilter.Engine\AppLock.WebFilter.Engine.csproj" />
   </ItemGroup>
 

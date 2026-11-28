@@ -322,6 +322,20 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Sync Card Template -->
+        <DataTemplate x:Key="SyncTemplate" x:DataType="local:UtilityCard">
+            <StackPanel Spacing="10" Margin="0,8,0,0">
+                <TextBlock Text="Sign in with Google or email, then control this PC from the web dashboard. Nothing leaves this PC until you turn it on, and every risky action needs proof on the web plus a check here."
+                           FontSize="11"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap"/>
+                <Button Content="Open Sync settings"
+                        Click="OpenSyncSettings_Click"
+                        HorizontalAlignment="Left"
+                        AutomationProperties.Name="Open Sync settings"/>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- Template Selector -->
         <local:CardContentTemplateSelector x:Key="CardContentSelector"
                                            BrightnessTemplate="{StaticResource BrightnessTemplate}"
@@ -335,7 +349,8 @@
                                            SpeedMeterTemplate="{StaticResource SpeedMeterTemplate}"
                                            PcCheckerTemplate="{StaticResource PcCheckerTemplate}"
                                            IslandTemplate="{StaticResource IslandTemplate}"
-                                           WindowIslandTemplate="{StaticResource WindowIslandTemplate}"/>
+                                           WindowIslandTemplate="{StaticResource WindowIslandTemplate}"
+                                           SyncTemplate="{StaticResource SyncTemplate}"/>
     </Page.Resources>
 
     <Grid Padding="24,20,24,24">

@@ -1,5 +1,6 @@
 using AppLock.Models;
 using AppLock.Services.WebFilter;
+using AppLock.Sync.Auth;
 
 namespace AppLock.Services;
 
@@ -62,6 +63,7 @@ public static class ServiceContainer
     private static BrowserPolicyService? _browserPolicyService;
     private static VpnAndProxyDetector? _vpnAndProxyDetector;
     private static WebFilterService? _webFilterService;
+    private static SyncAuthService? _syncAuth;
 
     public static AppLock.Services.Vault.VaultSessionManager VaultSessionManager
     {
@@ -189,6 +191,31 @@ public static class ServiceContainer
                 _settings = SettingsStore.Load();
             }
             return _settings;
+        }
+    }
+
+    /// <summary>
+    /// The Sync add-on's Firebase session. Created on first use; reading the DPAPI blob is cheap and
+    /// happens in the constructor, so the Others card can show the saved account immediately.
+    /// The refresh token is never written to settings.json.
+    /// </summary>
+    public static SyncAuthService SyncAuth
+    {
+        get
+        {
+            if (_syncAuth == null)
+            {
+                _syncAuth = new SyncAuthService(
+                    SyncConfigStore.Load(),
+                    persistDisplay: (signedIn, email, uid) =>
+                    {
+                        Settings.Sync.SignedIn = signedIn;
+                        Settings.Sync.AccountEmail = email;
+                        Settings.Sync.AccountUid = uid;
+                        SettingsStore.Save(Settings);
+                    });
+            }
+            return _syncAuth;
         }
     }
 

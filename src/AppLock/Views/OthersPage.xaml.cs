@@ -23,6 +23,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
     public DataTemplate? PcCheckerTemplate { get; set; }
     public DataTemplate? IslandTemplate { get; set; }
     public DataTemplate? WindowIslandTemplate { get; set; }
+    public DataTemplate? SyncTemplate { get; set; }
 
     protected override DataTemplate? SelectTemplateCore(object item)
     {
@@ -42,6 +43,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
                 "pcchecker" => PcCheckerTemplate,
                 "island" => IslandTemplate,          // WebView2 Island
                 "windowisland" => WindowIslandTemplate, // Windows Native Island
+                "sync" => SyncTemplate,
                 _ => null
             };
         }
@@ -146,6 +148,8 @@ public sealed partial class OthersPage : Page
         ServiceContainer.WindowIslandEnabledChanged += OnWindowIslandEnabledChanged;
         ServiceContainer.KeyboardEnabledChanged -= OnKeyboardEnabledChanged;
         ServiceContainer.KeyboardEnabledChanged += OnKeyboardEnabledChanged;
+        ServiceContainer.SyncAuth.StateChanged -= OnSyncStateChanged;
+        ServiceContainer.SyncAuth.StateChanged += OnSyncStateChanged;
 
         // Show what the input state really is, not what was written to the settings last.
         RefreshKeyboardCardFromHardware();
@@ -157,6 +161,7 @@ public sealed partial class OthersPage : Page
         UpdateSpeedMeterCardState();
         UpdateIslandCardState();
         UpdateWindowIslandCardState();
+        UpdateSyncCardState();
     }
 
     private void OthersPage_Unloaded(object sender, RoutedEventArgs e)
@@ -172,6 +177,32 @@ public sealed partial class OthersPage : Page
         ServiceContainer.SpeedMeterEnabledChanged -= OnSpeedMeterEnabledChanged;
         ServiceContainer.IslandEnabledChanged -= OnIslandEnabledChanged;
         ServiceContainer.WindowIslandEnabledChanged -= OnWindowIslandEnabledChanged;
+        ServiceContainer.SyncAuth.StateChanged -= OnSyncStateChanged;
+    }
+
+    private void OnSyncStateChanged(object? sender, EventArgs e)
+        => DispatcherQueue.TryEnqueue(UpdateSyncCardState);
+
+    /// <summary>One line the card can show: signed out, verified, or waiting for the email link.</summary>
+    private static string DescribeSyncState()
+    {
+        var auth = ServiceContainer.SyncAuth;
+
+        if (!auth.Config.IsConfigured) return "Firebase not configured";
+        if (!auth.IsSignedIn) return "Not signed in";
+
+        var email = auth.Account?.Email ?? string.Empty;
+        if (auth.NeedsEmailVerification) return $"Signed in as {email} · Email not verified";
+        return $"Signed in as {email} · Remote control off";
+    }
+
+    private void UpdateSyncCardState()
+    {
+        var card = Cards.FirstOrDefault(c => c.Id == "sync");
+        if (card is null) return;
+
+        card.Status = DescribeSyncState();
+        card.StatusVisibility = Visibility.Visible;
     }
 
     private void OnIslandEnabledChanged(object? sender, bool enabled) => DispatcherQueue?.TryEnqueue(UpdateIslandCardState);
@@ -394,6 +425,16 @@ public sealed partial class OthersPage : Page
                 Status = "",
                 StatusVisibility = Visibility.Collapsed,
                 WindowIslandEnabled = ServiceContainer.Settings.WindowIsland.Enabled
+            },
+            new UtilityCard
+            {
+                Id = "sync",
+                Order = 100,
+                Icon = "\uE753", // Cloud / sync glyph
+                Title = "Sync",
+                Description = "Sign in and control this PC from anywhere",
+                Status = DescribeSyncState(),
+                StatusVisibility = Visibility.Visible
             }
         };
 
@@ -459,7 +500,16 @@ public sealed partial class OthersPage : Page
             {
                 Frame.Navigate(typeof(PcCheckerPage));
             }
+            else if (card.Id == "sync")
+            {
+                Frame.Navigate(typeof(SyncSettingsPage));
+            }
         }
+    }
+
+    private void OpenSyncSettings_Click(object sender, RoutedEventArgs e)
+    {
+        Frame.Navigate(typeof(SyncSettingsPage));
     }
 
     private void OpenWifiPasswords_Click(object sender, RoutedEventArgs e)
@@ -701,6 +751,7 @@ public class UtilityCard : INotifyPropertyChanged
     public bool IsVolumeMixerCard => Id == "volumemixer";
     public bool IsNotificationsCard => Id == "notifications";
     public bool IsKeyboardCard => Id == "keyboard";
+    public bool IsSyncCard => Id == "sync";
     
     public Visibility BrightnessContentVisibility => IsBrightnessCard ? Visibility.Visible : Visibility.Collapsed;
     public Visibility EyeCareContentVisibility => IsEyeCareCard ? Visibility.Visible : Visibility.Collapsed;
@@ -709,6 +760,7 @@ public class UtilityCard : INotifyPropertyChanged
     public Visibility VolumeMixerContentVisibility => IsVolumeMixerCard ? Visibility.Visible : Visibility.Collapsed;
     public Visibility NotificationsContentVisibility => IsNotificationsCard ? Visibility.Visible : Visibility.Collapsed;
     public Visibility KeyboardContentVisibility => IsKeyboardCard ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility SyncContentVisibility => IsSyncCard ? Visibility.Visible : Visibility.Collapsed;
     
     public string Status
     {

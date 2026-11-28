@@ -113,6 +113,9 @@ public class AppSettings
     // Web Filter (DNS filtering); see Models/WebFilterSettings.cs
     public WebFilterSettings WebFilter { get; set; } = new();
 
+    // Sync & Remote Control add-on (secrets live in the DPAPI store, not here)
+    public SyncSettings Sync { get; set; } = new();
+
     // First run
     public bool IsFirstRun { get; set; } = true;
 }
