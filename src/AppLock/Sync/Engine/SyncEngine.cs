@@ -28,6 +28,7 @@ public sealed class SyncEngine : IAsyncDisposable
     private readonly UploadQueue _queue;
     private readonly DataUsage _usage;
     private readonly Action<string>? _log;
+    private readonly TimeSpan _tick;
 
     private readonly Dictionary<string, ModuleState> _states = new(StringComparer.Ordinal);
 
@@ -46,7 +47,8 @@ public sealed class SyncEngine : IAsyncDisposable
         IReadOnlyList<ISyncModule> modules,
         UploadQueue queue,
         DataUsage usage,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        TimeSpan? tick = null)
     {
         _rtdb = rtdb ?? throw new ArgumentNullException(nameof(rtdb));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -54,6 +56,7 @@ public sealed class SyncEngine : IAsyncDisposable
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _usage = usage ?? throw new ArgumentNullException(nameof(usage));
         _log = log;
+        _tick = tick ?? s_tick;
     }
 
     public event EventHandler? StateChanged;
@@ -162,7 +165,7 @@ public sealed class SyncEngine : IAsyncDisposable
 
         try
         {
-            using var timer = new PeriodicTimer(s_tick);
+            using var timer = new PeriodicTimer(_tick);
 
             while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
             {

@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using AppLock.Models;
 using AppLock.Sync.Auth;
 using AppLock.Sync.Devices;
+using AppLock.Sync.Engine;
 using AppLock.Sync.Rtdb;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -60,6 +61,20 @@ public partial class SyncSettingsViewModel : ObservableObject
     [ObservableProperty] private string _deviceName = string.Empty;
     [ObservableProperty] private string _deviceStatus = string.Empty;
     [ObservableProperty] private bool _canLinkDevice;
+
+    [ObservableProperty] private string _syncStatusText = string.Empty;
+    [ObservableProperty] private string _dataUsedToday = string.Empty;
+    [ObservableProperty] private string _queueText = string.Empty;
+    [ObservableProperty] private string _lastSyncText = string.Empty;
+    [ObservableProperty] private string _cadenceText = string.Empty;
+
+    [ObservableProperty] private bool _batterySyncEnabled;
+    [ObservableProperty] private bool _perfSyncEnabled;
+    [ObservableProperty] private bool _radiosSyncEnabled;
+    [ObservableProperty] private bool _displaySyncEnabled;
+    [ObservableProperty] private bool _audioSyncEnabled;
+
+    private bool _loadingCategories;
 
     public bool IsSignedIn => Account is not null;
     public bool NeedsVerification => Account is { EmailVerified: false };
@@ -147,6 +162,58 @@ public partial class SyncSettingsViewModel : ObservableObject
         IsDeviceLinked = _device.IsRegistered;
         CanLinkDevice = IsSignedIn && _auth.CanSync && Config.IsConfigured;
         DeviceStatus = DescribeDevice();
+        RefreshSyncState();
+    }
+
+    /// <summary>Copies the category switches and the engine counters into bindable strings.</summary>
+    private void RefreshSyncState()
+    {
+        _loadingCategories = true;
+        var settings = AppLock.Services.ServiceContainer.Settings.Sync;
+        BatterySyncEnabled = SyncCategories.IsEnabled(settings, SyncCategories.Battery);
+        PerfSyncEnabled = SyncCategories.IsEnabled(settings, SyncCategories.Perf);
+        RadiosSyncEnabled = SyncCategories.IsEnabled(settings, SyncCategories.Radios);
+        DisplaySyncEnabled = SyncCategories.IsEnabled(settings, SyncCategories.Display);
+        AudioSyncEnabled = SyncCategories.IsEnabled(settings, SyncCategories.Audio);
+        _loadingCategories = false;
+
+        var engine = AppLock.Services.ServiceContainer.SyncEngine;
+        DataUsedToday = engine.DataUsedToday;
+        QueueText = engine.QueueDepth == 0 ? "empty" : $"{engine.QueueDepth} pending";
+        LastSyncText = engine.LastUpload is { } upload ? upload.LocalDateTime.ToString("HH:mm:ss") : "not yet";
+        CadenceText = engine.HasViewer ? "Dashboard open · fast" : "Changes only";
+        SyncStatusText = !IsDeviceLinked
+            ? "Link this PC to start syncing."
+            : engine.IsRunning
+                ? string.IsNullOrEmpty(engine.LastError) ? "Running" : engine.LastError
+                : "Stopped";
+    }
+
+    partial void OnBatterySyncEnabledChanged(bool value) => SetCategory(SyncCategories.Battery, value);
+
+    partial void OnPerfSyncEnabledChanged(bool value) => SetCategory(SyncCategories.Perf, value);
+
+    partial void OnRadiosSyncEnabledChanged(bool value) => SetCategory(SyncCategories.Radios, value);
+
+    partial void OnDisplaySyncEnabledChanged(bool value) => SetCategory(SyncCategories.Display, value);
+
+    partial void OnAudioSyncEnabledChanged(bool value) => SetCategory(SyncCategories.Audio, value);
+
+    private void SetCategory(string id, bool enabled)
+    {
+        if (_loadingCategories) return;
+
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        SyncCategories.SetEnabled(settings.Sync, id, enabled);
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+        RefreshSyncState();
+    }
+
+    [RelayCommand]
+    private async Task SyncNowAsync()
+    {
+        await AppLock.Services.ServiceContainer.SyncEngine.SyncNowAsync();
+        RefreshSyncState();
     }
 
     private string DescribeDevice()

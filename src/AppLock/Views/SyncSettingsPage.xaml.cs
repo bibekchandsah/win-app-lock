@@ -50,6 +50,9 @@ public sealed partial class SyncSettingsPage : Page
         ServiceContainer.SyncDevice.StateChanged -= OnDeviceStateChanged;
         ServiceContainer.SyncDevice.StateChanged += OnDeviceStateChanged;
 
+        ServiceContainer.SyncEngine.StateChanged -= OnSyncEngineStateChanged;
+        ServiceContainer.SyncEngine.StateChanged += OnSyncEngineStateChanged;
+
         // First visit with a verified account links this PC; later visits only refresh the heartbeat.
         await ViewModel.LinkDeviceIfNeededAsync();
     }
@@ -58,6 +61,7 @@ public sealed partial class SyncSettingsPage : Page
     {
         ServiceContainer.SyncAuth.StateChanged -= OnAuthStateChanged;
         ServiceContainer.SyncDevice.StateChanged -= OnDeviceStateChanged;
+        ServiceContainer.SyncEngine.StateChanged -= OnSyncEngineStateChanged;
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         StopVerificationPolling();
     }
@@ -70,6 +74,9 @@ public sealed partial class SyncSettingsPage : Page
         });
 
     private void OnDeviceStateChanged(object? sender, EventArgs e)
+        => DispatcherQueue.TryEnqueue(ViewModel.RefreshState);
+
+    private void OnSyncEngineStateChanged(object? sender, EventArgs e)
         => DispatcherQueue.TryEnqueue(ViewModel.RefreshState);
 
     private async void UnlinkDevice_Click(object sender, RoutedEventArgs e)

@@ -221,6 +221,11 @@
     <Compile Include="..\..\src\AppLock\Sync\Rtdb\RtdbClient.cs" Link="Sync\Rtdb\RtdbClient.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Rtdb\UnavailableRtdbClient.cs" Link="Sync\Rtdb\UnavailableRtdbClient.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Devices\SyncDeviceService.cs" Link="Sync\Devices\SyncDeviceService.cs" />
+    <!-- Sync add-on (milestone 4): plain-state engine, upload queue and data usage -->
+    <Compile Include="..\..\src\AppLock\Sync\Engine\ISyncModule.cs" Link="Sync\Engine\ISyncModule.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Engine\SyncEngine.cs" Link="Sync\Engine\SyncEngine.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Engine\UploadQueue.cs" Link="Sync\Engine\UploadQueue.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Engine\DataUsage.cs" Link="Sync\Engine\DataUsage.cs" />
   </ItemGroup>
 
   <ItemGroup>

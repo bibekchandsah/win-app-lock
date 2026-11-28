@@ -16,6 +16,15 @@
   } from './lib/auth';
   import { subscribeDevices, toDeviceSummaries, type DeviceRecord } from './lib/devices';
   import {
+    describeRemaining,
+    perfHistory,
+    sparklinePath,
+    subscribeLive,
+    type LiveState,
+    type PerfSample,
+  } from './lib/live';
+  import { startViewerHeartbeat } from './lib/viewer';
+  import {
     applyTheme,
     readStoredTheme,
     storeTheme,
@@ -38,9 +47,27 @@
   let message = $state('');
   let devices = $state<Record<string, DeviceRecord>>({});
   let now = $state(Date.now());
+  let selectedId = $state<string | null>(null);
+  let live = $state<LiveState>({});
+  let perf = $state<PerfSample[]>([]);
+
+  // Plain variable on purpose: appending a sample must not re-run the live subscription effect.
+  let perfSamples: PerfSample[] = [];
 
   const summaries = $derived(toDeviceSummaries(devices, now));
   const onlineCount = $derived(summaries.filter((device) => device.online).length);
+  const selected = $derived(summaries.find((device) => device.id === selectedId) ?? null);
+  const charts = $derived(
+    (['cpu', 'ram', 'disk', 'gpu'] as const).map((key) => {
+      const values = perf.map((sample) => sample[key] ?? 0);
+      return {
+        key,
+        label: key.toUpperCase(),
+        latest: live.perf?.[key],
+        path: sparklinePath(values),
+      };
+    }),
+  );
 
   $effect(() => {
     applyTheme(mode);
@@ -79,6 +106,56 @@
       (reason) => (error = `Could not read your PCs: ${reason}`),
     );
   });
+
+  // One live subtree for the selected PC, with a short performance history.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+
+    if (!services || !account || !deviceId) {
+      live = {};
+      perfSamples = [];
+      perf = [];
+      return;
+    }
+
+    return subscribeLive(
+      services.db,
+      account.uid,
+      deviceId,
+      (state) => {
+        live = state;
+        perfSamples = state.perf ? perfHistory(perfSamples, state.perf) : [];
+        perf = perfSamples;
+      },
+      (reason) => (error = `Could not read live state: ${reason}`),
+    );
+  });
+
+  // A viewer heartbeat switches the PC to the fast cadence while this page is open.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+
+    if (!services || !account || !deviceId) return;
+
+    return startViewerHeartbeat(services.db, account.uid, deviceId);
+  });
+
+  // A device that was unlinked while selected simply closes its panel.
+  $effect(() => {
+    if (selectedId && !summaries.some((device) => device.id === selectedId)) selectedId = null;
+  });
+
+  function select(id: string): void {
+    selectedId = selectedId === id ? null : id;
+  }
+
+  function radioLabel(name: string, value: boolean | undefined): string {
+    return value === undefined ? `${name}: unknown` : `${name}: ${value ? 'on' : 'off'}`;
+  }
 
   function services() {
     if (!firebase) throw new Error('Firebase is not configured.');
@@ -276,20 +353,28 @@
         {:else}
           <ul class="devices">
             {#each summaries as device (device.id)}
-              <li class="device">
-                <span class:online={device.online} class="dot" aria-hidden="true"></span>
-                <div class="device-body">
-                  <div class="device-title">
-                    <span class="device-name">{device.name}</span>
-                    {#if device.nameEncrypted}
-                      <span class="pill">name encrypted</span>
-                    {/if}
-                  </div>
-                  <span class="device-meta">
-                    {[device.os, device.app && `AppLock ${device.app}`].filter(Boolean).join(' · ') || 'metadata pending'}
+              <li>
+                <button
+                  type="button"
+                  class="device"
+                  class:selected={selectedId === device.id}
+                  aria-pressed={selectedId === device.id}
+                  onclick={() => select(device.id)}
+                >
+                  <span class:online={device.online} class="dot" aria-hidden="true"></span>
+                  <span class="device-body">
+                    <span class="device-title">
+                      <span class="device-name">{device.name}</span>
+                      {#if device.nameEncrypted}
+                        <span class="pill">name encrypted</span>
+                      {/if}
+                    </span>
+                    <span class="device-meta">
+                      {[device.os, device.app && `AppLock ${device.app}`].filter(Boolean).join(' · ') || 'metadata pending'}
+                    </span>
                   </span>
-                </div>
-                <span class="presence">{device.presenceLabel}</span>
+                  <span class="presence">{device.presenceLabel}</span>
+                </button>
               </li>
             {/each}
           </ul>
@@ -301,6 +386,76 @@
           encrypted on the PC and become readable here once the passphrase milestone lands.
         </p>
       </section>
+
+      {#if selected}
+        <section class="card overview">
+          <div class="section-head">
+            <h2>{selected.name} · Overview</h2>
+            <span class="count">{selected.presenceLabel}</span>
+          </div>
+
+          {#if !selected.online}
+            <p class="notice">This PC is offline. The values below are the last ones it sent.</p>
+          {/if}
+
+          {#if live.battery}
+            <div class="stat">
+              <span class="stat-label">Battery</span>
+              <span class="stat-value">{live.battery.percent}%</span>
+              <span class="device-meta">
+                {live.battery.charging ? 'Charging' : live.battery.pluggedIn ? 'Plugged in' : 'On battery'}
+                · {describeRemaining(live.battery.remainingMinutes)}{live.battery.saver ? ' · energy saver on' : ''}
+              </span>
+              <div class="meter" aria-hidden="true">
+                <span style={`width:${live.battery.percent}%`}></span>
+              </div>
+            </div>
+          {:else}
+            <p class="muted">No battery state yet. A PC without a battery never sends one.</p>
+          {/if}
+
+          <div class="panels">
+            <div class="panel">
+              <h3>Radios</h3>
+              {#if live.radios}
+                <p>{radioLabel('Wi-Fi', live.radios.wifi)} · {radioLabel('Bluetooth', live.radios.bluetooth)}</p>
+              {:else}
+                <p class="muted">Not reported by this PC.</p>
+              {/if}
+            </div>
+
+            <div class="panel">
+              <h3>Display &amp; sound</h3>
+              <p>
+                Brightness {live.display?.brightness !== undefined ? `${live.display.brightness}%` : '—'}
+                · {live.audio?.muted ? 'Muted' : live.audio?.volume !== undefined ? `Volume ${live.audio.volume}%` : 'Volume —'}
+              </p>
+            </div>
+          </div>
+
+          <div class="panel perf">
+            <h3>Performance <span class="count">{live.perf ? 'live, every 2 s' : 'idle'}</span></h3>
+
+            {#if perf.length > 0}
+              <div class="charts">
+                {#each charts as chart (chart.key)}
+                  <div class="chart">
+                    <span class="chart-label">{chart.label} {chart.latest !== undefined ? `${chart.latest}%` : '—'}</span>
+                    <svg viewBox="0 0 160 40" preserveAspectRatio="none" role="img" aria-label={`${chart.label} history`}>
+                      <path d={chart.path} fill="none" stroke="currentColor" stroke-width="1.5" />
+                    </svg>
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <p class="muted">
+                Performance is sent every 2 seconds only while this page is open. Charts appear once
+                the first sample arrives.
+              </p>
+            {/if}
+          </div>
+        </section>
+      {/if}
     {/if}
 
     {#if error}
@@ -582,14 +737,32 @@
     gap: 10px;
   }
 
+  .devices li {
+    list-style: none;
+  }
+
   .device {
     display: flex;
     align-items: center;
     gap: 12px;
+    width: 100%;
     padding: 12px 14px;
     border-radius: 12px;
     background: var(--surface-2);
     border: 1px solid var(--border);
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .device:hover {
+    background: var(--surface-hover);
+  }
+
+  .device.selected {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .dot {
@@ -644,6 +817,99 @@
     font-size: 12px;
     color: var(--text-muted);
     white-space: nowrap;
+  }
+
+  .overview {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-muted);
+  }
+
+  .stat-value {
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .meter {
+    height: 6px;
+    max-width: 320px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  .meter span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+
+  .panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+
+  .panel {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: var(--surface-2);
+  }
+
+  .panel h3 {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .panel p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+  }
+
+  .chart {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--accent-strong);
+  }
+
+  .chart-label {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .chart svg {
+    width: 100%;
+    height: 44px;
+    display: block;
+  }
+
+  .perf {
+    grid-column: 1 / -1;
   }
 
   .limits {

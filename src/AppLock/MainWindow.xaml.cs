@@ -1379,6 +1379,9 @@ public sealed partial class MainWindow : Window
         // Sync presence: one heartbeat a minute once this PC is linked and the email is verified.
         ServiceContainer.SyncDevice.SetPresenceFor(ServiceContainer.SyncAuth);
 
+        // Plain-state sync (battery, perf while watched, radios, brightness, volume).
+        ServiceContainer.ApplySyncState();
+
         // Our own input clock (Windows' idle counter is unreliable on some machines)
         InputActivityMonitor.Start();
 

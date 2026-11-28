@@ -1,8 +1,13 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using AppLock.Models;
+using AppLock.Services.VolumeMixer;
 using AppLock.Services.WebFilter;
 using AppLock.Sync.Auth;
 using AppLock.Sync.Crypto;
 using AppLock.Sync.Devices;
+using AppLock.Sync.Engine;
+using AppLock.Sync.Modules;
 using AppLock.Sync.Rtdb;
 
 namespace AppLock.Services;
@@ -259,6 +264,90 @@ public static class ServiceContainer
             }
 
             return _syncDevice;
+        }
+    }
+
+    private static SyncEngine? _syncEngine;
+
+    /// <summary>
+    /// Plain-state sync: battery, performance (only while a dashboard is open), radios, brightness and
+    /// speaker volume. Created once and started or stopped whenever the account or the linked device
+    /// changes, so it is always inert while signed out.
+    /// </summary>
+    public static SyncEngine SyncEngine
+    {
+        get
+        {
+            if (_syncEngine == null)
+            {
+                var config = SyncConfigStore.Load();
+                IRtdbClient rtdb = config.DatabaseRestUri is { } endpoint
+                    ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync)
+                    : new UnavailableRtdbClient();
+
+                var appData = System.IO.Path.Combine(
+                    System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData),
+                    "AppLock");
+
+                _syncEngine = new SyncEngine(
+                    rtdb,
+                    () => Settings.Sync,
+                    CreateSyncModules(),
+                    new UploadQueue(System.IO.Path.Combine(appData, "sync-queue.json")),
+                    new DataUsage(System.IO.Path.Combine(appData, "sync-usage.json")),
+                    message => System.Diagnostics.Debug.WriteLine($"[Sync] {message}"));
+
+                SyncAuth.StateChanged += (_, _) => ApplySyncState();
+                SyncDevice.StateChanged += (_, _) => ApplySyncState();
+            }
+
+            return _syncEngine;
+        }
+    }
+
+    /// <summary>Starts or stops the engine so it always matches the signed-in, linked state.</summary>
+    public static void ApplySyncState()
+    {
+        if (SyncAuth is { CanSync: true, Account: { } account } && SyncDevice.IsRegistered)
+        {
+            SyncEngine.Start(account.Uid, SyncDevice.DeviceId);
+        }
+        else
+        {
+            SyncEngine.Stop();
+        }
+    }
+
+    private static IReadOnlyList<ISyncModule> CreateSyncModules() => new ISyncModule[]
+    {
+        new BatterySyncModule(),
+        new PerfSyncModule(),
+        new RadiosSyncModule(),
+        new DisplaySyncModule(ReadBrightnessAsync),
+        new AudioSyncModule(CreateAudioMixer()),
+    };
+
+    private static AudioMixerService? CreateAudioMixer()
+    {
+        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+                    ?? MainWindow.Instance?.DispatcherQueue;
+
+        return queue is null ? null : new AudioMixerService(queue);
+    }
+
+    private static async Task<int?> ReadBrightnessAsync(System.Threading.CancellationToken ct)
+    {
+        try
+        {
+            var service = BrightnessService;
+            if (service.GetDisplays().Count == 0) return null;
+
+            return await service.GetBrightnessAsync().WaitAsync(System.TimeSpan.FromSeconds(5), ct);
+        }
+        catch
+        {
+            // No controllable display: the dashboard hides the brightness row.
+            return null;
         }
     }
 
