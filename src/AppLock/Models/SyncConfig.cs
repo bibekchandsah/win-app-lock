@@ -21,6 +21,7 @@ public sealed class SyncConfig
     public bool UseEmulator { get; set; }
     public string EmulatorHost { get; set; } = "127.0.0.1";
     public int AuthEmulatorPort { get; set; } = 9099;
+    public int DatabaseEmulatorPort { get; set; } = 9000;
 
     [JsonIgnore]
     public bool IsConfigured =>
@@ -36,6 +37,28 @@ public sealed class SyncConfig
     public string IdentityToolkitBaseUrl => UseEmulator
         ? $"http://{EmulatorHost}:{AuthEmulatorPort}/identitytoolkit.googleapis.com/v1"
         : "https://identitytoolkit.googleapis.com/v1";
+
+    /// <summary>
+    /// The Realtime Database REST base. The emulator needs the <c>ns</c> query; production must be an
+    /// absolute HTTPS URL, otherwise Sync stays unconfigured instead of talking to something else.
+    /// </summary>
+    [JsonIgnore]
+    public Uri? DatabaseRestUri
+    {
+        get
+        {
+            if (UseEmulator)
+            {
+                var project = string.IsNullOrWhiteSpace(ProjectId) ? "demo-applock" : ProjectId.Trim();
+                var host = string.IsNullOrWhiteSpace(EmulatorHost) ? "127.0.0.1" : EmulatorHost.Trim();
+                return new Uri($"http://{host}:{DatabaseEmulatorPort}/?ns={Uri.EscapeDataString(project)}");
+            }
+
+            return Uri.TryCreate(DatabaseUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                ? uri
+                : null;
+        }
+    }
 
     [JsonIgnore]
     public string SecureTokenBaseUrl => UseEmulator

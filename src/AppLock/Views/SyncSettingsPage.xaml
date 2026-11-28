@@ -279,15 +279,44 @@
 
                     <Border Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-                        <StackPanel Padding="20" Spacing="4">
+                        <StackPanel Padding="20" Spacing="10">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <FontIcon Glyph="&#xE7F8;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
                                 <TextBlock Text="This PC" FontSize="14" FontWeight="SemiBold"/>
                             </StackPanel>
-                            <TextBlock Text="Device name, device id and Unlink this PC."
+
+                            <TextBlock Text="{x:Bind ViewModel.DeviceStatus, Mode=OneWay}"
                                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                            <TextBlock Text="Arrives with milestone 3 (device registration)."
-                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+
+                            <TextBox Header="Device name"
+                                     MaxLength="64"
+                                     MaxWidth="320"
+                                     HorizontalAlignment="Left"
+                                     Text="{x:Bind ViewModel.DeviceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Visibility="{x:Bind ViewModel.DeviceSignedInVisibility, Mode=OneWay}"
+                                     AutomationProperties.Name="Device name"/>
+
+                            <StackPanel Orientation="Horizontal" Spacing="8"
+                                        Visibility="{x:Bind ViewModel.DeviceNotLinkedVisibility, Mode=OneWay}">
+                                <Button Content="Link this PC"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Command="{x:Bind ViewModel.LinkThisPcCommand}"
+                                        IsEnabled="{x:Bind ViewModel.CanLinkDevice, Mode=OneWay}"
+                                        AutomationProperties.Name="Link this PC"/>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="8"
+                                        Visibility="{x:Bind ViewModel.DeviceLinkedVisibility, Mode=OneWay}">
+                                <Button Content="Save name"
+                                        Command="{x:Bind ViewModel.SaveDeviceNameCommand}"
+                                        AutomationProperties.Name="Save device name"/>
+                                <Button Content="Unlink this PC"
+                                        Click="UnlinkDevice_Click"
+                                        AutomationProperties.Name="Unlink this PC"/>
+                                <TextBlock Text="{x:Bind ViewModel.DeviceIdLabel, Mode=OneWay}"
+                                           FontSize="11" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

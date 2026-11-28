@@ -1,6 +1,9 @@
 using AppLock.Models;
 using AppLock.Services.WebFilter;
 using AppLock.Sync.Auth;
+using AppLock.Sync.Crypto;
+using AppLock.Sync.Devices;
+using AppLock.Sync.Rtdb;
 
 namespace AppLock.Services;
 
@@ -216,6 +219,46 @@ public static class ServiceContainer
                     });
             }
             return _syncAuth;
+        }
+    }
+
+    private static SyncDeviceService? _syncDevice;
+    private static SyncCryptoService? _syncCrypto;
+
+    /// <summary>
+    /// The Sync Master Key store. The key is protected with DPAPI and created on first use; nothing is
+    /// uploaded here, so reading it is safe.
+    /// </summary>
+    public static SyncCryptoService SyncCrypto => _syncCrypto ??= new SyncCryptoService();
+
+    /// <summary>
+    /// Device registration and presence. It reuses the auth service's ID token for every request and is
+    /// inert while signed out or when no Firebase project is configured.
+    /// </summary>
+    public static SyncDeviceService SyncDevice
+    {
+        get
+        {
+            if (_syncDevice == null)
+            {
+                var config = SyncConfigStore.Load();
+                var endpoint = config.DatabaseRestUri;
+
+                IRtdbClient rtdb = endpoint is null
+                    ? new UnavailableRtdbClient()
+                    : new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync);
+
+                _syncDevice = new SyncDeviceService(
+                    rtdb,
+                    Settings.Sync,
+                    () => SettingsStore.Save(Settings),
+                    (path, name) => SyncEnvelopeCipher.EncryptString(
+                        SyncCrypto.DeriveDataKey(), name, path, SyncEnvelope.CurrentVersion));
+
+                SyncAuth.StateChanged += (_, _) => _syncDevice?.SetPresenceFor(SyncAuth);
+            }
+
+            return _syncDevice;
         }
     }
 

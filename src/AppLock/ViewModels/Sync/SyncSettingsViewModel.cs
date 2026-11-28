@@ -2,6 +2,8 @@ using System;
 using System.Threading.Tasks;
 using AppLock.Models;
 using AppLock.Sync.Auth;
+using AppLock.Sync.Devices;
+using AppLock.Sync.Rtdb;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
@@ -16,10 +18,12 @@ namespace AppLock.ViewModels.Sync;
 public partial class SyncSettingsViewModel : ObservableObject
 {
     private readonly SyncAuthService _auth;
+    private readonly SyncDeviceService _device;
 
-    public SyncSettingsViewModel(SyncAuthService auth)
+    public SyncSettingsViewModel(SyncAuthService auth, SyncDeviceService device)
     {
         _auth = auth ?? throw new ArgumentNullException(nameof(auth));
+        _device = device ?? throw new ArgumentNullException(nameof(device));
         RefreshState();
     }
 
@@ -27,6 +31,9 @@ public partial class SyncSettingsViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSignedIn))]
+    [NotifyPropertyChangedFor(nameof(DeviceSignedInVisibility))]
+    [NotifyPropertyChangedFor(nameof(DeviceNotLinkedVisibility))]
+    [NotifyPropertyChangedFor(nameof(DeviceLinkedVisibility))]
     [NotifyPropertyChangedFor(nameof(NeedsVerification))]
     [NotifyPropertyChangedFor(nameof(VerificationBadge))]
     [NotifyPropertyChangedFor(nameof(AccountInitial))]
@@ -43,6 +50,16 @@ public partial class SyncSettingsViewModel : ObservableObject
     [ObservableProperty] private string _error = string.Empty;
     [ObservableProperty] private int _passwordStrength;
     [ObservableProperty] private string _passwordHint = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DeviceLinkedVisibility))]
+    [NotifyPropertyChangedFor(nameof(DeviceNotLinkedVisibility))]
+    [NotifyPropertyChangedFor(nameof(DeviceIdLabel))]
+    private bool _isDeviceLinked;
+
+    [ObservableProperty] private string _deviceName = string.Empty;
+    [ObservableProperty] private string _deviceStatus = string.Empty;
+    [ObservableProperty] private bool _canLinkDevice;
 
     public bool IsSignedIn => Account is not null;
     public bool NeedsVerification => Account is { EmailVerified: false };
@@ -64,6 +81,13 @@ public partial class SyncSettingsViewModel : ObservableObject
 
     public PasswordRevealMode PasswordRevealMode =>
         ShowPassword ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
+
+    public Visibility DeviceSignedInVisibility => IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DeviceLinkedVisibility => IsSignedIn && IsDeviceLinked ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DeviceNotLinkedVisibility => IsSignedIn && !IsDeviceLinked ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>The short id is the only identifier the page shows; there is no secret in it.</summary>
+    public string DeviceIdLabel => IsDeviceLinked ? $"Device id {_device.DeviceIdShort}" : string.Empty;
 
     public Visibility SignedInVisibility => IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
     public Visibility SignedOutVisibility => IsSignedIn ? Visibility.Collapsed : Visibility.Visible;
@@ -118,6 +142,24 @@ public partial class SyncSettingsViewModel : ObservableObject
         {
             Error = _auth.LastError;
         }
+
+        DeviceName = _device.DeviceName;
+        IsDeviceLinked = _device.IsRegistered;
+        CanLinkDevice = IsSignedIn && _auth.CanSync && Config.IsConfigured;
+        DeviceStatus = DescribeDevice();
+    }
+
+    private string DescribeDevice()
+    {
+        if (!IsSignedIn) return "Sign in to link this PC to your account.";
+        if (_auth.NeedsEmailVerification) return "Verify your email before this PC can be linked.";
+        if (!Config.IsConfigured) return "Firebase is not configured, so this PC cannot be linked yet.";
+        if (!IsDeviceLinked) return "Not linked yet. Link this PC to see it on the web dashboard.";
+        if (!string.IsNullOrEmpty(_device.LastError)) return $"Linked · {_device.LastError}";
+
+        return _device.IsRunning
+            ? "Linked · online, sending a presence heartbeat every minute."
+            : "Linked · presence starts when you are signed in and the email is verified.";
     }
 
     [RelayCommand]
@@ -164,6 +206,37 @@ public partial class SyncSettingsViewModel : ObservableObject
         () => _auth.SignOutAsync(),
         "Signed out on this PC.");
 
+    /// <summary>Links this PC the first time the page opens with a verified account.</summary>
+    public async Task LinkDeviceIfNeededAsync()
+    {
+        if (IsDeviceLinked || !_auth.CanSync || _auth.Account is not { } account || !Config.IsConfigured) return;
+
+        await RunAsync(async () =>
+        {
+            _device.SetDeviceName(DeviceName);
+            await _device.RegisterAsync(account.Uid);
+            _device.StartPresence(account.Uid);
+        });
+    }
+
+    [RelayCommand]
+    private Task LinkThisPcAsync() => LinkDeviceIfNeededAsync();
+
+    [RelayCommand]
+    private Task SaveDeviceNameAsync() => RunAsync(async () =>
+    {
+        _device.SetDeviceName(DeviceName);
+        if (_auth.Account is { } account && _device.IsRegistered) await _device.RegisterAsync(account.Uid);
+    }, "Device name saved.");
+
+    /// <summary>Called by the page after its confirmation dialog.</summary>
+    public async Task UnlinkDeviceAsync()
+    {
+        await RunAsync(
+            () => _device.UnlinkAsync(_auth.Account?.Uid ?? string.Empty),
+            "This PC is unlinked. Its cloud data is gone and nothing is uploading.");
+    }
+
     /// <summary>Called by the page after its confirmation dialog.</summary>
     public async Task<bool> DeleteAccountAsync()
     {
@@ -209,6 +282,10 @@ public partial class SyncSettingsViewModel : ObservableObject
             if (!string.IsNullOrEmpty(successMessage)) Message = successMessage;
         }
         catch (SyncAuthException ex)
+        {
+            Error = ex.Message;
+        }
+        catch (RtdbException ex)
         {
             Error = ex.Message;
         }

@@ -297,3 +297,40 @@ describe('encrypted content', () => {
     await assertFails(verified(BOB).ref(`users/${ALICE}/sync/notes/${NOTE}`).set(note()));
   });
 });
+
+describe('devices: registration and presence shape', () => {
+  const META = {
+    app: '1.0',
+    os: 'Windows 11',
+    platform: 'windows',
+    createdAt: 1_799_000_000_000,
+    nameEnc: envelope(),
+  };
+
+  it('accepts a registration with an encrypted device name', async () => {
+    await assertSucceeds(verified(ALICE).ref(`users/${ALICE}/devices/${DEVICE}/meta`).set(META));
+  });
+
+  it('rejects a bad creation time, an oversized app id and an oversized name', async () => {
+    const db = verified(ALICE);
+    const ref = db.ref(`users/${ALICE}/devices/${DEVICE}/meta`);
+    await assertFails(ref.set({ ...META, createdAt: 0 }));
+    await assertFails(ref.set({ ...META, app: 'A'.repeat(17) }));
+    await assertFails(ref.set({ ...META, nameEnc: envelope({ n: 'short' }) }));
+    await assertFails(ref.set({ ...META, nameEnc: envelope({ c: 'A'.repeat(2049) }) }));
+  });
+
+  it('rejects a heartbeat without a boolean online flag or a positive timestamp', async () => {
+    const ref = verified(ALICE).ref(`users/${ALICE}/devices/${DEVICE}/presence`);
+    await assertFails(ref.set({ online: 'yes', lastSeen: 1_799_000_000_000 }));
+    await assertFails(ref.set({ online: true, lastSeen: 0 }));
+    await assertFails(ref.set({ online: false, lastSeen: 'now' }));
+  });
+
+  it('keeps another account out of the device subtree', async () => {
+    const bob = verified(BOB);
+    await assertFails(bob.ref(`users/${ALICE}/devices/${DEVICE}/meta`).set(META));
+    await assertFails(bob.ref(`users/${ALICE}/devices/${DEVICE}`).remove());
+    await assertFails(bob.ref(`users/${ALICE}/devices/${DEVICE}/presence`).get());
+  });
+});

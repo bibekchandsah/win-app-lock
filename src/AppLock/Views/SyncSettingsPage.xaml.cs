@@ -21,7 +21,7 @@ public sealed partial class SyncSettingsPage : Page
 
     public SyncSettingsPage()
     {
-        ViewModel = new SyncSettingsViewModel(ServiceContainer.SyncAuth);
+        ViewModel = new SyncSettingsViewModel(ServiceContainer.SyncAuth, ServiceContainer.SyncDevice);
         InitializeComponent();
 
         ViewModel.PropertyChanged += ViewModel_PropertyChanged;
@@ -46,11 +46,18 @@ public sealed partial class SyncSettingsPage : Page
 
         ViewModel.RefreshState();
         UpdateVerificationPolling();
+
+        ServiceContainer.SyncDevice.StateChanged -= OnDeviceStateChanged;
+        ServiceContainer.SyncDevice.StateChanged += OnDeviceStateChanged;
+
+        // First visit with a verified account links this PC; later visits only refresh the heartbeat.
+        await ViewModel.LinkDeviceIfNeededAsync();
     }
 
     private void SyncSettingsPage_Unloaded(object sender, RoutedEventArgs e)
     {
         ServiceContainer.SyncAuth.StateChanged -= OnAuthStateChanged;
+        ServiceContainer.SyncDevice.StateChanged -= OnDeviceStateChanged;
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         StopVerificationPolling();
     }
@@ -61,6 +68,30 @@ public sealed partial class SyncSettingsPage : Page
             ViewModel.RefreshState();
             UpdateVerificationPolling();
         });
+
+    private void OnDeviceStateChanged(object? sender, EventArgs e)
+        => DispatcherQueue.TryEnqueue(ViewModel.RefreshState);
+
+    private async void UnlinkDevice_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Unlink this PC?",
+            Content = "This removes this PC from your account, so it disappears from the web dashboard and " +
+                      "stops sending status. Everything already synced under your account stays until you delete " +
+                      "it. You can link this PC again at any time.",
+            PrimaryButtonText = "Unlink this PC",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+            RequestedTheme = ServiceContainer.CurrentTheme,
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ViewModel.UnlinkDeviceAsync();
+        }
+    }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

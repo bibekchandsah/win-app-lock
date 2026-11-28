@@ -213,6 +213,13 @@
     <Compile Include="..\..\src\AppLock\Sync\Crypto\CanonicalJson.cs" Link="Sync\Crypto\CanonicalJson.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Crypto\CommandProof.cs" Link="Sync\Crypto\CommandProof.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Crypto\SyncCryptoService.cs" Link="Sync\Crypto\SyncCryptoService.cs" />
+    <!-- Sync add-on (milestone 3): Realtime Database transport and device presence -->
+    <Compile Include="..\..\src\AppLock\Sync\Rtdb\SseParser.cs" Link="Sync\Rtdb\SseParser.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Rtdb\RtdbTree.cs" Link="Sync\Rtdb\RtdbTree.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Rtdb\ServerClock.cs" Link="Sync\Rtdb\ServerClock.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Rtdb\RtdbClient.cs" Link="Sync\Rtdb\RtdbClient.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Rtdb\UnavailableRtdbClient.cs" Link="Sync\Rtdb\UnavailableRtdbClient.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Devices\SyncDeviceService.cs" Link="Sync\Devices\SyncDeviceService.cs" />
   </ItemGroup>
 
   <ItemGroup>

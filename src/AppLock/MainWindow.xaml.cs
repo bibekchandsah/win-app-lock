@@ -1376,6 +1376,9 @@ public sealed partial class MainWindow : Window
         if (ServiceContainer.Settings.WindowIsland.Enabled)
             AppLock.WindowIsland.Host.WindowIslandHost.Instance.Start();
 
+        // Sync presence: one heartbeat a minute once this PC is linked and the email is verified.
+        ServiceContainer.SyncDevice.SetPresenceFor(ServiceContainer.SyncAuth);
+
         // Our own input clock (Windows' idle counter is unreliable on some machines)
         InputActivityMonitor.Start();
 
