@@ -21,7 +21,6 @@ public class CardContentTemplateSelector : DataTemplateSelector
     public DataTemplate? WifiTemplate { get; set; }
     public DataTemplate? SpeedMeterTemplate { get; set; }
     public DataTemplate? PcCheckerTemplate { get; set; }
-    public DataTemplate? IslandTemplate { get; set; }
     public DataTemplate? WindowIslandTemplate { get; set; }
     public DataTemplate? SyncTemplate { get; set; }
 
@@ -41,7 +40,6 @@ public class CardContentTemplateSelector : DataTemplateSelector
                 "wifi" => WifiTemplate,
                 "speedmeter" => SpeedMeterTemplate,
                 "pcchecker" => PcCheckerTemplate,
-                "island" => IslandTemplate,          // WebView2 Island
                 "windowisland" => WindowIslandTemplate, // Windows Native Island
                 "sync" => SyncTemplate,
                 _ => null
@@ -141,9 +139,6 @@ public sealed partial class OthersPage : Page
         ServiceContainer.NotificationCustomizerEnabledChanged += OnNotificationCustomizerEnabledChanged;
         ServiceContainer.SpeedMeterEnabledChanged -= OnSpeedMeterEnabledChanged;
         ServiceContainer.SpeedMeterEnabledChanged += OnSpeedMeterEnabledChanged;
-        ServiceContainer.IslandEnabledChanged -= OnIslandEnabledChanged;
-        ServiceContainer.WindowIslandEnabledChanged -= OnWindowIslandEnabledChanged;
-        ServiceContainer.IslandEnabledChanged += OnIslandEnabledChanged;
         ServiceContainer.WindowIslandEnabledChanged -= OnWindowIslandEnabledChanged;
         ServiceContainer.WindowIslandEnabledChanged += OnWindowIslandEnabledChanged;
         ServiceContainer.KeyboardEnabledChanged -= OnKeyboardEnabledChanged;
@@ -159,7 +154,6 @@ public sealed partial class OthersPage : Page
         UpdateVolumeMixerCardState();
         UpdateNotificationCardState();
         UpdateSpeedMeterCardState();
-        UpdateIslandCardState();
         UpdateWindowIslandCardState();
         UpdateSyncCardState();
     }
@@ -175,7 +169,6 @@ public sealed partial class OthersPage : Page
         ServiceContainer.VolumeMixerEnabledChanged -= OnVolumeMixerEnabledChanged;
         ServiceContainer.NotificationCustomizerEnabledChanged -= OnNotificationCustomizerEnabledChanged;
         ServiceContainer.SpeedMeterEnabledChanged -= OnSpeedMeterEnabledChanged;
-        ServiceContainer.IslandEnabledChanged -= OnIslandEnabledChanged;
         ServiceContainer.WindowIslandEnabledChanged -= OnWindowIslandEnabledChanged;
         ServiceContainer.SyncAuth.StateChanged -= OnSyncStateChanged;
     }
@@ -205,7 +198,6 @@ public sealed partial class OthersPage : Page
         card.StatusVisibility = Visibility.Visible;
     }
 
-    private void OnIslandEnabledChanged(object? sender, bool enabled) => DispatcherQueue?.TryEnqueue(UpdateIslandCardState);
     private void OnWindowIslandEnabledChanged(object? sender, bool enabled) => DispatcherQueue?.TryEnqueue(UpdateWindowIslandCardState);
     private void OnSpeedMeterEnabledChanged(object? sender, bool enabled) => DispatcherQueue?.TryEnqueue(UpdateSpeedMeterCardState);
 
@@ -290,16 +282,6 @@ public sealed partial class OthersPage : Page
                 BrightnessHotkeysEnabled = false,
                 BlurHotkeyEnabled = false,
                 EyeCareEnabled = ServiceContainer.Settings.EyeCare.Enabled
-            },
-            new UtilityCard
-            {
-                Id = "island",
-                Order = 30,
-                Icon = "\uE8A1", // Notch / dock glyph
-                Title = "Island",
-                Description = "A notch at the top of the screen with the clock, battery and quick controls",
-                Status = ServiceContainer.Settings.Island.Enabled ? "On" : "Disabled",
-                StatusVisibility = Visibility.Collapsed
             },
             new UtilityCard
             {
@@ -459,10 +441,6 @@ public sealed partial class OthersPage : Page
                 // Navigate to EyeCarePage
                 Frame.Navigate(typeof(EyeCarePage));
             }
-            else if (card.Id == "island")
-            {
-                Frame.Navigate(typeof(IslandSettingsPage));
-            }
             else if (card.Id == "windowisland")
             {
                 Frame.Navigate(typeof(WindowIslandSettingsPage));
@@ -527,23 +505,9 @@ public sealed partial class OthersPage : Page
         Frame.Navigate(typeof(PcCheckerPage));
     }
 
-    private void OpenIslandSettings_Click(object sender, RoutedEventArgs e)
-    {
-        Frame.Navigate(typeof(IslandSettingsPage));
-    }
-
     private void OpenWindowIslandSettings_Click(object sender, RoutedEventArgs e)
     {
         Frame.Navigate(typeof(WindowIslandSettingsPage));
-    }
-
-    private void IslandToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (sender is not ToggleSwitch toggle || toggle.DataContext is not UtilityCard card) return;
-
-        ServiceContainer.SetIslandEnabled(toggle.IsOn);
-        card.IslandEnabled = toggle.IsOn;
-        card.Status = toggle.IsOn ? "On" : "Off";
     }
 
     private void WindowIslandToggle_Toggled(object sender, RoutedEventArgs e)
@@ -553,13 +517,6 @@ public sealed partial class OthersPage : Page
         ServiceContainer.SetWindowIslandEnabled(toggle.IsOn);
         card.WindowIslandEnabled = toggle.IsOn;
         card.Status = toggle.IsOn ? "On" : "Off";
-    }
-
-    private void UpdateIslandCardState()
-    {
-        var card = Cards.FirstOrDefault(c => c.Id == "island");
-        if (card == null) return;
-        card.IslandEnabled = ServiceContainer.Settings.Island.Enabled;
     }
 
     private void UpdateWindowIslandCardState()
@@ -880,20 +837,6 @@ public class UtilityCard : INotifyPropertyChanged
             if (_speedMeterEnabled != value)
             {
                 _speedMeterEnabled = value;
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    private bool _islandEnabled;
-    public bool IslandEnabled
-    {
-        get => _islandEnabled;
-        set
-        {
-            if (_islandEnabled != value)
-            {
-                _islandEnabled = value;
                 OnPropertyChanged();
             }
         }

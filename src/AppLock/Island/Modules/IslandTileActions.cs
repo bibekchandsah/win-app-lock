@@ -6,7 +6,6 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using AppLock.Island.Events;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -14,6 +13,9 @@ using ZXing;
 using ZXing.Common;
 
 namespace AppLock.Island.Modules;
+
+/// <summary>One button a live card can show; the host maps the id to an action.</summary>
+public sealed record IslandCardAction(string Id, string Label, bool Primary = false);
 
 /// <summary>A card the Home tile wants to show, plus what its buttons need.</summary>
 public sealed record TileOutcome(

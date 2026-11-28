@@ -262,36 +262,6 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- Island (WebView2) Card Template -->
-        <DataTemplate x:Key="IslandTemplate" x:DataType="local:UtilityCard">
-            <StackPanel Spacing="12" Margin="0,8,0,0">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                        <TextBlock Text="Island"
-                                   FontSize="13"
-                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="A notch at the top of the screen with the clock, battery and quick controls (WebView2)"
-                                   FontSize="11"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap"/>
-                    </StackPanel>
-                    <ToggleSwitch Grid.Column="1"
-                                  IsOn="{x:Bind IslandEnabled, Mode=TwoWay}"
-                                  Toggled="IslandToggle_Toggled"
-                                  MinWidth="0"
-                                  OffContent=""
-                                  OnContent=""/>
-                </Grid>
-                <Button Content="Open Island settings"
-                        Click="OpenIslandSettings_Click"
-                        HorizontalAlignment="Left"/>
-            </StackPanel>
-        </DataTemplate>
-
         <!-- Window Island (Windows Native) Card Template -->
         <DataTemplate x:Key="WindowIslandTemplate" x:DataType="local:UtilityCard">
             <StackPanel Spacing="12" Margin="0,8,0,0">
@@ -348,7 +318,6 @@
                                            WifiTemplate="{StaticResource WifiTemplate}"
                                            SpeedMeterTemplate="{StaticResource SpeedMeterTemplate}"
                                            PcCheckerTemplate="{StaticResource PcCheckerTemplate}"
-                                           IslandTemplate="{StaticResource IslandTemplate}"
                                            WindowIslandTemplate="{StaticResource WindowIslandTemplate}"
                                            SyncTemplate="{StaticResource SyncTemplate}"/>
     </Page.Resources>

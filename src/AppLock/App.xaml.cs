@@ -35,15 +35,6 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // Island-only run: no main window, no first-run flow, just the notch. Used to iterate on
-        // the island without the AppLock lock screen.
-        if (Environment.GetCommandLineArgs().Any(a => a.Equals("--island-spike", StringComparison.OrdinalIgnoreCase)))
-        {
-            Island.Host.IslandSpikeLog.Write("app: starting island only");
-            Island.Host.IslandHost.Instance.Start(ignoreEnabledSetting: true);
-            return;
-        }
-
         // Window Island (Native Composition) spike: no main window, runs native composition notch
         if (Environment.GetCommandLineArgs().Any(a => a.Equals("--window-island-spike", StringComparison.OrdinalIgnoreCase)))
         {

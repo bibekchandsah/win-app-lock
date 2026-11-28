@@ -800,27 +800,6 @@ public static class ServiceContainer
         SpeedMeterEnabledChanged?.Invoke(null, enabled);
     }
 
-    // ── Island (WebView2) ────────────────────────────────────────────────────
-
-    public static event EventHandler<bool>? IslandEnabledChanged;
-
-    public static void SetIslandEnabled(bool enabled)
-    {
-        Settings.Island.Enabled = enabled;
-        SettingsStore.Save(Settings);
-
-        if (enabled)
-        {
-            AppLock.Island.Host.IslandHost.Instance.Start();
-        }
-        else
-        {
-            AppLock.Island.Host.IslandHost.Instance.Stop();
-        }
-
-        IslandEnabledChanged?.Invoke(null, enabled);
-    }
-
     // ── Window Island (Windows Native WinUI 3 + Composition) ──────────────────
 
     public static event EventHandler<bool>? WindowIslandEnabledChanged;

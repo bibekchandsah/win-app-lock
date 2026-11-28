@@ -356,7 +356,6 @@ public sealed partial class MainWindow : Window
                         pageType == typeof(SpeedMeterPage) ||
                         pageType == typeof(PcCheckerPage) ||
                         pageType == typeof(RingLightPage) ||
-                        pageType == typeof(Views.IslandSettingsPage) ||
                         pageType == typeof(Views.WindowIslandSettingsPage);
 
         bool isDark = IsDarkMode;
@@ -1372,9 +1371,6 @@ public sealed partial class MainWindow : Window
 
         // Register Notification toggle hotkey (Alt+N)
         RegisterNotificationToggleHotkey();
-
-        // The island (WebView2) is an overlay that lives for the whole session; it never steals focus.
-        AppLock.Island.Host.IslandHost.Instance.Start();
 
         // Window Island (native WinUI 3 + Composition) — started only when enabled.
         if (ServiceContainer.Settings.WindowIsland.Enabled)
@@ -2420,15 +2416,6 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Shutdown error: {ex.Message}");
-        }
-
-        try
-        {
-            AppLock.Island.Host.IslandHost.Instance.Stop();
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[Island] Shutdown error: {ex.Message}");
         }
 
         try

@@ -75,9 +75,6 @@ public class AppSettings
     // Eye Care
     public EyeCareSettings EyeCare { get; set; } = new();
     
-    // Island (WebView2)
-    public IslandSettings Island { get; set; } = new();
-
     // Window Island (Windows Native WinUI 3 + Composition)
     public WindowIslandSettings WindowIsland { get; set; } = new();
 

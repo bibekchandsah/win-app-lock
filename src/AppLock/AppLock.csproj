@@ -77,12 +77,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\Assets\**\*" Exclude="..\..\Assets\island-ui\**\*">
+    <Content Include="..\..\Assets\**\*">
       <Link>Assets\%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-    <Content Include="..\..\Assets\island-ui\dist\**\*">
-      <Link>Assets\island-ui\dist\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
@@ -113,18 +109,6 @@
     </PropertyGroup>
     <Copy SourceFiles="$(GuardSrc)" DestinationFiles="$(GuardDst)" SkipUnchangedFiles="false" Condition="'$(GuardSrc)' != '' and Exists('$(GuardSrc)')" ContinueOnError="true" />
     <Message Text="Copied AppLockGuard.exe" Importance="high" Condition="'$(GuardSrc)' != ''" />
-  </Target>
-
-  <Target Name="CopyIslandUiDist" AfterTargets="Build">
-    <ItemGroup>
-      <IslandDistFiles Include="$(MSBuildThisFileDirectory)..\..\Assets\island-ui\dist\**\*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(IslandDistFiles)"
-          DestinationFiles="@(IslandDistFiles->'$(TargetDir)Assets\island-ui\dist\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
-    <Copy SourceFiles="@(IslandDistFiles)"
-          DestinationFiles="@(IslandDistFiles->'$(OutputPath)Assets\island-ui\dist\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" Condition="'$(TargetDir)' != '$(OutputPath)'" />
   </Target>
 
 </Project>
