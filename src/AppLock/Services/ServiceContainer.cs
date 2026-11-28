@@ -4,11 +4,13 @@ using AppLock.Models;
 using AppLock.Services.VolumeMixer;
 using AppLock.Services.WebFilter;
 using AppLock.Sync.Auth;
+using AppLock.Sync.Commands;
 using AppLock.Sync.Crypto;
 using AppLock.Sync.Devices;
 using AppLock.Sync.Engine;
 using AppLock.Sync.Modules;
 using AppLock.Sync.Rtdb;
+using AppLock.WindowIsland.Modules.Controls;
 
 namespace AppLock.Services;
 
@@ -305,16 +307,111 @@ public static class ServiceContainer
         }
     }
 
-    /// <summary>Starts or stops the engine so it always matches the signed-in, linked state.</summary>
+    private static CommandProcessor? _syncCommands;
+
+    /// <summary>
+    /// The command pipeline (spec 9). It listens whenever this PC is signed in and linked; the master
+    /// switch, Pause, per-class policy, tiers, proofs, rate limits and replay protection all live on
+    /// this PC and are re-read for every command.
+    /// </summary>
+    public static CommandProcessor SyncCommands
+    {
+        get
+        {
+            if (_syncCommands == null)
+            {
+                var config = SyncConfigStore.Load();
+                IRtdbClient rtdb = config.DatabaseRestUri is { } endpoint
+                    ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync)
+                    : new UnavailableRtdbClient();
+
+                SyncCommandCatalog.EnsureDefaults(Settings.Sync);
+
+                _syncCommands = new CommandProcessor(
+                    rtdb,
+                    () => Settings.Sync,
+                    () => SettingsStore.Save(Settings),
+                    ReadCommandKey,
+                    SyncDevice.Clock,
+                    CreateCommandExecutors(),
+                    message => System.Diagnostics.Debug.WriteLine($"[Sync] {message}"));
+
+                SyncAuth.StateChanged += (_, _) => ApplySyncState();
+                SyncDevice.StateChanged += (_, _) => ApplySyncState();
+            }
+
+            return _syncCommands;
+        }
+    }
+
+    /// <summary>
+    /// The command key exists only once the Sync passphrase has created the master key. Until then a
+    /// T2/T3 command is refused instead of quietly trusted.
+    /// </summary>
+    private static byte[]? ReadCommandKey()
+    {
+        var crypto = SyncCrypto;
+        if (!crypto.IsUnlocked && !crypto.TryLoadMasterKey()) return null;
+
+        return crypto.DeriveCommandKey();
+    }
+
+    private static IReadOnlyDictionary<string, ICommandExecutor> CreateCommandExecutors() =>
+        new Dictionary<string, ICommandExecutor>
+        {
+            [SyncCommandCatalog.PowerClass] = new PowerCommandExecutor(
+                () =>
+                {
+                    WindowIslandControlsService.LockComputer();
+                    return Task.CompletedTask;
+                },
+                () =>
+                {
+                    WindowIslandControlsService.SleepComputer();
+                    return Task.CompletedTask;
+                }),
+            [SyncCommandCatalog.DisplayClass] = new DisplayCommandExecutor(SetRemoteBrightnessAsync),
+            [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(SetRemoteVolumeAsync),
+        };
+
+    private static async Task<bool> SetRemoteBrightnessAsync(int percent, System.Threading.CancellationToken ct)
+    {
+        try
+        {
+            var service = BrightnessService;
+            if (service.GetDisplays().Count == 0) return false;
+
+            return await service
+                .SetBrightnessAsync(percent, Settings.Brightness.SelectedDisplayId, debounce: false)
+                .WaitAsync(System.TimeSpan.FromSeconds(5), ct);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static Task<bool> SetRemoteVolumeAsync(int percent, System.Threading.CancellationToken ct)
+    {
+        var mixer = SyncAudioMixer;
+        if (mixer is null || !mixer.HasDefaultDevice) return Task.FromResult(false);
+
+        mixer.SetMasterVolume(System.Math.Clamp(percent, 0, 100) / 100f);
+        return Task.FromResult(true);
+    }
+
+    /// <summary>Starts or stops the engine and the command pipeline to match the signed-in, linked state.</summary>
     public static void ApplySyncState()
     {
         if (SyncAuth is { CanSync: true, Account: { } account } && SyncDevice.IsRegistered)
         {
             SyncEngine.Start(account.Uid, SyncDevice.DeviceId);
+            SyncCommands.Start(account.Uid, SyncDevice.DeviceId);
         }
         else
         {
             SyncEngine.Stop();
+            SyncCommands.Stop();
         }
     }
 
@@ -324,15 +421,40 @@ public static class ServiceContainer
         new PerfSyncModule(),
         new RadiosSyncModule(),
         new DisplaySyncModule(ReadBrightnessAsync),
-        new AudioSyncModule(CreateAudioMixer()),
+        new AudioSyncModule(SyncAudioMixer),
     };
 
-    private static AudioMixerService? CreateAudioMixer()
-    {
-        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
-                    ?? MainWindow.Instance?.DispatcherQueue;
+    private static AudioMixerService? _syncAudioMixer;
 
-        return queue is null ? null : new AudioMixerService(queue);
+    /// <summary>
+    /// One mixer for both directions: the engine reads it and a remote volume command writes through
+    /// it. A second instance would fight over the endpoint callbacks.
+    /// </summary>
+    private static AudioMixerService? SyncAudioMixer
+    {
+        get
+        {
+            if (_syncAudioMixer != null) return _syncAudioMixer;
+
+            var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+                        ?? MainWindow.Instance?.DispatcherQueue;
+
+            if (queue is null) return null;
+
+            try
+            {
+                var mixer = new AudioMixerService(queue);
+                mixer.Start();
+                _syncAudioMixer = mixer;
+            }
+            catch
+            {
+                // No audio service: volume simply stays unsupported.
+                return null;
+            }
+
+            return _syncAudioMixer;
+        }
     }
 
     private static async Task<int?> ReadBrightnessAsync(System.Threading.CancellationToken ct)

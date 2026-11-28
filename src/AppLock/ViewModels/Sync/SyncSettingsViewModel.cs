@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using AppLock.Models;
 using AppLock.Sync.Auth;
+using AppLock.Sync.Commands;
 using AppLock.Sync.Devices;
 using AppLock.Sync.Engine;
 using AppLock.Sync.Rtdb;
@@ -163,6 +164,7 @@ public partial class SyncSettingsViewModel : ObservableObject
         CanLinkDevice = IsSignedIn && _auth.CanSync && Config.IsConfigured;
         DeviceStatus = DescribeDevice();
         RefreshSyncState();
+        RefreshRemoteState();
     }
 
     /// <summary>Copies the category switches and the engine counters into bindable strings.</summary>
@@ -207,6 +209,120 @@ public partial class SyncSettingsViewModel : ObservableObject
         SyncCategories.SetEnabled(settings.Sync, id, enabled);
         AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
         RefreshSyncState();
+    }
+
+    // ---------------------------------------------------------------- remote control (milestone 5)
+
+    [ObservableProperty] private string _remoteStatusText = string.Empty;
+    [ObservableProperty] private string _lastCommandText = string.Empty;
+    [ObservableProperty] private bool _showRemoteCards;
+
+    private bool _loadingRemote;
+
+    private static SyncSettings RemoteSettings => AppLock.Services.ServiceContainer.Settings.Sync;
+
+    public bool RemoteControlEnabled => RemoteSettings.RemoteControlEnabled;
+
+    public bool RemotePaused => RemoteSettings.RemotePaused;
+
+    public bool IsClassEnabled(string classId)
+        => SyncCommandCatalog.IsClassEnabled(RemoteSettings, classId);
+
+    /// <summary>The tier this PC requires for one command class (1–3), for the settings combo box.</summary>
+    public int ClassTier(string classId)
+    {
+        SyncCommandCatalog.EnsureDefaults(RemoteSettings);
+
+        return RemoteSettings.Classes.TryGetValue(classId, out var policy)
+            ? System.Math.Clamp(policy.MinTier, 1, 3)
+            : 1;
+    }
+
+    /// <summary>Turning remote control on is the page's job to authenticate; this only stores it.</summary>
+    public void SetRemoteControl(bool enabled)
+    {
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        settings.Sync.RemoteControlEnabled = enabled;
+        if (!enabled) settings.Sync.RemotePaused = false;
+
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+        AppLock.Services.ServiceContainer.ApplySyncState();
+        RefreshState();
+    }
+
+    public void SetPaused(bool paused)
+    {
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        settings.Sync.RemotePaused = paused;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+
+        RefreshRemoteState();
+    }
+
+    public void SetClassEnabled(string classId, bool enabled)
+    {
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        SyncCommandCatalog.EnsureDefaults(settings.Sync);
+
+        if (!settings.Sync.Classes.TryGetValue(classId, out var policy))
+        {
+            policy = new CommandClassPolicy();
+            settings.Sync.Classes[classId] = policy;
+        }
+
+        policy.Enabled = enabled;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+        RefreshRemoteState();
+    }
+
+    public void SetClassTier(string classId, int tier)
+    {
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        SyncCommandCatalog.EnsureDefaults(settings.Sync);
+
+        if (settings.Sync.Classes.TryGetValue(classId, out var policy))
+        {
+            policy.MinTier = System.Math.Clamp(tier, 1, 3);
+            AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+        }
+
+        RefreshRemoteState();
+    }
+
+    partial void OnShowRemoteCardsChanged(bool value)
+    {
+        if (_loadingRemote) return;
+
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        settings.Sync.ShowRemoteCards = value;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+    }
+
+    /// <summary>Copies the master switch, Pause and the pipeline counters into the page's labels.</summary>
+    private void RefreshRemoteState()
+    {
+        _loadingRemote = true;
+        ShowRemoteCards = RemoteSettings.ShowRemoteCards;
+        _loadingRemote = false;
+
+        var processor = AppLock.Services.ServiceContainer.SyncCommands;
+
+        RemoteStatusText = !RemoteSettings.RemoteControlEnabled
+            ? "Off. Nothing can be done to this PC from the web."
+            : RemoteSettings.RemotePaused
+                ? "Paused. Commands are rejected until you resume."
+                : !IsDeviceLinked
+                    ? "Waiting for this PC to be linked."
+                    : processor.IsRunning
+                        ? string.IsNullOrEmpty(processor.LastError)
+                            ? $"Listening · {processor.HandledCount} command(s) handled"
+                            : $"Listening · {processor.LastError}"
+                        : "Stopped until you sign in and verify your email.";
+
+        LastCommandText = processor.Audit.Last is { } entry
+            ? $"{entry.At.ToLocalTime():HH:mm:ss} · {entry.Type} · {entry.Status}" +
+              (entry.SecurityEvent ? " · security event" : string.Empty)
+            : "No remote command has arrived yet.";
     }
 
     [RelayCommand]

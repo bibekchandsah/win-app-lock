@@ -1,0 +1,188 @@
+import { onValue, ref, set, type Database } from 'firebase/database';
+import type { CommandEnvelope, CommandResult, CommandStatus, CommandTier } from './protocol';
+
+/**
+ * Commands from the dashboard (sync.md §5.5 and §11). The browser only writes a well-formed envelope;
+ * the PC re-validates every field, checks its own policy and decides the tier, so nothing here can
+ * grant a permission. A command expires in 60 seconds, so a PC that wakes up late does not act on an
+ * old click.
+ */
+
+export const COMMAND_LIFETIME_MS = 60_000;
+export const MAX_PAYLOAD_BYTES = 8192;
+
+const COMMAND_TYPES = {
+  'power.lock': 'Lock',
+  'power.sleep': 'Sleep',
+  'display.brightness.set': 'Brightness',
+  'audio.render.setVolume': 'Volume',
+} as const;
+
+export type CommandType = keyof typeof COMMAND_TYPES;
+
+export interface CommandRequest {
+  type: CommandType;
+  payload?: Record<string, number | boolean | string> | undefined;
+  tier?: CommandTier | undefined;
+}
+
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Manual base64 so this module works the same in the browser and in the Node test runner. */
+function toBase64(bytes: Uint8Array): string {
+  let output = '';
+
+  for (let i = 0; i < bytes.length; i += 3) {
+    const first = bytes[i] ?? 0;
+    const second = bytes[i + 1];
+    const third = bytes[i + 2];
+
+    output += BASE64[first >> 2];
+    output += BASE64[((first & 0x03) << 4) | ((second ?? 0) >> 4)];
+    output += second === undefined ? '=' : BASE64[((second & 0x0f) << 2) | ((third ?? 0) >> 6)];
+    output += third === undefined ? '=' : BASE64[third & 0x3f];
+  }
+
+  return output;
+}
+
+function randomBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return bytes;
+}
+
+export function newCommandId(): string {
+  return toBase64(randomBytes(16)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** 12 random bytes as 16 base64 characters, the shape the database rules require. */
+export function newNonce(): string {
+  return toBase64(randomBytes(12));
+}
+
+export function newSessionId(): string {
+  return toBase64(randomBytes(9)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Builds the envelope exactly as the rules and the PC expect it. */
+export function buildCommand(
+  request: CommandRequest,
+  now = Date.now(),
+  session = newSessionId(),
+): CommandEnvelope {
+  const payload = JSON.stringify(request.payload ?? {});
+
+  if (new TextEncoder().encode(payload).length > MAX_PAYLOAD_BYTES) {
+    throw new Error('The command payload is too large.');
+  }
+
+  return {
+    type: request.type,
+    payload,
+    createdAt: now,
+    expiresAt: now + COMMAND_LIFETIME_MS,
+    nonce: newNonce(),
+    tier: request.tier ?? 1,
+    session,
+    status: 'pending',
+  };
+}
+
+/** Writes one command and returns its id, so the page can follow the matching result. */
+export async function sendCommand(
+  db: Database,
+  uid: string,
+  deviceId: string,
+  request: CommandRequest,
+  now = Date.now(),
+): Promise<string> {
+  const cmdId = newCommandId();
+  const command = buildCommand(request, now);
+
+  await set(ref(db, `users/${uid}/devices/${deviceId}/commands/${cmdId}`), command);
+  return cmdId;
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+const STATUSES: readonly CommandStatus[] = [
+  'ok',
+  'failed',
+  'rejected',
+  'expired',
+  'needs_elevation',
+  'needs_local_approval',
+  'cancelled',
+];
+
+/** Keeps only the result entries the page can render; a malformed node is dropped, never trusted. */
+export function cleanResults(value: unknown): Record<string, CommandResult> {
+  const root = asObject(value);
+  if (!root) return {};
+
+  const results: Record<string, CommandResult> = {};
+
+  for (const [cmdId, raw] of Object.entries(root)) {
+    const entry = asObject(raw);
+    if (!entry) continue;
+
+    const status = entry['status'];
+    const at = entry['at'];
+
+    if (typeof status !== 'string' || !STATUSES.includes(status as CommandStatus)) continue;
+    if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) continue;
+
+    const result: CommandResult = { status: status as CommandStatus, at };
+    if (typeof entry['message'] === 'string') result.message = entry['message'].slice(0, 400);
+
+    results[cmdId] = result;
+  }
+
+  return results;
+}
+
+/** Subscribes to one device's command results; returns the unsubscribe function. */
+export function subscribeResults(
+  db: Database,
+  uid: string,
+  deviceId: string,
+  onResults: (results: Record<string, CommandResult>) => void,
+  onError?: (message: string) => void,
+): () => void {
+  return onValue(
+    ref(db, `users/${uid}/devices/${deviceId}/results`),
+    (snapshot) => onResults(cleanResults(snapshot.val())),
+    (error) => onError?.(error.message),
+  );
+}
+
+export function commandLabel(type: string): string {
+  return COMMAND_TYPES[type as CommandType] ?? type;
+}
+
+/** A short, honest sentence for each status the PC can report. */
+export function describeResult(result: CommandResult): string {
+  switch (result.status) {
+    case 'ok':
+      return result.message ?? 'Done.';
+    case 'failed':
+      return result.message ?? 'The PC could not do it.';
+    case 'rejected':
+      return result.message ?? "Blocked by this PC's remote-control settings.";
+    case 'expired':
+      return 'The command expired before the PC picked it up.';
+    case 'needs_elevation':
+      return 'The PC must run AppLock as administrator for this.';
+    case 'needs_local_approval':
+      return 'Waiting for someone at the PC to approve it.';
+    case 'cancelled':
+      return 'Cancelled on the PC.';
+    default:
+      return 'Waiting for the PC…';
+  }
+}

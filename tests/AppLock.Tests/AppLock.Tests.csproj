@@ -226,6 +226,13 @@
     <Compile Include="..\..\src\AppLock\Sync\Engine\SyncEngine.cs" Link="Sync\Engine\SyncEngine.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Engine\UploadQueue.cs" Link="Sync\Engine\UploadQueue.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Engine\DataUsage.cs" Link="Sync\Engine\DataUsage.cs" />
+    <!-- Sync add-on (milestone 5): command pipeline and local policy -->
+    <Compile Include="..\..\src\AppLock\Sync\Commands\SyncCommandCatalog.cs" Link="Sync\Commands\SyncCommandCatalog.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Commands\SyncCommandEnvelope.cs" Link="Sync\Commands\SyncCommandEnvelope.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Commands\CommandRateLimiter.cs" Link="Sync\Commands\CommandRateLimiter.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Commands\CommandAuditLog.cs" Link="Sync\Commands\CommandAuditLog.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Commands\CommandExecutors.cs" Link="Sync\Commands\CommandExecutors.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Commands\CommandProcessor.cs" Link="Sync\Commands\CommandProcessor.cs" />
   </ItemGroup>
 
   <ItemGroup>

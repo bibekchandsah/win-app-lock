@@ -342,10 +342,115 @@
                             <FontIcon Glyph="&#xE8C8;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
                             <TextBlock Text="Remote control" FontSize="14" FontWeight="SemiBold"/>
                         </StackPanel>
-                        <TextBlock Text="Master switch, Pause, per-command tiers and local approval. Permissions are always enforced on this PC, never trusted from the cloud."
-                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"/>
-                        <TextBlock Text="Arrives with milestone 5 (command pipeline and local policy)."
-                                   FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+                        <TextBlock Text="The web dashboard can lock this PC, put it to sleep, and change brightness or volume. Permissions are enforced here, never trusted from the cloud."
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
+
+                        <ToggleSwitch x:Name="RemoteControlSwitch"
+                                      Header="Remote control"
+                                      Toggled="RemoteControl_Toggled"
+                                      OnContent="On" OffContent="Off"
+                                      AutomationProperties.Name="Allow remote control"/>
+
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <Button x:Name="PauseRemoteButton"
+                                    Click="PauseRemote_Click"
+                                    AutomationProperties.Name="Pause or resume remote control"/>
+                            <TextBlock x:Name="RemoteStatusText"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}"/>
+
+                        <TextBlock Text="Command classes" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock Text="A class can be turned off, or raised so the web must prove it knows the Sync passphrase (tier 2) or entered it again within five minutes (tier 3). It can never be lowered below what AppLock ships."
+                                   FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
+
+                        <StackPanel x:Name="RemoteClassesPanel" Spacing="6">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="PowerClassSwitch" Grid.Column="0" Header="Power" Tag="power"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote power commands"/>
+                                <TextBlock Grid.Column="1" Text="Lock and sleep. Each one appears as a Remote: Lock card on the Island."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="PowerTierBox" Grid.Column="2" Tag="power" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Power command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="DisplayClassSwitch" Grid.Column="0" Header="Display" Tag="display"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote display commands"/>
+                                <TextBlock Grid.Column="1" Text="Brightness of the monitor you selected here. Hidden when no display supports it."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="DisplayTierBox" Grid.Column="2" Tag="display" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Display command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="AudioClassSwitch" Grid.Column="0" Header="Speaker volume" Tag="audio"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote volume commands"/>
+                                <TextBlock Grid.Column="1" Text="Volume of the default speakers. No audio is ever sent to the cloud."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="AudioTierBox" Grid.Column="2" Tag="audio" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Audio command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+
+                        <ToggleSwitch Header="Show Island cards for remote commands"
+                                      IsOn="{x:Bind ViewModel.ShowRemoteCards, Mode=TwoWay}"
+                                      AutomationProperties.Name="Show remote command cards"/>
+
+                        <TextBlock x:Name="LastRemoteCommandText"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   TextWrapping="Wrap"/>
+
+                        <InfoBar Severity="Warning"
+                                 Title="Honest limits"
+                                 Message="This PC must be on, awake and running AppLock. A command that arrives more than 60 seconds after it was sent is refused, and a Windows administrator prompt cannot be answered remotely."
+                                 IsClosable="False"
+                                 IsOpen="True"
+                                 CornerRadius="8"/>
                     </StackPanel>
                 </Border>
 

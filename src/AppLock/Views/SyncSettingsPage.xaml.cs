@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using AppLock.Services;
+using AppLock.Sync.Commands;
 using AppLock.ViewModels.Sync;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -46,6 +47,7 @@ public sealed partial class SyncSettingsPage : Page
 
         ViewModel.RefreshState();
         UpdateVerificationPolling();
+        RefreshRemoteUi();
 
         ServiceContainer.SyncDevice.StateChanged -= OnDeviceStateChanged;
         ServiceContainer.SyncDevice.StateChanged += OnDeviceStateChanged;
@@ -53,8 +55,12 @@ public sealed partial class SyncSettingsPage : Page
         ServiceContainer.SyncEngine.StateChanged -= OnSyncEngineStateChanged;
         ServiceContainer.SyncEngine.StateChanged += OnSyncEngineStateChanged;
 
+        ServiceContainer.SyncCommands.StateChanged -= OnSyncCommandsStateChanged;
+        ServiceContainer.SyncCommands.StateChanged += OnSyncCommandsStateChanged;
+
         // First visit with a verified account links this PC; later visits only refresh the heartbeat.
         await ViewModel.LinkDeviceIfNeededAsync();
+        RefreshRemoteUi();
     }
 
     private void SyncSettingsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -62,6 +68,7 @@ public sealed partial class SyncSettingsPage : Page
         ServiceContainer.SyncAuth.StateChanged -= OnAuthStateChanged;
         ServiceContainer.SyncDevice.StateChanged -= OnDeviceStateChanged;
         ServiceContainer.SyncEngine.StateChanged -= OnSyncEngineStateChanged;
+        ServiceContainer.SyncCommands.StateChanged -= OnSyncCommandsStateChanged;
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         StopVerificationPolling();
     }
@@ -74,10 +81,25 @@ public sealed partial class SyncSettingsPage : Page
         });
 
     private void OnDeviceStateChanged(object? sender, EventArgs e)
-        => DispatcherQueue.TryEnqueue(ViewModel.RefreshState);
+        => DispatcherQueue.TryEnqueue(() =>
+        {
+            ViewModel.RefreshState();
+            RefreshRemoteUi();
+        });
 
     private void OnSyncEngineStateChanged(object? sender, EventArgs e)
-        => DispatcherQueue.TryEnqueue(ViewModel.RefreshState);
+        => DispatcherQueue.TryEnqueue(() =>
+        {
+            ViewModel.RefreshState();
+            RefreshRemoteUi();
+        });
+
+    private void OnSyncCommandsStateChanged(object? sender, EventArgs e)
+        => DispatcherQueue.TryEnqueue(() =>
+        {
+            ViewModel.RefreshState();
+            RefreshRemoteUi();
+        });
 
     private async void UnlinkDevice_Click(object sender, RoutedEventArgs e)
     {
@@ -114,6 +136,119 @@ public sealed partial class SyncSettingsPage : Page
     private void PasswordInput_PasswordChanged(object sender, RoutedEventArgs e)
     {
         if (sender is PasswordBox box) ViewModel.Password = box.Password;
+    }
+
+    // ---------------------------------------------------------------- remote control (milestone 5)
+
+    private bool _refreshingRemote;
+
+    /// <summary>Puts every remote-control control back in step with the saved local policy.</summary>
+    private void RefreshRemoteUi()
+    {
+        if (RemoteControlSwitch is null) return;
+
+        _refreshingRemote = true;
+
+        try
+        {
+            RemoteControlSwitch.IsOn = ViewModel.RemoteControlEnabled;
+            PauseRemoteButton.Content = ViewModel.RemotePaused ? "Resume remote control" : "Pause remote control";
+            PauseRemoteButton.IsEnabled = ViewModel.RemoteControlEnabled;
+            RemoteStatusText.Text = ViewModel.RemoteStatusText;
+            LastRemoteCommandText.Text = ViewModel.LastCommandText;
+            RemoteClassesPanel.IsHitTestVisible = ViewModel.RemoteControlEnabled;
+            RemoteClassesPanel.Opacity = ViewModel.RemoteControlEnabled ? 1 : 0.5;
+
+            PowerClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.PowerClass);
+            DisplayClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.DisplayClass);
+            AudioClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.AudioClass);
+
+            PowerTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.PowerClass) - 1;
+            DisplayTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.DisplayClass) - 1;
+            AudioTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.AudioClass) - 1;
+        }
+        finally
+        {
+            _refreshingRemote = false;
+        }
+    }
+
+    private async Task<bool> VerifyAdminAsync()
+    {
+        var dialog = new VerifyAdminPasswordDialog(ServiceContainer.AuthService)
+        {
+            XamlRoot = XamlRoot,
+        };
+
+        await dialog.ShowAsync();
+        await Task.Delay(150);
+        return dialog.IsVerified;
+    }
+
+    private async void RemoteControl_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingRemote) return;
+
+        if (RemoteControlSwitch.IsOn && !await VerifyAdminAsync())
+        {
+            _refreshingRemote = true;
+            RemoteControlSwitch.IsOn = false;
+            _refreshingRemote = false;
+            return;
+        }
+
+        ViewModel.SetRemoteControl(RemoteControlSwitch.IsOn);
+        RefreshRemoteUi();
+    }
+
+    private async void PauseRemote_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.RemotePaused)
+        {
+            // Resuming widens access again, so it needs authentication.
+            if (!await VerifyAdminAsync()) return;
+            ViewModel.SetPaused(false);
+        }
+        else
+        {
+            // Pausing only strengthens local safety, so it never asks for a password (spec 5.3).
+            ViewModel.SetPaused(true);
+        }
+
+        RefreshRemoteUi();
+    }
+
+    private async void CommandClass_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingRemote || sender is not ToggleSwitch toggle || toggle.Tag is not string classId) return;
+
+        if (toggle.IsOn && !await VerifyAdminAsync())
+        {
+            _refreshingRemote = true;
+            toggle.IsOn = false;
+            _refreshingRemote = false;
+            return;
+        }
+
+        ViewModel.SetClassEnabled(classId, toggle.IsOn);
+        RefreshRemoteUi();
+    }
+
+    private async void CommandTier_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingRemote || sender is not ComboBox box || box.Tag is not string classId) return;
+
+        var wanted = Math.Clamp(box.SelectedIndex + 1, 1, 3);
+        if (wanted == ViewModel.ClassTier(classId)) return;
+
+        if (!await VerifyAdminAsync())
+        {
+            RefreshRemoteUi();
+            return;
+        }
+
+        ViewModel.SetClassTier(classId, wanted);
+        RefreshRemoteUi();
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e)

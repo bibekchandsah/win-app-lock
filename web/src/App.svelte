@@ -25,6 +25,14 @@
   } from './lib/live';
   import { startViewerHeartbeat } from './lib/viewer';
   import {
+    commandLabel,
+    describeResult,
+    sendCommand,
+    subscribeResults,
+    type CommandType,
+  } from './lib/commands';
+  import type { CommandResult } from './lib/protocol';
+  import {
     applyTheme,
     readStoredTheme,
     storeTheme,
@@ -50,6 +58,10 @@
   let selectedId = $state<string | null>(null);
   let live = $state<LiveState>({});
   let perf = $state<PerfSample[]>([]);
+  let results = $state<Record<string, CommandResult>>({});
+  let sentTypes = $state<Record<string, string>>({});
+  let brightnessInput = $state(60);
+  let volumeInput = $state(40);
 
   // Plain variable on purpose: appending a sample must not re-run the live subscription effect.
   let perfSamples: PerfSample[] = [];
@@ -67,6 +79,11 @@
         path: sparklinePath(values),
       };
     }),
+  );
+  const resultEntries = $derived(
+    Object.entries(results)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, 5),
   );
 
   $effect(() => {
@@ -144,6 +161,26 @@
     return startViewerHeartbeat(services.db, account.uid, deviceId);
   });
 
+  // Results for the selected PC, so every command shows what the PC decided.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+
+    if (!services || !account || !deviceId) {
+      results = {};
+      return;
+    }
+
+    return subscribeResults(
+      services.db,
+      account.uid,
+      deviceId,
+      (next) => (results = next),
+      (reason) => (error = `Could not read command results: ${reason}`),
+    );
+  });
+
   // A device that was unlinked while selected simply closes its panel.
   $effect(() => {
     if (selectedId && !summaries.some((device) => device.id === selectedId)) selectedId = null;
@@ -151,6 +188,34 @@
 
   function select(id: string): void {
     selectedId = selectedId === id ? null : id;
+  }
+
+  function percent(value: number): number {
+    if (!Number.isFinite(value)) return 0;
+    return Math.min(100, Math.max(0, Math.round(value)));
+  }
+
+  async function send(
+    type: CommandType,
+    payload?: Record<string, number | boolean | string>,
+  ): Promise<void> {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+
+    if (!services || !account || !deviceId) return;
+
+    if (!selected?.online) {
+      error = 'This PC is offline. It must be on, awake and running AppLock to receive a command.';
+      return;
+    }
+
+    const done = await run(async () => {
+      const cmdId = await sendCommand(services.db, account.uid, deviceId, { type, payload });
+      sentTypes = { ...sentTypes, [cmdId]: type };
+    });
+
+    if (done) message = `${commandLabel(type)} sent. The PC decides whether to run it.`;
   }
 
   function radioLabel(name: string, value: boolean | undefined): string {
@@ -381,9 +446,10 @@
         {/if}
 
         <p class="limits">
-          A PC counts as online while it sends a heartbeat every minute. The desktop app still
-          decides what this page may do; commands arrive with the next milestone. Device names are
-          encrypted on the PC and become readable here once the passphrase milestone lands.
+          A PC counts as online while it sends a heartbeat every minute. Commands are written here,
+          but this PC still decides what may run: its master switch, Pause button, per-class policy,
+          tiers and rate limits all live on the PC, never here. Device names are encrypted on the PC
+          and become readable here once the passphrase milestone lands.
         </p>
       </section>
 
@@ -431,6 +497,83 @@
                 · {live.audio?.muted ? 'Muted' : live.audio?.volume !== undefined ? `Volume ${live.audio.volume}%` : 'Volume —'}
               </p>
             </div>
+          </div>
+
+          <div class="panel remote">
+            <h3>Remote control <span class="count">sent now · the PC enforces its own policy</span></h3>
+
+            {#if !selected.online}
+              <p class="muted">
+                Offline PCs cannot receive commands, and a command expires after 60 seconds.
+              </p>
+            {/if}
+
+            <div class="actions">
+              <button
+                type="button"
+                class="primary"
+                disabled={!selected.online || busy}
+                onclick={() => void send('power.lock')}
+              >
+                Lock
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('power.sleep')}
+              >
+                Sleep
+              </button>
+            </div>
+
+            <div class="remote-row">
+              <label class="field" for="remote-brightness">Brightness %</label>
+              <input
+                id="remote-brightness"
+                type="number"
+                min="0"
+                max="100"
+                step="5"
+                bind:value={brightnessInput}
+              />
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('display.brightness.set', { value: percent(brightnessInput) })}
+              >
+                Set brightness
+              </button>
+            </div>
+
+            <div class="remote-row">
+              <label class="field" for="remote-volume">Volume %</label>
+              <input
+                id="remote-volume"
+                type="number"
+                min="0"
+                max="100"
+                step="5"
+                bind:value={volumeInput}
+              />
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('audio.render.setVolume', { value: percent(volumeInput) })}
+              >
+                Set volume
+              </button>
+            </div>
+
+            {#if resultEntries.length > 0}
+              <ul class="results">
+                {#each resultEntries as [cmdId, result] (cmdId)}
+                  <li>
+                    <span class="pill">{commandLabel(sentTypes[cmdId] ?? 'command')}</span>
+                    <span>{describeResult(result)}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           </div>
 
           <div class="panel perf">
@@ -910,6 +1053,49 @@
 
   .perf {
     grid-column: 1 / -1;
+  }
+
+  .remote {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .remote-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+
+  .remote-row .field {
+    margin-top: 0;
+  }
+
+  .remote-row input {
+    width: 88px;
+  }
+
+  .results {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .results li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+
+  .remote .actions {
+    margin-top: 10px;
   }
 
   .limits {

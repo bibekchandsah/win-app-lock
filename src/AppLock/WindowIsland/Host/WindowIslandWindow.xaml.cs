@@ -25,6 +25,7 @@ using AppLock.Island.Events;
 using AppLock.Island.Modules;
 using AppLock.Models;
 using AppLock.Services;
+using AppLock.Sync.Commands;
 using AppLock.WindowIsland.Events;
 using AppLock.WindowIsland.Modules;
 using AppLock.WindowIsland.Modules.Chat;
@@ -501,6 +502,11 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.BatteryChargingCard += OnBatteryChargingCard;
         WindowIslandNotificationService.Instance.MicCamStateChanged  += OnMicCamStateChanged;
 
+        // Milestone 5 (Sync): the Remote chip while a dashboard is open, and a card per remote command.
+        ServiceContainer.SyncCommands.CommandCompleted += OnRemoteCommandCompleted;
+        ServiceContainer.SyncEngine.StateChanged += OnSyncViewerStateChanged;
+        UpdateRemoteChip();
+
         // ── Timers ──────────────────────────────────────────────────────────────
 
         _topmostTimer = DispatcherQueue.CreateTimer();
@@ -846,6 +852,10 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.BatteryLowCard      -= OnBatteryLowCard;
         WindowIslandNotificationService.Instance.BatteryChargingCard -= OnBatteryChargingCard;
         WindowIslandNotificationService.Instance.MicCamStateChanged  -= OnMicCamStateChanged;
+
+        // Milestone 5 (Sync)
+        ServiceContainer.SyncCommands.CommandCompleted -= OnRemoteCommandCompleted;
+        ServiceContainer.SyncEngine.StateChanged -= OnSyncViewerStateChanged;
 
         Windows.System.Power.PowerManager.BatteryStatusChanged         -= OnPowerManagerEvent;
         Windows.System.Power.PowerManager.PowerSupplyStatusChanged     -= OnPowerManagerEvent;
@@ -7697,6 +7707,50 @@ public sealed partial class WindowIslandWindow : Window
         {
             _eventQueue?.Push(card);
             try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+        });
+    }
+
+    // ── Milestone 5 (Sync): Remote chip and remote-command cards ───────────────
+
+    /// <summary>The chip is a plain reminder that a web dashboard is looking at this PC right now.</summary>
+    private void UpdateRemoteChip()
+    {
+        if (MiniRemotePanel is null) return;
+
+        MiniRemotePanel.Visibility = ServiceContainer.SyncEngine.HasViewer
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void OnSyncViewerStateChanged(object? sender, EventArgs e)
+        => DispatcherQueue.TryEnqueue(UpdateRemoteChip);
+
+    private void OnRemoteCommandCompleted(object? sender, SyncCommandCompleted e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!ServiceContainer.Settings.Sync.ShowRemoteCards) return;
+
+            int stayMs = _settings.GetCardStayMs();
+
+            if (e.SecurityEvent)
+            {
+                _eventQueue?.Push(new WindowIslandCard(
+                    "remote-security", "\uE72E", "Remote access blocked",
+                    string.IsNullOrWhiteSpace(e.Outcome.Message) ? "Too many failed command proofs" : e.Outcome.Message,
+                    "#FF4444", WindowIslandCardPriority.Notification, stayMs));
+                return;
+            }
+
+            bool done = e.Outcome.Status == SyncCommandStatus.Ok;
+            string title = string.IsNullOrEmpty(e.Command?.Type) ? "Remote command" : $"Remote: {e.Label}";
+            string detail = string.IsNullOrWhiteSpace(e.Outcome.Message)
+                ? "From the web dashboard"
+                : e.Outcome.Message;
+
+            _eventQueue?.Push(new WindowIslandCard(
+                "remote-command", done ? "\uE72E" : "\uE7BA", title, detail,
+                done ? "#22CC44" : "#FF8C00", WindowIslandCardPriority.Notification, stayMs));
         });
     }
 

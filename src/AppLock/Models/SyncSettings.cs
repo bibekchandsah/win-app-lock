@@ -45,6 +45,9 @@ public sealed class SyncSettings
     public bool WifiPasswordRequests { get; set; }
     public bool StartElevated { get; set; }
 
-    /// <summary>Command ids seen in the last 24 h, so a replayed command is ignored.</summary>
-    public HashSet<string> ProcessedCommandIds { get; set; } = new();
+    /// <summary>
+    /// Command ids seen in the last 24 h (value = server milliseconds when it was handled), so a
+    /// replayed command is dropped instead of running twice.
+    /// </summary>
+    public Dictionary<string, long> ProcessedCommandIds { get; set; } = new();
 }
