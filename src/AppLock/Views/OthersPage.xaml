@@ -6,7 +6,8 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:local="using:AppLock.Views"
     xmlns:controls="using:AppLock.Views.Controls"
-    mc:Ignorable="d">
+    mc:Ignorable="d"
+    NavigationCacheMode="Required">
 
     <Page.Resources>
         <!-- Brightness Card Template -->
@@ -355,7 +356,7 @@
         </Grid>
 
         <!-- Responsive Cards Grid -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="CardsScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{x:Bind VisibleCards}">
                 <!-- Cards filtered in by the search box fade/slide in instead of popping. -->
                 <ItemsControl.ItemContainerTransitions>
@@ -399,17 +400,27 @@
                                         HorizontalContentAlignment="Stretch"
                                         VerticalContentAlignment="Top">
                                     <!-- The stock hover fill is almost white on a light card, so the card
-                                         showed no hover at all in light mode. Literal colours per theme. -->
+                                         showed no hover at all in light mode. Literal colours per theme.
+                                         ButtonBackground is set explicitly so the leave-hover transition
+                                         doesn't flash (it fades back to the same transparent base). -->
                                     <Button.Resources>
                                         <ResourceDictionary>
                                             <ResourceDictionary.ThemeDictionaries>
                                                 <ResourceDictionary x:Key="Dark">
+                                                    <SolidColorBrush x:Key="ButtonBackground" Color="Transparent"/>
                                                     <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource SystemAccentColor}" Opacity="0.15"/>
                                                     <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource SystemAccentColor}" Opacity="0.25"/>
+                                                    <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
                                                 </ResourceDictionary>
                                                 <ResourceDictionary x:Key="Light">
+                                                    <SolidColorBrush x:Key="ButtonBackground" Color="Transparent"/>
                                                     <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource SystemAccentColor}" Opacity="0.15"/>
                                                     <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource SystemAccentColor}" Opacity="0.25"/>
+                                                    <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
                                                 </ResourceDictionary>
                                             </ResourceDictionary.ThemeDictionaries>
                                         </ResourceDictionary>

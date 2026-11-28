@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -63,6 +64,27 @@ public sealed partial class OthersPage : Page
 
     // Guards the programmatic IsOn revert below from re-entering the Toggled handler.
     private bool _syncingKeyboardToggle;
+
+    private double _savedScrollOffset;
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        // Save scroll position so returning from a sub-page restores it
+        _savedScrollOffset = CardsScrollViewer?.VerticalOffset ?? 0;
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        // Restore scroll position after returning from a sub-page
+        if (_savedScrollOffset > 0 && CardsScrollViewer != null)
+        {
+            // Defer one layout pass so the ScrollViewer has its full extent before scrolling
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                CardsScrollViewer.ChangeView(null, _savedScrollOffset, null, disableAnimation: true));
+        }
+    }
 
     public OthersPage()
     {
