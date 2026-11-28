@@ -206,6 +206,19 @@
     <Compile Include="..\..\src\AppLock\Sync\Auth\SyncPasswordPolicy.cs" Link="Sync\Auth\SyncPasswordPolicy.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Auth\GoogleLoopbackAuth.cs" Link="Sync\Auth\GoogleLoopbackAuth.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Auth\SyncAuthService.cs" Link="Sync\Auth\SyncAuthService.cs" />
+    <!-- Sync add-on (milestone 2): the crypto core -->
+    <Compile Include="..\..\src\AppLock\Sync\Crypto\SyncEnvelope.cs" Link="Sync\Crypto\SyncEnvelope.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Crypto\SyncKdf.cs" Link="Sync\Crypto\SyncKdf.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Crypto\SyncKeys.cs" Link="Sync\Crypto\SyncKeys.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Crypto\SyncKeySlots.cs" Link="Sync\Crypto\SyncKeySlots.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Crypto\CanonicalJson.cs" Link="Sync\Crypto\CanonicalJson.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Crypto\CommandProof.cs" Link="Sync\Crypto\CommandProof.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Crypto\SyncCryptoService.cs" Link="Sync\Crypto\SyncCryptoService.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The shared crypto vectors, read by SyncCryptoTests from the output directory. -->
+    <None Include="..\..\docs\crypto-vectors.json" Link="crypto-vectors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
