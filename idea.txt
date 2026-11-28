@@ -529,6 +529,7 @@ fixed - webview isn't stick to the chat layout and sometime it gets separate whe
 fixed - theme sync hover effect for play/pause icon, check icon for timer & remainder & screenshot captured, microphone mute icon, screenshot check icon, 
 fixed - home recent copied and clipboard tab don't sync instantly with theme
 fixed - auto lock pc in scheduled time
+speed meter exclusion app list 
 
 
 
@@ -542,7 +543,7 @@ fixed - auto lock pc in scheduled time
   messagingSenderId: "1017717437647",
   appId: "1:1017717437647:web:d189427eb56f2d170273ba",
   measurementId: "G-33Z1JJQ1BE"
-
+client id: 447764728363-3rf1e7u4a8o0arp1bernrds1p778gcs7.apps.googleusercontent.com
 
 
 
