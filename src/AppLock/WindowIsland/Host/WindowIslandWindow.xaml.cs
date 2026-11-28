@@ -2233,7 +2233,7 @@ public sealed partial class WindowIslandWindow : Window
         _lastScreenshotPath = fullPath;
         _lastScreenshotThumb = await LoadFileThumbnailAsync(fullPath);
 
-        int stay = Math.Max(_settings.GetCardStayMs(), 6000);
+        int stay = Math.Max(_settings.GetCardStayMs(), 3000);
         string name = Path.GetFileName(fullPath);
         _eventQueue?.Push(new WindowIslandCard(
             Kind: "screenshot",
@@ -2304,7 +2304,8 @@ public sealed partial class WindowIslandWindow : Window
             Detail: string.Empty,
             AccentHex: "#4ADE80",
             Priority: WindowIslandCardPriority.FileCopy,
-            StayMs: Math.Min(_settings.GetCardStayMs(), 3500),
+            // StayMs: Math.Min(_settings.GetCardStayMs(), 3500),
+            StayMs: _settings.GetCardStayMs(),
             IsStacked: false));
     }
 
@@ -2323,7 +2324,7 @@ public sealed partial class WindowIslandWindow : Window
         _lastDownloadPath = path;
         _lastDownloadThumb = await LoadShellFileIconAsync(path);
 
-        int stay = Math.Max(_settings.GetCardStayMs(), 6000);
+        // int stay = Math.Max(_settings.GetCardStayMs(), 6000);
         string name = Path.GetFileName(path);
         _eventQueue?.Push(new WindowIslandCard(
             Kind: "download-done",
@@ -2332,7 +2333,8 @@ public sealed partial class WindowIslandWindow : Window
             Detail: $"{name} · {FormatDownloadSize(bytes)}",
             AccentHex: "#60CDFF",
             Priority: WindowIslandCardPriority.Download,
-            StayMs: stay,
+            // StayMs: stay,
+            StayMs: _settings.GetCardStayMs(),
             IsStacked: true,
             PrimaryActionLabel: "__open_folder__"));
     }
@@ -4672,7 +4674,7 @@ public sealed partial class WindowIslandWindow : Window
                     Detail: outcome.Detail,
                     AccentHex: outcome.Accent,
                     Priority: WindowIslandCardPriority.Screenshot,
-                    StayMs: 3500));
+                    StayMs: _settings.GetCardStayMs()));
             }
         }
         catch (Exception ex) { WindowIslandHost.Log("RunTileAsync: " + ex); }
@@ -7777,7 +7779,7 @@ public sealed partial class WindowIslandWindow : Window
                     Detail: "It is recording right now",
                     AccentHex: "#22CC44",
                     Priority: WindowIslandCardPriority.Notification,
-                    StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 5000) : 5000,
+                    StayMs: _settings.GetCardStayMs(),
                     IsStacked: true));
             }
             else if (!nowCamActive)
@@ -7839,7 +7841,7 @@ public sealed partial class WindowIslandWindow : Window
                     Detail: "The button on the right mutes it system-wide",
                     AccentHex: accentHex,
                     Priority: WindowIslandCardPriority.Notification,
-                    StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 5000) : 5000,
+                    StayMs: _settings.GetCardStayMs(),
                     IsStacked: true,
                     PrimaryActionLabel: "__mic_mute__"));
             }
@@ -7865,7 +7867,7 @@ public sealed partial class WindowIslandWindow : Window
                     Detail: "It is recording right now",
                     AccentHex: "#22CC44",
                     Priority: WindowIslandCardPriority.Notification,
-                    StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 5000) : 5000,
+                    StayMs: _settings.GetCardStayMs(),
                     IsStacked: true));
             }
             else if (!e.CamActive)
@@ -8002,7 +8004,7 @@ public sealed partial class WindowIslandWindow : Window
                 Detail: detail,
                 AccentHex: accentHex,
                 Priority: WindowIslandCardPriority.Notification,
-                StayMs: _settings.GetCardStayMs() > 0 ? Math.Max(_settings.GetCardStayMs(), 2500) : 2500,
+                StayMs: _settings.GetCardStayMs(),
                 IsStacked: true));
         }
     }
@@ -10912,7 +10914,7 @@ public sealed partial class WindowIslandWindow : Window
             Detail: $"Locking in {_autoLockSecondsRemaining}s — tap +10 min to delay",
             AccentHex: "#FF6B6B",
             Priority: WindowIslandCardPriority.ReminderTimer,
-            StayMs: 6500,
+            StayMs: Math.Max(_settings.GetCardStayMs(), 6000),
             IsStacked: true,
             PrimaryActionLabel: "+10 min"));
 
