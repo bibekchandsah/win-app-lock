@@ -543,7 +543,7 @@ speed meter exclusion app list
   messagingSenderId: "1017717437647",
   appId: "1:1017717437647:web:d189427eb56f2d170273ba",
   measurementId: "G-33Z1JJQ1BE"
-client id: 447764728363-3rf1e7u4a8o0arp1bernrds1p778gcs7.apps.googleusercontent.com
+  client id: 447764728363-3rf1e7u4a8o0arp1bernrds1p778gcs7.apps.googleusercontent.com
 
 
 

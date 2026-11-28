@@ -2657,7 +2657,15 @@ public sealed partial class WindowIslandWindow : Window
     {
         if (_activeCardKind == "auto-lock")
         {
+            // +10 min: stop current countdown and re-trigger after 10 minutes
             CancelAutoLockCountdown(clearCard: false);
+            _autoLockSnoozeTimer?.Stop();
+            var snoozeTimer = DispatcherQueue.CreateTimer();
+            snoozeTimer.Interval = TimeSpan.FromMinutes(10);
+            snoozeTimer.IsRepeating = false;
+            snoozeTimer.Tick += (_, _) => { snoozeTimer.Stop(); StartAutoLockCountdown(); };
+            _autoLockSnoozeTimer = snoozeTimer;
+            _autoLockSnoozeTimer.Start();
         }
         else if (_activeCardKind == "reminder" && !string.IsNullOrEmpty(_activeCardTagId))
         {
@@ -2706,7 +2714,10 @@ public sealed partial class WindowIslandWindow : Window
     {
         if (_activeCardKind == "auto-lock")
         {
+            // Dismiss = permanently cancel (stop countdown and any pending snooze)
             CancelAutoLockCountdown(clearCard: false);
+            _autoLockSnoozeTimer?.Stop();
+            _autoLockSnoozeTimer = null;
         }
         else if (_activeCardKind == "reminder" && !string.IsNullOrEmpty(_activeCardTagId))
         {
@@ -10867,6 +10878,7 @@ public sealed partial class WindowIslandWindow : Window
     // ── Scheduled Auto-Lock PC (with 5-second auto-confirmation countdown) ────
 
     private DQTimer? _autoLockCountdownTimer;
+    private DQTimer? _autoLockSnoozeTimer;
     private int _autoLockSecondsRemaining;
     private string? _lastAutoLockTriggeredMinute;
 
@@ -10897,12 +10909,12 @@ public sealed partial class WindowIslandWindow : Window
             Kind: "auto-lock",
             Icon: "\uE72E",
             Title: "Auto-locking PC",
-            Detail: $"Locking in {_autoLockSecondsRemaining}s — tap Cancel to stop",
+            Detail: $"Locking in {_autoLockSecondsRemaining}s — tap +10 min to delay",
             AccentHex: "#FF6B6B",
             Priority: WindowIslandCardPriority.ReminderTimer,
             StayMs: 6500,
             IsStacked: true,
-            PrimaryActionLabel: "Cancel"));
+            PrimaryActionLabel: "+10 min"));
 
         _autoLockCountdownTimer = DispatcherQueue.CreateTimer();
         _autoLockCountdownTimer.Interval = TimeSpan.FromSeconds(1);
@@ -10914,7 +10926,7 @@ public sealed partial class WindowIslandWindow : Window
             {
                 if (_activeCardKind == "auto-lock" && CardStackedDetail != null)
                 {
-                    CardStackedDetail.Text = $"Locking in {_autoLockSecondsRemaining}s — tap Cancel to stop";
+                    CardStackedDetail.Text = $"Locking in {_autoLockSecondsRemaining}s — tap +10 min to delay";
                 }
             }
             else
@@ -10930,6 +10942,8 @@ public sealed partial class WindowIslandWindow : Window
     {
         _autoLockCountdownTimer?.Stop();
         _autoLockCountdownTimer = null;
+        _autoLockSnoozeTimer?.Stop();
+        _autoLockSnoozeTimer = null;
         if (clearCard && _eventQueue?.CurrentCard?.Kind == "auto-lock")
         {
             _eventQueue.Clear();
