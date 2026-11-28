@@ -627,15 +627,21 @@ public sealed class SpeedMeterService : IDisposable
         var settings = ServiceContainer.Settings.SpeedMeter;
         if (!settings.WarnNotifications) return;
 
-        CheckPercent("cpu", stats.CpuPercent, settings.WarnCpuPercent, "CPU", topApps.Cpu?.Name);
-        CheckPercent("ram", stats.RamPercent, settings.WarnRamPercent, "RAM", topApps.Ram?.Name);
-        CheckPercent("disk", stats.DiskPercent, settings.WarnDiskPercent, "disk", topApps.Disk?.Name);
+        var excluded = settings.WarnExcludedApps ?? new();
 
-        await CheckSpeedAsync("down", sample.BytesDownPerSec, settings.WarnDownMbps, settings.Units, "download", isDownload: true);
-        await CheckSpeedAsync("up", sample.BytesUpPerSec, settings.WarnUpMbps, settings.Units, "upload", isDownload: false);
+        CheckPercent("cpu",  stats.CpuPercent,  settings.WarnCpuPercent,  "CPU",      topApps.Cpu?.Name,  excluded);
+        CheckPercent("ram",  stats.RamPercent,  settings.WarnRamPercent,  "RAM",      topApps.Ram?.Name,  excluded);
+        CheckPercent("disk", stats.DiskPercent, settings.WarnDiskPercent, "disk",     topApps.Disk?.Name, excluded);
+
+        await CheckSpeedAsync("down", sample.BytesDownPerSec, settings.WarnDownMbps, settings.Units, "download", isDownload: true,  excluded);
+        await CheckSpeedAsync("up",   sample.BytesUpPerSec,  settings.WarnUpMbps,   settings.Units, "upload",   isDownload: false, excluded);
     }
 
-    private void CheckPercent(string id, double? value, int limit, string label, string? app)
+    private static bool IsAppExcluded(string? appName, List<string> excluded)
+        => !string.IsNullOrWhiteSpace(appName)
+           && excluded.Any(e => string.Equals(e, appName, StringComparison.OrdinalIgnoreCase));
+
+    private void CheckPercent(string id, double? value, int limit, string label, string? app, List<string> excluded)
     {
         if (value is not { } current || limit <= 0) return;
 
@@ -647,6 +653,9 @@ public sealed class SpeedMeterService : IDisposable
 
         if (!_warningsFired.Add(id)) return;
 
+        // Skip the toast if the responsible app is on the exclusion list
+        if (IsAppExcluded(app, excluded)) return;
+
         var title = string.IsNullOrWhiteSpace(app)
             ? $"High {label} usage"
             : $"{app} is using high {label}";
@@ -654,7 +663,7 @@ public sealed class SpeedMeterService : IDisposable
         ShowWarning(title, $"{current:F0}% · warning at {limit}%");
     }
 
-    private async Task CheckSpeedAsync(string id, double bytesPerSec, int limit, string? units, string label, bool isDownload)
+    private async Task CheckSpeedAsync(string id, double bytesPerSec, int limit, string? units, string label, bool isDownload, List<string> excluded)
     {
         if (limit <= 0) return;
 
@@ -681,6 +690,9 @@ public sealed class SpeedMeterService : IDisposable
         {
             // Fall back to generic warning title if attribution lookup fails.
         }
+
+        // Skip the toast if the responsible app is on the exclusion list
+        if (IsAppExcluded(app, excluded)) return;
 
         var title = string.IsNullOrWhiteSpace(app)
             ? $"High {label} usage"

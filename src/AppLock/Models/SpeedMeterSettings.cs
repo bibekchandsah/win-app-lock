@@ -56,6 +56,14 @@ public class SpeedMeterSettings
     public int WarnDownMbps { get; set; } = 0;              // 0 = off
     public int WarnUpMbps { get; set; } = 0;                // 0 = off
     public bool WarnNotifications { get; set; } = true;
+
+    /// <summary>
+    /// Process names (without .exe) or display names whose warnings are suppressed.
+    /// Comparisons are case-insensitive; partial matches are intentionally NOT used — the user
+    /// types the exact name shown by the top-app ticker (e.g. "chrome", "Discord").
+    /// </summary>
+    public List<string> WarnExcludedApps { get; set; } = new();
+
     public bool BatteryAlerts { get; set; } = true;
 
     /// <summary>

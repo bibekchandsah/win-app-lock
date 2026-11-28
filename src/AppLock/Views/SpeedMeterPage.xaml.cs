@@ -13,6 +13,7 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
 namespace AppLock.Views;
@@ -238,6 +239,7 @@ public sealed partial class SpeedMeterPage : Page
         WarnUpBox.Value = Math.Clamp(Settings.WarnUpMbps, 0, 100_000);
         WarnToastsToggle.IsOn = Settings.WarnNotifications;
         BatteryAlertsToggle.IsOn = Settings.BatteryAlerts;
+        RefreshWarnExcludeList();
         BatteryLowBox.Text = FormatBatteryLevels(Settings.BatteryLowPercents);
         BatteryHighBox.Text = FormatBatteryLevels(Settings.BatteryHighPercents);
         ShowTopAppsToggle.IsOn = Settings.ShowTopApps;
@@ -886,6 +888,90 @@ public sealed partial class SpeedMeterPage : Page
         WarnSubOptions.Visibility = WarnToastsToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
         BatteryAlertsSubOptions.Visibility = BatteryAlertsToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
 
+        SaveExtraStats();
+    }
+
+    // ── Warning excluded-apps list ────────────────────────────────────────────
+
+    private void RefreshWarnExcludeList()
+    {
+        WarnExcludeList.Items.Clear();
+        foreach (var name in Settings.WarnExcludedApps ?? new())
+        {
+            WarnExcludeList.Items.Add(BuildExcludeChip(name));
+        }
+    }
+
+    private Microsoft.UI.Xaml.Controls.Border BuildExcludeChip(string name)
+    {
+        var label = new TextBlock
+        {
+            Text = name,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0)
+        };
+
+        var removeBtn = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE711", FontSize = 10 },
+            Padding = new Thickness(4),
+            MinWidth = 0,
+            MinHeight = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+        };
+        removeBtn.Click += (_, _) => RemoveWarnExcludeApp(name);
+
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Margin = new Thickness(0),
+        };
+        row.Children.Add(label);
+        row.Children.Add(removeBtn);
+
+        return new Microsoft.UI.Xaml.Controls.Border
+        {
+            Child = row,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(8, 3, 4, 3),
+            Margin = new Thickness(0, 0, 4, 4),
+            BorderThickness = new Thickness(1),
+            BorderBrush = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"],
+            Background = (Brush)Application.Current.Resources["ControlFillColorDefaultBrush"],
+        };
+    }
+
+    private void WarnExcludeInput_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+            AddWarnExcludeAppFromInput();
+    }
+
+    private void WarnExcludeAdd_Click(object sender, RoutedEventArgs e)
+        => AddWarnExcludeAppFromInput();
+
+    private void AddWarnExcludeAppFromInput()
+    {
+        var name = WarnExcludeInput.Text.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+
+        Settings.WarnExcludedApps ??= new();
+        if (Settings.WarnExcludedApps.Contains(name, StringComparer.OrdinalIgnoreCase)) return;
+
+        Settings.WarnExcludedApps.Add(name);
+        WarnExcludeInput.Text = string.Empty;
+        RefreshWarnExcludeList();
+        SaveExtraStats();
+    }
+
+    private void RemoveWarnExcludeApp(string name)
+    {
+        Settings.WarnExcludedApps?.RemoveAll(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
+        RefreshWarnExcludeList();
         SaveExtraStats();
     }
 

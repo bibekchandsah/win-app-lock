@@ -975,6 +975,42 @@
                                            ValueChanged="WarnBox_ValueChanged"/>
                             </Grid>
 
+                            <!-- Excluded apps: suppress all warnings when the top app matches -->
+                            <StackPanel x:Name="WarnExcludePanel" Spacing="6">
+                                <TextBlock Text="Suppress warnings for these apps"
+                                           FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="Warnings for CPU, RAM, disk, download and upload are skipped when the top app exactly matches any name in this list (e.g. chrome, Discord)"
+                                           FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap"/>
+
+                                <!-- Input row -->
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="WarnExcludeInput"
+                                             PlaceholderText="App name (e.g. chrome)"
+                                             VerticalAlignment="Center"
+                                             KeyDown="WarnExcludeInput_KeyDown"/>
+                                    <Button Grid.Column="1"
+                                            Content="Add"
+                                            VerticalAlignment="Center"
+                                            Click="WarnExcludeAdd_Click"/>
+                                </Grid>
+
+                                <!-- Chip list of excluded apps -->
+                                <ItemsControl x:Name="WarnExcludeList">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapGrid Orientation="Horizontal" MaximumRowsOrColumns="20"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </StackPanel>
+
                             <Grid ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
