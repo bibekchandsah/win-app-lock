@@ -335,7 +335,7 @@ public class PortWatchService : IDisposable
                         onAllow: () => AllowPort(port),
                         onDetails: () => OpenDetails(port));
 
-                    toast.Activate();
+                    toast.ShowWithoutActivating();
                 }
                 else
                 {
@@ -355,7 +355,7 @@ public class PortWatchService : IDisposable
                         onDetails: () => OpenDetails(batch[0]),
                         isSummary: true);
 
-                    toast.Activate();
+                    toast.ShowWithoutActivating();
                 }
             }
             catch (Exception ex)
