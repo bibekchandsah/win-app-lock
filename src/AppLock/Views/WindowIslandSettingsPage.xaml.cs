@@ -969,8 +969,9 @@ public sealed partial class WindowIslandSettingsPage : Page
 
             var grid = new Grid { ColumnSpacing = 10 };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // reorder
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // active/set
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // remove
 
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
             string title = string.IsNullOrWhiteSpace(city.Country) ? city.Name : $"{city.Name}, {city.Country}";
@@ -992,6 +993,48 @@ public sealed partial class WindowIslandSettingsPage : Page
             Grid.SetColumn(info, 0);
             grid.Children.Add(info);
 
+            // Reorder (Up / Down) buttons — always visible when more than 1 city
+            if (cities.Count > 1)
+            {
+                var reorderPanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+                var upBtn = new Button
+                {
+                    Padding = new Thickness(6),
+                    IsEnabled = idx > 0,
+                    Content = new FontIcon { Glyph = "\uE70E", FontSize = 11 }
+                };
+                ToolTipService.SetToolTip(upBtn, "Move up");
+                upBtn.Click += async (_, _) =>
+                {
+                    upBtn.IsEnabled = false;
+                    await AppLock.WindowIsland.Modules.Weather.WindowIslandWeatherService.Instance.MoveCityAsync(idx, -1);
+                };
+
+                var downBtn = new Button
+                {
+                    Padding = new Thickness(6),
+                    IsEnabled = idx < cities.Count - 1,
+                    Content = new FontIcon { Glyph = "\uE70D", FontSize = 11 }
+                };
+                ToolTipService.SetToolTip(downBtn, "Move down");
+                downBtn.Click += async (_, _) =>
+                {
+                    downBtn.IsEnabled = false;
+                    await AppLock.WindowIsland.Modules.Weather.WindowIslandWeatherService.Instance.MoveCityAsync(idx, +1);
+                };
+
+                reorderPanel.Children.Add(upBtn);
+                reorderPanel.Children.Add(downBtn);
+                Grid.SetColumn(reorderPanel, 1);
+                grid.Children.Add(reorderPanel);
+            }
+
             if (isActive)
             {
                 var badge = new Border
@@ -1008,7 +1051,7 @@ public sealed partial class WindowIslandSettingsPage : Page
                         Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White)
                     }
                 };
-                Grid.SetColumn(badge, 1);
+                Grid.SetColumn(badge, 2);
                 grid.Children.Add(badge);
             }
             else
@@ -1025,7 +1068,7 @@ public sealed partial class WindowIslandSettingsPage : Page
                     selectBtn.IsEnabled = false;
                     await AppLock.WindowIsland.Modules.Weather.WindowIslandWeatherService.Instance.SelectCityAsync(idx);
                 };
-                Grid.SetColumn(selectBtn, 1);
+                Grid.SetColumn(selectBtn, 2);
                 grid.Children.Add(selectBtn);
             }
 
@@ -1043,7 +1086,7 @@ public sealed partial class WindowIslandSettingsPage : Page
                     removeBtn.IsEnabled = false;
                     await AppLock.WindowIsland.Modules.Weather.WindowIslandWeatherService.Instance.RemoveCityAsync(idx);
                 };
-                Grid.SetColumn(removeBtn, 2);
+                Grid.SetColumn(removeBtn, 3);
                 grid.Children.Add(removeBtn);
             }
 

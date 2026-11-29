@@ -237,6 +237,32 @@ public sealed class WindowIslandWeatherService
         await RefreshAsync(force: false).ConfigureAwait(false);
     }
 
+    /// <summary>Moves a city up (direction = -1) or down (direction = +1) in the saved list,
+    /// keeping the active city index correct. Fires WeatherCitiesChanged so both the Island
+    /// weather tab and the settings page refresh immediately.</summary>
+    public async Task MoveCityAsync(int index, int direction)
+    {
+        var s = SettingsProvider();
+        var list = s.GetWeatherCities();
+        int target = index + direction;
+        if (target < 0 || target >= list.Count) return;
+
+        // Swap
+        (list[index], list[target]) = (list[target], list[index]);
+
+        // Keep active index pointing at the same city
+        if (s.ActiveWeatherCityIndex == index)       s.ActiveWeatherCityIndex = target;
+        else if (s.ActiveWeatherCityIndex == target) s.ActiveWeatherCityIndex = index;
+
+        var active = list[s.ActiveWeatherCityIndex];
+        s.WeatherCity      = active.Name;
+        s.WeatherLatitude  = active.Latitude;
+        s.WeatherLongitude = active.Longitude;
+        SettingsSaver?.Invoke(s);
+        WeatherCitiesChanged?.Invoke(this, EventArgs.Empty);
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
+
     public async Task RemoveCityAsync(int index)
     {
         var s = SettingsProvider();

@@ -8735,7 +8735,8 @@ public sealed partial class WindowIslandWindow : Window
                 Margin = new Thickness(0, 1, 0, 1)
             };
             itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // reorder
+            itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // delete
 
             var selectBtn = new Button
             {
@@ -8791,6 +8792,54 @@ public sealed partial class WindowIslandWindow : Window
 
             if (cities.Count > 1)
             {
+                // Up / Down reorder buttons — horizontal, matching World Clock style
+                var reorderPanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    Margin = new Thickness(4, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+                var upBtn = new Button
+                {
+                    Padding = new Thickness(5),
+                    Background = new SolidColorBrush(AdaptiveSurfaceColor(0x10)),
+                    BorderBrush = new SolidColorBrush(AdaptiveBorderColor(0x18)),
+                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                    IsEnabled = index > 0,
+                    Content = new FontIcon { Glyph = "\uE70E", FontSize = 10, Foreground = new SolidColorBrush(AdaptiveInkColor(index > 0 ? (byte)0xC0 : (byte)0x40)) }
+                };
+                ToolTipService.SetToolTip(upBtn, "Move up");
+                upBtn.Click += async (_, _) =>
+                {
+                    await WindowIslandWeatherService.Instance.MoveCityAsync(index, -1);
+                    RenderSavedCitiesUI();
+                    RefreshWeatherUI();
+                };
+
+                var downBtn = new Button
+                {
+                    Padding = new Thickness(5),
+                    Background = new SolidColorBrush(AdaptiveSurfaceColor(0x10)),
+                    BorderBrush = new SolidColorBrush(AdaptiveBorderColor(0x18)),
+                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                    IsEnabled = index < cities.Count - 1,
+                    Content = new FontIcon { Glyph = "\uE70D", FontSize = 10, Foreground = new SolidColorBrush(AdaptiveInkColor(index < cities.Count - 1 ? (byte)0xC0 : (byte)0x40)) }
+                };
+                ToolTipService.SetToolTip(downBtn, "Move down");
+                downBtn.Click += async (_, _) =>
+                {
+                    await WindowIslandWeatherService.Instance.MoveCityAsync(index, +1);
+                    RenderSavedCitiesUI();
+                    RefreshWeatherUI();
+                };
+
+                reorderPanel.Children.Add(upBtn);
+                reorderPanel.Children.Add(downBtn);
+                Grid.SetColumn(reorderPanel, 1);
+                itemGrid.Children.Add(reorderPanel);
+
                 var delBtn = new Button
                 {
                     Width = 28,
@@ -8809,7 +8858,7 @@ public sealed partial class WindowIslandWindow : Window
                     RenderSavedCitiesUI();
                     RefreshWeatherUI();
                 };
-                Grid.SetColumn(delBtn, 1);
+                Grid.SetColumn(delBtn, 2);
                 itemGrid.Children.Add(delBtn);
             }
 
