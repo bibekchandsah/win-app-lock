@@ -655,25 +655,22 @@ public sealed partial class ClipboardSettingsPage : Page
     {
         try
         {
-            var picker = new Windows.Storage.Pickers.FileSavePicker();
-            var targetWin = App.MainWindowInstance ?? MainWindow.Instance;
-            if (targetWin != null)
-            {
-                nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(targetWin);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            }
-            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
-            picker.FileTypeChoices.Add("ZIP Archive", new List<string> { ".zip" });
-            picker.SuggestedFileName = "AppLock_Clipboard_Backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
-
-            var file = await picker.PickSaveFileAsync();
-            if (file != null)
+            // The WinRT pickers throw in this unpackaged, elevated app (the same reason the
+            // settings and CSV exports use NativeFileDialog), so use the Win32 dialog here too.
+            string suggested = "AppLock_Clipboard_Backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".zip";
+            string? path = NativeFileDialog.Save(
+                "Export clipboard history",
+                "ZIP archive (*.zip)\0*.zip\0All files (*.*)\0*.*\0",
+                "zip",
+                suggested);
+            if (path != null)
             {
                 BackupStatusText.Text = "Exporting history...";
                 BackupStatusText.Visibility = Visibility.Visible;
 
-                bool ok = await ServiceContainer.ClipboardExportService.ExportToZipAsync(file.Path);
-                BackupStatusText.Text = ok ? $"Successfully exported history to {file.Name}" : "Export failed.";
+                bool ok = await ServiceContainer.ClipboardExportService.ExportToZipAsync(path);
+                string name = System.IO.Path.GetFileName(path);
+                BackupStatusText.Text = ok ? $"Successfully exported history to {name}" : "Export failed.";
             }
         }
         catch (Exception ex)
@@ -687,24 +684,19 @@ public sealed partial class ClipboardSettingsPage : Page
     {
         try
         {
-            var picker = new Windows.Storage.Pickers.FileOpenPicker();
-            var targetWin = App.MainWindowInstance ?? MainWindow.Instance;
-            if (targetWin != null)
-            {
-                nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(targetWin);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            }
-            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
-            picker.FileTypeFilter.Add(".zip");
-
-            var file = await picker.PickSingleFileAsync();
-            if (file != null)
+            // See ExportHistory_Click: WinRT pickers fail in this unpackaged, elevated app.
+            string? path = NativeFileDialog.Open(
+                "Import clipboard history",
+                "ZIP archive (*.zip)\0*.zip\0All files (*.*)\0*.*\0",
+                "zip");
+            if (path != null)
             {
                 BackupStatusText.Text = "Importing history...";
                 BackupStatusText.Visibility = Visibility.Visible;
 
-                int count = await ServiceContainer.ClipboardExportService.ImportFromZipAsync(file.Path);
-                BackupStatusText.Text = $"Successfully imported {count} items from {file.Name}";
+                int count = await ServiceContainer.ClipboardExportService.ImportFromZipAsync(path);
+                string name = System.IO.Path.GetFileName(path);
+                BackupStatusText.Text = $"Successfully imported {count} items from {name}";
                 await RefreshDataTabAsync();
                 await RefreshSnippetsTabAsync();
             }

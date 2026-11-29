@@ -158,7 +158,7 @@ public sealed partial class ClipboardPopupWindow : Window
     private void WindowPinButton_Click(object sender, RoutedEventArgs e)
     {
         _isWindowPinned = !_isWindowPinned;
-        WindowPinIcon.Glyph = _isWindowPinned ? "\uE840" : "\uE718";
+        WindowPinIcon.Glyph = _isWindowPinned ? "\uE842" : "\uE718";
         WindowPinIcon.Foreground = _isWindowPinned
             ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"]
             : (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -1363,7 +1363,9 @@ public sealed partial class ClipboardPopupWindow : Window
         if (FooterClearAllButton != null)
         {
             FooterClearAllButton.Content = "Clear";
-            FooterClearAllButton.Foreground = null;
+            // Remove the local red brush instead of assigning null: a null local brush
+            // makes the content render with no foreground at all (blank button).
+            FooterClearAllButton.ClearValue(Control.ForegroundProperty);
         }
     }
 

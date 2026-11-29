@@ -3666,7 +3666,7 @@ public sealed partial class WindowIslandWindow : Window
         try
         {
             int count = Math.Min(rows.Count, HomeRecentCount);
-            string sig = string.Join("|", rows.Take(count).Select(r => $"{r.Id}:{r.Thumb}:{r.Preview}"));
+            string sig = string.Join("|", rows.Take(count).Select(r => $"{r.Id}:{r.Thumb}:{r.Preview}:{r.Pinned}"));
             if (string.Equals(sig, _lastHomeRecentSignature, StringComparison.Ordinal) &&
                 RecentList.Children.Count == count)
             {
@@ -3778,11 +3778,30 @@ public sealed partial class WindowIslandWindow : Window
             Foreground = new SolidColorBrush(AdaptiveInkColor(112)),
             VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetColumn(age, 2);
+
+        // Pinned items carry the same filled accent pin the popup and the Clipboard tab use.
+        var trailing = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (row.Pinned)
+        {
+            trailing.Children.Add(new FontIcon
+            {
+                Glyph = "\uE842",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(GetSystemAccentColor()),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        trailing.Children.Add(age);
+        Grid.SetColumn(trailing, 2);
 
         grid.Children.Add(badge);
         grid.Children.Add(preview);
-        grid.Children.Add(age);
+        grid.Children.Add(trailing);
         host.Content = grid;
 
         host.Click += async (_, _) => await CopyRecentItemAsync(row);
@@ -5131,7 +5150,7 @@ public sealed partial class WindowIslandWindow : Window
         ToolTipService.SetToolTip(pinBtn, row.Pinned ? "Unpin item" : "Pin item");
         var pinIcon = new FontIcon
         {
-            Glyph = row.Pinned ? "\uE840" : "\uE718",
+            Glyph = row.Pinned ? "\uE842" : "\uE718", // PinnedFill : Pin
             FontSize = 13,
             Foreground = row.Pinned
                 ? new SolidColorBrush(GetSystemAccentColor())
