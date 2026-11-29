@@ -32,30 +32,30 @@ public static class PcCategories
 
     public static IReadOnlyList<PcCategory> All { get; } = new List<PcCategory>
     {
-        new() { Id = OverviewId, Title = "Overview", Glyph = "\uE71D", ProviderIds = new[] { "os", "cpu", "memory", "gpu", "storage" } },
-        new() { Id = "os", Title = "Operating system", Glyph = "\uE774", ProviderIds = new[] { "os" } },
-        new() { Id = "firmware", Title = "Motherboard & firmware", Glyph = "\uE9F3", ProviderIds = new[] { "firmware" }, RequiresAdmin = true },
-        new() { Id = "cpu", Title = "Processor", Glyph = "\uE9E9", ProviderIds = new[] { "cpu" } },
-        new() { Id = "memory", Title = "Memory", Glyph = "\uE8D2", ProviderIds = new[] { "memory" } },
-        new() { Id = "storage", Title = "Storage", Glyph = "\uE8B7", ProviderIds = new[] { "storage", "storage.health" }, RequiresAdmin = true },
-        new() { Id = "graphics", Title = "Graphics", Glyph = "\uE785", ProviderIds = new[] { "gpu" } },
-        new() { Id = "displays", Title = "Displays", Glyph = "\uE8B9", ProviderIds = new[] { "display" } },
-        new() { Id = "audio", Title = "Audio", Glyph = "\uE767", ProviderIds = new[] { "audio" } },
-        new() { Id = "network", Title = "Network", Glyph = "\uE701", ProviderIds = new[] { "network" } },
-        new() { Id = "battery", Title = "Battery & power", Glyph = "\uEDA2", ProviderIds = new[] { "battery" } },
-        new() { Id = "devices", Title = "Devices & peripherals", Glyph = "\uE71B", ProviderIds = new[] { "devices" } },
-        new() { Id = "sensors", Title = "Sensors", Glyph = "\uE946", ProviderIds = new[] { "sensors" }, RequiresAdmin = true },
-        new() { Id = "software", Title = "Software", Glyph = "\uE8D7", ProviderIds = new[] { "software" } },
-        new() { Id = "security", Title = "Security", Glyph = "\uE72E", ProviderIds = new[] { "security" }, RequiresAdmin = true },
-        new() { Id = "performance", Title = "Performance (live)", Glyph = "\uEC4A", ProviderIds = new[] { "performance" } },
-        new() { Id = "stability", Title = "Stability & events", Glyph = "\uE7BA", ProviderIds = new[] { "stability" }, RequiresAdmin = true },
-        new() { Id = "health", Title = "Health check", Glyph = "\uE73E" },
-        new() { Id = "tools", Title = "Tools", Glyph = "\uE90F" },
-        new() { Id = "compatibility", Title = "Compatibility", Glyph = "\uE762" },
-        new() { Id = "reports", Title = "Reports & history", Glyph = "\uE712" },
+        new() { Id = OverviewId, Title = "Overview", Glyph = "\uE8A9", ProviderIds = new[] { "os", "cpu", "memory", "gpu", "storage" } }, // ViewAll
+        new() { Id = "os", Title = "Operating system", Glyph = "\uE770", ProviderIds = new[] { "os" } }, // System
+        new() { Id = "firmware", Title = "Motherboard & firmware", Glyph = "\uE950", ProviderIds = new[] { "firmware" }, RequiresAdmin = true }, // Chip
+        new() { Id = "cpu", Title = "Processor", Glyph = "\uEEA1", ProviderIds = new[] { "cpu" } }, // CPU
+        new() { Id = "memory", Title = "Memory", Glyph = "\uEEA0", ProviderIds = new[] { "memory" } }, // RAM
+        new() { Id = "storage", Title = "Storage", Glyph = "\uEDA2", ProviderIds = new[] { "storage", "storage.health" }, RequiresAdmin = true }, // HardDrive
+        new() { Id = "graphics", Title = "Graphics", Glyph = "\uE964", ProviderIds = new[] { "gpu" } }, // Expansion card
+        new() { Id = "displays", Title = "Displays", Glyph = "\uEE4D", ProviderIds = new[] { "display" } }, // DualScreen
+        new() { Id = "audio", Title = "Audio", Glyph = "\uE767", ProviderIds = new[] { "audio" } }, // Volume
+        new() { Id = "network", Title = "Network", Glyph = "\uE701", ProviderIds = new[] { "network" } }, // Wifi
+        new() { Id = "battery", Title = "Battery & power", Glyph = "\uE83F", ProviderIds = new[] { "battery" } }, // Battery10
+        new() { Id = "devices", Title = "Devices & peripherals", Glyph = "\uE772", ProviderIds = new[] { "devices" } }, // Devices
+        new() { Id = "sensors", Title = "Sensors", Glyph = "\uE957", ProviderIds = new[] { "sensors" }, RequiresAdmin = true }, // Sensor
+        new() { Id = "software", Title = "Software", Glyph = "\uECAA", ProviderIds = new[] { "software" } }, // AppIconDefault
+        new() { Id = "security", Title = "Security", Glyph = "\uEA18", ProviderIds = new[] { "security" }, RequiresAdmin = true }, // Shield
+        new() { Id = "performance", Title = "Performance (live)", Glyph = "\uEC4A", ProviderIds = new[] { "performance" } }, // SpeedHigh
+        new() { Id = "stability", Title = "Stability & events", Glyph = "\uE7BA", ProviderIds = new[] { "stability" }, RequiresAdmin = true }, // Warning
+        new() { Id = "health", Title = "Health check", Glyph = "\uE95E" }, // Health
+        new() { Id = "tools", Title = "Tools", Glyph = "\uE90F" }, // Repair
+        new() { Id = "compatibility", Title = "Compatibility", Glyph = "\uEA86" }, // Puzzle
+        new() { Id = "reports", Title = "Reports & history", Glyph = "\uE9F9" }, // ReportDocument
 
         // Not a data category: selecting it opens the hardware tests page. Kept last in the rail.
-        new() { Id = HardwareTestsId, Title = "Performance Test", Glyph = "\uE9D9" }
+        new() { Id = HardwareTestsId, Title = "Performance Test", Glyph = "\uE9D9" } // Diagnostic
     };
 
     public static PcCategory? ById(string id)

@@ -340,7 +340,7 @@ public sealed partial class PcCheckerPage : Page
         {
             CategoryId = "os",
             Title = "Operating system",
-            Glyph = PcCategories.ById("os")?.Glyph ?? "\uE774",
+            Glyph = PcCategories.ById("os")?.Glyph ?? "\uE770",
             Primary = ValueOr("os", "os.name") ?? "Not available",
             Secondary = Compose("Build", ValueOr("os", "os.build"))
         });
@@ -349,7 +349,7 @@ public sealed partial class PcCheckerPage : Page
         {
             CategoryId = "cpu",
             Title = "Processor",
-            Glyph = PcCategories.ById("cpu")?.Glyph ?? "\uE9E9",
+            Glyph = PcCategories.ById("cpu")?.Glyph ?? "\uEEA1",
             Primary = ValueOr("cpu", "cpu.name") ?? "Not available",
             Secondary = Compose(
                 Plural(ValueOr("cpu", "cpu.cores"), "core"),
@@ -361,7 +361,7 @@ public sealed partial class PcCheckerPage : Page
         {
             CategoryId = "memory",
             Title = "Memory",
-            Glyph = PcCategories.ById("memory")?.Glyph ?? "\uE8D2",
+            Glyph = PcCategories.ById("memory")?.Glyph ?? "\uEEA0",
             Primary = ValueOr("memory", "memory.installed") ?? "Not available",
             Secondary = ValueOr("memory", "memory.inUse") is { } inUse ? $"In use {inUse}" : null
         });
@@ -370,7 +370,7 @@ public sealed partial class PcCheckerPage : Page
         {
             CategoryId = "graphics",
             Title = "Graphics",
-            Glyph = PcCategories.ById("graphics")?.Glyph ?? "\uE785",
+            Glyph = PcCategories.ById("graphics")?.Glyph ?? "\uE964",
             Primary = ValueOr("gpu", "gpu.0.name") ?? "Not available",
             Secondary = Compose("Driver", ValueOr("gpu", "gpu.0.driver"))
         });
@@ -384,7 +384,7 @@ public sealed partial class PcCheckerPage : Page
         {
             CategoryId = "storage",
             Title = "Storage",
-            Glyph = PcCategories.ById("storage")?.Glyph ?? "\uE8B7",
+            Glyph = PcCategories.ById("storage")?.Glyph ?? "\uEDA2",
             Primary = ValueOr("storage", "storage.total") ?? "Not available",
             Secondary = Compose(Plural(diskCount, "disk"), volumes is > 0 ? Plural(volumes.ToString(), "volume") : null)
         });
