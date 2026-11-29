@@ -59,6 +59,7 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _watchNewPorts = false;
     [ObservableProperty] private string _toastAnchor = "BottomRight";
     [ObservableProperty] private string _toastTheme = "FollowSystem";
+    [ObservableProperty] private bool _toastSound = true;
     [ObservableProperty] private int _knownPortsCount;
     [ObservableProperty] private ListeningPortSortOrder _sortBy = ListeningPortSortOrder.Port;
     [ObservableProperty] private bool _hasItems;
@@ -82,6 +83,7 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
             WatchNewPorts = s.WatchNewPorts;
             ToastAnchor = s.ToastAnchor ?? "BottomRight";
             ToastTheme = s.ToastTheme ?? "FollowSystem";
+            ToastSound = s.ToastSound;
             KnownPortsCount = s.KnownPorts?.Count ?? 0;
         }
     }
@@ -97,12 +99,14 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
             s.ListeningPorts.WatchNewPorts = WatchNewPorts;
             s.ListeningPorts.ToastAnchor = ToastAnchor;
             s.ListeningPorts.ToastTheme = ToastTheme;
+            s.ListeningPorts.ToastSound = ToastSound;
             SettingsSaver?.Invoke(s);
         }
     }
 
     partial void OnToastAnchorChanged(string value) => SaveSettings();
     partial void OnToastThemeChanged(string value) => SaveSettings();
+    partial void OnToastSoundChanged(bool value) => SaveSettings();
 
     partial void OnWatchNewPortsChanged(bool value)
     {

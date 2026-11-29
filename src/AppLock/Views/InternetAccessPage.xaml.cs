@@ -1393,6 +1393,9 @@ public sealed partial class InternetAccessPage : Page
             }
         }
         if (ToastThemeComboBox.SelectedIndex < 0) ToastThemeComboBox.SelectedIndex = 0; // FollowSystem
+
+        if (ToastSoundCheckBox != null)
+            ToastSoundCheckBox.IsChecked = _listeningPortsViewModel.ToastSound;
     }
 
     private void ToastAnchorComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1411,6 +1414,11 @@ public sealed partial class InternetAccessPage : Page
         }
     }
 
+    private void ToastSoundCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        _listeningPortsViewModel.ToastSound = ToastSoundCheckBox?.IsChecked == true;
+    }
+
     private void PreviewToast_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -1421,7 +1429,7 @@ public sealed partial class InternetAccessPage : Page
                 onBlock: () => { },
                 onAllow: () => { },
                 onDetails: () => { }
-            ).Activate();
+            ).ShowWithoutActivating();
         }
         catch (Exception ex)
         {

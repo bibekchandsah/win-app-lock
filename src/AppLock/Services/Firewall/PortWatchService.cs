@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Models;
@@ -43,6 +44,23 @@ public class PortWatchService : IDisposable
 
     public Func<AppSettings?>? SettingsProvider { get; set; }
     public Action<AppSettings>? SettingsSaver { get; set; }
+
+    // ── Notification sound ────────────────────────────────────────────────────
+    [DllImport("winmm.dll", EntryPoint = "PlaySoundW", CharSet = CharSet.Unicode, SetLastError = false)]
+    private static extern bool PlaySoundNative(string? pszSound, nint hmod, uint fdwSound);
+
+    private static void PlayNotificationSound()
+    {
+        try
+        {
+            // SND_ALIAS | SND_ASYNC | SND_NODEFAULT
+            const uint SND_ALIAS     = 0x00010000;
+            const uint SND_ASYNC     = 0x00000001;
+            const uint SND_NODEFAULT = 0x00000002;
+            PlaySoundNative("SystemExclamation", nint.Zero, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+        }
+        catch { /* best-effort */ }
+    }
 
     public DateTime AlertsSuppressedUntil { get; set; } = DateTime.MinValue;
     public bool IsSuppressed => DateTime.UtcNow < AlertsSuppressedUntil;
@@ -321,6 +339,10 @@ public class PortWatchService : IDisposable
         {
             try
             {
+                // Play notification sound if enabled
+                if (GetSettings().ListeningPorts.ToastSound)
+                    PlayNotificationSound();
+
                 if (batch.Count == 1)
                 {
                     var port = batch[0];

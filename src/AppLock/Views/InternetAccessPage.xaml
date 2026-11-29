@@ -1287,7 +1287,7 @@
                                 </StackPanel>
                                 <Button.Flyout>
                                     <Flyout Placement="Bottom">
-                                        <StackPanel Width="230" Spacing="12">
+                                        <StackPanel Width="260" Spacing="12">
                                             <TextBlock Text="Port Watch Toast Settings" FontWeight="SemiBold" FontSize="13"/>
                                             <StackPanel Spacing="4">
                                                 <TextBlock Text="Position on screen"
@@ -1322,6 +1322,11 @@
                                             <Button Content="Preview test toast"
                                                     HorizontalAlignment="Stretch"
                                                     Click="PreviewToast_Click"/>
+                                            <CheckBox x:Name="ToastSoundCheckBox"
+                                                      Content="Play notification sound"
+                                                      Checked="ToastSoundCheckBox_Changed"
+                                                      Unchecked="ToastSoundCheckBox_Changed"
+                                                      FontSize="12"/>
                                         </StackPanel>
                                     </Flyout>
                                 </Button.Flyout>
