@@ -1077,7 +1077,7 @@
                                       Style="{StaticResource PinButtonStyle}"
                                       ToolTipService.ToolTip="Pin open"
                                       Click="OnPinClick">
-                            <FontIcon x:Name="PinButtonIcon" Glyph="&#xE840;" FontSize="13" />
+                            <FontIcon x:Name="PinButtonIcon" Glyph="&#xE840;" FontSize="12" />
                         </ToggleButton>
 
                         <!-- Settings -->

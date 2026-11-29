@@ -1262,11 +1262,15 @@ public sealed partial class WindowIslandWindow : Window
         {
             var accent = GetSystemAccentColor();
             var accentBrush = new SolidColorBrush(accent);
-            PinButton.Background = new SolidColorBrush(ColorHelper.FromArgb(0x28, accent.R, accent.G, accent.B));
-            PinButton.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(0x90, accent.R, accent.G, accent.B));
-            PinButton.BorderThickness = new Thickness(1);
-            PinButton.Foreground = accentBrush;
-            if (PinButtonIcon != null) PinButtonIcon.Foreground = accentBrush;
+            // Transparent background — just fill the icon with accent color.
+            PinButton.ClearValue(Control.BackgroundProperty);
+            PinButton.ClearValue(Control.BorderBrushProperty);
+            PinButton.ClearValue(Control.BorderThicknessProperty);
+            if (PinButtonIcon != null)
+            {
+                PinButtonIcon.Glyph      = "\uE840"; // Pinned (filled pin)
+                PinButtonIcon.Foreground = accentBrush;
+            }
             ToolTipService.SetToolTip(PinButton, "Pinned open");
         }
         else
@@ -1275,7 +1279,11 @@ public sealed partial class WindowIslandWindow : Window
             PinButton.ClearValue(Control.BorderBrushProperty);
             PinButton.ClearValue(Control.BorderThicknessProperty);
             PinButton.ClearValue(Control.ForegroundProperty);
-            PinButtonIcon?.ClearValue(IconElement.ForegroundProperty);
+            if (PinButtonIcon != null)
+            {
+                PinButtonIcon.Glyph = "\uE718"; // Pin (outline, unpinned)
+                PinButtonIcon.ClearValue(IconElement.ForegroundProperty);
+            }
             ToolTipService.SetToolTip(PinButton, "Pin open");
         }
     }
@@ -3790,7 +3798,7 @@ public sealed partial class WindowIslandWindow : Window
         {
             trailing.Children.Add(new FontIcon
             {
-                Glyph = "\uE842",
+                Glyph = "\uE840", // Pinned (filled pin, accent colored)
                 FontSize = 10,
                 Foreground = new SolidColorBrush(GetSystemAccentColor()),
                 VerticalAlignment = VerticalAlignment.Center
@@ -5137,7 +5145,7 @@ public sealed partial class WindowIslandWindow : Window
         Grid.SetColumn(textStack, 1);
         inner.Children.Add(textStack);
 
-        // Interactive Pin Toggle Button
+        // Interactive Pin Toggle Button — accent-colored icon, transparent background.
         var pinBtn = new Button
         {
             Style = (Style)RootGrid.Resources["TabButtonStyle"],
@@ -5148,28 +5156,25 @@ public sealed partial class WindowIslandWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
         ToolTipService.SetToolTip(pinBtn, row.Pinned ? "Unpin item" : "Pin item");
+        var accent = GetSystemAccentColor();
         var pinIcon = new FontIcon
         {
-            Glyph = row.Pinned ? "\uE842" : "\uE718", // PinnedFill : Pin
+            Glyph = row.Pinned ? "\uE840" : "\uE718", // Pinned filled : Pin outline
             FontSize = 13,
             Foreground = row.Pinned
-                ? new SolidColorBrush(GetSystemAccentColor())
+                ? new SolidColorBrush(accent)
                 : new SolidColorBrush(AdaptiveInkColor(100))
         };
         pinBtn.Content = pinIcon;
         pinBtn.PointerEntered += (_, _) =>
         {
             if (!row.Pinned)
-            {
                 pinIcon.Foreground = new SolidColorBrush(AdaptiveInkColor(230));
-            }
         };
         pinBtn.PointerExited += (_, _) =>
         {
             if (!row.Pinned)
-            {
                 pinIcon.Foreground = new SolidColorBrush(AdaptiveInkColor(100));
-            }
         };
         pinBtn.Click += async (s, e) =>
         {

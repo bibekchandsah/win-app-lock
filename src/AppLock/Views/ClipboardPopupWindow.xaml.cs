@@ -158,7 +158,7 @@ public sealed partial class ClipboardPopupWindow : Window
     private void WindowPinButton_Click(object sender, RoutedEventArgs e)
     {
         _isWindowPinned = !_isWindowPinned;
-        WindowPinIcon.Glyph = _isWindowPinned ? "\uE842" : "\uE718";
+        WindowPinIcon.Glyph = _isWindowPinned ? "\uE718" : "\uE840"; // Pin filled : Pin outline
         WindowPinIcon.Foreground = _isWindowPinned
             ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"]
             : (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];

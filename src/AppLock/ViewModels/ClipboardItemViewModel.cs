@@ -72,8 +72,12 @@ public sealed partial class ClipboardItemViewModel : ObservableObject
     public int UseCount => _item.UseCount;
     public bool Pinned => _item.Pinned;
     public bool IsPinned => _item.Pinned;
-    public string PinGlyph => Pinned ? "\uE842" : "\uE718"; // PinnedFill : Pin
+    public string PinGlyph => Pinned ? "\uE840" : "\uE718"; // Pinned filled : Pin outline
     public string PinToolTip => Pinned ? "Unpin (Ctrl+P)" : "Pin (Ctrl+P)";
+
+    // Transparent background always; icon foreground is accent when pinned, subtle when not.
+    public Microsoft.UI.Xaml.Media.Brush PinBackground =>
+        new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
     public Microsoft.UI.Xaml.Media.Brush PinBrush => Pinned
         ? (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["AccentFillColorDefaultBrush"]
         : (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -86,6 +90,7 @@ public sealed partial class ClipboardItemViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPinned));
         OnPropertyChanged(nameof(PinGlyph));
         OnPropertyChanged(nameof(PinToolTip));
+        OnPropertyChanged(nameof(PinBackground));
         OnPropertyChanged(nameof(PinBrush));
         OnPropertyChanged(nameof(PinVisibility));
     }

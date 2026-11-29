@@ -86,7 +86,7 @@
                                     Padding="5,3"
                                     Background="Transparent"
                                     BorderThickness="0">
-                                <FontIcon x:Name="WindowPinIcon" Glyph="&#xE718;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <FontIcon x:Name="WindowPinIcon" Glyph="&#xE840;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </Button>
                             <!-- Close Window Button -->
                             <Button Click="WindowCloseButton_Click"
