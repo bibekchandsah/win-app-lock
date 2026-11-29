@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -660,7 +661,7 @@ public sealed class SpeedMeterService : IDisposable
             ? $"High {label} usage"
             : $"{app} is using high {label}";
 
-        ShowWarning(title, $"{current:F0}% · warning at {limit}%");
+        ShowWarning(title, $"{current:F0}% · warning at {limit}%", id, app);
     }
 
     private async Task CheckSpeedAsync(string id, double bytesPerSec, int limit, string? units, string label, bool isDownload, List<string> excluded)
@@ -698,7 +699,7 @@ public sealed class SpeedMeterService : IDisposable
             ? $"High {label} usage"
             : $"{app} is using high {label}";
 
-        ShowWarning(title, $"{current:F1} {unit} · warning above {limit} {unit}");
+        ShowWarning(title, $"{current:F1} {unit} · warning above {limit} {unit}", id, app);
     }
 
     /// <summary>
@@ -762,6 +763,17 @@ public sealed class SpeedMeterService : IDisposable
 
     private void ShowWarning(string title, string subtitle)
         => _dispatcher.TryEnqueue(() => _toasts.ShowWarning(title, subtitle));
+
+    /// <summary>
+    /// Resource-warning overload: routes CPU / RAM / disk / GPU / network speed alerts
+    /// through <see cref="ConnectionToastService.ShowResourceWarning"/> so the richer
+    /// toast with metric badges and an "Add to exception list" button is shown.
+    /// Battery / data-cap alerts still use the plain overload above.
+    /// </summary>
+    private void ShowWarning(string title, string subtitle, string metricId, string? appName)
+        => _dispatcher.TryEnqueue(() =>
+            _toasts.ShowResourceWarning(title, subtitle, appName, appPath: null,
+                metrics: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { metricId }));
 
     /// <summary>Windows reports fixed/variable cost connections (mobile broadband, metered Wi-Fi).</summary>
     private static bool ReadMetered()

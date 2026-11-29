@@ -19,6 +19,7 @@ public sealed class ConnectionToastService
 
     private readonly DispatcherQueue _dispatcher;
     private readonly List<ConnectionToastWindow> _open = new();
+    private readonly List<ResourceWarningToastWindow> _openWarnings = new();
 
     private static bool _nativeRegistered;
 
@@ -134,6 +135,44 @@ public sealed class ConnectionToastService
         PlaySound(lost: true);
     }
 
+    /// <summary>
+    /// Resource warning toast (CPU / RAM / Disk / GPU / Wi-Fi). Shows the richer
+    /// <see cref="ResourceWarningToastWindow"/> that includes metric badges and an
+    /// "Add to exception list" button.
+    /// </summary>
+    public void ShowResourceWarning(
+        string title,
+        string subtitle,
+        string? appName,
+        string? appPath,
+        IReadOnlySet<string>? metrics)
+    {
+        var alerts = ServiceContainer.Settings.SpeedMeter.Alerts;
+
+        if (alerts.SuppressInFullscreen && FullscreenDetector.IsFullscreenAppActive()) return;
+
+        if (string.Equals(alerts.Style, "Windows", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowNative(title, subtitle);
+            PlaySound(lost: true);
+            return;
+        }
+
+        _openWarnings.RemoveAll(w => w is null);
+        while (_openWarnings.Count >= MaxToasts)
+        {
+            try { _openWarnings[0].Close(); } catch { /* already gone */ }
+            _openWarnings.RemoveAt(0);
+        }
+
+        var toast = new ResourceWarningToastWindow(title, subtitle, appName, appPath, metrics);
+        toast.Closed += (_, _) => _openWarnings.Remove(toast);
+        _openWarnings.Add(toast);
+
+        toast.ShowWithoutActivating();
+        PlaySound(lost: true);
+    }
+
     /// <summary>Used by the page's preview buttons.</summary>
     public void ShowPreview(bool lost)
     {
@@ -150,7 +189,12 @@ public sealed class ConnectionToastService
         {
             try { toast.Close(); } catch { /* already closed */ }
         }
-
         _open.Clear();
+
+        foreach (var toast in _openWarnings.ToList())
+        {
+            try { toast.Close(); } catch { /* already closed */ }
+        }
+        _openWarnings.Clear();
     }
 }

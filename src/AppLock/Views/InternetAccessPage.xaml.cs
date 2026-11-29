@@ -1368,6 +1368,13 @@ public sealed partial class InternetAccessPage : Page
         }
     }
 
+    private void ToastSettingsFlyout_Opening(object? sender, object e)
+    {
+        // Re-sync controls every time the flyout opens so a page navigation + return
+        // doesn't reset them back to hardcoded defaults.
+        InitializeToastSettingsControls();
+    }
+
     private void InitializeToastSettingsControls()
     {
         if (ToastAnchorComboBox == null || ToastThemeComboBox == null) return;

@@ -1286,7 +1286,8 @@
                                     <TextBlock Text="Toast settings"/>
                                 </StackPanel>
                                 <Button.Flyout>
-                                    <Flyout Placement="Bottom">
+                                    <Flyout Placement="Bottom"
+                                            Opening="ToastSettingsFlyout_Opening">
                                         <StackPanel Width="260" Spacing="12">
                                             <TextBlock Text="Port Watch Toast Settings" FontWeight="SemiBold" FontSize="13"/>
                                             <StackPanel Spacing="4">
