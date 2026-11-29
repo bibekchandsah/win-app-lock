@@ -55,6 +55,8 @@ public sealed partial class SettingsPage : Page
         if (TxtAutoLockIdleDesc != null) TxtAutoLockIdleDesc.Text = loc["AutoLockIdleDesc"];
         if (TxtEmergencyHotkey != null) TxtEmergencyHotkey.Text = loc["EmergencyHotkey"];
         if (TxtEmergencyHotkeyDesc != null) TxtEmergencyHotkeyDesc.Text = loc["EmergencyHotkeyDesc"];
+        if (TxtAutoLockOnDeviceLock != null) TxtAutoLockOnDeviceLock.Text = loc["AutoLockOnDeviceLock"];
+        if (TxtAutoLockOnDeviceLockDesc != null) TxtAutoLockOnDeviceLockDesc.Text = loc["AutoLockOnDeviceLockDesc"];
         if (TxtKeepOnTop != null) TxtKeepOnTop.Text = loc["KeepOnTop"];
         if (TxtKeepOnTopDesc != null) TxtKeepOnTopDesc.Text = loc["KeepOnTopDesc"];
 

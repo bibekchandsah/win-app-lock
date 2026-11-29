@@ -35,6 +35,9 @@ public class AppSettings
     public bool EmergencyHotkeyEnabled { get; set; } = true;
     public string EmergencyHotkey { get; set; } = "Ctrl+Alt+L";
     public bool KeepLockScreenOnTop { get; set; } = true;
+
+    /// <summary>Re-lock every protected app whenever the Windows session is locked.</summary>
+    public bool AutoLockOnDeviceLock { get; set; } = true;
     
     // Protection state
     public bool IsProtectionEnabled { get; set; }

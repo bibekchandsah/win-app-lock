@@ -146,6 +146,8 @@ public class LocalizationService
             ["AutoLockIdle"] = "Auto-lock when Idle",
             ["AutoLockIdleDesc"] = "Ask for the password again after this period without keyboard/mouse activity in the AppLock window (activity in other apps doesn't count). Set to 0 to disable",
             ["SectionAdvanced"] = "Advanced",
+            ["AutoLockOnDeviceLock"] = "Auto-lock when device is locked",
+            ["AutoLockOnDeviceLockDesc"] = "On: whenever Windows is locked (Win+L, screen lock, or a remote disconnect), all protected applications are locked again and ask for their password after you unlock the device. Off: apps you unlocked stay unlocked",
             ["EmergencyHotkey"] = "Emergency Lock Hotkey",
             ["EmergencyHotkeyDesc"] = "Press this combination to lock all protected apps instantly; rebind it if it clashes with another program",
             ["KeepOnTop"] = "Keep Lock Screen on Top",

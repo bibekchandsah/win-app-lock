@@ -53,6 +53,9 @@ public partial class SettingsViewModel : ObservableObject
     private bool _keepLockScreenOnTop;
 
     [ObservableProperty]
+    private bool _autoLockOnDeviceLock;
+
+    [ObservableProperty]
     private bool _isNavPaneExpanded;
 
     public ObservableCollection<string> Languages { get; } = new()
@@ -102,6 +105,7 @@ public partial class SettingsViewModel : ObservableObject
         EmergencyHotkeyEnabled = _settings.EmergencyHotkeyEnabled;
         EmergencyHotkey = _settings.EmergencyHotkey;
         KeepLockScreenOnTop = _settings.KeepLockScreenOnTop;
+        AutoLockOnDeviceLock = _settings.AutoLockOnDeviceLock;
     }
 
     private async Task CheckWindowsHelloAvailabilityAsync()
@@ -199,6 +203,12 @@ public partial class SettingsViewModel : ObservableObject
         _settings.KeepLockScreenOnTop = value;
         SaveSettings();
         ServiceContainer.OverlayManager.UpdateKeepOnTop(value);
+    }
+
+    partial void OnAutoLockOnDeviceLockChanged(bool value)
+    {
+        _settings.AutoLockOnDeviceLock = value;
+        SaveSettings();
     }
 
     [RelayCommand]

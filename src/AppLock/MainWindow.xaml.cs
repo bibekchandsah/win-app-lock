@@ -1571,6 +1571,16 @@ public sealed partial class MainWindow : Window
             {
                 System.Diagnostics.Debug.WriteLine($"[MainWindow] WM_WTSSESSION_CHANGE handling failed: {ex.Message}");
             }
+
+            // Auto-lock when device is locked: locking Windows behaves like the emergency
+            // hotkey, so every protected app returns to its lock screen and any unlock
+            // session or unlock timer is discarded. Disabled protection stays disabled.
+            if ((reason == WTS_SESSION_LOCK || reason == WTS_CONSOLE_DISCONNECT || reason == WTS_REMOTE_DISCONNECT)
+                && ServiceContainer.Settings.AutoLockOnDeviceLock
+                && ServiceContainer.LockManager.IsProtectionEnabled)
+            {
+                RelockAllProtectedApps();
+            }
         }
         const uint WM_SIZE = 0x0005;
         if (uMsg == WM_SIZE)
@@ -2134,21 +2144,34 @@ public sealed partial class MainWindow : Window
     private void OnEmergencyLockHotkey()
     {
         System.Diagnostics.Debug.WriteLine("Emergency lock hotkey pressed!");
-        
+
         // Instantly lock all vaults and wipe temp sessions
         _ = ServiceContainer.VaultAutoLockService.EmergencyLockAllAsync();
 
+        RelockAllProtectedApps();
+    }
+
+    /// <summary>
+    /// Locks every protected app again, discarding every active unlock session and unlock timer.
+    /// The emergency hotkey and the "auto-lock when device is locked" setting share this path.
+    /// </summary>
+    internal void RelockAllProtectedApps()
+    {
         DispatcherQueue.TryEnqueue(() =>
         {
-            // Stop all overlays
-            ServiceContainer.OverlayManager.Stop();
-            
-            // Re-lock everything immediately (ignore unlock timers)
-            ServiceContainer.LockManager.DisableProtection();
-            ServiceContainer.LockManager.EnableProtection();
-            
-            // Restart overlay manager
-            ServiceContainer.OverlayManager.Start();
+            try
+            {
+                // Stop() closes every overlay and clears the unlock exemptions; re-enabling
+                // protection then re-shows the lock screen for every protected window.
+                ServiceContainer.OverlayManager.Stop();
+                ServiceContainer.LockManager.DisableProtection();
+                ServiceContainer.LockManager.EnableProtection();
+                ServiceContainer.OverlayManager.Start();
+            }
+            catch (Exception ex)
+            {
+                IdleService.Log($"Re-locking all protected apps failed: {ex.Message}");
+            }
         });
     }
 

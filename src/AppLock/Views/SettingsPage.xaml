@@ -292,6 +292,29 @@
                                               Margin="0,4,0,0"/>
                             </Grid>
 
+                            <!-- Auto-lock when the device is locked -->
+                            <Grid ColumnSpacing="16" HorizontalAlignment="Stretch">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtAutoLockOnDeviceLock" Text="Auto-lock when device is locked"/>
+                                    <TextBlock x:Name="TxtAutoLockOnDeviceLockDesc"
+                                               Text="On: whenever Windows is locked (Win+L, screen lock, or a remote disconnect), all protected applications are locked again and ask for their password after you unlock the device. Off: apps you unlocked stay unlocked."
+                                               FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="AutoLockOnDeviceLockSwitch"
+                                              IsOn="{x:Bind ViewModel.AutoLockOnDeviceLock, Mode=TwoWay}"
+                                              OnContent=""
+                                              OffContent=""
+                                              MinWidth="0"
+                                              VerticalAlignment="Center"/>
+                            </Grid>
+
                             <!-- Keep lock screen on top -->
                             <Grid ColumnSpacing="16" HorizontalAlignment="Stretch">
                                 <Grid.ColumnDefinitions>
