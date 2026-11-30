@@ -190,6 +190,8 @@ public static class SyncCommandCatalog
             DomainPayload),
         new SyncCommandDefinition("web.allow.add", WebFilterClass, SyncCommandTier.StepUp, "Always allow website",
             DomainPayload),
+        new SyncCommandDefinition("web.category.set", WebFilterClass, SyncCommandTier.StepUp,
+            "Website category", WebCategoryPayload),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =
@@ -259,6 +261,31 @@ public static class SyncCommandCatalog
             var exe = (process.GetString() ?? string.Empty).Trim();
 
             if (exe.Length > 400) return "The process name is longer than 400 characters.";
+        }
+
+        return null;
+    }
+
+    /// <summary>A web filter category and the switch state to store.</summary>
+    private static string? WebCategoryPayload(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String)
+        {
+            return "The category id is missing.";
+        }
+
+        var value = (id.GetString() ?? string.Empty).Trim();
+
+        if (value.Length is < 2 or > 40) return "The category id length is not valid.";
+        if (!value.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_' || ch == '-'))
+        {
+            return "The category id has characters this PC does not accept.";
+        }
+
+        if (!payload.TryGetProperty("on", out var on) ||
+            on.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return "The category switch is missing.";
         }
 
         return null;

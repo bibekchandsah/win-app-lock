@@ -445,7 +445,22 @@
                                           Toggled="EncryptedList_Toggled"
                                           OnContent="Synced" OffContent="Off"
                                           AutomationProperties.Name="Sync the website lists"/>
-                            <TextBlock Text="These five are read-only on the web for now, and only upload while a dashboard is open."
+                            <ToggleSwitch x:Name="ScreenTimeMirrorSwitch" Tag="screentime"
+                                          Header="Screen time (per-app foreground minutes, no window titles)"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync screen time"/>
+                            <ToggleSwitch x:Name="UsageMirrorSwitch" Tag="usage"
+                                          Header="Daily usage totals"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync daily usage totals"/>
+                            <ToggleSwitch x:Name="NetRulesMirrorSwitch" Tag="netrules"
+                                          Header="Internet block list"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync the internet block list"/>
+                            <TextBlock Text="These mirrors only upload while a dashboard is open."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>

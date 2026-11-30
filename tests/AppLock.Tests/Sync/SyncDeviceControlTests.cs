@@ -151,6 +151,7 @@ public sealed class SyncDeviceControlTests
         Assert.True(SyncCommandCatalog.TryGet("web.block.add", out var blockAdd));
         Assert.True(SyncCommandCatalog.TryGet("web.block.remove", out var blockRemove));
         Assert.True(SyncCommandCatalog.TryGet("web.allow.add", out var allowAdd));
+        Assert.True(SyncCommandCatalog.TryGet("web.category.set", out var setCategory));
 
         // Strengthening costs a proof; weakening costs a step-up proof.
         Assert.Equal(2, (int)lockApp!.ShippedTier);
@@ -159,6 +160,11 @@ public sealed class SyncDeviceControlTests
         Assert.Equal(2, (int)blockAdd!.ShippedTier);
         Assert.Equal(3, (int)blockRemove!.ShippedTier);
         Assert.Equal(3, (int)allowAdd!.ShippedTier);
+        Assert.Equal(3, (int)setCategory!.ShippedTier);
+
+        Assert.Null(setCategory.ValidatePayload(Parse("{\"id\":\"gambling\",\"on\":false}")));
+        Assert.NotNull(setCategory.ValidatePayload(Parse("{\"id\":\"gambling\"}")));
+        Assert.NotNull(setCategory.ValidatePayload(Parse("{\"id\":\"../x\",\"on\":true}")));
 
         var id = Guid.NewGuid().ToString("N");
 

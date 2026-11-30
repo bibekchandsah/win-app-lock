@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeDuration,
   describeSeen,
   parseLanDevices,
+  parseNetRules,
   parsePorts,
   parseProtectedApps,
   parseRunningApps,
+  parseScreenTime,
+  parseUsage,
   parseWebLists,
 } from './mirrors';
 
@@ -71,5 +75,38 @@ describe('mirror decoders', () => {
     expect(describeSeen(now - 5 * 60_000, now)).toBe('5 min ago');
     expect(describeSeen(now - 3 * 3_600_000, now)).toBe('3 h ago');
     expect(describeSeen(0, now)).toBe('unknown');
+  });
+});
+
+describe('screen time, usage and internet rule decoders', () => {
+  it('summarises per-app time, drops empty rows and formats durations', () => {
+    const time = parseScreenTime(
+      JSON.stringify({
+        from: '2026-11-24',
+        to: '2026-11-30',
+        unlocks: 7,
+        apps: [
+          { app: 'Chrome', seconds: 5400 },
+          { app: 'Idle', seconds: 0 },
+        ],
+      }),
+    );
+
+    expect(time.unlocks).toBe(7);
+    expect(time.apps).toHaveLength(1);
+    expect(time.apps[0]?.app).toBe('Chrome');
+    expect(describeDuration(5400)).toBe('1 h 30 min');
+    expect(describeDuration(45)).toBe('<1 min');
+    expect(describeDuration(0)).toBe('0 min');
+  });
+
+  it('reads the daily usage totals and the internet block list', () => {
+    const usage = parseUsage(JSON.stringify({ days: [{ day: '2026-11-30', seconds: 7200 }] }));
+    expect(usage.days).toEqual([{ day: '2026-11-30', seconds: 7200 }]);
+
+    const id = 'a'.repeat(32);
+    const rules = parseNetRules(JSON.stringify([{ id, app: 'Steam', blocked: true }]));
+    expect(rules).toEqual([{ id, app: 'Steam', blocked: true }]);
+    expect(parseNetRules('not json')).toEqual([]);
   });
 });

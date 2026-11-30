@@ -45,6 +45,7 @@ const COMMAND_TYPES = {
   'web.block.add': 'Block website',
   'web.block.remove': 'Unblock website',
   'web.allow.add': 'Always allow website',
+  'web.category.set': 'Website category',
 } as const;
 
 export type CommandType = keyof typeof COMMAND_TYPES;
@@ -214,7 +215,8 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'power.shutdown' ||
     type === 'protected.remove' ||
     type === 'web.block.remove' ||
-    type === 'web.allow.add'
+    type === 'web.allow.add' ||
+    type === 'web.category.set'
   ) {
     return 3;
   }

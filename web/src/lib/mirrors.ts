@@ -32,6 +32,28 @@ export interface PortRow {
   scope: string;
 }
 
+export interface AppTime {
+  app: string;
+  seconds: number;
+}
+
+export interface ScreenTimeMirror {
+  from: string;
+  to: string;
+  unlocks: number;
+  apps: AppTime[];
+}
+
+export interface UsageMirror {
+  days: { day: string; seconds: number }[];
+}
+
+export interface NetRule {
+  id: string;
+  app: string;
+  blocked: boolean;
+}
+
 export interface WebLists {
   allow: string[];
   block: string[];
@@ -130,6 +152,62 @@ export function parseWebLists(json: string | null): WebLists {
     block: domains(root['block']),
     categories: domains(root['categories']),
   };
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+}
+
+export function parseScreenTime(json: string | null): ScreenTimeMirror {
+  const root = asObject(parseJson(json));
+
+  if (!root) return { from: '', to: '', unlocks: 0, apps: [] };
+
+  return {
+    from: text(root['from'], 10),
+    to: text(root['to'], 10),
+    unlocks: count(root['unlocks']),
+    apps: rows(root['apps'])
+      .map((row) => ({ app: text(row['app'], 120), seconds: count(row['seconds']) }))
+      .filter((row) => row.app.length > 0 && row.seconds > 0)
+      .sort((a, b) => b.seconds - a.seconds),
+  };
+}
+
+export function parseUsage(json: string | null): UsageMirror {
+  const root = asObject(parseJson(json));
+
+  if (!root) return { days: [] };
+
+  return {
+    days: rows(root['days'])
+      .map((row) => ({ day: text(row['day'], 10), seconds: count(row['seconds']) }))
+      .filter((row) => row.day.length > 0),
+  };
+}
+
+export function parseNetRules(json: string | null): NetRule[] {
+  return rows(parseJson(json))
+    .map((row) => ({
+      id: text(row['id'], 64),
+      app: text(row['app'], 120) || 'App',
+      blocked: row['blocked'] !== false,
+    }))
+    .filter((row) => row.id.length > 0);
+}
+
+/** "1 h 20 min" style caption for a number of seconds. */
+export function describeDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0 min';
+  if (seconds < 60) return '<1 min';
+
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
 /** "2 min ago" style caption for a last-seen stamp. */

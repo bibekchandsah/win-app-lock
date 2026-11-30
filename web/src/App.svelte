@@ -39,14 +39,21 @@
     type SyncReminder,
   } from './lib/content';
   import {
+    describeDuration,
     describeSeen,
     parseLanDevices,
+    parseNetRules,
+    parseScreenTime,
+    parseUsage,
     parsePorts,
     parseProtectedApps,
     parseRunningApps,
     parseWebLists,
     type LanDevice,
+    type NetRule,
     type PortRow,
+    type ScreenTimeMirror,
+    type UsageMirror,
     type ProtectedApp,
     type RunningApp,
     type WebLists,
@@ -143,6 +150,9 @@
   let blockDomainInput = $state('');
   let allowDomainInput = $state('');
   let protectedNameInput = $state('');
+  let screenTime = $state<ScreenTimeMirror>({ from: '', to: '', unlocks: 0, apps: [] });
+  let usage = $state<UsageMirror>({ days: [] });
+  let netRules = $state<NetRule[]>([]);
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -317,6 +327,9 @@
       lanDevices = [];
       listeningPorts = [];
       webLists = { allow: [], block: [], categories: [] };
+      screenTime = { from: '', to: '', unlocks: 0, apps: [] };
+      usage = { days: [] };
+      netRules = [];
       return;
     }
 
@@ -340,6 +353,9 @@
     listen('data/lan', (json) => (lanDevices = parseLanDevices(json)));
     listen('data/ports', (json) => (listeningPorts = parsePorts(json)));
     listen('data/webfilter', (json) => (webLists = parseWebLists(json)));
+    listen('data/screentime', (json) => (screenTime = parseScreenTime(json)));
+    listen('data/usage', (json) => (usage = parseUsage(json)));
+    listen('data/netrules', (json) => (netRules = parseNetRules(json)));
 
     return () => stops.forEach((stop) => stop());
   });
@@ -1533,6 +1549,57 @@
                 <p class="muted">allow · {domain}</p>
               {:else}
                 <p class="muted">Nothing on the allow list.</p>
+              {/each}
+
+              {#if webLists.categories.length > 0}
+                <p class="muted"><strong>Categories on</strong> · turning one off costs a step-up</p>
+                {#each webLists.categories.slice(0, 10) as category (category)}
+                  <div class="remote-row">
+                    <span class="field">{category}</span>
+                    <button
+                      type="button"
+                      disabled={!selected.online || busy}
+                      onclick={() => void send('web.category.set', { id: category, on: false })}
+                    >
+                      Turn off
+                    </button>
+                  </div>
+                {/each}
+              {/if}
+
+              <p class="muted">
+                <strong>Screen time</strong>
+                {#if screenTime.apps.length > 0}
+                  · {screenTime.from} to {screenTime.to} · {screenTime.unlocks} unlocks
+                {:else}
+                  · nothing recorded in the last week
+                {/if}
+              </p>
+              {#each screenTime.apps.slice(0, 8) as row (row.app)}
+                <div class="remote-row">
+                  <span class="field">{row.app}</span>
+                  <span class="muted">{describeDuration(row.seconds)}</span>
+                </div>
+              {/each}
+
+              <p class="muted"><strong>Daily usage</strong> · last {usage.days.length} days</p>
+              {#each usage.days.slice(-7) as row (row.day)}
+                <div class="remote-row">
+                  <span class="field">{row.day}</span>
+                  <span class="muted">{describeDuration(row.seconds)}</span>
+                </div>
+              {:else}
+                <p class="muted">No usage totals yet.</p>
+              {/each}
+
+              <p class="muted"><strong>Internet block list</strong> · {netRules.length}</p>
+              {#each netRules.slice(0, 10) as rule (rule.id)}
+                <div class="remote-row">
+                  <span class="field">{rule.app}</span>
+                  <span class="muted">{rule.blocked ? 'blocked' : 'allowed'}</span>
+                </div>
+              {:else}
+                <p class="muted">Nothing blocked by the connection firewall.</p>
               {/each}
             {/if}
           </div>

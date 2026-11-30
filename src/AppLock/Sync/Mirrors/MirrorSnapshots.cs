@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using AppLock.Models;
 using AppLock.Services.Firewall;
@@ -103,6 +104,63 @@ public static class MirrorSnapshots
                 .ToList(),
         };
     }
+
+    /// <summary>Per-app totals for the last week (spec feature 24), plus how often the PC was unlocked.</summary>
+    public static IReadOnlyDictionary<string, object> ScreenTime(
+        IEnumerable<AppUsageRow> rows, DateOnly from, DateOnly to, int unlocks)
+    {
+        var apps = rows
+            .Where(row => row.Seconds > 0)
+            .OrderByDescending(row => row.Seconds)
+            .Take(80)
+            .Select(row => (object)new Dictionary<string, object>
+            {
+                ["app"] = Truncate(string.IsNullOrWhiteSpace(row.DisplayName) ? row.AppKey : row.DisplayName, 120),
+                ["seconds"] = row.Seconds,
+            })
+            .ToList();
+
+        return new Dictionary<string, object>
+        {
+            ["from"] = Day(from),
+            ["to"] = Day(to),
+            ["unlocks"] = unlocks,
+            ["apps"] = apps,
+        };
+    }
+
+    /// <summary>Foreground seconds per day for the usage mirror.</summary>
+    public static IReadOnlyDictionary<string, object> Usage(IEnumerable<DayUsage> days)
+    {
+        var list = days
+            .OrderBy(day => day.Day)
+            .Select(day => (object)new Dictionary<string, object>
+            {
+                ["day"] = Day(day.Day),
+                ["seconds"] = day.Seconds,
+            })
+            .ToList();
+
+        return new Dictionary<string, object> { ["days"] = list };
+    }
+
+    /// <summary>The internet block list from the connection firewall (spec feature 26).</summary>
+    public static IReadOnlyList<object> NetRules(IEnumerable<NetworkRuleEntry> rules)
+    {
+        return rules
+            .OrderBy(rule => rule.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Take(MaxRows)
+            .Select(rule => (object)new Dictionary<string, object>
+            {
+                ["id"] = rule.Id.ToString("N"),
+                ["app"] = Truncate(
+                    string.IsNullOrWhiteSpace(rule.DisplayName) ? rule.ExePath : rule.DisplayName, 120),
+                ["blocked"] = rule.Blocked,
+            })
+            .ToList();
+    }
+
+    private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static string Display(LockRule rule)
     {

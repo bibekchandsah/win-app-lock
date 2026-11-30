@@ -394,7 +394,7 @@ public static class ServiceContainer
             [SyncCommandCatalog.ClipboardClass] = new ClipboardCommandExecutor(SetRemoteClipboardAsync),
             [SyncCommandCatalog.ProtectedClass] = new ProtectedCommandExecutor(
                 LockProtectedApp, AddProtectedApp, RemoveProtectedApp),
-            [SyncCommandCatalog.WebFilterClass] = new WebFilterCommandExecutor(EditWebList),
+            [SyncCommandCatalog.WebFilterClass] = new WebFilterCommandExecutor(EditWebList, EditWebCategory),
         };
 
     // ---------------------------------------------------------------- milestone 6: power and device controls
@@ -862,6 +862,25 @@ public static class ServiceContainer
         return new SyncPowerOutcome(true, $"{display} is no longer protected.");
     }
 
+    /// <summary>Turns a website category on or off (feature 29, tier 3 when turning it off).</summary>
+    private static SyncPowerOutcome EditWebCategory(string id, bool on)
+    {
+        var settings = Settings;
+
+        if (!settings.WebFilter.Categories.TryGetValue(id, out var category))
+        {
+            return new SyncPowerOutcome(false, "This PC does not know that category.");
+        }
+
+        category.Enabled = on;
+        SettingsStore.Save(settings);
+
+        try { WebFilterService.UpdatePolicy(); } catch { }
+        try { WebFilterListService.Refresh(); } catch { }
+
+        return new SyncPowerOutcome(true, $"The {id} category is {(on ? "filtered" : "no longer filtered")}.");
+    }
+
     /// <summary>Adds or removes one domain from the website lists (feature 29).</summary>
     private static SyncPowerOutcome EditWebList(WebListEdit edit, string domain)
     {
@@ -992,7 +1011,62 @@ public static class ServiceContainer
             "data/webfilter",
             _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.WebLists(Settings.WebFilter)),
             TimeSpan.FromSeconds(60)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.ScreenTime,
+            "data/screentime",
+            CollectScreenTimeAsync,
+            TimeSpan.FromSeconds(60)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Usage,
+            "data/usage",
+            CollectUsageAsync,
+            TimeSpan.FromSeconds(120)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.NetRules,
+            "data/netrules",
+            _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.NetRules(Settings.NetworkRules)),
+            TimeSpan.FromSeconds(60)),
     };
+
+    /// <summary>Last seven days of per-app foreground time (spec feature 24).</summary>
+    private static Task<object?> CollectScreenTimeAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(() =>
+        {
+            try
+            {
+                var store = ScreenTimeService.Store;
+                var today = DateOnly.FromDateTime(DateTime.Now);
+                var from = today.AddDays(-6);
+
+                return AppLock.Sync.Mirrors.MirrorSnapshots.ScreenTime(
+                    store.GetAppUsage(from, today), from, today, store.GetUnlocks(from, today));
+            }
+            catch
+            {
+                return null;
+            }
+        }, ct);
+    }
+
+    /// <summary>Daily totals for the usage mirror.</summary>
+    private static Task<object?> CollectUsageAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(() =>
+        {
+            try
+            {
+                var store = ScreenTimeService.Store;
+                var today = DateOnly.FromDateTime(DateTime.Now);
+
+                return AppLock.Sync.Mirrors.MirrorSnapshots.Usage(store.GetDayTotals(today.AddDays(-13), today));
+            }
+            catch
+            {
+                return null;
+            }
+        }, ct);
+    }
 
     /// <summary>
     /// Apps that own a visible top-level window. Window titles are deliberately not collected (feature 22).

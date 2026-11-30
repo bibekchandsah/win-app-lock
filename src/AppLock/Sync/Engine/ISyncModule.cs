@@ -80,6 +80,9 @@ public static class SyncCategories
     public const string Lan = "lan";
     public const string Ports = "ports";
     public const string WebFilter = "webfilter";
+    public const string ScreenTime = "screentime";
+    public const string Usage = "usage";
+    public const string NetRules = "netrules";
 
     /// <summary>Every plain category this milestone can sync.</summary>
     public static readonly IReadOnlyList<string> Plain = new[] { Battery, Perf, Radios, Display, Audio };

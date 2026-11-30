@@ -568,14 +568,36 @@ public enum WebListEdit
 public sealed class WebFilterCommandExecutor : ICommandExecutor
 {
     private readonly Func<WebListEdit, string, SyncPowerOutcome>? _edit;
+    private readonly Func<string, bool, SyncPowerOutcome>? _setCategory;
 
-    public WebFilterCommandExecutor(Func<WebListEdit, string, SyncPowerOutcome>? edit)
+    public WebFilterCommandExecutor(
+        Func<WebListEdit, string, SyncPowerOutcome>? edit,
+        Func<string, bool, SyncPowerOutcome>? setCategory)
     {
         _edit = edit;
+        _setCategory = setCategory;
     }
 
     public Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
     {
+        if (command.Type == "web.category.set")
+        {
+            if (_setCategory is null)
+            {
+                return Task.FromResult(SyncCommandOutcome.Rejected("This PC cannot change its website categories."));
+            }
+
+            if (!command.Payload.TryGetProperty("id", out var categoryId) ||
+                categoryId.ValueKind != JsonValueKind.String)
+            {
+                return Task.FromResult(SyncCommandOutcome.Rejected("The category id is missing."));
+            }
+
+            var on = command.Payload.TryGetProperty("on", out var onValue) && onValue.ValueKind == JsonValueKind.True;
+
+            return Task.FromResult(ToOutcome(_setCategory(categoryId.GetString() ?? string.Empty, on)));
+        }
+
         if (_edit is null) return Task.FromResult(SyncCommandOutcome.Rejected("This PC cannot edit its website lists."));
 
         var edit = command.Type switch
