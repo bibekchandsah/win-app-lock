@@ -64,6 +64,8 @@ public static class SyncCommandCatalog
     public const string KeyboardClass = "keyboard";
     public const string MicrophoneClass = "microphone";
     public const string CameraClass = "camera";
+    public const string MixerClass = "mixer";
+    public const string MediaClass = "media";
 
     private static readonly Regex s_clockPattern = new(
         "^([01][0-9]|2[0-3]):[0-5][0-9]$",
@@ -101,6 +103,14 @@ public static class SyncCommandCatalog
             CameraClass, "Camera brightness",
             "Change the image brightness of a camera that exposes it. Nothing is ever captured.",
             SyncCommandTier.SignedIn),
+        new SyncCommandClass(
+            MixerClass, "App volumes",
+            "Change the volume or mute of one app in the volume mixer. App names are never uploaded in clear.",
+            SyncCommandTier.SignedIn),
+        new SyncCommandClass(
+            MediaClass, "Media",
+            "Play, pause, skip or go back in an app that is already playing. Track titles stay encrypted.",
+            SyncCommandTier.SignedIn),
     };
 
     public static readonly IReadOnlyList<SyncCommandDefinition> Commands = new[]
@@ -117,8 +127,10 @@ public static class SyncCommandCatalog
             Percent),
         new SyncCommandDefinition("audio.render.setVolume", AudioClass, SyncCommandTier.SignedIn, "Volume",
             Percent),
+        new SyncCommandDefinition("audio.render.mute", AudioClass, SyncCommandTier.SignedIn,
+            "Speaker mute", SwitchPayload("muted"), UnmuteTier("muted")),
         new SyncCommandDefinition("audio.render.setDefault", AudioClass, SyncCommandTier.Proof,
-            "Default speakers", DeviceIdPayload),
+            "Default speakers", IdPayload("deviceId")),
         new SyncCommandDefinition("radio.wifi.set", RadiosClass, SyncCommandTier.Proof, "Wi-Fi",
             WifiSwitchPayload),
         new SyncCommandDefinition("radio.bluetooth.set", RadiosClass, SyncCommandTier.Proof, "Bluetooth",
@@ -131,10 +143,24 @@ public static class SyncCommandCatalog
             "Microphone mute", SwitchPayload("muted"), UnmuteTier("muted")),
         new SyncCommandDefinition("audio.capture.lock", MicrophoneClass, SyncCommandTier.SignedIn,
             "Microphone lock", SwitchPayload("locked"), UnmuteTier("locked")),
+        new SyncCommandDefinition("audio.capture.setVolume", MicrophoneClass, SyncCommandTier.SignedIn,
+            "Microphone volume", Percent),
         new SyncCommandDefinition("audio.capture.setDefault", MicrophoneClass, SyncCommandTier.Proof,
-            "Default microphone", DeviceIdPayload),
+            "Default microphone", IdPayload("deviceId")),
         new SyncCommandDefinition("camera.brightness.set", CameraClass, SyncCommandTier.SignedIn,
             "Camera brightness", Percent),
+        new SyncCommandDefinition("audio.app.setVolume", MixerClass, SyncCommandTier.SignedIn,
+            "App volume", MixerVolumePayload),
+        new SyncCommandDefinition("audio.app.mute", MixerClass, SyncCommandTier.SignedIn, "App mute",
+            MixerMutePayload, UnmuteTier("muted")),
+        new SyncCommandDefinition("media.play", MediaClass, SyncCommandTier.SignedIn, "Play",
+            SessionIdPayload("media.play")),
+        new SyncCommandDefinition("media.pause", MediaClass, SyncCommandTier.SignedIn, "Pause",
+            SessionIdPayload("media.pause")),
+        new SyncCommandDefinition("media.next", MediaClass, SyncCommandTier.SignedIn, "Next track",
+            SessionIdPayload("media.next")),
+        new SyncCommandDefinition("media.prev", MediaClass, SyncCommandTier.SignedIn, "Previous track",
+            SessionIdPayload("media.prev")),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =
@@ -310,20 +336,69 @@ public static class SyncCommandCatalog
         return BoolField(properties, "enabled") ?? WholeField(properties, "autoEnableMinutes", 1, 1440);
     }
 
-    /// <summary><c>{ "deviceId": "…" }</c>; the PC matches the audiendpoint id or its friendly name.</summary>
-    private static string? DeviceIdPayload(JsonElement payload)
+    /// <summary><c>{ "deviceId": "…" }</c>; the PC matches the endpoint id or its friendly name.</summary>
+    private static Func<JsonElement, string?> IdPayload(string field) => payload =>
     {
         if (!TryObject(payload, out var properties)) return "The payload must be an object.";
 
-        if (CheckUnknown(properties, "deviceId") is { } unknown) return unknown;
+        if (CheckUnknown(properties, field) is { } unknown) return unknown;
 
-        if (!payload.TryGetProperty("deviceId", out var value) || value.ValueKind != JsonValueKind.String)
+        if (!payload.TryGetProperty(field, out var value) || value.ValueKind != JsonValueKind.String)
         {
-            return "The payload must have a deviceId.";
+            return $"The payload must have a {field}.";
         }
 
         var id = value.GetString() ?? string.Empty;
-        return id.Length is 0 or > 200 ? "deviceId must be 1 to 200 characters." : null;
+        return id.Length is 0 or > 200 ? $"{field} must be 1 to 200 characters." : null;
+    };
+
+    /// <summary><c>{ "sessionId": "…" }</c> for one open media session.</summary>
+    private static Func<JsonElement, string?> SessionIdPayload(string type) => payload =>
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "sessionId") is { } unknown) return unknown;
+
+        if (!payload.TryGetProperty("sessionId", out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            return $"{type} needs the id of a media session.";
+        }
+
+        var id = value.GetString() ?? string.Empty;
+        return id.Length is 0 or > 200 ? "sessionId must be 1 to 200 characters." : null;
+    };
+
+    /// <summary><c>{ "id": app session id, "value": 0–100 }</c>.</summary>
+    private static string? MixerVolumePayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "id", "value") is { } unknown) return unknown;
+
+        return SessionId(properties) ?? (TryFind(properties, "value", out _)
+            ? WholeField(properties, "value", 0, 100)
+            : "The payload must have value.");
+    }
+
+    /// <summary><c>{ "id": app session id, "muted": bool }</c>.</summary>
+    private static string? MixerMutePayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "id", "muted") is { } unknown) return unknown;
+
+        return SessionId(properties) ?? BoolField(properties, "muted");
+    }
+
+    private static string? SessionId(List<JsonProperty> properties)
+    {
+        if (!TryFind(properties, "id", out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            return "The payload must have the app's session id.";
+        }
+
+        var id = value.GetString() ?? string.Empty;
+        return id.Length is 0 or > 400 ? "The app session id is not valid." : null;
     }
 
     /// <summary><c>{ "blocks": [ { days: [7 bools], offTime: "23:00", onTime: "07:00" } ] }</c>.</summary>

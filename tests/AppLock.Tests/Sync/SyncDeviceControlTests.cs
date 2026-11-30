@@ -126,6 +126,53 @@ public sealed class SyncDeviceControlTests
         Assert.NotNull(setDefault.ValidatePayload(Parse("{}")));
     }
 
+    [Fact]
+    public void Mixer_commands_require_a_session_id_and_a_bounded_value()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("audio.app.setVolume", out var setVolume));
+        Assert.True(SyncCommandCatalog.TryGet("audio.app.mute", out var mute));
+
+        Assert.Null(setVolume!.ValidatePayload(Parse("{\"id\":\"chrome.exe|0|1234\",\"value\":40}")));
+        Assert.Null(setVolume.ValidatePayload(Parse("{\"id\":\"chrome.exe|0|1234\",\"value\":0}")));
+        Assert.NotNull(setVolume.ValidatePayload(Parse("{\"id\":\"chrome.exe|0|1234\",\"value\":101}")));
+        Assert.NotNull(setVolume.ValidatePayload(Parse("{\"id\":\"\",\"value\":40}")));
+        Assert.NotNull(setVolume.ValidatePayload(Parse("{\"value\":40}")));
+
+        Assert.Null(mute!.ValidatePayload(Parse("{\"id\":\"chrome.exe|0|1234\",\"muted\":true}")));
+        Assert.NotNull(mute.ValidatePayload(Parse("{\"id\":\"chrome.exe|0|1234\",\"muted\":\"yes\"}")));
+    }
+
+    [Fact]
+    public void Media_commands_require_a_session_id()
+    {
+        foreach (var type in new[] { "media.play", "media.pause", "media.next", "media.prev" })
+        {
+            Assert.True(SyncCommandCatalog.TryGet(type, out var definition), type);
+            Assert.Equal(SyncCommandCatalog.MediaClass, definition!.ClassId);
+
+            Assert.Null(definition.ValidatePayload(Parse("{\"sessionId\":\"a1b2c3d4e5f6\"}")));
+            Assert.NotNull(definition.ValidatePayload(Parse("{\"sessionId\":\"\"}")));
+            Assert.NotNull(definition.ValidatePayload(Parse("{}")));
+        }
+    }
+
+    [Fact]
+    public void Unmuting_or_unlocking_costs_the_same_proof_as_the_protected_setting()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("audio.capture.mute", out var micMute));
+        Assert.True(SyncCommandCatalog.TryGet("audio.app.mute", out var appMute));
+
+        var settings = new SyncSettings();
+
+        Assert.Equal(1, (int)micMute!.ShippedTier);
+        Assert.Equal(2, SyncCommandCatalog.EffectiveTier(settings, micMute, Parse("{\"muted\":false}")));
+        Assert.Equal(1, SyncCommandCatalog.EffectiveTier(settings, micMute, Parse("{\"muted\":true}")));
+
+        Assert.Equal(1, (int)appMute!.ShippedTier);
+        Assert.Equal(2, SyncCommandCatalog.EffectiveTier(
+            settings, appMute, Parse("{\"id\":\"chrome.exe|0|1234\",\"muted\":false}")));
+    }
+
     // ---------------------------------------------------------------- Wi-Fi schedule
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using AppLock.Sync.Media;
 using AppLock.Sync.Power;
 
 namespace AppLock.Sync.Commands;
@@ -149,18 +150,21 @@ public sealed class DisplayCommandExecutor : ICommandExecutor
     }
 }
 
-/// <summary>Volume of the default speakers, and which speakers Windows uses (spec features 10 and 16).</summary>
+/// <summary>Volume and mute of the default speakers, and which speakers Windows uses (features 10 and 16).</summary>
 public sealed class AudioCommandExecutor : ICommandExecutor
 {
     private readonly Func<int, CancellationToken, Task<bool>> _setVolume;
     private readonly Func<string, CancellationToken, Task<SyncPowerOutcome>>? _setDefault;
+    private readonly Func<bool, Task<bool>>? _setMute;
 
     public AudioCommandExecutor(
         Func<int, CancellationToken, Task<bool>> setVolume,
-        Func<string, CancellationToken, Task<SyncPowerOutcome>>? setDefault = null)
+        Func<string, CancellationToken, Task<SyncPowerOutcome>>? setDefault = null,
+        Func<bool, Task<bool>>? setMute = null)
     {
         _setVolume = setVolume ?? throw new ArgumentNullException(nameof(setVolume));
         _setDefault = setDefault;
+        _setMute = setMute;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
@@ -169,6 +173,21 @@ public sealed class AudioCommandExecutor : ICommandExecutor
         {
             case "audio.render.setVolume":
                 break;
+
+            case "audio.render.mute":
+            {
+                if (_setMute is null) break;
+
+                if (!command.Payload.TryGetProperty("muted", out var muted) ||
+                    muted.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return SyncCommandOutcome.Rejected("The speaker mute value is missing.");
+                }
+
+                return await _setMute(muted.GetBoolean()).ConfigureAwait(false)
+                    ? SyncCommandOutcome.Ok(muted.GetBoolean() ? "The speakers are muted." : "The speakers are unmuted.")
+                    : SyncCommandOutcome.Failed("This PC has no default speakers to mute.");
+            }
 
             case "audio.render.setDefault":
                 if (_setDefault is null)
@@ -314,15 +333,18 @@ public sealed class MicrophoneCommandExecutor : ICommandExecutor
     private readonly Func<bool, Task<SyncPowerOutcome>>? _setMuted;
     private readonly Func<bool, Task<SyncPowerOutcome>>? _setLocked;
     private readonly Func<string, Task<SyncPowerOutcome>>? _setDefault;
+    private readonly Func<int, Task<SyncPowerOutcome>>? _setVolume;
 
     public MicrophoneCommandExecutor(
         Func<bool, Task<SyncPowerOutcome>>? setMuted,
         Func<bool, Task<SyncPowerOutcome>>? setLocked,
-        Func<string, Task<SyncPowerOutcome>>? setDefault)
+        Func<string, Task<SyncPowerOutcome>>? setDefault,
+        Func<int, Task<SyncPowerOutcome>>? setVolume = null)
     {
         _setMuted = setMuted;
         _setLocked = setLocked;
         _setDefault = setDefault;
+        _setVolume = setVolume;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
@@ -344,6 +366,19 @@ public sealed class MicrophoneCommandExecutor : ICommandExecutor
                 }
 
                 var outcome = await setter(value.GetBoolean()).ConfigureAwait(false);
+                return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+            }
+
+            case "audio.capture.setVolume":
+            {
+                if (_setVolume is null) break;
+
+                if (!command.Payload.TryGetProperty("value", out var value) || !value.TryGetInt32(out var percent))
+                {
+                    return SyncCommandOutcome.Rejected("The microphone volume is missing.");
+                }
+
+                var outcome = await _setVolume(Math.Clamp(percent, 0, 100)).ConfigureAwait(false);
                 return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
             }
 
@@ -394,6 +429,99 @@ public sealed class CameraCommandExecutor : ICommandExecutor
         }
 
         var outcome = await _setBrightness(Math.Clamp(percent, 0, 100)).ConfigureAwait(false);
+        return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+    }
+}
+
+/// <summary>One app's volume or mute in the volume mixer (feature 14).</summary>
+public sealed class MixerCommandExecutor : ICommandExecutor
+{
+    private readonly Func<string, int, SyncPowerOutcome>? _setVolume;
+    private readonly Func<string, bool, SyncPowerOutcome>? _setMute;
+
+    public MixerCommandExecutor(
+        Func<string, int, SyncPowerOutcome>? setVolume,
+        Func<string, bool, SyncPowerOutcome>? setMute)
+    {
+        _setVolume = setVolume;
+        _setMute = setMute;
+    }
+
+    public Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        if (!command.Payload.TryGetProperty("id", out var idElement) || idElement.ValueKind != JsonValueKind.String)
+        {
+            return Task.FromResult(SyncCommandOutcome.Rejected("The app session id is missing."));
+        }
+
+        var id = idElement.GetString() ?? string.Empty;
+
+        switch (command.Type)
+        {
+            case "audio.app.setVolume":
+            {
+                if (_setVolume is null) break;
+
+                if (!command.Payload.TryGetProperty("value", out var value) || !value.TryGetInt32(out var percent))
+                {
+                    return Task.FromResult(SyncCommandOutcome.Rejected("The app volume is missing."));
+                }
+
+                return Task.FromResult(ToOutcome(_setVolume(id, Math.Clamp(percent, 0, 100))));
+            }
+
+            case "audio.app.mute":
+            {
+                if (_setMute is null) break;
+
+                if (!command.Payload.TryGetProperty("muted", out var muted) ||
+                    muted.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return Task.FromResult(SyncCommandOutcome.Rejected("The app mute value is missing."));
+                }
+
+                return Task.FromResult(ToOutcome(_setMute(id, muted.GetBoolean())));
+            }
+        }
+
+        return Task.FromResult(SyncCommandOutcome.Rejected("This PC has no handler for that mixer command."));
+    }
+
+    private static SyncCommandOutcome ToOutcome(SyncPowerOutcome outcome)
+        => outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+}
+
+/// <summary>Play, pause, next and previous for one open media session (feature 17).</summary>
+public sealed class MediaCommandExecutor : ICommandExecutor
+{
+    private readonly Func<string, MediaAction, Task<SyncPowerOutcome>>? _control;
+
+    public MediaCommandExecutor(Func<string, MediaAction, Task<SyncPowerOutcome>>? control)
+    {
+        _control = control;
+    }
+
+    public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        if (_control is null) return SyncCommandOutcome.Rejected("This PC cannot control media sessions.");
+
+        MediaAction? action = command.Type switch
+        {
+            "media.play" => MediaAction.Play,
+            "media.pause" => MediaAction.Pause,
+            "media.next" => MediaAction.Next,
+            "media.prev" => MediaAction.Previous,
+            _ => null,
+        };
+
+        if (action is null) return SyncCommandOutcome.Rejected("That is not a media command.");
+
+        if (!command.Payload.TryGetProperty("sessionId", out var id) || id.ValueKind != JsonValueKind.String)
+        {
+            return SyncCommandOutcome.Rejected("The media session id is missing.");
+        }
+
+        var outcome = await _control(id.GetString() ?? string.Empty, action.Value).ConfigureAwait(false);
         return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
     }
 }

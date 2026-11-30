@@ -167,6 +167,8 @@ public sealed partial class SyncSettingsPage : Page
             KeyboardClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.KeyboardClass);
             MicrophoneClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.MicrophoneClass);
             CameraClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.CameraClass);
+            MixerClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.MixerClass);
+            MediaClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.MediaClass);
 
             PowerTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.PowerClass) - 1;
             DisplayTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.DisplayClass) - 1;
@@ -176,6 +178,8 @@ public sealed partial class SyncSettingsPage : Page
             KeyboardTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.KeyboardClass) - 1;
             MicrophoneTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.MicrophoneClass) - 1;
             CameraTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.CameraClass) - 1;
+            MixerTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.MixerClass) - 1;
+            MediaTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.MediaClass) - 1;
 
             var sync = ServiceContainer.Settings.Sync;
             ShutdownDelayBox.Value = Math.Clamp(sync.ShutdownDelaySeconds, 10, 600);
@@ -186,6 +190,50 @@ public sealed partial class SyncSettingsPage : Page
         {
             _refreshingRemote = false;
         }
+
+        RefreshEncryptedListsUi();
+    }
+
+    private bool _refreshingCategories;
+
+    /// <summary>The three encrypted lists are opt-in, so the page has to show and store their state.</summary>
+    private void RefreshEncryptedListsUi()
+    {
+        if (AudioDevicesSwitch is null) return;
+
+        var sync = ServiceContainer.Settings.Sync;
+
+        _refreshingCategories = true;
+
+        try
+        {
+            AudioDevicesSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.AudioDevices);
+            AudioAppsSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.AudioApps);
+            MediaSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Media);
+
+            if (string.IsNullOrEmpty(PassphraseStatusText.Text))
+            {
+                PassphraseStatusText.Text = ServiceContainer.HasMasterKey
+                    ? "This PC has a Sync key. Set a passphrase so the dashboard can unlock it."
+                    : "No Sync key on this PC yet, so the encrypted lists stay empty on the web.";
+            }
+        }
+        finally
+        {
+            _refreshingCategories = false;
+        }
+    }
+
+    private void EncryptedList_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingCategories || sender is not ToggleSwitch toggle || toggle.Tag is not string category) return;
+
+        var settings = ServiceContainer.Settings;
+        AppLock.Sync.Engine.SyncCategories.SetEnabled(settings.Sync, category, toggle.IsOn);
+        ServiceContainer.SettingsStore.Save(settings);
     }
 
     private async Task<bool> VerifyAdminAsync()
@@ -264,6 +312,93 @@ public sealed partial class SyncSettingsPage : Page
 
         ViewModel.SetClassTier(classId, wanted);
         RefreshRemoteUi();
+    }
+
+    // ---------------------------------------------------------------- sync passphrase (milestone 7)
+
+    /// <summary>
+    /// Creates the Sync master key, wraps it into the passphrase and recovery slots and publishes the
+    /// wrapped blobs. The recovery key is shown once, in a dialog with a copy button, and never stored.
+    /// </summary>
+    private async void SetUpPassphrase_Click(object sender, RoutedEventArgs e)
+    {
+        var passphrase = SyncPassphraseBox.Password;
+        var confirmation = SyncPassphraseConfirmBox.Password;
+
+        if (passphrase.Trim().Length < 10)
+        {
+            PassphraseStatusText.Text = "Use at least 10 characters.";
+            return;
+        }
+
+        if (!string.Equals(passphrase, confirmation, StringComparison.Ordinal))
+        {
+            PassphraseStatusText.Text = "The two passphrases do not match.";
+            return;
+        }
+
+        SetUpPassphraseButton.IsEnabled = false;
+        PassphraseProgress.IsActive = true;
+        PassphraseStatusText.Text = "Deriving the key with Argon2id…";
+
+        try
+        {
+            var (ok, message, recoveryKey) = await ServiceContainer.SetUpSyncEncryptionAsync(passphrase);
+
+            PassphraseStatusText.Text = message;
+            if (!ok) return;
+
+            SyncPassphraseBox.Password = string.Empty;
+            SyncPassphraseConfirmBox.Password = string.Empty;
+
+            await ShowRecoveryKeyAsync(recoveryKey);
+        }
+        finally
+        {
+            PassphraseProgress.IsActive = false;
+            SetUpPassphraseButton.IsEnabled = true;
+            ViewModel.RefreshState();
+        }
+    }
+
+    private async Task ShowRecoveryKeyAsync(string recoveryKey)
+    {
+        var box = new TextBox
+        {
+            Text = recoveryKey,
+            IsReadOnly = true,
+            TextWrapping = TextWrapping.Wrap,
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+
+        var content = new StackPanel { Spacing = 10 };
+        content.Children.Add(new TextBlock
+        {
+            Text = "Write this recovery key down and keep it somewhere safe. It is shown once and never " +
+                   "stored on this PC or in the cloud. Without the passphrase and this key, encrypted cloud " +
+                   "data cannot be recovered.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        content.Children.Add(box);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Your recovery key",
+            Content = content,
+            PrimaryButtonText = "Copy and close",
+            CloseButtonText = "I wrote it down",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+            RequestedTheme = ServiceContainer.CurrentTheme,
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            package.SetText(recoveryKey);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        }
     }
 
     // ---------------------------------------------------------------- device controls (milestone 6)

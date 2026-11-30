@@ -8,6 +8,7 @@ import {
   needsPassphrase,
   newCommandId,
   newNonce,
+  requiredTier,
   wifiSchedulePayload,
 } from './commands';
 import { COMMAND_ID_PATTERN } from './protocol';
@@ -81,6 +82,31 @@ describe('labels', () => {
     expect(needsPassphrase('power.restart')).toBe(true);
     expect(needsPassphrase('power.lock')).toBe(false);
     expect(needsPassphrase('display.brightness.set')).toBe(false);
+  });
+});
+
+describe('requiredTier', () => {
+  it('keeps the harmless commands at tier 1', () => {
+    expect(requiredTier('power.lock')).toBe(1);
+    expect(requiredTier('display.brightness.set')).toBe(1);
+    expect(requiredTier('media.pause', { sessionId: 'abc12345' })).toBe(1);
+    expect(requiredTier('audio.app.setVolume', { id: 'app', value: 30 })).toBe(1);
+  });
+
+  it('charges a proof for restart, shutdown and the risky switch directions', () => {
+    expect(requiredTier('power.restart')).toBe(3);
+    expect(requiredTier('power.shutdown')).toBe(3);
+    expect(requiredTier('radio.wifi.set', { enabled: true })).toBe(2);
+    expect(requiredTier('audio.capture.mute', { muted: false })).toBe(2);
+    expect(requiredTier('audio.capture.mute', { muted: true })).toBe(1);
+    expect(requiredTier('audio.app.mute', { id: 'app', muted: false })).toBe(2);
+    expect(requiredTier('media.play', { sessionId: 'abc12345' })).toBe(1);
+  });
+
+  it('agrees with needsPassphrase, which only knows the type', () => {
+    expect(needsPassphrase('power.restart')).toBe(true);
+    expect(needsPassphrase('radio.wifi.set')).toBe(true);
+    expect(needsPassphrase('media.next')).toBe(false);
   });
 });
 

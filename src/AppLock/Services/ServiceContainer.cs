@@ -300,7 +300,8 @@ public static class ServiceContainer
                     CreateSyncModules(),
                     new UploadQueue(System.IO.Path.Combine(appData, "sync-queue.json")),
                     new DataUsage(System.IO.Path.Combine(appData, "sync-usage.json")),
-                    message => System.Diagnostics.Debug.WriteLine($"[Sync] {message}"));
+                    message => System.Diagnostics.Debug.WriteLine($"[Sync] {message}"),
+                    dataKey: ReadDataKey);
 
                 SyncAuth.StateChanged += (_, _) => ApplySyncState();
                 SyncDevice.StateChanged += (_, _) => ApplySyncState();
@@ -378,14 +379,18 @@ public static class ServiceContainer
                 WindowIslandControlsService.SetBatterySaverAsync,
                 () => TimeSpan.FromSeconds(Math.Clamp(Settings.Sync.ShutdownDelaySeconds, 10, 600))),
             [SyncCommandCatalog.DisplayClass] = new DisplayCommandExecutor(SetRemoteBrightnessAsync),
-            [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(SetRemoteVolumeAsync, SetRemoteDefaultSpeakerAsync),
+            [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(
+                SetRemoteVolumeAsync, SetRemoteDefaultSpeakerAsync, SetRemoteSpeakerMuteAsync),
             [SyncCommandCatalog.RadiosClass] = new RadioCommandExecutor(
                 RadioPower.SetWifiAsync, RadioPower.SetBluetoothAsync, SetRemoteWifiScheduleAsync),
             [SyncCommandCatalog.ScheduleClass] = new RadioCommandExecutor(null, null, SetRemoteWifiScheduleAsync),
             [SyncCommandCatalog.KeyboardClass] = new KeyboardCommandExecutor(SetRemoteKeyboardAsync),
             [SyncCommandCatalog.MicrophoneClass] = new MicrophoneCommandExecutor(
-                SetRemoteMicMutedAsync, SetRemoteMicLockAsync, SetRemoteDefaultMicrophoneAsync),
+                SetRemoteMicMutedAsync, SetRemoteMicLockAsync, SetRemoteDefaultMicrophoneAsync,
+                SetRemoteMicVolumeAsync),
             [SyncCommandCatalog.CameraClass] = new CameraCommandExecutor(SetRemoteCameraBrightnessAsync),
+            [SyncCommandCatalog.MixerClass] = new MixerCommandExecutor(SetRemoteAppVolume, SetRemoteAppMute),
+            [SyncCommandCatalog.MediaClass] = new MediaCommandExecutor(ControlMediaAsync),
         };
 
     // ---------------------------------------------------------------- milestone 6: power and device controls
@@ -632,6 +637,56 @@ public static class ServiceContainer
         }
     }
 
+    private static Task<bool> SetRemoteSpeakerMuteAsync(bool muted)
+    {
+        var mixer = SyncAudioMixer;
+        if (mixer is null || !mixer.HasDefaultDevice) return Task.FromResult(false);
+
+        mixer.SetMasterMute(muted);
+        return Task.FromResult(true);
+    }
+
+    private static async Task<SyncPowerOutcome> SetRemoteMicVolumeAsync(int percent)
+    {
+        var changed = await RunOnUiThreadAsync(() =>
+        {
+            var service = SyncMicrophones;
+            if (service.GetMicrophones().Count == 0) service.Initialize();
+
+            var microphones = service.GetMicrophones();
+            foreach (var microphone in microphones) microphone.SetVolume(percent);
+
+            return microphones.Count;
+        }).ConfigureAwait(false);
+
+        return changed == 0
+            ? new SyncPowerOutcome(false, "This PC has no microphone to change.")
+            : new SyncPowerOutcome(true, $"Microphone volume set to {Math.Clamp(percent, 0, 100)}%.");
+    }
+
+    private static SyncPowerOutcome SetRemoteAppVolume(string sessionId, int percent)
+    {
+        var mixer = SyncAudioMixer;
+        if (mixer is null) return new SyncPowerOutcome(false, "This PC has no volume mixer.");
+
+        var volume = Math.Clamp(percent, 0, 100) / 100f;
+        mixer.SetSessionVolume(sessionId, volume);
+
+        return new SyncPowerOutcome(true, $"App volume set to {Math.Clamp(percent, 0, 100)}%.");
+    }
+
+    private static SyncPowerOutcome SetRemoteAppMute(string sessionId, bool muted)
+    {
+        var mixer = SyncAudioMixer;
+        if (mixer is null) return new SyncPowerOutcome(false, "This PC has no volume mixer.");
+
+        mixer.SetSessionMute(sessionId, muted);
+        return new SyncPowerOutcome(true, muted ? "The app is muted." : "The app is unmuted.");
+    }
+
+    private static Task<SyncPowerOutcome> ControlMediaAsync(string sessionId, AppLock.Sync.Media.MediaAction action)
+        => MediaSessions.ControlAsync(sessionId, action);
+
     private static bool Matches(string? value, string wanted)
         => !string.IsNullOrEmpty(value) &&
            (string.Equals(value, wanted, StringComparison.OrdinalIgnoreCase) ||
@@ -708,14 +763,81 @@ public static class ServiceContainer
         }
     }
 
-    private static IReadOnlyList<ISyncModule> CreateSyncModules() => new ISyncModule[]
+    private static IReadOnlyList<ISyncModule> CreateSyncModules()
     {
-        new BatterySyncModule(),
-        new PerfSyncModule(),
-        new RadiosSyncModule(),
-        new DisplaySyncModule(ReadBrightnessAsync),
-        new AudioSyncModule(SyncAudioMixer),
-    };
+        var modules = new List<ISyncModule>
+        {
+            new BatterySyncModule(),
+            new PerfSyncModule(),
+            new RadiosSyncModule(),
+            new DisplaySyncModule(ReadBrightnessAsync),
+            new AudioSyncModule(SyncAudioMixer),
+            new AudioDevicesSyncModule(),
+            new MediaSyncModule(MediaSessions),
+        };
+
+        // The per-app list needs the one shared mixer; without it the mixer category simply never uploads.
+        if (SyncAudioMixer is { } mixer) modules.Add(new AudioAppsSyncModule(mixer));
+
+        return modules;
+    }
+
+    private static AppLock.Sync.Media.MediaSessionService? _mediaSessions;
+
+    private static AppLock.Sync.Media.MediaSessionService MediaSessions
+        => _mediaSessions ??= new AppLock.Sync.Media.MediaSessionService();
+
+    /// <summary>
+    /// The data key for encrypted categories. A PC without a master key uploads nothing encrypted, which
+    /// is what "commit later, don't invent a key" means here: names and titles never leave in clear.
+    /// </summary>
+    private static byte[]? ReadDataKey()
+    {
+        var crypto = SyncCrypto;
+        if (!crypto.IsUnlocked && !crypto.TryLoadMasterKey()) return null;
+
+        return crypto.DeriveDataKey();
+    }
+
+    /// <summary>True once this PC has a Sync master key, so encrypted lists have something to use.</summary>
+    public static bool HasMasterKey => SyncCrypto.IsUnlocked || SyncCrypto.TryLoadMasterKey();
+
+    /// <summary>
+    /// First-time Sync passphrase setup: creates the master key, wraps it into the passphrase and recovery
+    /// slots and publishes only the wrapped blobs, so the dashboard can unlock the same data key.
+    /// </summary>
+    public static async Task<(bool Ok, string Message, string RecoveryKey)> SetUpSyncEncryptionAsync(
+        string passphrase)
+    {
+        if (SyncAuth.Account is not { } account) return (false, "Sign in before you set a passphrase.", string.Empty);
+        if (!account.EmailVerified) return (false, "Verify your email before you set a passphrase.", string.Empty);
+        if ((passphrase ?? string.Empty).Trim().Length < 10)
+        {
+            return (false, "Use a Sync passphrase of at least 10 characters.", string.Empty);
+        }
+
+        try
+        {
+            var setup = SyncCrypto.CreateSetup(account.Uid, passphrase, out var recoveryKey);
+            await AppLock.Sync.Crypto.SyncKeyPublisher.PublishAsync(CreateRtdb(), account.Uid, setup)
+                .ConfigureAwait(false);
+
+            return (true, "Sync encryption is on. The dashboard can now unlock with this passphrase.", recoveryKey);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Sync] key setup failed: {ex.Message}");
+            return (false, "The key slots could not be published. Check your connection and try again.", string.Empty);
+        }
+    }
+
+    private static IRtdbClient CreateRtdb()
+    {
+        var config = SyncConfigStore.Load();
+        return config.DatabaseRestUri is { } endpoint
+            ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync)
+            : new UnavailableRtdbClient();
+    }
 
     private static AudioMixerService? _syncAudioMixer;
 

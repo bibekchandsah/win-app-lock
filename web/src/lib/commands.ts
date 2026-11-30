@@ -1,4 +1,5 @@
 import { onValue, ref, set, type Database } from 'firebase/database';
+import { computeCommandProof, type CanonicalValue } from './crypto';
 import type { CommandEnvelope, CommandResult, CommandStatus, CommandTier } from './protocol';
 
 /**
@@ -28,7 +29,15 @@ const COMMAND_TYPES = {
   'audio.capture.mute': 'Microphone mute',
   'audio.capture.lock': 'Microphone lock',
   'audio.capture.setDefault': 'Default microphone',
+  'audio.capture.setVolume': 'Microphone volume',
+  'audio.render.mute': 'Speaker mute',
+  'audio.app.setVolume': 'App volume',
+  'audio.app.mute': 'App mute',
   'camera.brightness.set': 'Camera brightness',
+  'media.play': 'Play',
+  'media.pause': 'Pause',
+  'media.next': 'Next track',
+  'media.prev': 'Previous track',
 } as const;
 
 export type CommandType = keyof typeof COMMAND_TYPES;
@@ -189,25 +198,79 @@ export function commandLabel(type: string): string {
 }
 
 /**
- * The dashboard cannot produce a command proof until the Sync passphrase is entered, so it says so before
- * the click instead of letting the PC reject a tier-2 command with no explanation.
+ * The tier this command needs, mirroring the PC's shipped minimums. The risky direction of a switch
+ * (unmute, unlock) costs a proof, so the tier depends on the payload as well as the type.
  */
-export function needsPassphrase(type: CommandType): boolean {
-  return (
-    type === 'power.restart' ||
-    type === 'power.shutdown' ||
+export function requiredTier(type: CommandType, payload?: CommandPayload): CommandTier {
+  if (type === 'power.restart' || type === 'power.shutdown') return 3;
+
+  if (
     type === 'radio.wifi.set' ||
     type === 'radio.bluetooth.set' ||
     type === 'schedule.wifi.set' ||
     type === 'input.keyboard.set' ||
     type === 'audio.render.setDefault' ||
     type === 'audio.capture.setDefault'
-  );
+  ) {
+    return 2;
+  }
+
+  if (payload?.['muted'] === false || payload?.['locked'] === false) return 2;
+
+  return 1;
+}
+
+/** True when the click needs the passphrase-owning key before the PC would accept it. */
+export function needsPassphrase(type: CommandType): boolean {
+  return requiredTier(type) > 1;
 }
 
 /** A single-window schedule request; an empty array clears it. */
 export function wifiSchedulePayload(windows: WifiScheduleWindow[]): Record<string, CommandPayloadValue> {
   return { blocks: windows };
+}
+
+/**
+ * Writes one command with the proof the PC's tier requires (sync.md §5.5). The proof is an HMAC over the
+ * canonical command with the `cmd-v1` key, so a tier-2 or tier-3 command cannot be sent without the
+ * passphrase having been entered in this tab.
+ */
+export async function sendSignedCommand(
+  db: Database,
+  uid: string,
+  deviceId: string,
+  request: CommandRequest,
+  commandKey?: Uint8Array | undefined,
+  now = Date.now(),
+): Promise<string> {
+  const tier = request.tier ?? requiredTier(request.type, request.payload);
+  const cmdId = newCommandId();
+  const command = buildCommand({ ...request, tier }, now);
+
+  if (tier >= 2) {
+    if (!commandKey) {
+      throw new Error('Enter the Sync passphrase on this dashboard before sending this command.');
+    }
+
+    const payload = JSON.parse(command.payload) as CanonicalValue;
+    const stepUpAt = tier === 3 ? (now - 1_000) : null;
+
+    command.proof = await computeCommandProof(commandKey, {
+      deviceId,
+      cmdId,
+      type: command.type,
+      payload,
+      expiresAt: command.expiresAt,
+      nonce: command.nonce,
+      tier,
+      stepUpAt,
+    });
+
+    if (stepUpAt !== null) command.stepUpAt = stepUpAt;
+  }
+
+  await set(ref(db, `users/${uid}/devices/${deviceId}/commands/${cmdId}`), command);
+  return cmdId;
 }
 
 /** A short, honest sentence for each status the PC can report. */

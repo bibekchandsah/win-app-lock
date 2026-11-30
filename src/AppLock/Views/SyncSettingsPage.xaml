@@ -327,9 +327,52 @@
                                 <FontIcon Glyph="&#xE72E;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
                                 <TextBlock Text="Sync passphrase" FontSize="14" FontWeight="SemiBold"/>
                             </StackPanel>
-                            <TextBlock Text="Set, change, show the recovery key, or reset sync."
+                            <TextBlock Text="The dashboard needs this passphrase to read anything AppLock keeps encrypted: notes, clipboard, the speaker and microphone lists, app names and media titles. The passphrase itself never leaves this PC."
                                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                            <TextBlock Text="Arrives with milestone 2 (crypto core)."
+
+                            <PasswordBox x:Name="SyncPassphraseBox"
+                                         Header="Sync passphrase"
+                                         PlaceholderText="At least 10 characters"
+                                         PasswordRevealMode="Peek"
+                                         AutomationProperties.Name="Sync passphrase"/>
+                            <PasswordBox x:Name="SyncPassphraseConfirmBox"
+                                         Header="Repeat the passphrase"
+                                         PasswordRevealMode="Peek"
+                                         AutomationProperties.Name="Repeat the Sync passphrase"/>
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="SetUpPassphraseButton"
+                                        Content="Set up sync encryption"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Click="SetUpPassphrase_Click"
+                                        AutomationProperties.Name="Set up sync encryption"/>
+                                <ProgressRing x:Name="PassphraseProgress" IsActive="False" Width="18" Height="18"/>
+                            </StackPanel>
+
+                            <TextBlock x:Name="PassphraseStatusText"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            <TextBlock Text="This PC already keeps the key protected with Windows DPAPI so it can sync while you are away. Changing the passphrase later re-wraps the same key; nothing is re-encrypted."
+                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+
+                            <TextBlock Text="Encrypted lists" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                            <ToggleSwitch x:Name="AudioDevicesSwitch" Tag="audioDevices"
+                                          Header="Speakers &amp; microphones"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync the speaker and microphone lists"/>
+                            <ToggleSwitch x:Name="AudioAppsSwitch" Tag="audioApps"
+                                          Header="App volume (mixer)"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync the app volume list"/>
+                            <ToggleSwitch x:Name="MediaSwitch" Tag="media"
+                                          Header="Media sessions"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync the media session list"/>
+                            <TextBlock Text="These three only upload while a dashboard is open, and only as encrypted envelopes: device names, app names and track titles never travel in clear."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
@@ -539,6 +582,50 @@
                                 <ComboBox x:Name="CameraTierBox" Grid.Column="2" Tag="camera" MinWidth="230"
                                           SelectionChanged="CommandTier_SelectionChanged"
                                           AutomationProperties.Name="Camera command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="MixerClassSwitch" Grid.Column="0" Header="App volume" Tag="mixer"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote app volume commands"/>
+                                <TextBlock Grid.Column="1" Text="Volume and mute for one app that is playing audio, chosen from the encrypted list."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="MixerTierBox" Grid.Column="2" Tag="mixer" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Mixer command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="MediaClassSwitch" Grid.Column="0" Header="Media transport" Tag="media"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote media commands"/>
+                                <TextBlock Grid.Column="1" Text="Play, pause, next and previous for a session you can see on the dashboard. Nothing is captured."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="MediaTierBox" Grid.Column="2" Tag="media" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Media command proof">
                                     <ComboBoxItem Content="Tier 1 · signed-in"/>
                                     <ComboBoxItem Content="Tier 2 · passphrase proof"/>
                                     <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>

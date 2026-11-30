@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { firebaseConfigState } from './lib/firebase';
   import { getFirebase } from './lib/firebase-app';
   import {
@@ -14,7 +14,26 @@
     watchAuth,
     type SessionUser,
   } from './lib/auth';
+  import { onValue, ref } from 'firebase/database';
   import { subscribeDevices, toDeviceSummaries, type DeviceRecord } from './lib/devices';
+  import {
+    idleExpired,
+    loadSlotBundle,
+    lockKeys,
+    readEncrypted,
+    unlockWithPassphrase,
+    type SlotBundle,
+    type SyncKeys,
+  } from './lib/unlock';
+  import {
+    describeSession,
+    parseAudioApps,
+    parseAudioLists,
+    parseMediaSessions,
+    type AppVolume,
+    type AudioLists,
+    type MediaSession,
+  } from './lib/lists';
   import {
     describeRemaining,
     perfHistory,
@@ -27,7 +46,7 @@
   import {
     commandLabel,
     describeResult,
-    sendCommand,
+    sendSignedCommand,
     subscribeResults,
     wifiSchedulePayload,
     type CommandPayload,
@@ -70,6 +89,17 @@
   let wifiDays = $state([true, true, true, true, true, false, false]);
   let keyboardMinutesInput = $state(0);
   let cameraInput = $state(50);
+  let micVolumeInput = $state(50);
+
+  let keys = $state<SyncKeys | null>(null);
+  let slotBundle = $state<SlotBundle | null>(null);
+  let slotsChecked = $state(false);
+  let passphrase = $state('');
+  let unlocking = $state(false);
+  let unlockError = $state('');
+  let audioLists = $state<AudioLists>({ speakers: [], microphones: [] });
+  let appVolumes = $state<AppVolume[]>([]);
+  let mediaSessions = $state<MediaSession[]>([]);
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -196,6 +226,76 @@
     if (selectedId && !summaries.some((device) => device.id === selectedId)) selectedId = null;
   });
 
+  // Whether the unlock card can be offered at all: the account needs published key slots.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+
+    if (!services || !account) {
+      lockKeys(untrack(() => keys));
+      keys = null;
+      slotBundle = null;
+      slotsChecked = true;
+      return;
+    }
+
+    let cancelled = false;
+
+    loadSlotBundle(services.db, account.uid)
+      .then((bundle) => {
+        if (cancelled) return;
+        slotBundle = bundle;
+        slotsChecked = true;
+      })
+      .catch(() => {
+        if (cancelled) return;
+        slotBundle = null;
+        slotsChecked = true;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // The encrypted lists exist only while unlocked; the subscription is rebuilt when the keys change.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+    const currentKeys = keys;
+
+    if (!services || !account || !deviceId) {
+      audioLists = { speakers: [], microphones: [] };
+      appVolumes = [];
+      mediaSessions = [];
+      return;
+    }
+
+    const stops: (() => void)[] = [];
+
+    const listen = (name: string, apply: (json: string | null) => void): void => {
+      const path = `users/${account.uid}/devices/${deviceId}/live/${name}`;
+
+      stops.push(
+        onValue(ref(services.db, path), (snapshot) => {
+          void readEncrypted(currentKeys, snapshot.val(), path).then(apply);
+        }),
+      );
+    };
+
+    listen('audioDevices', (json) => (audioLists = parseAudioLists(json)));
+    listen('audioApps', (json) => (appVolumes = parseAudioApps(json)));
+    listen('media', (json) => (mediaSessions = parseMediaSessions(json)));
+
+    return () => stops.forEach((stop) => stop());
+  });
+
+  // Fifteen idle minutes drop the keys, matching the web handling rule in spec section 6.
+  $effect(() => {
+    if (idleExpired(keys, now)) lockNow();
+  });
+
   function select(id: string): void {
     selectedId = selectedId === id ? null : id;
   }
@@ -224,11 +324,45 @@
     }
 
     const done = await run(async () => {
-      const cmdId = await sendCommand(services.db, account.uid, deviceId, { type, payload });
+      const cmdId = await sendSignedCommand(
+        services.db,
+        account.uid,
+        deviceId,
+        { type, payload },
+        keys?.commandKey,
+      );
       sentTypes = { ...sentTypes, [cmdId]: type };
     });
 
     if (done) message = `${commandLabel(type)} sent. The PC decides whether to run it.`;
+  }
+
+  async function unlock(): Promise<void> {
+    if (!user || !slotBundle || !firebase) return;
+
+    unlocking = true;
+    unlockError = '';
+    busy = true;
+
+    try {
+      keys = await unlockWithPassphrase(user.uid, passphrase, slotBundle);
+      passphrase = '';
+      message = 'Unlocked. Encrypted lists and passphrase commands are available now.';
+    } catch (failure) {
+      unlockError = failure instanceof Error ? failure.message : 'That passphrase did not work.';
+    } finally {
+      unlocking = false;
+      busy = false;
+    }
+  }
+
+  function lockNow(): void {
+    lockKeys(keys);
+    keys = null;
+    audioLists = { speakers: [], microphones: [] };
+    appVolumes = [];
+    mediaSessions = [];
+    message = 'Locked. The keys are gone from this tab.';
   }
 
   function sendWifiSchedule(): void {
@@ -519,6 +653,45 @@
             </div>
           </div>
 
+          <div class="panel unlock">
+            <h3>
+              Encrypted data
+              <span class="count">{keys ? 'unlocked' : slotBundle ? 'locked' : 'not set up'}</span>
+            </h3>
+
+            {#if keys}
+              <p class="muted">
+                Unlocked with your Sync passphrase. The keys live in this tab's memory only and are dropped
+                after 15 idle minutes or when you sign out.
+              </p>
+              <div class="actions">
+                <button type="button" onclick={lockNow}>Lock now</button>
+              </div>
+            {:else if !slotsChecked}
+              <p class="muted">Checking this account's key slots…</p>
+            {:else if !slotBundle}
+              <p class="muted">
+                Set the Sync passphrase once in AppLock › Settings › Sync on the PC. Until then this page can
+                only show plain status, and passphrase-protected commands are refused by the PC.
+              </p>
+            {:else}
+              <div class="remote-row">
+                <label class="field" for="sync-passphrase">Sync passphrase</label>
+                <input id="sync-passphrase" type="password" bind:value={passphrase} autocomplete="off" />
+                <button
+                  type="button"
+                  class="primary"
+                  disabled={unlocking || passphrase.length === 0}
+                  onclick={() => void unlock()}
+                >
+                  Unlock
+                </button>
+                {#if unlocking}<span class="muted">Deriving the key…</span>{/if}
+              </div>
+              {#if unlockError}<p class="notice">{unlockError}</p>{/if}
+            {/if}
+          </div>
+
           <div class="panel remote">
             <h3>Remote control <span class="count">sent now · the PC enforces its own policy</span></h3>
 
@@ -793,6 +966,134 @@
                   </li>
                 {/each}
               </ul>
+            {/if}
+          </div>
+
+          <div class="panel audio-lists">
+            <h3>
+              Speakers &amp; microphones
+              <span class="count">{keys ? 'live · encrypted' : 'needs the passphrase'}</span>
+            </h3>
+
+            {#if !keys}
+              <p class="muted">Unlock above to read the device lists. Their names never travel in clear.</p>
+            {:else}
+              <p class="muted"><strong>Speakers</strong></p>
+              {#each audioLists.speakers as device (device.id)}
+                <div class="remote-row">
+                  <span class="field">{device.name}{device.isDefault ? ' · default' : ''}</span>
+                  <span class="muted">{device.muted ? 'muted' : `${device.volume}%`}</span>
+                </div>
+              {:else}
+                <p class="muted">No speakers reported.</p>
+              {/each}
+
+              <p class="muted"><strong>Microphones</strong></p>
+              {#each audioLists.microphones as device (device.id)}
+                <div class="remote-row">
+                  <span class="field">{device.name}{device.isDefault ? ' · default' : ''}</span>
+                  <span class="muted">{device.muted ? 'muted' : `${device.volume}%`}</span>
+                </div>
+              {:else}
+                <p class="muted">No microphones reported.</p>
+              {/each}
+
+              <div class="remote-row">
+                <label class="field" for="remote-mic-volume">Microphone volume %</label>
+                <input
+                  id="remote-mic-volume"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="5"
+                  bind:value={micVolumeInput}
+                />
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('audio.capture.setVolume', { value: percent(micVolumeInput) })}
+                >
+                  Set microphone volume
+                </button>
+              </div>
+            {/if}
+          </div>
+
+          <div class="panel mixer">
+            <h3>App volume <span class="count">{appVolumes.length} apps · mixer</span></h3>
+
+            {#if !keys}
+              <p class="muted">Unlock above to see which apps are playing audio and change their volume.</p>
+            {:else}
+              {#each appVolumes as app (app.id)}
+                <div class="remote-row">
+                  <span class="field">{app.name}</span>
+                  <span class="muted">{app.muted ? 'muted' : `${app.volume}%`}</span>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() =>
+                      void send('audio.app.setVolume', { id: app.id, value: percent(app.volume - 10) })}
+                  >
+                    −10
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() =>
+                      void send('audio.app.setVolume', { id: app.id, value: percent(app.volume + 10) })}
+                  >
+                    +10
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() => void send('audio.app.mute', { id: app.id, muted: !app.muted })}
+                  >
+                    {app.muted ? 'Unmute' : 'Mute'}
+                  </button>
+                </div>
+              {:else}
+                <p class="muted">No app is playing audio right now.</p>
+              {/each}
+            {/if}
+          </div>
+
+          <div class="panel media">
+            <h3>Media <span class="count">{mediaSessions.length} sessions</span></h3>
+
+            {#if !keys}
+              <p class="muted">Unlock above to see what this PC is playing.</p>
+            {:else}
+              {#each mediaSessions as session (session.id)}
+                <div class="remote-row">
+                  <span class="field">{describeSession(session)}</span>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy || !session.canPrev}
+                    onclick={() => void send('media.prev', { sessionId: session.id })}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() =>
+                      void send(session.playing ? 'media.pause' : 'media.play', { sessionId: session.id })}
+                  >
+                    {session.playing ? 'Pause' : 'Play'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy || !session.canNext}
+                    onclick={() => void send('media.next', { sessionId: session.id })}
+                  >
+                    Next
+                  </button>
+                </div>
+              {:else}
+                <p class="muted">Nothing is playing.</p>
+              {/each}
             {/if}
           </div>
 

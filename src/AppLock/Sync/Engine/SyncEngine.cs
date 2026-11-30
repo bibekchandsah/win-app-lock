@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Models;
+using AppLock.Sync.Crypto;
 using AppLock.Sync.Rtdb;
 
 namespace AppLock.Sync.Engine;
@@ -27,6 +28,7 @@ public sealed class SyncEngine : IAsyncDisposable
     private readonly IReadOnlyList<ISyncModule> _modules;
     private readonly UploadQueue _queue;
     private readonly DataUsage _usage;
+    private readonly Func<byte[]?>? _dataKey;
     private readonly Action<string>? _log;
     private readonly TimeSpan _tick;
 
@@ -48,13 +50,15 @@ public sealed class SyncEngine : IAsyncDisposable
         UploadQueue queue,
         DataUsage usage,
         Action<string>? log = null,
-        TimeSpan? tick = null)
+        TimeSpan? tick = null,
+        Func<byte[]?>? dataKey = null)
     {
         _rtdb = rtdb ?? throw new ArgumentNullException(nameof(rtdb));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _modules = modules ?? throw new ArgumentNullException(nameof(modules));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _usage = usage ?? throw new ArgumentNullException(nameof(usage));
+        _dataKey = dataKey;
         _log = log;
         _tick = tick ?? s_tick;
     }
@@ -214,11 +218,35 @@ public sealed class SyncEngine : IAsyncDisposable
                 var payload = await module.CollectAsync(ct).ConfigureAwait(false);
                 if (payload is null) continue;
 
-                var json = JsonSerializer.Serialize(payload);
-                if (json == state.LastJson) continue;
+                var path = FullPath(module.Path);
+                var plain = JsonSerializer.Serialize(payload);
+                if (plain == state.LastJson) continue;
 
-                state.LastJson = json;
-                _queue.Enqueue(FullPath(module.Path), json, now);
+                var json = plain;
+
+                if (module.DataClass == SyncDataClass.Encrypted)
+                {
+                    // Without a master key there is nothing to encrypt with, so nothing is uploaded rather
+                    // than sending the names and titles in clear.
+                    var key = _dataKey?.Invoke();
+                    if (key is null || key.Length != 32) continue;
+
+                    try
+                    {
+                        // A fresh nonce per upload means the envelope always differs; change detection used
+                        // the plaintext above, so an unchanged list is still never re-sent.
+                        var envelope = SyncEnvelopeCipher.EncryptString(
+                            key, plain, path, SyncEnvelope.CurrentVersion);
+                        json = JsonSerializer.Serialize(SyncKeyPublisher.EnvelopeNode(envelope));
+                    }
+                    finally
+                    {
+                        System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+                    }
+                }
+
+                state.LastJson = plain;
+                _queue.Enqueue(path, json, now);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

@@ -64,8 +64,16 @@ public static class SyncCategories
     public const string Display = "display";
     public const string Audio = "audio";
 
+    /// <summary>Encrypted lists, only uploaded while a dashboard is open (milestone 7).</summary>
+    public const string AudioDevices = "audioDevices";
+    public const string AudioApps = "audioApps";
+    public const string Media = "media";
+
     /// <summary>Every plain category this milestone can sync.</summary>
     public static readonly IReadOnlyList<string> Plain = new[] { Battery, Perf, Radios, Display, Audio };
+
+    /// <summary>Categories that always travel as an envelope, whatever else is on.</summary>
+    public static readonly IReadOnlyList<string> Encrypted = new[] { AudioDevices, AudioApps, Media };
 
     /// <summary>
     /// Defaults from spec 12.2: after Sync is turned on only battery and perf send, everything else
