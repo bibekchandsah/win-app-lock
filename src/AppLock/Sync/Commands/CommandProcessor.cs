@@ -322,7 +322,7 @@ public sealed class CommandProcessor : IAsyncDisposable
             return;
         }
 
-        var required = SyncCommandCatalog.EffectiveTier(settings, definition);
+        var required = SyncCommandCatalog.EffectiveTier(settings, definition, command.Payload);
         if (command.Tier < required)
         {
             await CompleteAsync(cmdId, command, SyncCommandStatus.Rejected,

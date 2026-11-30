@@ -434,7 +434,150 @@
                                     <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
                                 </ComboBox>
                             </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="RadiosClassSwitch" Grid.Column="0" Header="Wi-Fi and Bluetooth" Tag="radios"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote radio commands"/>
+                                <TextBlock Grid.Column="1" Text="Turning Wi-Fi off always carries a restore time, so a PC with no Ethernet can always be reached again."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="RadiosTierBox" Grid.Column="2" Tag="radios" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Radio command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="ScheduleClassSwitch" Grid.Column="0" Header="Wi-Fi schedule" Tag="schedule"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote Wi-Fi schedule changes"/>
+                                <TextBlock Grid.Column="1" Text="Off/on windows the dashboard can change. They run on this PC, so they also work offline."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="ScheduleTierBox" Grid.Column="2" Tag="schedule" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Wi-Fi schedule command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="KeyboardClassSwitch" Grid.Column="0" Header="Keyboard" Tag="keyboard"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote keyboard commands"/>
+                                <TextBlock Grid.Column="1" Text="Disabling the keyboard leaves the mouse, the on-screen keyboard and Ctrl+Alt+Shift+Esc working."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="KeyboardTierBox" Grid.Column="2" Tag="keyboard" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Keyboard command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="MicrophoneClassSwitch" Grid.Column="0" Header="Microphone" Tag="microphone"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote microphone commands"/>
+                                <TextBlock Grid.Column="1" Text="Mute, lock and the default microphone. Unmuting or unlocking always costs a passphrase proof."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="MicrophoneTierBox" Grid.Column="2" Tag="microphone" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Microphone command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ToggleSwitch x:Name="CameraClassSwitch" Grid.Column="0" Header="Camera brightness" Tag="camera"
+                                              Toggled="CommandClass_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              AutomationProperties.Name="Allow remote camera brightness commands"/>
+                                <TextBlock Grid.Column="1" Text="Image brightness only, on cameras that expose it. Nothing is captured and no frame leaves this PC."
+                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <ComboBox x:Name="CameraTierBox" Grid.Column="2" Tag="camera" MinWidth="230"
+                                          SelectionChanged="CommandTier_SelectionChanged"
+                                          AutomationProperties.Name="Camera command proof">
+                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                </ComboBox>
+                            </Grid>
                         </StackPanel>
+
+                        <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}"/>
+
+                        <TextBlock Text="Timings" FontSize="13" FontWeight="SemiBold"/>
+                        <Grid ColumnSpacing="16" HorizontalAlignment="Left">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <NumberBox x:Name="ShutdownDelayBox" Grid.Column="0" MinWidth="220"
+                                       Header="Restart/shutdown delay (seconds)"
+                                       Minimum="10" Maximum="600" SmallChange="10" LargeChange="30"
+                                       SpinButtonPlacementMode="Compact"
+                                       ValueChanged="ShutdownDelay_ValueChanged"
+                                       AutomationProperties.Name="Restart and shutdown delay"/>
+                            <NumberBox x:Name="WifiRestoreBox" Grid.Column="1" MinWidth="220"
+                                       Header="Wi-Fi off restore (minutes)"
+                                       Minimum="1" Maximum="720" SmallChange="5" LargeChange="30"
+                                       SpinButtonPlacementMode="Compact"
+                                       ValueChanged="WifiRestore_ValueChanged"
+                                       AutomationProperties.Name="Wi-Fi off restore time"/>
+                        </Grid>
+                        <TextBlock Text="The cancel window is local: a card on the Island and a Cancel command from the dashboard both stop it before Windows is touched."
+                                   FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
+
+                        <ToggleSwitch x:Name="MicLockSwitch"
+                                      Header="Microphone lock on this PC"
+                                      Toggled="MicLock_Toggled"
+                                      OnContent="Locked" OffContent="Off"
+                                      AutomationProperties.Name="Lock the microphones"/>
+                        <TextBlock Text="While locked every microphone is muted again whenever anything unmutes it. Turning the lock off asks for your AppLock password. A local administrator can still bypass a muted microphone."
+                                   FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
+
 
                         <ToggleSwitch Header="Show Island cards for remote commands"
                                       IsOn="{x:Bind ViewModel.ShowRemoteCards, Mode=TwoWay}"

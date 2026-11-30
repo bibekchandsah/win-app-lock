@@ -233,6 +233,10 @@
     <Compile Include="..\..\src\AppLock\Sync\Commands\CommandAuditLog.cs" Link="Sync\Commands\CommandAuditLog.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Commands\CommandExecutors.cs" Link="Sync\Commands\CommandExecutors.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Commands\CommandProcessor.cs" Link="Sync\Commands\CommandProcessor.cs" />
+    <!-- Sync add-on (milestone 6): power and device guards with no window dependency -->
+    <Compile Include="..\..\src\AppLock\Sync\Power\PendingPowerAction.cs" Link="Sync\Power\PendingPowerAction.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Power\RadioPowerService.cs" Link="Sync\Power\RadioPowerService.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Power\WifiScheduleService.cs" Link="Sync\Power\WifiScheduleService.cs" />
   </ItemGroup>
 
   <ItemGroup>

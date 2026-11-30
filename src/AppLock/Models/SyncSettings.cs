@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace AppLock.Models;
@@ -7,6 +8,21 @@ public sealed class CommandClassPolicy
 {
     public bool Enabled { get; set; } = true;
     public int MinTier { get; set; }
+}
+
+/// <summary>
+/// One Wi-Fi off/on window (spec feature 5). Days are Monday first, matching the rest of AppLock's
+/// schedules; a window whose on-time is earlier than its off-time spans midnight.
+/// </summary>
+public sealed class WifiScheduleBlock
+{
+    public bool[] Days { get; set; } = new bool[7];
+
+    /// <summary>Local wall-clock time the radio goes off, "HH:mm".</summary>
+    public string OffTime { get; set; } = "23:00";
+
+    /// <summary>Local wall-clock time the radio comes back, "HH:mm".</summary>
+    public string OnTime { get; set; } = "07:00";
 }
 
 /// <summary>
@@ -44,6 +60,19 @@ public sealed class SyncSettings
     public bool ClipboardImages { get; set; }
     public bool WifiPasswordRequests { get; set; }
     public bool StartElevated { get; set; }
+
+    /// <summary>Wi-Fi windows from milestone 6; evaluated on this PC, so they work offline.</summary>
+    public List<WifiScheduleBlock> WifiSchedule { get; set; } = new();
+
+    /// <summary>True while the schedule is the reason Wi-Fi is off, so leaving a window turns it back on.</summary>
+    public bool WifiScheduleOff { get; set; }
+
+    /// <summary>Unix milliseconds when a remote Wi-Fi off must be undone; 0 means nothing is pending.</summary>
+    public long WifiRestoreAtUnixMs { get; set; }
+
+    /// <summary>Mic lock: every microphone is muted again whenever it is unmuted.</summary>
+    public bool MicLocked { get; set; }
+
 
     /// <summary>
     /// Command ids seen in the last 24 h (value = server milliseconds when it was handled), so a

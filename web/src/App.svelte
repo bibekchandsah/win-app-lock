@@ -29,6 +29,8 @@
     describeResult,
     sendCommand,
     subscribeResults,
+    wifiSchedulePayload,
+    type CommandPayload,
     type CommandType,
   } from './lib/commands';
   import type { CommandResult } from './lib/protocol';
@@ -62,6 +64,14 @@
   let sentTypes = $state<Record<string, string>>({});
   let brightnessInput = $state(60);
   let volumeInput = $state(40);
+  let wifiRestoreInput = $state(10);
+  let wifiOffTime = $state('23:00');
+  let wifiOnTime = $state('07:00');
+  let wifiDays = $state([true, true, true, true, true, false, false]);
+  let keyboardMinutesInput = $state(0);
+  let cameraInput = $state(50);
+
+  const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   // Plain variable on purpose: appending a sample must not re-run the live subscription effect.
   let perfSamples: PerfSample[] = [];
@@ -195,10 +205,13 @@
     return Math.min(100, Math.max(0, Math.round(value)));
   }
 
-  async function send(
-    type: CommandType,
-    payload?: Record<string, number | boolean | string>,
-  ): Promise<void> {
+  /** Clamps a typed number into the range the PC will accept, for values that are not percentages. */
+  function whole(value: number, min: number, max: number): number {
+    if (!Number.isFinite(value)) return min;
+    return Math.min(max, Math.max(min, Math.round(value)));
+  }
+
+  async function send(type: CommandType, payload?: CommandPayload): Promise<void> {
     const services = firebase;
     const account = user;
     const deviceId = selectedId;
@@ -216,6 +229,13 @@
     });
 
     if (done) message = `${commandLabel(type)} sent. The PC decides whether to run it.`;
+  }
+
+  function sendWifiSchedule(): void {
+    void send(
+      'schedule.wifi.set',
+      wifiSchedulePayload([{ days: [...wifiDays], offTime: wifiOffTime, onTime: wifiOnTime }]),
+    );
   }
 
   function radioLabel(name: string, value: boolean | undefined): string {
@@ -563,6 +583,206 @@
                 Set volume
               </button>
             </div>
+
+            <div class="actions">
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('power.restart')}
+              >
+                Restart
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('power.shutdown')}
+              >
+                Shut down
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('power.cancel')}
+              >
+                Cancel restart
+              </button>
+            </div>
+            <p class="muted">
+              Restart and shut down wait out the delay shown on the PC and never touch apps by force. Like
+              the radio, keyboard and default-device buttons below, they are passphrase-protected on the PC.
+            </p>
+
+            <div class="actions">
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('power.batterySaver.set', { on: true })}
+              >
+                Battery saver on
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('power.batterySaver.set', { on: false })}
+              >
+                Battery saver off
+              </button>
+            </div>
+
+            <div class="remote-row">
+              <label class="field" for="remote-wifi-restore">Wi-Fi comes back in (min)</label>
+              <input
+                id="remote-wifi-restore"
+                type="number"
+                min="1"
+                max="720"
+                step="5"
+                bind:value={wifiRestoreInput}
+              />
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() =>
+                  void send('radio.wifi.set', { on: false, restoreMinutes: whole(wifiRestoreInput, 1, 720) })}
+              >
+                Wi-Fi off
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('radio.wifi.set', { on: true })}
+              >
+                Wi-Fi on
+              </button>
+            </div>
+
+            <div class="actions">
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('radio.bluetooth.set', { on: false })}
+              >
+                Bluetooth off
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('radio.bluetooth.set', { on: true })}
+              >
+                Bluetooth on
+              </button>
+            </div>
+
+            <div class="remote-row">
+              <label class="field" for="remote-keyboard">Auto re-enable (min, 0 = never)</label>
+              <input
+                id="remote-keyboard"
+                type="number"
+                min="0"
+                max="1440"
+                step="5"
+                bind:value={keyboardMinutesInput}
+              />
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() =>
+                  void send('input.keyboard.set', {
+                    enabled: false,
+                    autoEnableMinutes: whole(keyboardMinutesInput, 0, 1440),
+                  })}
+              >
+                Disable keyboard
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('input.keyboard.set', { enabled: true })}
+              >
+                Enable keyboard
+              </button>
+            </div>
+
+            <div class="actions">
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('audio.capture.mute', { muted: true })}
+              >
+                Mute mic
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('audio.capture.mute', { muted: false })}
+              >
+                Unmute mic
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('audio.capture.lock', { locked: true })}
+              >
+                Lock mic
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('audio.capture.lock', { locked: false })}
+              >
+                Unlock mic
+              </button>
+            </div>
+
+            <div class="remote-row">
+              <label class="field" for="remote-camera">Camera brightness %</label>
+              <input
+                id="remote-camera"
+                type="number"
+                min="0"
+                max="100"
+                step="5"
+                bind:value={cameraInput}
+              />
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('camera.brightness.set', { value: percent(cameraInput) })}
+              >
+                Set camera
+              </button>
+            </div>
+
+            <div class="remote-row">
+              <label class="field" for="remote-wifi-off">Wi-Fi off at</label>
+              <input id="remote-wifi-off" type="time" bind:value={wifiOffTime} />
+              <label class="field" for="remote-wifi-on">on at</label>
+              <input id="remote-wifi-on" type="time" bind:value={wifiOnTime} />
+              <button type="button" disabled={!selected.online || busy} onclick={sendWifiSchedule}>
+                Set window
+              </button>
+              <button
+                type="button"
+                disabled={!selected.online || busy}
+                onclick={() => void send('schedule.wifi.set', { blocks: [] })}
+              >
+                Clear schedule
+              </button>
+            </div>
+
+            <div class="actions days">
+              {#each dayNames as day, index (day)}
+                <label class="field">
+                  <input type="checkbox" bind:checked={wifiDays[index]} />
+                  {day}
+                </label>
+              {/each}
+            </div>
+
+            <p class="muted">
+              The PC enforces its own policy for every one of these, and the schedule runs on the PC, so it
+              still turns Wi-Fi back on when this page is closed.
+            </p>
 
             {#if resultEntries.length > 0}
               <ul class="results">

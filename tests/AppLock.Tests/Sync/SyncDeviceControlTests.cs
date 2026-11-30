@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using AppLock.Models;
+using AppLock.Sync.Commands;
+using AppLock.Sync.Power;
+
+namespace AppLock.Tests.Sync;
+
+/// <summary>
+/// Milestone 6: the device-control catalogue, the two payload-dependent tiers, the offline Wi-Fi schedule
+/// and the restart/shutdown cancel window. Everything here is pure logic, so nothing is switched off.
+/// </summary>
+public sealed class SyncDeviceControlTests
+{
+    // ---------------------------------------------------------------- catalogue
+
+    [Fact]
+    public void Every_device_class_has_a_shipped_policy()
+    {
+        var settings = new SyncSettings();
+        SyncCommandCatalog.EnsureDefaults(settings);
+
+        foreach (var item in SyncCommandCatalog.Classes)
+        {
+            Assert.True(settings.Classes.ContainsKey(item.Id), item.Id);
+            Assert.Equal((int)item.ShippedTier, settings.Classes[item.Id].MinTier);
+        }
+    }
+
+    [Fact]
+    public void Risky_commands_ship_at_the_tier_the_spec_requires()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("power.restart", out var restart));
+        Assert.Equal(SyncCommandTier.StepUp, restart!.ShippedTier);
+
+        Assert.True(SyncCommandCatalog.TryGet("power.shutdown", out var shutdown));
+        Assert.Equal(SyncCommandTier.StepUp, shutdown!.ShippedTier);
+
+        Assert.True(SyncCommandCatalog.TryGet("radio.wifi.set", out var wifi));
+        Assert.Equal(SyncCommandTier.Proof, wifi!.ShippedTier);
+
+        Assert.True(SyncCommandCatalog.TryGet("input.keyboard.set", out var keyboard));
+        Assert.Equal(SyncCommandTier.Proof, keyboard!.ShippedTier);
+    }
+
+    [Fact]
+    public void Unmuting_and_unlocking_cost_more_than_muting_and_locking()
+    {
+        var settings = new SyncSettings();
+        SyncCommandCatalog.EnsureDefaults(settings);
+
+        Assert.True(SyncCommandCatalog.TryGet("audio.capture.mute", out var mute));
+        Assert.True(SyncCommandCatalog.TryGet("audio.capture.lock", out var micLock));
+
+        Assert.Equal(1, SyncCommandCatalog.EffectiveTier(settings, mute!, Parse("{\"muted\":true}")));
+        Assert.Equal(2, SyncCommandCatalog.EffectiveTier(settings, mute!, Parse("{\"muted\":false}")));
+        Assert.Equal(1, SyncCommandCatalog.EffectiveTier(settings, micLock!, Parse("{\"locked\":true}")));
+        Assert.Equal(2, SyncCommandCatalog.EffectiveTier(settings, micLock!, Parse("{\"locked\":false}")));
+    }
+
+    [Fact]
+    public void The_owner_can_raise_but_never_lower_a_payload_tier()
+    {
+        var settings = new SyncSettings();
+        SyncCommandCatalog.EnsureDefaults(settings);
+        SyncCommandCatalog.TryGet("audio.capture.mute", out var mute);
+
+        settings.Classes[SyncCommandCatalog.MicrophoneClass].MinTier = 3;
+        Assert.Equal(3, SyncCommandCatalog.EffectiveTier(settings, mute!, Parse("{\"muted\":true}")));
+
+        settings.Classes[SyncCommandCatalog.MicrophoneClass].MinTier = 0;
+        Assert.Equal(1, SyncCommandCatalog.EffectiveTier(settings, mute!, Parse("{\"muted\":true}")));
+        Assert.Equal(2, SyncCommandCatalog.EffectiveTier(settings, mute!, Parse("{\"muted\":false}")));
+    }
+
+    [Fact]
+    public void Radio_and_keyboard_payloads_are_bounded()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("radio.wifi.set", out var wifi));
+        Assert.Null(wifi!.ValidatePayload(Parse("{\"on\":false}")));
+        Assert.Null(wifi.ValidatePayload(Parse("{\"on\":true,\"restoreMinutes\":30}")));
+        Assert.NotNull(wifi.ValidatePayload(Parse("{\"on\":false,\"restoreMinutes\":0}")));
+        Assert.NotNull(wifi.ValidatePayload(Parse("{\"on\":false,\"restoreMinutes\":721}")));
+        Assert.NotNull(wifi.ValidatePayload(Parse("{\"on\":\"false\"}")));
+        Assert.NotNull(wifi.ValidatePayload(Parse("{\"on\":true,\"extra\":1}")));
+        Assert.NotNull(wifi.ValidatePayload(Parse("{}")));
+
+        Assert.True(SyncCommandCatalog.TryGet("input.keyboard.set", out var keyboard));
+        Assert.Null(keyboard!.ValidatePayload(Parse("{\"enabled\":false}")));
+        Assert.Null(keyboard.ValidatePayload(Parse("{\"enabled\":false,\"autoEnableMinutes\":15}")));
+        Assert.NotNull(keyboard.ValidatePayload(Parse("{\"enabled\":false,\"autoEnableMinutes\":0}")));
+        Assert.NotNull(keyboard.ValidatePayload(Parse("{\"enabled\":false,\"autoEnableMinutes\":1441}")));
+    }
+
+    [Fact]
+    public void A_wifi_schedule_payload_needs_seven_flags_and_real_times()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("schedule.wifi.set", out var schedule));
+
+        Assert.Null(schedule!.ValidatePayload(Parse(
+            "{\"blocks\":[{\"days\":[true,true,true,true,true,false,false],\"offTime\":\"23:00\",\"onTime\":\"07:00\"}]}")));
+
+        Assert.Null(schedule.ValidatePayload(Parse("{\"blocks\":[]}")));
+
+        Assert.NotNull(schedule.ValidatePayload(Parse(
+            "{\"blocks\":[{\"days\":[true,true,true],\"offTime\":\"23:00\",\"onTime\":\"07:00\"}]}")));
+
+        Assert.NotNull(schedule.ValidatePayload(Parse(
+            "{\"blocks\":[{\"days\":[true,true,true,true,true,false,false],\"offTime\":\"24:00\",\"onTime\":\"07:00\"}]}")));
+
+        Assert.NotNull(schedule.ValidatePayload(Parse(
+            "{\"blocks\":[{\"days\":[true,true,true,true,true,false,false],\"offTime\":\"23:00\",\"onTime\":\"7:00\"}]}")));
+
+        Assert.NotNull(schedule.ValidatePayload(Parse("{\"blocks\":\"none\"}")));
+    }
+
+    [Fact]
+    public void A_device_id_payload_rejects_empty_and_oversized_ids()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("audio.capture.setDefault", out var setDefault));
+
+        Assert.Null(setDefault!.ValidatePayload(Parse("{\"deviceId\":\"{0.0.1.00000000}.{abc}\"}")));
+        Assert.NotNull(setDefault.ValidatePayload(Parse("{\"deviceId\":\"\"}")));
+        Assert.NotNull(setDefault.ValidatePayload(Parse("{\"deviceId\":42}")));
+        Assert.NotNull(setDefault.ValidatePayload(Parse("{}")));
+    }
+
+    // ---------------------------------------------------------------- Wi-Fi schedule
+
+    [Fact]
+    public void The_schedule_is_off_inside_the_window_and_on_outside_it()
+    {
+        var blocks = new List<WifiScheduleBlock>
+        {
+            new()
+            {
+                Days = new[] { true, false, false, false, false, false, false },
+                OffTime = "23:00",
+                OnTime = "07:00",
+            },
+        };
+
+        Assert.True(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 2, 23, 30)));
+        Assert.True(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 3, 2, 0)));
+        Assert.False(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 3, 7, 0)));
+        Assert.False(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 2, 12, 0)));
+    }
+
+    [Fact]
+    public void A_window_that_does_not_span_midnight_works_too()
+    {
+        var blocks = new List<WifiScheduleBlock>
+        {
+            new()
+            {
+                Days = new[] { false, false, false, false, false, true, false },
+                OffTime = "09:00",
+                OnTime = "17:00",
+            },
+        };
+
+        Assert.True(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 7, 9, 0)));
+        Assert.True(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 7, 16, 59)));
+        Assert.False(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 7, 17, 0)));
+        Assert.False(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 7, 8, 59)));
+    }
+
+    [Fact]
+    public void Days_a_block_does_not_cover_and_broken_entries_are_ignored()
+    {
+        var blocks = new List<WifiScheduleBlock>
+        {
+            new()
+            {
+                Days = new[] { false, true, false, false, false, false, false },
+                OffTime = "23:00",
+                OnTime = "07:00",
+            },
+            new() { Days = new bool[7], OffTime = "not a time", OnTime = "07:00" },
+        };
+
+        // Monday is not selected, so Monday evening is on.
+        Assert.False(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 2, 23, 30)));
+        Assert.True(WifiScheduleService.IsOffNow(blocks, Local(2026, 3, 3, 23, 30)));
+        Assert.False(WifiScheduleService.IsOffNow(new List<WifiScheduleBlock>(), Local(2026, 3, 3, 23, 30)));
+    }
+
+    // ---------------------------------------------------------------- cancel window
+
+    [Fact]
+    public void The_power_cancel_window_clamps_the_delay_and_cancels_cleanly()
+    {
+        var now = new DateTimeOffset(2026, 3, 2, 12, 0, 0, TimeSpan.Zero);
+        var fired = new List<PowerActionKind>();
+
+        using var action = new PendingPowerAction(kind => fired.Add(kind));
+
+        Assert.False(action.Cancel());
+
+        var due = action.Schedule(PowerActionKind.Shutdown, TimeSpan.FromSeconds(1), now);
+        Assert.True(action.IsPending);
+        Assert.Equal(PowerActionKind.Shutdown, action.Kind);
+        Assert.Equal(now + PendingPowerAction.MinimumDelay, due);
+
+        var far = action.Schedule(PowerActionKind.Restart, TimeSpan.FromDays(1), now);
+        Assert.Equal(now + PendingPowerAction.MaximumDelay, far);
+
+        Assert.True(action.Cancel());
+        Assert.False(action.IsPending);
+        Assert.Equal(PowerActionKind.None, action.Kind);
+
+        // Nothing was handed to Windows: the whole point of the cancel window.
+        Assert.Empty(fired);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    private static DateTimeOffset Local(int year, int month, int day, int hour, int minute)
+        => new(new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Local));
+}

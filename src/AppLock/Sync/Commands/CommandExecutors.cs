@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using AppLock.Sync.Power;
 
 namespace AppLock.Sync.Commands;
 
@@ -25,16 +28,30 @@ public interface ICommandExecutor
     Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default);
 }
 
-/// <summary>Lock and sleep, the two harmless power actions from spec feature 1 and 2.</summary>
+/// <summary>Lock, sleep, the delayed restart/shutdown cancel window, and battery saver (spec features 1–3 and 8).</summary>
 public sealed class PowerCommandExecutor : ICommandExecutor
 {
     private readonly Func<Task> _lock;
     private readonly Func<Task> _sleep;
+    private readonly Func<PowerActionKind, TimeSpan, DateTimeOffset>? _schedule;
+    private readonly Func<bool>? _cancel;
+    private readonly Func<bool, Task<bool>>? _setBatterySaver;
+    private readonly Func<TimeSpan> _delay;
 
-    public PowerCommandExecutor(Func<Task> lockSession, Func<Task> sleep)
+    public PowerCommandExecutor(
+        Func<Task> lockSession,
+        Func<Task> sleep,
+        Func<PowerActionKind, TimeSpan, DateTimeOffset>? schedule = null,
+        Func<bool>? cancel = null,
+        Func<bool, Task<bool>>? setBatterySaver = null,
+        Func<TimeSpan>? delay = null)
     {
         _lock = lockSession ?? throw new ArgumentNullException(nameof(lockSession));
         _sleep = sleep ?? throw new ArgumentNullException(nameof(sleep));
+        _schedule = schedule;
+        _cancel = cancel;
+        _setBatterySaver = setBatterySaver;
+        _delay = delay ?? (() => TimeSpan.FromSeconds(30));
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
@@ -49,9 +66,57 @@ public sealed class PowerCommandExecutor : ICommandExecutor
                 await _sleep().ConfigureAwait(false);
                 return SyncCommandOutcome.Ok("This PC is going to sleep and will show as offline.");
 
+            case "power.restart":
+                return Schedule(PowerActionKind.Restart);
+
+            case "power.shutdown":
+                return Schedule(PowerActionKind.Shutdown);
+
+            case "power.cancel":
+                if (_cancel is null) return SyncCommandOutcome.Rejected("This PC cannot cancel a power action.");
+                return _cancel()
+                    ? SyncCommandOutcome.Ok("The pending restart or shutdown was cancelled.")
+                    : SyncCommandOutcome.Failed("There is no restart or shutdown waiting to run.");
+
+            case "power.batterySaver.set":
+                return await SetBatterySaverAsync(command, ct).ConfigureAwait(false);
+
             default:
                 return SyncCommandOutcome.Rejected("This PC has no handler for that power command.");
         }
+    }
+
+    private SyncCommandOutcome Schedule(PowerActionKind kind)
+    {
+        if (_schedule is null)
+        {
+            return SyncCommandOutcome.Rejected("This PC cannot schedule a restart or shutdown.");
+        }
+
+        var dueAt = _schedule(kind, _delay());
+        var seconds = Math.Max(1, (int)Math.Round((dueAt - DateTimeOffset.Now).TotalSeconds));
+        var verb = PendingPowerAction.Describe(kind);
+
+        return SyncCommandOutcome.Ok(
+            $"This PC will {verb} in {seconds} second(s). Cancel it on the PC, or send Cancel from here.");
+    }
+
+    private async Task<SyncCommandOutcome> SetBatterySaverAsync(SyncCommand command, CancellationToken ct)
+    {
+        if (_setBatterySaver is null) return SyncCommandOutcome.Rejected("This PC cannot switch battery saver.");
+
+        if (!command.Payload.TryGetProperty("on", out var value) ||
+            value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return SyncCommandOutcome.Rejected("The battery saver value is missing.");
+        }
+
+        var wanted = value.GetBoolean() == true;
+
+        return await _setBatterySaver(wanted).ConfigureAwait(false)
+            ? SyncCommandOutcome.Ok(wanted ? "Battery saver is on." : "Battery saver is off.")
+            : SyncCommandOutcome.Failed(
+                "Windows did not accept the battery saver change. It can need administrator rights on some builds.");
     }
 }
 
@@ -84,21 +149,46 @@ public sealed class DisplayCommandExecutor : ICommandExecutor
     }
 }
 
-/// <summary>Volume of the default speakers, through the same mixer the sync engine reads.</summary>
+/// <summary>Volume of the default speakers, and which speakers Windows uses (spec features 10 and 16).</summary>
 public sealed class AudioCommandExecutor : ICommandExecutor
 {
     private readonly Func<int, CancellationToken, Task<bool>> _setVolume;
+    private readonly Func<string, CancellationToken, Task<SyncPowerOutcome>>? _setDefault;
 
-    public AudioCommandExecutor(Func<int, CancellationToken, Task<bool>> setVolume)
+    public AudioCommandExecutor(
+        Func<int, CancellationToken, Task<bool>> setVolume,
+        Func<string, CancellationToken, Task<SyncPowerOutcome>>? setDefault = null)
     {
         _setVolume = setVolume ?? throw new ArgumentNullException(nameof(setVolume));
+        _setDefault = setDefault;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
     {
-        if (command.Type != "audio.render.setVolume")
+        switch (command.Type)
         {
-            return SyncCommandOutcome.Rejected("This PC has no handler for that audio command.");
+            case "audio.render.setVolume":
+                break;
+
+            case "audio.render.setDefault":
+                if (_setDefault is null)
+                {
+                    return SyncCommandOutcome.Rejected("This PC cannot choose the default speakers.");
+                }
+
+                if (!command.Payload.TryGetProperty("deviceId", out var id) ||
+                    id.ValueKind != JsonValueKind.String)
+                {
+                    return SyncCommandOutcome.Rejected("The speaker id is missing.");
+                }
+
+                var outcome = await _setDefault(id.GetString() ?? string.Empty, ct).ConfigureAwait(false);
+                return outcome.Ok
+                    ? SyncCommandOutcome.Ok(outcome.Message)
+                    : SyncCommandOutcome.Failed(outcome.Message);
+
+            default:
+                return SyncCommandOutcome.Rejected("This PC has no handler for that audio command.");
         }
 
         if (!command.Payload.TryGetProperty("value", out var value) || !value.TryGetInt32(out var percent))
@@ -110,5 +200,200 @@ public sealed class AudioCommandExecutor : ICommandExecutor
         return changed
             ? SyncCommandOutcome.Ok($"Volume set to {Math.Clamp(percent, 0, 100)}%.")
             : SyncCommandOutcome.Failed("This PC has no default speakers to change.");
+    }
+}
+
+/// <summary>Wi-Fi and Bluetooth with the auto-restore rule, and the offline Wi-Fi schedule (features 4 and 5).</summary>
+public sealed class RadioCommandExecutor : ICommandExecutor
+{
+    private readonly Func<bool, int?, Task<SyncPowerOutcome>>? _setWifi;
+    private readonly Func<bool, Task<SyncPowerOutcome>>? _setBluetooth;
+    private readonly Func<JsonElement, Task<SyncPowerOutcome>>? _setSchedule;
+
+    public RadioCommandExecutor(
+        Func<bool, int?, Task<SyncPowerOutcome>>? setWifi,
+        Func<bool, Task<SyncPowerOutcome>>? setBluetooth,
+        Func<JsonElement, Task<SyncPowerOutcome>>? setSchedule = null)
+    {
+        _setWifi = setWifi;
+        _setBluetooth = setBluetooth;
+        _setSchedule = setSchedule;
+    }
+
+    public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        switch (command.Type)
+        {
+            case "radio.wifi.set":
+            {
+                if (_setWifi is null) break;
+
+                if (!command.Payload.TryGetProperty("on", out var on) ||
+                    on.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return SyncCommandOutcome.Rejected("The Wi-Fi value is missing.");
+                }
+
+                int? minutes = null;
+                if (command.Payload.TryGetProperty("restoreMinutes", out var restore) &&
+                    restore.ValueKind == JsonValueKind.Number && restore.TryGetInt32(out var parsed))
+                {
+                    minutes = parsed;
+                }
+
+                return ToOutcome(await _setWifi(on.GetBoolean(), minutes).ConfigureAwait(false));
+            }
+
+            case "radio.bluetooth.set":
+            {
+                if (_setBluetooth is null) break;
+
+                if (!command.Payload.TryGetProperty("on", out var on) ||
+                    on.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return SyncCommandOutcome.Rejected("The Bluetooth value is missing.");
+                }
+
+                return ToOutcome(await _setBluetooth(on.GetBoolean()).ConfigureAwait(false));
+            }
+
+            case "schedule.wifi.set":
+            {
+                if (_setSchedule is null) break;
+
+                return ToOutcome(await _setSchedule(command.Payload).ConfigureAwait(false));
+            }
+
+            default:
+                return SyncCommandOutcome.Rejected("This PC has no handler for that radio command.");
+        }
+
+        return SyncCommandOutcome.Rejected("This PC has no handler for that radio command.");
+    }
+
+    private static SyncCommandOutcome ToOutcome(SyncPowerOutcome outcome)
+        => outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+}
+
+/// <summary>Keyboard off/on with the recovery chord and the optional auto re-enable (feature 18).</summary>
+public sealed class KeyboardCommandExecutor : ICommandExecutor
+{
+    private readonly Func<bool, int, Task<SyncPowerOutcome>>? _setEnabled;
+
+    public KeyboardCommandExecutor(Func<bool, int, Task<SyncPowerOutcome>>? setEnabled)
+    {
+        _setEnabled = setEnabled;
+    }
+
+    public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        if (command.Type != "input.keyboard.set") return SyncCommandOutcome.Rejected("That is not a keyboard command.");
+        if (_setEnabled is null) return SyncCommandOutcome.Rejected("This PC cannot switch the keyboard.");
+
+        if (!command.Payload.TryGetProperty("enabled", out var enabled) ||
+            enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return SyncCommandOutcome.Rejected("The keyboard value is missing.");
+        }
+
+        var minutes = 0;
+        if (command.Payload.TryGetProperty("autoEnableMinutes", out var auto) &&
+            auto.ValueKind == JsonValueKind.Number && auto.TryGetInt32(out var parsed))
+        {
+            minutes = parsed;
+        }
+
+        var outcome = await _setEnabled(enabled.GetBoolean(), minutes).ConfigureAwait(false);
+        return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+    }
+}
+
+/// <summary>Microphone mute, lock and default device (spec features 10 and 11).</summary>
+public sealed class MicrophoneCommandExecutor : ICommandExecutor
+{
+    private readonly Func<bool, Task<SyncPowerOutcome>>? _setMuted;
+    private readonly Func<bool, Task<SyncPowerOutcome>>? _setLocked;
+    private readonly Func<string, Task<SyncPowerOutcome>>? _setDefault;
+
+    public MicrophoneCommandExecutor(
+        Func<bool, Task<SyncPowerOutcome>>? setMuted,
+        Func<bool, Task<SyncPowerOutcome>>? setLocked,
+        Func<string, Task<SyncPowerOutcome>>? setDefault)
+    {
+        _setMuted = setMuted;
+        _setLocked = setLocked;
+        _setDefault = setDefault;
+    }
+
+    public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        switch (command.Type)
+        {
+            case "audio.capture.mute":
+            case "audio.capture.lock":
+            {
+                var field = command.Type == "audio.capture.mute" ? "muted" : "locked";
+                var setter = command.Type == "audio.capture.mute" ? _setMuted : _setLocked;
+
+                if (setter is null) break;
+
+                if (!command.Payload.TryGetProperty(field, out var value) ||
+                    value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return SyncCommandOutcome.Rejected($"The {field} value is missing.");
+                }
+
+                var outcome = await setter(value.GetBoolean()).ConfigureAwait(false);
+                return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+            }
+
+            case "audio.capture.setDefault":
+            {
+                if (_setDefault is null) break;
+
+                if (!command.Payload.TryGetProperty("deviceId", out var id) ||
+                    id.ValueKind != JsonValueKind.String)
+                {
+                    return SyncCommandOutcome.Rejected("The microphone id is missing.");
+                }
+
+                var outcome = await _setDefault(id.GetString() ?? string.Empty).ConfigureAwait(false);
+                return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+            }
+
+            default:
+                return SyncCommandOutcome.Rejected("This PC has no handler for that microphone command.");
+        }
+
+        return SyncCommandOutcome.Rejected("This PC has no handler for that microphone command.");
+    }
+}
+
+/// <summary>Camera image brightness, only on cameras that expose it (feature 15).</summary>
+public sealed class CameraCommandExecutor : ICommandExecutor
+{
+    private readonly Func<int, Task<SyncPowerOutcome>>? _setBrightness;
+
+    public CameraCommandExecutor(Func<int, Task<SyncPowerOutcome>>? setBrightness)
+    {
+        _setBrightness = setBrightness;
+    }
+
+    public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        if (command.Type != "camera.brightness.set")
+        {
+            return SyncCommandOutcome.Rejected("That is not a camera command.");
+        }
+
+        if (_setBrightness is null) return SyncCommandOutcome.Rejected("This PC cannot change camera brightness.");
+
+        if (!command.Payload.TryGetProperty("value", out var value) || !value.TryGetInt32(out var percent))
+        {
+            return SyncCommandOutcome.Rejected("The brightness value is missing.");
+        }
+
+        var outcome = await _setBrightness(Math.Clamp(percent, 0, 100)).ConfigureAwait(false);
+        return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
     }
 }

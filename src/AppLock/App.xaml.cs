@@ -104,6 +104,17 @@ public partial class App : Application
                 System.Diagnostics.Debug.WriteLine($"[App] Mute schedule init failed: {muteEx.Message}");
             }
 
+            // Milestone 6: the Wi-Fi restore timer, the offline Wi-Fi schedule and the microphone lock run
+            // from startup, so a remote time limit or a locked microphone never depends on an open page.
+            try
+            {
+                AppLock.Services.ServiceContainer.InitializeDeviceGuards();
+            }
+            catch (Exception guardEx)
+            {
+                System.Diagnostics.Debug.WriteLine($"[App] Device guard init failed: {guardEx.Message}");
+            }
+
             AppLock.Services.ServiceContainer.InitializeVolumeMixer(_mainWindow.DispatcherQueue);
             AppLock.Services.ServiceContainer.InitializeNotificationCustomizer();
             AppLock.Services.ServiceContainer.InitializeLockKeyIndicator(_mainWindow.DispatcherQueue);

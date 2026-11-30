@@ -162,10 +162,25 @@ public sealed partial class SyncSettingsPage : Page
             PowerClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.PowerClass);
             DisplayClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.DisplayClass);
             AudioClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.AudioClass);
+            RadiosClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.RadiosClass);
+            ScheduleClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.ScheduleClass);
+            KeyboardClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.KeyboardClass);
+            MicrophoneClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.MicrophoneClass);
+            CameraClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.CameraClass);
 
             PowerTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.PowerClass) - 1;
             DisplayTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.DisplayClass) - 1;
             AudioTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.AudioClass) - 1;
+            RadiosTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.RadiosClass) - 1;
+            ScheduleTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.ScheduleClass) - 1;
+            KeyboardTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.KeyboardClass) - 1;
+            MicrophoneTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.MicrophoneClass) - 1;
+            CameraTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.CameraClass) - 1;
+
+            var sync = ServiceContainer.Settings.Sync;
+            ShutdownDelayBox.Value = Math.Clamp(sync.ShutdownDelaySeconds, 10, 600);
+            WifiRestoreBox.Value = Math.Clamp(sync.WifiOffAutoRestoreMinutes, 1, 720);
+            MicLockSwitch.IsOn = sync.MicLocked;
         }
         finally
         {
@@ -248,6 +263,62 @@ public sealed partial class SyncSettingsPage : Page
         }
 
         ViewModel.SetClassTier(classId, wanted);
+        RefreshRemoteUi();
+    }
+
+    // ---------------------------------------------------------------- device controls (milestone 6)
+
+    private void ShutdownDelay_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_refreshingRemote || double.IsNaN(args.NewValue)) return;
+
+        var settings = ServiceContainer.Settings;
+        var seconds = (int)Math.Clamp(args.NewValue, 10, 600);
+        if (seconds == settings.Sync.ShutdownDelaySeconds) return;
+
+        settings.Sync.ShutdownDelaySeconds = seconds;
+        ServiceContainer.SettingsStore.Save(settings);
+    }
+
+    private void WifiRestore_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_refreshingRemote || double.IsNaN(args.NewValue)) return;
+
+        var settings = ServiceContainer.Settings;
+        var minutes = (int)Math.Clamp(args.NewValue, 1, 720);
+        if (minutes == settings.Sync.WifiOffAutoRestoreMinutes) return;
+
+        settings.Sync.WifiOffAutoRestoreMinutes = minutes;
+        ServiceContainer.SettingsStore.Save(settings);
+    }
+
+    private async void MicLock_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingRemote) return;
+
+        var settings = ServiceContainer.Settings;
+
+        if (!MicLockSwitch.IsOn)
+        {
+            // Turning the lock off weakens protection, so it asks for the AppLock password (spec feature 11).
+            if (!await VerifyAdminAsync())
+            {
+                _refreshingRemote = true;
+                MicLockSwitch.IsOn = true;
+                _refreshingRemote = false;
+                return;
+            }
+        }
+
+        settings.Sync.MicLocked = MicLockSwitch.IsOn;
+        ServiceContainer.SettingsStore.Save(settings);
+
+        if (settings.Sync.MicLocked)
+        {
+            ServiceContainer.MicLockGuard.ResetCounters();
+            ServiceContainer.MicLockGuard.Start();
+        }
+
         RefreshRemoteUi();
     }
 

@@ -116,6 +116,28 @@ public sealed class WindowIslandControlsService
         catch { }
     }
 
+    /// <summary>
+    /// Puts the Wi-Fi radio in an exact state (a remote command needs a target, never a toggle). Returns false
+    /// when this PC has no Wi-Fi radio or Windows refused the change.
+    /// </summary>
+    public async Task<bool> SetWiFiAsync(bool on)
+    {
+        await InitializeRadiosAsync().ConfigureAwait(false);
+        if (_wifiRadio == null) return false;
+
+        try
+        {
+            var target = on ? RadioState.On : RadioState.Off;
+            if (_wifiRadio.State != target) await _wifiRadio.SetStateAsync(target);
+
+            return _wifiRadio.State == target;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static string GetConnectedSsid()
     {
         try
@@ -1164,6 +1186,25 @@ public sealed class WindowIslandControlsService
         catch { }
     }
 
+    /// <summary>Puts the Bluetooth radio in an exact state; false when there is no radio or Windows refused.</summary>
+    public async Task<bool> SetBluetoothAsync(bool on)
+    {
+        await InitializeRadiosAsync().ConfigureAwait(false);
+        if (_btRadio == null) return false;
+
+        try
+        {
+            var target = on ? RadioState.On : RadioState.Off;
+            if (_btRadio.State != target) await _btRadio.SetStateAsync(target);
+
+            return _btRadio.State == target;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // ── Dark Theme (Windows) ───────────────────────────────────────────────────
 
     public static bool IsSystemDarkTheme()
@@ -1309,6 +1350,18 @@ public sealed class WindowIslandControlsService
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Puts battery saver in an exact state. The energy-saver switch has no public toggle API, so this is the
+    /// powercfg threshold plus the state value Windows reads; it is honestly a spike and can need elevation.
+    /// </summary>
+    public static async Task<bool> SetBatterySaverAsync(bool on)
+    {
+        if (IsBatterySaverActive() == on) return true;
+
+        await ToggleBatterySaverAsync().ConfigureAwait(false);
+        return IsBatterySaverActive() == on;
     }
 
     private static bool RunElevatedRegSetEnergySaver(int state)

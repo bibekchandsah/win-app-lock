@@ -507,6 +507,12 @@ public sealed partial class WindowIslandWindow : Window
         ServiceContainer.SyncEngine.StateChanged += OnSyncViewerStateChanged;
         UpdateRemoteChip();
 
+        // Milestone 6 (Sync): the delayed shutdown cancel window, the keyboard recovery card, the microphone lock.
+        ServiceContainer.PendingPower.Changed += OnPendingPowerChanged;
+        ServiceContainer.KeyboardEnabledChanged += OnKeyboardEnabledChanged;
+        ServiceContainer.KeyboardService.Recovered += OnKeyboardRecovered;
+        ServiceContainer.MicLockGuard.Remuted += OnMicRemuted;
+
         // ── Timers ──────────────────────────────────────────────────────────────
 
         _topmostTimer = DispatcherQueue.CreateTimer();
@@ -856,6 +862,12 @@ public sealed partial class WindowIslandWindow : Window
         // Milestone 5 (Sync)
         ServiceContainer.SyncCommands.CommandCompleted -= OnRemoteCommandCompleted;
         ServiceContainer.SyncEngine.StateChanged -= OnSyncViewerStateChanged;
+
+        // Milestone 6 (Sync)
+        ServiceContainer.PendingPower.Changed -= OnPendingPowerChanged;
+        ServiceContainer.KeyboardEnabledChanged -= OnKeyboardEnabledChanged;
+        ServiceContainer.KeyboardService.Recovered -= OnKeyboardRecovered;
+        ServiceContainer.MicLockGuard.Remuted -= OnMicRemuted;
 
         Windows.System.Power.PowerManager.BatteryStatusChanged         -= OnPowerManagerEvent;
         Windows.System.Power.PowerManager.PowerSupplyStatusChanged     -= OnPowerManagerEvent;
@@ -2716,6 +2728,14 @@ public sealed partial class WindowIslandWindow : Window
         {
             OpenScreenshot(_lastScreenshotPath);
         }
+        else if (_activeCardKind == "remote-power")
+        {
+            ServiceContainer.PendingPower.Cancel();
+        }
+        else if (_activeCardKind == "keyboard-disabled")
+        {
+            ServiceContainer.SetKeyboardEnabled(true);
+        }
         else if (_activeCardKind == "download-done" && !string.IsNullOrEmpty(_lastDownloadPath))
         {
             try
@@ -2762,6 +2782,10 @@ public sealed partial class WindowIslandWindow : Window
         else if (_activeCardKind == "mic-in-use")
         {
             ToggleSystemDefaultMicMute();
+        }
+        else if (_activeCardKind == "remote-power")
+        {
+            ServiceContainer.PendingPower.Cancel();
         }
         _eventQueue?.Clear();
     }
@@ -7776,6 +7800,60 @@ public sealed partial class WindowIslandWindow : Window
                 "remote-command", done ? "\uE72E" : "\uE7BA", title, detail,
                 done ? "#22CC44" : "#FF8C00", WindowIslandCardPriority.Notification, stayMs));
         });
+    }
+
+    // ── Milestone 6 (Sync): device-control cards ──────────────────────────────
+
+    /// <summary>
+    /// A restart or shutdown is waiting out its delay. The card carries the only mouse-only way to cancel it;
+    /// the dismiss cross does the same thing so nobody has to aim at the word.
+    /// </summary>
+    private void OnPendingPowerChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            var pending = ServiceContainer.PendingPower;
+            if (!pending.IsPending) return;
+
+            string verb = AppLock.Sync.Power.PendingPowerAction.Describe(pending.Kind);
+            var remaining = pending.DueAt - DateTimeOffset.Now;
+            int stayMs = Math.Max(_settings.GetCardStayMs(), (int)Math.Max(1000, remaining.TotalMilliseconds) + 2000);
+
+            _eventQueue?.Push(new WindowIslandCard(
+                "remote-power", "\uE7E8", $"Remote: {verb}",
+                $"Starts in {Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds))} s · Cancel stops it",
+                "#FF8C00", WindowIslandCardPriority.Notification, stayMs, -1, true, "Cancel"));
+        });
+    }
+
+    private void OnKeyboardEnabledChanged(object? sender, bool enabled)
+    {
+        if (enabled) return;
+
+        DispatcherQueue.TryEnqueue(() => _eventQueue?.Push(new WindowIslandCard(
+            "keyboard-disabled", "\uE765", "Keyboard disabled",
+            "Click Enable, or hold Ctrl+Alt+Shift+Esc for 3 s",
+            "#FF8C00", WindowIslandCardPriority.Notification, _settings.GetCardStayMs(), -1, true, "Enable")));
+    }
+
+    private void OnKeyboardRecovered(object? sender, string reason)
+    {
+        DispatcherQueue.TryEnqueue(() => _eventQueue?.Push(new WindowIslandCard(
+            "keyboard-restored", "\uE765", "Keyboard back on", $"Re-enabled by {reason}",
+            "#22CC44", WindowIslandCardPriority.Notification, _settings.GetCardStayMs())));
+    }
+
+    /// <summary>One card per half minute at most: the guard polls twice a second while a mic is unlocked.</summary>
+    private DateTime _lastMicLockCard = DateTime.MinValue;
+
+    private void OnMicRemuted(object? sender, int count)
+    {
+        if (DateTime.Now - _lastMicLockCard < TimeSpan.FromSeconds(30)) return;
+        _lastMicLockCard = DateTime.Now;
+
+        DispatcherQueue.TryEnqueue(() => _eventQueue?.Push(new WindowIslandCard(
+            "mic-locked", "\uE720", "Microphone locked", $"Muted {count} microphone(s) again",
+            "#FF8C00", WindowIslandCardPriority.Notification, _settings.GetCardStayMs())));
     }
 
     // ── Milestone 12: VPN / battery / mic-cam handlers ────────────────────────

@@ -14,15 +14,38 @@ export const MAX_PAYLOAD_BYTES = 8192;
 const COMMAND_TYPES = {
   'power.lock': 'Lock',
   'power.sleep': 'Sleep',
+  'power.restart': 'Restart',
+  'power.shutdown': 'Shut down',
+  'power.cancel': 'Cancel restart',
+  'power.batterySaver.set': 'Battery saver',
   'display.brightness.set': 'Brightness',
   'audio.render.setVolume': 'Volume',
+  'audio.render.setDefault': 'Default speakers',
+  'radio.wifi.set': 'Wi-Fi',
+  'radio.bluetooth.set': 'Bluetooth',
+  'schedule.wifi.set': 'Wi-Fi schedule',
+  'input.keyboard.set': 'Keyboard',
+  'audio.capture.mute': 'Microphone mute',
+  'audio.capture.lock': 'Microphone lock',
+  'audio.capture.setDefault': 'Default microphone',
+  'camera.brightness.set': 'Camera brightness',
 } as const;
 
 export type CommandType = keyof typeof COMMAND_TYPES;
 
+/** One window of the Wi-Fi schedule; the PC evaluates these itself, so they work offline. */
+export interface WifiScheduleWindow {
+  days: boolean[];
+  offTime: string;
+  onTime: string;
+}
+
+export type CommandPayloadValue = string | number | boolean | boolean[] | WifiScheduleWindow[];
+export type CommandPayload = Record<string, CommandPayloadValue>;
+
 export interface CommandRequest {
   type: CommandType;
-  payload?: Record<string, number | boolean | string> | undefined;
+  payload?: Record<string, CommandPayloadValue> | undefined;
   tier?: CommandTier | undefined;
 }
 
@@ -163,6 +186,28 @@ export function subscribeResults(
 
 export function commandLabel(type: string): string {
   return COMMAND_TYPES[type as CommandType] ?? type;
+}
+
+/**
+ * The dashboard cannot produce a command proof until the Sync passphrase is entered, so it says so before
+ * the click instead of letting the PC reject a tier-2 command with no explanation.
+ */
+export function needsPassphrase(type: CommandType): boolean {
+  return (
+    type === 'power.restart' ||
+    type === 'power.shutdown' ||
+    type === 'radio.wifi.set' ||
+    type === 'radio.bluetooth.set' ||
+    type === 'schedule.wifi.set' ||
+    type === 'input.keyboard.set' ||
+    type === 'audio.render.setDefault' ||
+    type === 'audio.capture.setDefault'
+  );
+}
+
+/** A single-window schedule request; an empty array clears it. */
+export function wifiSchedulePayload(windows: WifiScheduleWindow[]): Record<string, CommandPayloadValue> {
+  return { blocks: windows };
 }
 
 /** A short, honest sentence for each status the PC can report. */

@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using AppLock.Models;
 using AppLock.Services.VolumeMixer;
@@ -9,6 +11,7 @@ using AppLock.Sync.Crypto;
 using AppLock.Sync.Devices;
 using AppLock.Sync.Engine;
 using AppLock.Sync.Modules;
+using AppLock.Sync.Power;
 using AppLock.Sync.Rtdb;
 using AppLock.WindowIsland.Modules.Controls;
 
@@ -369,10 +372,300 @@ public static class ServiceContainer
                 {
                     WindowIslandControlsService.SleepComputer();
                     return Task.CompletedTask;
-                }),
+                },
+                (kind, delay) => PendingPower.Schedule(kind, delay, DateTimeOffset.Now),
+                () => PendingPower.Cancel(),
+                WindowIslandControlsService.SetBatterySaverAsync,
+                () => TimeSpan.FromSeconds(Math.Clamp(Settings.Sync.ShutdownDelaySeconds, 10, 600))),
             [SyncCommandCatalog.DisplayClass] = new DisplayCommandExecutor(SetRemoteBrightnessAsync),
-            [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(SetRemoteVolumeAsync),
+            [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(SetRemoteVolumeAsync, SetRemoteDefaultSpeakerAsync),
+            [SyncCommandCatalog.RadiosClass] = new RadioCommandExecutor(
+                RadioPower.SetWifiAsync, RadioPower.SetBluetoothAsync, SetRemoteWifiScheduleAsync),
+            [SyncCommandCatalog.ScheduleClass] = new RadioCommandExecutor(null, null, SetRemoteWifiScheduleAsync),
+            [SyncCommandCatalog.KeyboardClass] = new KeyboardCommandExecutor(SetRemoteKeyboardAsync),
+            [SyncCommandCatalog.MicrophoneClass] = new MicrophoneCommandExecutor(
+                SetRemoteMicMutedAsync, SetRemoteMicLockAsync, SetRemoteDefaultMicrophoneAsync),
+            [SyncCommandCatalog.CameraClass] = new CameraCommandExecutor(SetRemoteCameraBrightnessAsync),
         };
+
+    // ---------------------------------------------------------------- milestone 6: power and device controls
+
+    private static AppLock.Sync.Power.PendingPowerAction? _pendingPower;
+    private static AppLock.Sync.Power.RadioPowerService? _radioPower;
+    private static AppLock.Sync.Power.WifiScheduleService? _wifiSchedule;
+    private static AppLock.Sync.Power.MicLockGuard? _micLockGuard;
+    private static AppLock.Services.Camera.CameraBrightnessService? _syncCamera;
+    private static AppLock.Services.Audio.MicrophoneVolumeService? _syncMicrophones;
+    private static AppLock.Services.Audio.SpeakerVolumeService? _syncSpeakers;
+    private static readonly object s_deviceGate = new();
+
+    /// <summary>The cancel window in front of a remote restart or shutdown; one per app instance.</summary>
+    public static AppLock.Sync.Power.PendingPowerAction PendingPower
+    {
+        get
+        {
+            lock (s_deviceGate)
+            {
+                return _pendingPower ??= new AppLock.Sync.Power.PendingPowerAction(kind =>
+                {
+                    if (kind == AppLock.Sync.Power.PowerActionKind.Restart)
+                    {
+                        WindowIslandControlsService.RestartComputer();
+                    }
+                    else if (kind == AppLock.Sync.Power.PowerActionKind.Shutdown)
+                    {
+                        WindowIslandControlsService.ShutdownComputer();
+                    }
+                });
+            }
+        }
+    }
+
+    private static AppLock.Sync.Power.RadioPowerService RadioPower
+    {
+        get
+        {
+            lock (s_deviceGate)
+            {
+                return _radioPower ??= new AppLock.Sync.Power.RadioPowerService(
+                    () => Settings.Sync,
+                    () => SettingsStore.Save(Settings),
+                    () => DateTimeOffset.Now,
+                    WindowIslandControlsService.Instance.SetWiFiAsync,
+                    WindowIslandControlsService.Instance.SetBluetoothAsync,
+                    message => System.Diagnostics.Debug.WriteLine($"[Sync] {message}"));
+            }
+        }
+    }
+
+    private static AppLock.Sync.Power.WifiScheduleService WifiSchedule
+    {
+        get
+        {
+            lock (s_deviceGate)
+            {
+                return _wifiSchedule ??= new AppLock.Sync.Power.WifiScheduleService(
+                    () => Settings.Sync,
+                    () => SettingsStore.Save(Settings),
+                    () => DateTimeOffset.Now,
+                    WindowIslandControlsService.Instance.SetWiFiAsync,
+                    message => System.Diagnostics.Debug.WriteLine($"[Sync] {message}"));
+            }
+        }
+    }
+
+    /// <summary>The microphone lock, exposed so the settings page can read its counter.</summary>
+    public static AppLock.Sync.Power.MicLockGuard MicLockGuard
+        => _micLockGuard ??= new AppLock.Sync.Power.MicLockGuard(MainWindow.Instance?.DispatcherQueue);
+
+    private static AppLock.Services.Audio.MicrophoneVolumeService SyncMicrophones
+        => _syncMicrophones ??= new AppLock.Services.Audio.MicrophoneVolumeService();
+
+    private static AppLock.Services.Audio.SpeakerVolumeService SyncSpeakers
+        => _syncSpeakers ??= new AppLock.Services.Audio.SpeakerVolumeService();
+
+    /// <summary>
+    /// Starts the three device guards that must run whether or not anyone is signed in: the Wi-Fi restore
+    /// timer, the offline Wi-Fi schedule and the microphone lock. Called once from app startup.
+    /// </summary>
+    public static void InitializeDeviceGuards()
+    {
+        RadioPower.Start();
+        WifiSchedule.Start();
+
+        // A locked microphone must be muted from the first moment after a restart, not only after the next command.
+        MicLockGuard.Start();
+    }
+
+    private static async Task<SyncPowerOutcome> SetRemoteDefaultSpeakerAsync(string deviceId,
+        System.Threading.CancellationToken ct)
+    {
+        var service = SyncSpeakers;
+        service.Initialize();
+
+        var speaker = service.GetSpeakers().FirstOrDefault(item => Matches(item.DeviceId, deviceId) ||
+                                                                   Matches(item.FriendlyName, deviceId));
+
+        if (speaker is null) return new SyncPowerOutcome(false, "This PC has no speaker with that name or id.");
+
+        return await Task.Run(() => service.SetDefaultSpeaker(speaker.DeviceId), ct).ConfigureAwait(false)
+            ? new SyncPowerOutcome(true, $"\"{speaker.FriendlyName}\" is now the default speaker.")
+            : new SyncPowerOutcome(false, "Windows refused to change the default speaker.");
+    }
+
+    private static Task<SyncPowerOutcome> SetRemoteWifiScheduleAsync(System.Text.Json.JsonElement payload)
+    {
+        var settings = Settings;
+        var blocks = new List<WifiScheduleBlock>();
+
+        if (payload.TryGetProperty("blocks", out var array) && array.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            foreach (var block in array.EnumerateArray())
+            {
+                var days = new bool[7];
+
+                if (block.TryGetProperty("days", out var flags) &&
+                    flags.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    var index = 0;
+                    foreach (var flag in flags.EnumerateArray())
+                    {
+                        if (index >= 7) break;
+                        days[index++] = flag.ValueKind == System.Text.Json.JsonValueKind.True;
+                    }
+                }
+
+                blocks.Add(new WifiScheduleBlock
+                {
+                    Days = days,
+                    OffTime = block.TryGetProperty("offTime", out var off) ? off.GetString() ?? "23:00" : "23:00",
+                    OnTime = block.TryGetProperty("onTime", out var on) ? on.GetString() ?? "07:00" : "07:00",
+                });
+            }
+        }
+
+        settings.Sync.WifiSchedule = blocks;
+        SettingsStore.Save(settings);
+
+        // Apply the new windows now; a radio this schedule already owns is handled by the guard itself.
+        _ = WifiSchedule.EvaluateAsync();
+
+        return Task.FromResult(new SyncPowerOutcome(true, blocks.Count == 0
+            ? "The Wi-Fi schedule is cleared."
+            : $"The Wi-Fi schedule now has {blocks.Count} window(s)."));
+    }
+
+    private static async Task<SyncPowerOutcome> SetRemoteKeyboardAsync(bool enabled, int autoEnableMinutes)
+    {
+        var changed = await RunOnUiThreadAsync(() =>
+        {
+            if (!SetKeyboardEnabled(enabled)) return false;
+            if (!enabled && autoEnableMinutes > 0) KeyboardService.ScheduleAutoEnable(autoEnableMinutes);
+            return true;
+        }).ConfigureAwait(false);
+
+        if (!changed) return new SyncPowerOutcome(false, "The keyboard hook could not be installed on this PC.");
+
+        return new SyncPowerOutcome(true, enabled
+            ? "The keyboard is on again."
+            : "The keyboard is disabled. Ctrl+Alt+Shift+Esc for three seconds, the Island card or the tray switch brings it back.");
+    }
+
+    private static async Task<SyncPowerOutcome> SetRemoteMicMutedAsync(bool muted)
+    {
+        var mutedCount = await RunOnUiThreadAsync(() =>
+        {
+            var service = SyncMicrophones;
+            if (service.GetMicrophones().Count == 0) service.Initialize();
+
+            var microphones = service.GetMicrophones();
+            foreach (var microphone in microphones) microphone.SetMute(muted);
+
+            return microphones.Count;
+        }).ConfigureAwait(false);
+
+        if (mutedCount == 0) return new SyncPowerOutcome(false, "This PC has no microphone to change.");
+
+        return new SyncPowerOutcome(true, muted
+            ? $"Muted {mutedCount} microphone(s)."
+            : $"Unmuted {mutedCount} microphone(s).");
+    }
+
+    private static async Task<SyncPowerOutcome> SetRemoteMicLockAsync(bool locked)
+    {
+        var settings = Settings;
+        settings.Sync.MicLocked = locked;
+        SettingsStore.Save(settings);
+
+        if (locked)
+        {
+            MicLockGuard.ResetCounters();
+            MicLockGuard.Start();
+
+            // Lock it immediately rather than on the next poll.
+            var mute = await SetRemoteMicMutedAsync(true).ConfigureAwait(false);
+            return new SyncPowerOutcome(true, mute.Ok
+                ? "The microphone is locked. It is muted again whenever it is unmuted."
+                : "The microphone lock is on; no microphone was found to mute right now.");
+        }
+
+        return new SyncPowerOutcome(true, "The microphone lock is off. Microphones stay as they are now.");
+    }
+
+    private static async Task<SyncPowerOutcome> SetRemoteDefaultMicrophoneAsync(string deviceId)
+    {
+        var outcome = await RunOnUiThreadAsync(() =>
+        {
+            var service = SyncMicrophones;
+            service.Initialize();
+
+            var microphone = service.GetMicrophones().FirstOrDefault(item =>
+                Matches(item.DeviceId, deviceId) || Matches(item.FriendlyName, deviceId));
+
+            return microphone is not null && service.SetDefaultMicrophone(microphone.DeviceId);
+        }).ConfigureAwait(false);
+
+        return outcome
+            ? new SyncPowerOutcome(true, "The default microphone was changed.")
+            : new SyncPowerOutcome(false, "This PC has no microphone with that name or id.");
+    }
+
+    private static async Task<SyncPowerOutcome> SetRemoteCameraBrightnessAsync(int percent)
+    {
+        try
+        {
+            var camera = _syncCamera ??= new AppLock.Services.Camera.CameraBrightnessService();
+
+            if (!camera.SupportsBrightness && !await camera.InitializeAsync().ConfigureAwait(false))
+            {
+                return new SyncPowerOutcome(false, "This PC has no camera that exposes image brightness.");
+            }
+
+            return camera.SetBrightness(Math.Clamp(percent, 0, 100))
+                ? new SyncPowerOutcome(true, $"Camera brightness set to {Math.Clamp(percent, 0, 100)}%.")
+                : new SyncPowerOutcome(false, "This camera did not accept the brightness change.");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Sync] camera: {ex.Message}");
+            return new SyncPowerOutcome(false, "The camera brightness change failed on this PC.");
+        }
+    }
+
+    private static bool Matches(string? value, string wanted)
+        => !string.IsNullOrEmpty(value) &&
+           (string.Equals(value, wanted, StringComparison.OrdinalIgnoreCase) ||
+            value.Contains(wanted, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Runs a short action on the UI thread. The keyboard hook and the audio endpoints must be touched from
+    /// the thread that owns the message loop, and a remote command arrives on a worker thread.
+    /// </summary>
+    private static Task<T> RunOnUiThreadAsync<T>(Func<T> action)
+    {
+        var queue = MainWindow.Instance?.DispatcherQueue;
+
+        if (queue is null || queue.HasThreadAccess) return Task.FromResult(action());
+
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (!queue.TryEnqueue(() =>
+            {
+                try
+                {
+                    completion.SetResult(action());
+                }
+                catch (Exception ex)
+                {
+                    completion.SetException(ex);
+                }
+            }))
+        {
+            return Task.FromResult(action());
+        }
+
+        return completion.Task;
+    }
 
     private static async Task<bool> SetRemoteBrightnessAsync(int percent, System.Threading.CancellationToken ct)
     {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AppLock.Models;
 
 namespace AppLock.Sync.Commands;
@@ -36,13 +37,18 @@ public sealed record SyncCommandClass(
     string Description,
     SyncCommandTier ShippedTier);
 
-/// <summary>One accepted command type and the payload it insists on.</summary>
+/// <summary>
+/// One accepted command type and the payload it insists on. <paramref name="PayloadTier"/> exists for the
+/// two commands whose risky direction must cost more than their safe direction (unmute, unlock): it never
+/// lowers the shipped tier, it only raises it for that payload.
+/// </summary>
 public sealed record SyncCommandDefinition(
     string Type,
     string ClassId,
     SyncCommandTier ShippedTier,
     string Label,
-    Func<JsonElement, string?> ValidatePayload);
+    Func<JsonElement, string?> ValidatePayload,
+    Func<JsonElement, SyncCommandTier>? PayloadTier = null);
 
 /// <summary>
 /// The shipped catalogue (spec 9 and 10). Unknown types are rejected; the payload of every known type
@@ -53,23 +59,82 @@ public static class SyncCommandCatalog
     public const string PowerClass = "power";
     public const string DisplayClass = "display";
     public const string AudioClass = "audio";
+    public const string RadiosClass = "radios";
+    public const string ScheduleClass = "schedule";
+    public const string KeyboardClass = "keyboard";
+    public const string MicrophoneClass = "microphone";
+    public const string CameraClass = "camera";
+
+    private static readonly Regex s_clockPattern = new(
+        "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public static readonly IReadOnlyList<SyncCommandClass> Classes = new[]
     {
         new SyncCommandClass(
-            PowerClass, "Power", "Lock the Windows session or put this PC to sleep.", SyncCommandTier.SignedIn),
+            PowerClass, "Power",
+            "Lock or sleep this PC, restart or shut it down after a delay you can cancel, and switch battery saver.",
+            SyncCommandTier.SignedIn),
         new SyncCommandClass(
-            DisplayClass, "Display", "Change the brightness of the monitor this PC is using.", SyncCommandTier.SignedIn),
+            DisplayClass, "Display", "Change the brightness of the monitor this PC is using.",
+            SyncCommandTier.SignedIn),
         new SyncCommandClass(
-            AudioClass, "Speaker volume", "Change the volume of the default speakers.", SyncCommandTier.SignedIn),
+            AudioClass, "Speaker volume", "Change the volume or the default speakers of this PC.",
+            SyncCommandTier.SignedIn),
+        new SyncCommandClass(
+            RadiosClass, "Wi-Fi and Bluetooth",
+            "Turn a radio on or off. Remote Wi-Fi off always comes back after a time limit.",
+            SyncCommandTier.Proof),
+        new SyncCommandClass(
+            ScheduleClass, "Wi-Fi schedule",
+            "Turn Wi-Fi off inside windows you set here. Evaluated on this PC, so it also runs offline.",
+            SyncCommandTier.Proof),
+        new SyncCommandClass(
+            KeyboardClass, "Keyboard",
+            "Disable the keyboard. The mouse, the on-screen keyboard and the recovery chord still work.",
+            SyncCommandTier.Proof),
+        new SyncCommandClass(
+            MicrophoneClass, "Microphone",
+            "Mute, lock or choose the default microphone. A locked microphone is muted again whenever it is unmuted.",
+            SyncCommandTier.SignedIn),
+        new SyncCommandClass(
+            CameraClass, "Camera brightness",
+            "Change the image brightness of a camera that exposes it. Nothing is ever captured.",
+            SyncCommandTier.SignedIn),
     };
 
     public static readonly IReadOnlyList<SyncCommandDefinition> Commands = new[]
     {
         new SyncCommandDefinition("power.lock", PowerClass, SyncCommandTier.SignedIn, "Lock", NoPayload),
         new SyncCommandDefinition("power.sleep", PowerClass, SyncCommandTier.SignedIn, "Sleep", NoPayload),
-        new SyncCommandDefinition("display.brightness.set", DisplayClass, SyncCommandTier.SignedIn, "Brightness", Percent),
-        new SyncCommandDefinition("audio.render.setVolume", AudioClass, SyncCommandTier.SignedIn, "Volume", Percent),
+        new SyncCommandDefinition("power.restart", PowerClass, SyncCommandTier.StepUp, "Restart", NoPayload),
+        new SyncCommandDefinition("power.shutdown", PowerClass, SyncCommandTier.StepUp, "Shut down", NoPayload),
+        new SyncCommandDefinition("power.cancel", PowerClass, SyncCommandTier.SignedIn, "Cancel restart",
+            NoPayload),
+        new SyncCommandDefinition("power.batterySaver.set", PowerClass, SyncCommandTier.SignedIn,
+            "Battery saver", SwitchPayload("on")),
+        new SyncCommandDefinition("display.brightness.set", DisplayClass, SyncCommandTier.SignedIn, "Brightness",
+            Percent),
+        new SyncCommandDefinition("audio.render.setVolume", AudioClass, SyncCommandTier.SignedIn, "Volume",
+            Percent),
+        new SyncCommandDefinition("audio.render.setDefault", AudioClass, SyncCommandTier.Proof,
+            "Default speakers", DeviceIdPayload),
+        new SyncCommandDefinition("radio.wifi.set", RadiosClass, SyncCommandTier.Proof, "Wi-Fi",
+            WifiSwitchPayload),
+        new SyncCommandDefinition("radio.bluetooth.set", RadiosClass, SyncCommandTier.Proof, "Bluetooth",
+            SwitchPayload("on")),
+        new SyncCommandDefinition("schedule.wifi.set", ScheduleClass, SyncCommandTier.Proof, "Wi-Fi schedule",
+            WifiSchedulePayload),
+        new SyncCommandDefinition("input.keyboard.set", KeyboardClass, SyncCommandTier.Proof, "Keyboard",
+            KeyboardPayload),
+        new SyncCommandDefinition("audio.capture.mute", MicrophoneClass, SyncCommandTier.SignedIn,
+            "Microphone mute", SwitchPayload("muted"), UnmuteTier("muted")),
+        new SyncCommandDefinition("audio.capture.lock", MicrophoneClass, SyncCommandTier.SignedIn,
+            "Microphone lock", SwitchPayload("locked"), UnmuteTier("locked")),
+        new SyncCommandDefinition("audio.capture.setDefault", MicrophoneClass, SyncCommandTier.Proof,
+            "Default microphone", DeviceIdPayload),
+        new SyncCommandDefinition("camera.brightness.set", CameraClass, SyncCommandTier.SignedIn,
+            "Camera brightness", Percent),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =
@@ -111,17 +176,82 @@ public static class SyncCommandCatalog
 
     /// <summary>
     /// The tier this PC actually requires. The owner may raise it; a stale or hand-edited settings
-    /// file can never lower it below the shipped minimum.
+    /// file can never lower it below the shipped minimum, and a command's risky direction can raise it
+    /// further for that one payload.
     /// </summary>
-    public static int EffectiveTier(SyncSettings settings, SyncCommandDefinition definition)
+    public static int EffectiveTier(
+        SyncSettings settings,
+        SyncCommandDefinition definition,
+        JsonElement? payload = null)
     {
         var shipped = Math.Clamp((int)definition.ShippedTier, 1, 3);
+
+        if (payload is { } body && definition.PayloadTier is { } payloadTier)
+        {
+            shipped = Math.Clamp(Math.Max(shipped, (int)payloadTier(body)), shipped, 3);
+        }
+
         if (!settings.Classes.TryGetValue(definition.ClassId, out var policy)) return shipped;
 
         return Math.Clamp(Math.Max(shipped, policy.MinTier), shipped, 3);
     }
 
     // ---------------------------------------------------------------- payload schemas
+
+    private static bool TryObject(JsonElement payload, out List<JsonProperty> properties)
+    {
+        properties = new List<JsonProperty>();
+
+        if (payload.ValueKind != JsonValueKind.Object) return false;
+
+        properties.AddRange(payload.EnumerateObject());
+        return true;
+    }
+
+    private static string? CheckUnknown(IEnumerable<JsonProperty> properties, params string[] allowed)
+        => properties.Any(property => !allowed.Contains(property.Name, StringComparer.Ordinal))
+            ? "The payload has a field this command does not take."
+            : null;
+
+    /// <summary>
+    /// Looks a field up without touching a default <c>JsonProperty</c>: reading <c>Name</c> from one throws,
+    /// which is exactly what an optional field that is absent would produce.
+    /// </summary>
+    private static bool TryFind(List<JsonProperty> properties, string name, out JsonElement value)
+    {
+        foreach (var property in properties)
+        {
+            if (!string.Equals(property.Name, name, StringComparison.Ordinal)) continue;
+
+            value = property.Value;
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static string? BoolField(List<JsonProperty> properties, string name)
+    {
+        if (!TryFind(properties, name, out var value)) return $"The payload must have {name}.";
+
+        return value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? null
+            : $"{name} must be true or false.";
+    }
+
+    private static string? WholeField(List<JsonProperty> properties, string name, int min, int max)
+    {
+        // Optional: absent is always fine.
+        if (!TryFind(properties, name, out var value)) return null;
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number))
+        {
+            return $"{name} must be a whole number.";
+        }
+
+        return number < min || number > max ? $"{name} must be between {min} and {max}." : null;
+    }
 
     private static string? NoPayload(JsonElement payload)
     {
@@ -134,9 +264,8 @@ public static class SyncCommandCatalog
     /// <summary>A whole percentage 0–100 and nothing else.</summary>
     private static string? Percent(JsonElement payload)
     {
-        if (payload.ValueKind != JsonValueKind.Object) return "The payload must be an object with a value.";
+        if (!TryObject(payload, out var properties)) return "The payload must be an object with a value.";
 
-        var properties = payload.EnumerateObject().ToList();
         if (properties.Count != 1 || !string.Equals(properties[0].Name, "value", StringComparison.Ordinal))
         {
             return "The payload must have exactly one field: value.";
@@ -150,4 +279,105 @@ public static class SyncCommandCatalog
 
         return null;
     }
+
+    /// <summary>Exactly one boolean field, e.g. <c>{ "on": true }</c>.</summary>
+    private static Func<JsonElement, string?> SwitchPayload(string field) => payload =>
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, field) is { } unknown) return unknown;
+
+        return BoolField(properties, field);
+    };
+
+    /// <summary><c>{ "on": bool, "restoreMinutes": 1–720 optional }</c>.</summary>
+    private static string? WifiSwitchPayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "on", "restoreMinutes") is { } unknown) return unknown;
+
+        return BoolField(properties, "on") ?? WholeField(properties, "restoreMinutes", 1, 720);
+    }
+
+    /// <summary><c>{ "enabled": bool, "autoEnableMinutes": 1–1440 optional }</c>.</summary>
+    private static string? KeyboardPayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "enabled", "autoEnableMinutes") is { } unknown) return unknown;
+
+        return BoolField(properties, "enabled") ?? WholeField(properties, "autoEnableMinutes", 1, 1440);
+    }
+
+    /// <summary><c>{ "deviceId": "…" }</c>; the PC matches the audiendpoint id or its friendly name.</summary>
+    private static string? DeviceIdPayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "deviceId") is { } unknown) return unknown;
+
+        if (!payload.TryGetProperty("deviceId", out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            return "The payload must have a deviceId.";
+        }
+
+        var id = value.GetString() ?? string.Empty;
+        return id.Length is 0 or > 200 ? "deviceId must be 1 to 200 characters." : null;
+    }
+
+    /// <summary><c>{ "blocks": [ { days: [7 bools], offTime: "23:00", onTime: "07:00" } ] }</c>.</summary>
+    private static string? WifiSchedulePayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "blocks") is { } unknown) return unknown;
+
+        if (!payload.TryGetProperty("blocks", out var blocks) || blocks.ValueKind != JsonValueKind.Array)
+        {
+            return "The payload must have a blocks array.";
+        }
+
+        if (blocks.GetArrayLength() > 12) return "A schedule may hold at most twelve windows.";
+
+        foreach (var block in blocks.EnumerateArray())
+        {
+            if (block.ValueKind != JsonValueKind.Object) return "Each window must be an object.";
+
+            if (!block.TryGetProperty("days", out var days) || days.ValueKind != JsonValueKind.Array ||
+                days.GetArrayLength() != 7)
+            {
+                return "Each window needs seven day flags, Monday first.";
+            }
+
+            foreach (var day in days.EnumerateArray())
+            {
+                if (day.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return "Day flags must be true or false.";
+                }
+            }
+
+            if (!IsClock(block, "offTime")) return "offTime must be a local time like 23:00.";
+            if (!IsClock(block, "onTime")) return "onTime must be a local time like 07:00.";
+        }
+
+        return null;
+    }
+
+    private static bool IsClock(JsonElement block, string name)
+        => block.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
+           s_clockPattern.IsMatch(value.GetString() ?? string.Empty);
+
+    /// <summary>
+    /// Unmuting or unlocking is the risky direction: the containing class may require a proof, and this
+    /// raises that one payload to tier 2 even when the class itself is tier 1.
+    /// </summary>
+    private static Func<JsonElement, SyncCommandTier> UnmuteTier(string field) => payload =>
+    {
+        if (payload.ValueKind != JsonValueKind.Object) return SyncCommandTier.SignedIn;
+        if (!payload.TryGetProperty(field, out var value)) return SyncCommandTier.SignedIn;
+
+        return value.ValueKind == JsonValueKind.False ? SyncCommandTier.Proof : SyncCommandTier.SignedIn;
+    };
 }
