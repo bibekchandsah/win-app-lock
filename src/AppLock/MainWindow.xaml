@@ -29,6 +29,30 @@
                            VerticalAlignment="Center" 
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
+
+            <!-- Page search: Ctrl+K to open · ↑↓ navigate · Enter / click to go · Esc to close -->
+            <AutoSuggestBox x:Name="PageSearchBox"
+                            Width="380"
+                            MaxHeight="400"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            PlaceholderText="Search pages  (Ctrl+K)"
+                            QueryIcon="Find"
+                            Background="{ThemeResource ShellCardFillBrush}"
+                            BorderBrush="{ThemeResource ShellCardBorderBrush}"
+                            CornerRadius="8"
+                            FontSize="13"
+                            TextChanged="PageSearchBox_TextChanged"
+                            SuggestionChosen="PageSearchBox_SuggestionChosen"
+                            QuerySubmitted="PageSearchBox_QuerySubmitted"
+                            GotFocus="PageSearchBox_GotFocus"
+                            LostFocus="PageSearchBox_LostFocus"
+                            KeyDown="PageSearchBox_KeyDown"
+                            AutomationProperties.Name="Search pages">
+                <AutoSuggestBox.Resources>
+                    <!-- Make suggestion list items use our template -->
+                </AutoSuggestBox.Resources>
+            </AutoSuggestBox>
         </Grid>
 
         <!-- Main Body (Navigation Rail + Content) -->

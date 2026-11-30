@@ -1,4 +1,4 @@
-using Microsoft.UI.Composition.SystemBackdrops;
+﻿using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -720,6 +720,201 @@ public sealed partial class MainWindow : Window
             _isAuthDialogOpen = false;
         }
     }
+
+    // ── Title-bar page search ─────────────────────────────────────────────────
+    // Modelled after Windows Settings search:
+    //   • Ctrl+K  → focus the box from anywhere
+    //   • Type    → instant ranked results with icon + group badge
+    //   • ↑ / ↓   → list navigation (handled natively by AutoSuggestBox)
+    //   • Enter   → navigate to highlighted/first result
+    //   • Esc     → clear & blur
+
+    private sealed record PageSearchEntry(
+        string Title,
+        string Group,
+        string Glyph,
+        string Keywords,
+        Type   Page);
+
+    private static readonly PageSearchEntry[] PageSearchEntries =
+    {
+        // ── Main nav ──────────────────────────────────────────────────────────
+        new("Protection",        "Security",  "\uE72E", "protect apps block self discipline screen lock", typeof(ProtectionPage)),
+        new("Vault",             "Security",  "\uF540", "passwords secrets notes storage vault", typeof(VaultPage)),
+        new("BitLocker",         "Security",  "\uEDA2", "encryption drives lock unlock disk", typeof(BitLockerPage)),
+        new("Internet Access",   "Network",   "\uEB5E", "network firewall block apps online", typeof(InternetAccessPage)),
+        new("Web Filter",        "Network",   "\uE774", "websites domains categories allow block url filter", typeof(WebFilterPage)),
+        // ── Other pages ───────────────────────────────────────────────────────
+        new("Keyboard",          "Input",     "\uE765", "keyboard keys disable enable remap shortcuts", typeof(KeyboardPage)),
+        new("Wi-Fi Passwords",   "Network",   "\uE701", "wifi wireless network saved password wlan", typeof(WifiPasswordsPage)),
+        new("Brightness",        "Display",   "\uE706", "screen display monitors brightness dim", typeof(BrightnessPage)),
+        new("Eye Care",          "Display",   "\uE7C8", "eye care screen warm filter blue light", typeof(EyeCarePage)),
+        new("Window Island",     "Island",    "\uE78B", "island notch floating bar widget overlay", typeof(WindowIslandSettingsPage)),
+        new("Clipboard Settings","Clipboard", "\uE77F", "clipboard history copy paste settings", typeof(ClipboardSettingsPage)),
+        new("Clipboard History", "Clipboard", "\uE8C8", "clipboard items list copies history", typeof(ClipboardHistoryPage)),
+        new("Volume Mixer",      "Audio",     "\uE767", "audio volume per app mixer sound", typeof(VolumeMixerSettingsPage)),
+        new("Notifications",     "System",    "\uEA8F", "notifications toasts alerts banners", typeof(NotificationsPage)),
+        new("Ring Light",        "Camera",    "\uE714", "camera ring light recording webcam", typeof(RingLightPage)),
+        new("Speed Meter",       "System",    "\uEC4A", "network speed cpu usage meter widget", typeof(SpeedMeterPage)),
+        new("PC Checker",        "System",    "\uE9D9", "system health check diagnostics pc info hardware", typeof(PcCheckerPage)),
+        new("Sync",              "Cloud",     "\uE895", "firebase dashboard remote control devices sync", typeof(SyncSettingsPage)),
+        // ── App-level ─────────────────────────────────────────────────────────
+        new("Settings",          "App",       "\uE713", "general options preferences app settings", typeof(SettingsPage)),
+        new("Feedback",          "App",       "\uED15", "message report support community", typeof(FeedbackPage)),
+        new("Others",            "App",       "\uE712", "more tools list categories", typeof(OthersPage)),
+    };
+
+    private static int PageSearchScore(PageSearchEntry e, string q)
+    {
+        var t = e.Title;
+        if (t.Equals(q, StringComparison.OrdinalIgnoreCase))            return 0;
+        if (t.StartsWith(q, StringComparison.OrdinalIgnoreCase))        return 1;
+        if (t.Contains(q, StringComparison.OrdinalIgnoreCase))          return 2;
+        if (e.Group.Contains(q, StringComparison.OrdinalIgnoreCase))    return 3;
+        if (e.Keywords.Contains(q, StringComparison.OrdinalIgnoreCase)) return 4;
+        return int.MaxValue;
+    }
+
+    private static IEnumerable<PageSearchEntry> SearchPages(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return PageSearchEntries;
+        var q = query.Trim();
+        return PageSearchEntries
+            .Select(e => (entry: e, score: PageSearchScore(e, q)))
+            .Where(x => x.score < int.MaxValue)
+            .OrderBy(x => x.score)
+            .ThenBy(x => x.entry.Title)
+            .Take(10)
+            .Select(x => x.entry);
+    }
+
+    private static PageSearchEntry? ResolvePageSearchEntry(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var trimmed = text.Trim();
+        return PageSearchEntries.FirstOrDefault(e =>
+                   e.Title.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
+               ?? SearchPages(trimmed).FirstOrDefault();
+    }
+
+    private void NavigateToSearchEntry(PageSearchEntry entry)
+    {
+        PageSearchBox.Text = string.Empty;
+        PageSearchBox.ItemsSource = null;
+        ContentFrame.Focus(FocusState.Programmatic);
+        if (ContentFrame.CurrentSourcePageType != entry.Page)
+            ContentFrame.Navigate(entry.Page);
+    }
+
+    private StackPanel BuildSearchResultRow(PageSearchEntry entry)
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing     = 10,
+            Padding     = new Thickness(2, 4, 8, 4),
+            MinHeight   = 38
+        };
+
+        var accentBrush = Application.Current.Resources.TryGetValue(
+            "AccentFillColorDefaultBrush", out var b)
+            ? (Microsoft.UI.Xaml.Media.Brush)b
+            : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.CornflowerBlue);
+
+        var iconBg = new Border
+        {
+            Width             = 28,
+            Height            = 28,
+            CornerRadius      = new CornerRadius(6),
+            Background        = accentBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new FontIcon
+            {
+                Glyph               = entry.Glyph,
+                FontSize            = 13,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment   = VerticalAlignment.Center,
+                Foreground          = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White)
+            }
+        };
+        row.Children.Add(iconBg);
+
+        var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+        textStack.Children.Add(new TextBlock
+        {
+            Text       = entry.Title,
+            FontSize   = 13,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        });
+        textStack.Children.Add(new TextBlock
+        {
+            Text    = entry.Group,
+            FontSize = 11,
+            Opacity  = 0.6
+        });
+        row.Children.Add(textStack);
+
+        row.Tag = entry;
+        return row;
+    }
+
+    private void PageSearchBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(PageSearchBox.Text))
+            PageSearchBox.ItemsSource = SearchPages(string.Empty).Select(BuildSearchResultRow).ToList();
+    }
+
+    private void PageSearchBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            PageSearchBox.ItemsSource = null;
+        });
+    }
+
+    private void PageSearchBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Escape)
+        {
+            PageSearchBox.Text = string.Empty;
+            PageSearchBox.ItemsSource = null;
+            ContentFrame.Focus(FocusState.Programmatic);
+            e.Handled = true;
+        }
+    }
+
+    private void PageSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        var query = sender.Text.Trim();
+        sender.ItemsSource = SearchPages(query).Select(BuildSearchResultRow).ToList();
+    }
+
+    private void PageSearchBox_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
+    {
+        if (args.SelectedItem is StackPanel row && row.Tag is PageSearchEntry entry)
+            sender.Text = entry.Title;
+    }
+
+    private void PageSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        PageSearchEntry? entry = null;
+        if (args.ChosenSuggestion is StackPanel row && row.Tag is PageSearchEntry e)
+            entry = e;
+        else
+            entry = ResolvePageSearchEntry(args.QueryText);
+
+        if (entry is not null) NavigateToSearchEntry(entry);
+    }
+
+    private void FocusPageSearch()
+    {
+        PageSearchBox.Focus(FocusState.Keyboard);
+        // Show all results immediately when focused via shortcut
+        if (string.IsNullOrWhiteSpace(PageSearchBox.Text))
+            PageSearchBox.ItemsSource = SearchPages(string.Empty).Select(BuildSearchResultRow).ToList();
+    }
+
 
     private void ProtectionNavButton_Click(object sender, RoutedEventArgs e)
     {
@@ -2089,7 +2284,18 @@ public sealed partial class MainWindow : Window
                 root.AddHandler(UIElement.PointerMovedEvent, pointerHandler, true);
                 root.AddHandler(UIElement.PointerPressedEvent, pointerHandler, true);
                 root.AddHandler(UIElement.PointerWheelChangedEvent, pointerHandler, true);
-                root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((s, e) => NoteWindowActivity()), true);
+                root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((s, ev) =>
+                {
+                    NoteWindowActivity();
+                    // Ctrl+K → focus page search box
+                    if (ev.Key == Windows.System.VirtualKey.K &&
+                        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
+                            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+                    {
+                        FocusPageSearch();
+                        ev.Handled = true;
+                    }
+                }), true);
             }
 
             Activated += (s, e) => NoteWindowActivity();
