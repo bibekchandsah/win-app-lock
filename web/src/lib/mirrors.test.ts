@@ -3,7 +3,9 @@ import {
   describeDuration,
   describeSeen,
   parseLanDevices,
+  parseBitLockerDrives,
   parseNetRules,
+  parseSavedWifi,
   parsePorts,
   parseProtectedApps,
   parseRunningApps,
@@ -108,5 +110,26 @@ describe('screen time, usage and internet rule decoders', () => {
     const rules = parseNetRules(JSON.stringify([{ id, app: 'Steam', blocked: true }]));
     expect(rules).toEqual([{ id, app: 'Steam', blocked: true }]);
     expect(parseNetRules('not json')).toEqual([]);
+  });
+});
+
+describe('BitLocker and saved Wi-Fi decoders', () => {
+  it('reads drives and clamps their encryption percent', () => {
+    const drives = parseBitLockerDrives(
+      JSON.stringify([
+        { letter: 'd:', label: 'Backup', status: 'Locked', protection: 'On', percent: 140 },
+        { letter: '', label: 'No letter', status: 'Unlocked', protection: 'On', percent: 100 },
+      ]),
+    );
+
+    expect(drives).toHaveLength(1);
+    expect(drives[0]?.letter).toBe('D:');
+    expect(drives[0]?.percent).toBe(100);
+  });
+
+  it('reads saved SSIDs and drops empty names', () => {
+    const networks = parseSavedWifi(JSON.stringify([{ ssid: 'Home' }, { ssid: '' }]));
+    expect(networks).toEqual([{ ssid: 'Home' }]);
+    expect(parseSavedWifi(null)).toEqual([]);
   });
 });

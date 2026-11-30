@@ -236,6 +236,11 @@ public sealed partial class SyncSettingsPage : Page
                 sync, AppLock.Sync.Engine.SyncCategories.Usage);
             NetRulesMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
                 sync, AppLock.Sync.Engine.SyncCategories.NetRules);
+            BitLockerMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.BitLocker);
+            WifiMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.WifiPasswords);
+            WifiPasswordSwitch.IsOn = sync.WifiPasswordRequests;
 
             ClipboardItemsBox.Value = Math.Clamp(sync.ClipboardItems, 1, 200);
             ClipboardTtlBox.Value = Math.Clamp(sync.ClipboardTtlDays, 1, 90);
@@ -278,6 +283,35 @@ public sealed partial class SyncSettingsPage : Page
 
         var settings = ServiceContainer.Settings;
         settings.Sync.ClipboardSyncPaused = ClipboardPauseSwitch.IsOn;
+        ServiceContainer.SettingsStore.Save(settings);
+    }
+
+    /// <summary>
+    /// Wi-Fi password requests are the highest-risk switch in the app (spec feature 30), so turning
+    /// them on asks for the AppLock password first. Turning them off never asks.
+    /// </summary>
+    private async void WifiPassword_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingCategories) return;
+
+        var settings = ServiceContainer.Settings;
+
+        if (!WifiPasswordSwitch.IsOn)
+        {
+            settings.Sync.WifiPasswordRequests = false;
+            ServiceContainer.SettingsStore.Save(settings);
+            return;
+        }
+
+        if (!await VerifyAdminAsync())
+        {
+            _refreshingCategories = true;
+            WifiPasswordSwitch.IsOn = false;
+            _refreshingCategories = false;
+            return;
+        }
+
+        settings.Sync.WifiPasswordRequests = true;
         ServiceContainer.SettingsStore.Save(settings);
     }
 

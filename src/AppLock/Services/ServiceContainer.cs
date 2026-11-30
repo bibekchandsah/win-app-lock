@@ -395,6 +395,9 @@ public static class ServiceContainer
             [SyncCommandCatalog.ProtectedClass] = new ProtectedCommandExecutor(
                 LockProtectedApp, AddProtectedApp, RemoveProtectedApp),
             [SyncCommandCatalog.WebFilterClass] = new WebFilterCommandExecutor(EditWebList, EditWebCategory),
+            [SyncCommandCatalog.BitLockerClass] = new BitLockerCommandExecutor(
+                LockBitLockerDriveAsync, UnlockBitLockerDriveAsync),
+            [SyncCommandCatalog.WifiPasswordClass] = new WifiPasswordCommandExecutor(ReadWifiPasswordAsync),
         };
 
     // ---------------------------------------------------------------- milestone 6: power and device controls
@@ -815,6 +818,128 @@ public static class ServiceContainer
 
     public static Task SyncContentNowAsync() => _contentSync?.SyncNowAsync() ?? Task.CompletedTask;
 
+    /// <summary>Locks one BitLocker drive (feature 25, tier 2). The OS drive is refused by the service.</summary>
+    private static async Task<SyncCommandOutcome> LockBitLockerDriveAsync(string letter)
+    {
+        if (!BitLockerSupportService.IsElevated)
+        {
+            return SyncCommandOutcome.NeedsElevation("BitLocker needs AppLock to run with administrator rights.");
+        }
+
+        var normalized = letter.TrimEnd(':').ToUpperInvariant();
+        var result = await BitLockerService.LockAsync(normalized).ConfigureAwait(false);
+
+        return result.Success
+            ? SyncCommandOutcome.Ok($"Drive {normalized}: is locked.")
+            : SyncCommandOutcome.Failed(result.ErrorMessage ?? "The drive could not be locked.");
+    }
+
+    /// <summary>
+    /// Unlocks one drive with the password the dashboard sealed for this PC (feature 25, tier 3). The
+    /// password only exists in memory here; the command node is deleted by the processor afterwards.
+    /// </summary>
+    private static async Task<SyncCommandOutcome> UnlockBitLockerDriveAsync(string letter, SyncEnvelope envelope)
+    {
+        if (!BitLockerSupportService.IsElevated)
+        {
+            return SyncCommandOutcome.NeedsElevation("BitLocker needs AppLock to run with administrator rights.");
+        }
+
+        var key = ReadDataKey();
+        if (key is null || key.Length != 32)
+        {
+            return SyncCommandOutcome.Rejected("Set the Sync passphrase on this PC before unlocking a drive.");
+        }
+
+        string password;
+        try
+        {
+            password = SyncEnvelopeCipher.DecryptString(
+                key, envelope, "bitlocker.unlock", SyncEnvelope.CurrentVersion);
+        }
+        catch
+        {
+            return SyncCommandOutcome.Rejected("The drive password could not be opened on this PC.");
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+        }
+
+        if (password.Length is 0 or > 256)
+        {
+            return SyncCommandOutcome.Rejected("The drive password is not valid.");
+        }
+
+        var normalized = letter.TrimEnd(':').ToUpperInvariant();
+
+        try
+        {
+            var result = await BitLockerService.UnlockWithPassphraseAsync(normalized, password).ConfigureAwait(false);
+
+            return result.Success
+                ? SyncCommandOutcome.Ok($"Drive {normalized}: is unlocked.")
+                : SyncCommandOutcome.Failed(result.ErrorMessage ?? "The drive could not be unlocked.");
+        }
+        finally
+        {
+            password = string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Reads one saved Wi-Fi key on request (feature 30). Off unless the owner turned requests on; the
+    /// result is sealed under the data key and the processor deletes it after a minute.
+    /// </summary>
+    private static async Task<SyncCommandOutcome> ReadWifiPasswordAsync(string ssid)
+    {
+        if (!Settings.Sync.WifiPasswordRequests)
+        {
+            return SyncCommandOutcome.Rejected("Wi-Fi password requests are switched off on this PC.");
+        }
+
+        if (!BitLockerSupportService.IsElevated)
+        {
+            return SyncCommandOutcome.NeedsElevation("Reading a saved Wi-Fi key needs administrator rights.");
+        }
+
+        // The existing Wi-Fi page already reads the saved profiles through netsh; reused as-is so
+        // there is one implementation of this risky read.
+        var networks = await WifiPasswordService.GetSavedNetworksAsync().ConfigureAwait(false);
+        var network = networks.FirstOrDefault(item =>
+            item.Ssid.Equals(ssid, StringComparison.Ordinal));
+
+        if (network is null)
+        {
+            return SyncCommandOutcome.Failed($"{ssid} is not saved on this PC.");
+        }
+
+        if (network.IsOpen || string.IsNullOrEmpty(network.Password))
+        {
+            return SyncCommandOutcome.Failed($"{ssid} has no saved key (open network or no access).");
+        }
+
+        var password = network.Password;
+
+        var key = ReadDataKey();
+        if (key is null || key.Length != 32)
+        {
+            return SyncCommandOutcome.Rejected("Set the Sync passphrase on this PC before reading a Wi-Fi password.");
+        }
+
+        try
+        {
+            var secret = SyncEnvelopeCipher.EncryptString(
+                key, password, $"wifi.password/{ssid}", SyncEnvelope.CurrentVersion);
+
+            return SyncCommandOutcome.OkWithSecret($"{ssid}'s password is ready for a minute.", secret);
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
     /// <summary>Locks a protected app again (feature 23, tier 2). Strengthening is always allowed.</summary>
     private static SyncPowerOutcome LockProtectedApp(string id)
     {
@@ -1026,7 +1151,56 @@ public static class ServiceContainer
             "data/netrules",
             _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.NetRules(Settings.NetworkRules)),
             TimeSpan.FromSeconds(60)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.BitLocker,
+            "data/bitlocker",
+            CollectBitLockerAsync,
+            TimeSpan.FromSeconds(120)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.WifiPasswords,
+            "data/wifipasswords",
+            CollectWifiSsidsAsync,
+            TimeSpan.FromSeconds(300)),
     };
+
+    /// <summary>The BitLocker drive list (feature 25); a machine without BitLocker reports nothing.</summary>
+    private static Task<object?> CollectBitLockerAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(async () =>
+        {
+            try
+            {
+                var drives = await BitLockerService.GetDrivesAsync(ct).ConfigureAwait(false);
+                return AppLock.Sync.Mirrors.MirrorSnapshots.BitLockerDrives(drives);
+            }
+            catch
+            {
+                return null;
+            }
+        }, ct);
+    }
+
+    /// <summary>
+    /// Saved Wi-Fi profile names, and only while the owner enabled password requests. The list is
+    /// names alone; the keys are never collected here (feature 30).
+    /// </summary>
+    private static Task<object?> CollectWifiSsidsAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(async () =>
+        {
+            if (!Settings.Sync.WifiPasswordRequests) return null;
+
+            try
+            {
+                var networks = await WifiPasswordService.GetSavedNetworksAsync().ConfigureAwait(false);
+                return AppLock.Sync.Mirrors.MirrorSnapshots.WifiSsids(networks.Select(item => item.Ssid));
+            }
+            catch
+            {
+                return null;
+            }
+        }, ct);
+    }
 
     /// <summary>Last seven days of per-app foreground time (spec feature 24).</summary>
     private static Task<object?> CollectScreenTimeAsync(CancellationToken ct)

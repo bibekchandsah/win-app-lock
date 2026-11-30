@@ -460,6 +460,23 @@
                                           Toggled="EncryptedList_Toggled"
                                           OnContent="Synced" OffContent="Off"
                                           AutomationProperties.Name="Sync the internet block list"/>
+                            <ToggleSwitch x:Name="BitLockerMirrorSwitch" Tag="bitlocker"
+                                          Header="BitLocker drives"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync BitLocker drives"/>
+                            <ToggleSwitch x:Name="WifiMirrorSwitch" Tag="wifipasswords"
+                                          Header="Saved Wi-Fi network names (never their keys)"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync saved Wi-Fi names"/>
+                            <ToggleSwitch x:Name="WifiPasswordSwitch"
+                                          Header="Allow Wi-Fi password requests"
+                                          Toggled="WifiPassword_Toggled"
+                                          OnContent="Allowed" OffContent="Off"
+                                          AutomationProperties.Name="Allow Wi-Fi password requests"/>
+                            <TextBlock Text="Highest risk: on request the PC reads one saved key, seals it for your dashboard and deletes it a minute later. Nothing is stored in the cloud. Turning this on asks for your AppLock password, and every request stays in the audit log."
+                                       FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             <TextBlock Text="These mirrors only upload while a dashboard is open."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>

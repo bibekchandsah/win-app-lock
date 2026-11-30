@@ -26,6 +26,9 @@ public sealed record SyncCommandCompleted(
 public sealed class CommandProcessor : IAsyncDisposable
 {
     public const int CloudAuditCapacity = 200;
+
+    /// <summary>How long a sealed secret result stays readable on the web (spec feature 30).</summary>
+    public static readonly TimeSpan SecretResultTtl = TimeSpan.FromSeconds(60);
     public const int ProcessedCapacity = 500;
 
     public static readonly TimeSpan ProcessedWindow = TimeSpan.FromHours(24);
@@ -363,7 +366,7 @@ public sealed class CommandProcessor : IAsyncDisposable
             outcome = SyncCommandOutcome.Failed("The command failed on this PC.");
         }
 
-        await CompleteAsync(cmdId, command, outcome.Status, outcome.Message, securityEvent: false, ct)
+        await CompleteAsync(cmdId, command, outcome.Status, outcome.Message, securityEvent: false, ct, outcome.Secret)
             .ConfigureAwait(false);
     }
 
@@ -418,7 +421,8 @@ public sealed class CommandProcessor : IAsyncDisposable
         string status,
         string message,
         bool securityEvent,
-        CancellationToken ct)
+        CancellationToken ct,
+        SyncEnvelope? secret = null)
     {
         var now = Now;
         var nowMs = now.ToUnixTimeMilliseconds();
@@ -431,17 +435,31 @@ public sealed class CommandProcessor : IAsyncDisposable
             : string.Empty;
         var session = command?.Session ?? string.Empty;
 
+        var resultPath = $"{ResultsPath(_uid, _deviceId)}/{cmdId}";
+
         try
         {
-            await _rtdb.PutAsync(
-                $"{ResultsPath(_uid, _deviceId)}/{cmdId}",
-                new Dictionary<string, object>
+            var node = new Dictionary<string, object>
+            {
+                ["status"] = status,
+                ["message"] = safeMessage,
+                ["at"] = nowMs,
+            };
+
+            // Only an end-to-end sealed secret rides along; the PC never writes a key in clear.
+            if (secret is not null)
+            {
+                node["secret"] = new Dictionary<string, object>
                 {
-                    ["status"] = status,
-                    ["message"] = safeMessage,
-                    ["at"] = nowMs,
-                },
-                ct).ConfigureAwait(false);
+                    ["v"] = secret.V,
+                    ["n"] = secret.N,
+                    ["c"] = secret.C,
+                };
+            }
+
+            await _rtdb.PutAsync(resultPath, node, ct).ConfigureAwait(false);
+
+            if (secret is not null) ScheduleSecretDeletion(resultPath);
         }
         catch (Exception ex) when (ex is RtdbException or HttpRequestException or TaskCanceledException)
         {
@@ -465,6 +483,26 @@ public sealed class CommandProcessor : IAsyncDisposable
             new SyncCommandOutcome(status, safeMessage),
             securityEvent));
         RaiseStateChanged();
+    }
+
+    /// <summary>
+    /// A secret result lives for a minute, then the PC deletes the node itself, so nothing sensitive
+    /// waits in the database (spec feature 30).
+    /// </summary>
+    private void ScheduleSecretDeletion(string resultPath)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(SecretResultTtl).ConfigureAwait(false);
+                await _rtdb.DeleteAsync(resultPath, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is RtdbException or HttpRequestException or TaskCanceledException)
+            {
+                _log?.Invoke($"[Sync] secret result cleanup: {ex.Message}");
+            }
+        });
     }
 
     private async Task WriteAuditAsync(

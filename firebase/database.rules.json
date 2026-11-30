@@ -150,7 +150,7 @@
             },
             "results": {
               "$cmdId": {
-                ".validate": "$cmdId.matches(/^[A-Za-z0-9_-]{8,64}$/) && newData.hasChildren(['status','at']) && newData.child('status').val().matches(/^(ok|failed|rejected|expired|needs_elevation|needs_local_approval|cancelled)$/) && newData.child('at').isNumber() && newData.child('at').val() > 0 && (!newData.hasChild('message') || (newData.child('message').isString() && newData.child('message').val().length <= 400))"
+                ".validate": "$cmdId.matches(/^[A-Za-z0-9_-]{8,64}$/) && newData.hasChildren(['status','at']) && newData.child('status').val().matches(/^(ok|failed|rejected|expired|needs_elevation|needs_local_approval|cancelled)$/) && newData.child('at').isNumber() && newData.child('at').val() > 0 && (!newData.hasChild('message') || (newData.child('message').isString() && newData.child('message').val().length <= 400)) && (!newData.hasChild('secret') || (newData.child('secret').hasChildren(['v','n','c']) && newData.child('secret').child('v').val() == 1 && newData.child('secret').child('n').isString() && newData.child('secret').child('n').val().length == 16 && newData.child('secret').child('c').isString() && newData.child('secret').child('c').val().length > 0 && newData.child('secret').child('c').val().length <= 8192))"
               }
             },
             "audit": {

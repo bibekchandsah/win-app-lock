@@ -15,6 +15,7 @@
     type SessionUser,
   } from './lib/auth';
   import { onValue, ref } from 'firebase/database';
+  import { fromUtf8, openEnvelope, sealString } from './lib/crypto';
   import { subscribeDevices, toDeviceSummaries, type DeviceRecord } from './lib/devices';
   import {
     idleExpired,
@@ -41,6 +42,8 @@
   import {
     describeDuration,
     describeSeen,
+    parseBitLockerDrives,
+    parseSavedWifi,
     parseLanDevices,
     parseNetRules,
     parseScreenTime,
@@ -49,8 +52,10 @@
     parseProtectedApps,
     parseRunningApps,
     parseWebLists,
+    type BitLockerDrive,
     type LanDevice,
     type NetRule,
+    type SavedWifi,
     type PortRow,
     type ScreenTimeMirror,
     type UsageMirror,
@@ -153,6 +158,12 @@
   let screenTime = $state<ScreenTimeMirror>({ from: '', to: '', unlocks: 0, apps: [] });
   let usage = $state<UsageMirror>({ days: [] });
   let netRules = $state<NetRule[]>([]);
+  let drives = $state<BitLockerDrive[]>([]);
+  let savedWifi = $state<SavedWifi[]>([]);
+  let unlockDriveLetter = $state('');
+  let drivePassword = $state('');
+  let revealed = $state<{ ssid: string; password: string; until: number } | null>(null);
+  let wifiPending = $state<Record<string, string>>({});
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -330,6 +341,8 @@
       screenTime = { from: '', to: '', unlocks: 0, apps: [] };
       usage = { days: [] };
       netRules = [];
+      drives = [];
+      savedWifi = [];
       return;
     }
 
@@ -356,6 +369,8 @@
     listen('data/screentime', (json) => (screenTime = parseScreenTime(json)));
     listen('data/usage', (json) => (usage = parseUsage(json)));
     listen('data/netrules', (json) => (netRules = parseNetRules(json)));
+    listen('data/bitlocker', (json) => (drives = parseBitLockerDrives(json)));
+    listen('data/wifipasswords', (json) => (savedWifi = parseSavedWifi(json)));
 
     return () => stops.forEach((stop) => stop());
   });
@@ -385,31 +400,94 @@
     return Math.min(max, Math.max(min, Math.round(value)));
   }
 
-  async function send(type: CommandType, payload?: CommandPayload): Promise<void> {
+  async function send(type: CommandType, payload?: CommandPayload): Promise<string | null> {
     const services = firebase;
     const account = user;
     const deviceId = selectedId;
 
-    if (!services || !account || !deviceId) return;
+    if (!services || !account || !deviceId) return null;
 
     if (!selected?.online) {
       error = 'This PC is offline. It must be on, awake and running AppLock to receive a command.';
-      return;
+      return null;
     }
 
+    let created = '';
+
     const done = await run(async () => {
-      const cmdId = await sendSignedCommand(
+      created = await sendSignedCommand(
         services.db,
         account.uid,
         deviceId,
         { type, payload },
         keys?.commandKey,
       );
-      sentTypes = { ...sentTypes, [cmdId]: type };
+      sentTypes = { ...sentTypes, [created]: type };
     });
 
-    if (done) message = `${commandLabel(type)} sent. The PC decides whether to run it.`;
+    if (!done) return null;
+
+    message = `${commandLabel(type)} sent. The PC decides whether to run it.`;
+    return created;
   }
+
+  /** Locks one drive; the PC refuses the OS drive itself. */
+  async function lockDrive(letter: string): Promise<void> {
+    await send('bitlocker.lock', { letter });
+  }
+
+  /** Seals the drive password in this browser, so the PC is the only place it is opened. */
+  async function unlockDrive(): Promise<void> {
+    const letter = unlockDriveLetter.trim().toUpperCase().replace(/:$/, '');
+    const password = drivePassword;
+
+    if (!keys) {
+      error = 'Enter the Sync passphrase above before unlocking a drive.';
+      return;
+    }
+
+    if (letter.length !== 1 || password.length === 0) {
+      error = 'Type the drive password first.';
+      return;
+    }
+
+    const sealed = await sealString(keys.dataKey, password, 'bitlocker.unlock', 1);
+    drivePassword = '';
+
+    const cmdId = await send('bitlocker.unlock', { letter, passwordEnc: sealed });
+    if (cmdId) unlockDriveLetter = '';
+  }
+
+  async function requestWifiPassword(ssid: string): Promise<void> {
+    const cmdId = await send('wifi.password.get', { ssid });
+    if (cmdId) wifiPending = { ...wifiPending, [cmdId]: ssid };
+  }
+
+  // A Wi-Fi password arrives sealed in the result; it is opened here and shown for 30 s.
+  $effect(() => {
+    const key = keys?.dataKey;
+    if (!key) return;
+
+    for (const [cmdId, ssid] of Object.entries(wifiPending)) {
+      const secret = results[cmdId]?.secret;
+      if (!secret) continue;
+
+      untrack(() => {
+        void (async () => {
+          try {
+            const plain = fromUtf8(await openEnvelope(key, secret, `wifi.password/${ssid}`, 1));
+            revealed = { ssid, password: plain, until: Date.now() + 30_000 };
+          } catch {
+            error = 'The Wi-Fi password could not be opened in this browser.';
+          }
+
+          const next = { ...wifiPending };
+          delete next[cmdId];
+          wifiPending = next;
+        })();
+      });
+    }
+  });
 
   async function unlock(): Promise<void> {
     if (!user || !slotBundle || !firebase) return;
@@ -1601,6 +1679,83 @@
               {:else}
                 <p class="muted">Nothing blocked by the connection firewall.</p>
               {/each}
+
+              <p class="muted"><strong>BitLocker drives</strong> · {drives.length}</p>
+              {#each drives as drive (drive.letter)}
+                <div class="remote-row">
+                  <span class="field">{drive.letter} {drive.label}</span>
+                  <span class="muted">{drive.status} · {drive.protection} · {drive.percent}%</span>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() => void lockDrive(drive.letter)}
+                  >
+                    Lock
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() => (unlockDriveLetter = drive.letter)}
+                  >
+                    Unlock…
+                  </button>
+                </div>
+              {:else}
+                <p class="muted">No BitLocker drives reported.</p>
+              {/each}
+
+              {#if unlockDriveLetter}
+                <div class="remote-row">
+                  <span class="field">Drive {unlockDriveLetter} password</span>
+                  <input type="password" bind:value={drivePassword} autocomplete="off" maxlength="256" />
+                  <button type="button" disabled={!selected.online || busy} onclick={() => void unlockDrive()}>
+                    Unlock
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => {
+                      unlockDriveLetter = '';
+                      drivePassword = '';
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <p class="muted">
+                  The password is sealed in this browser; only your PC opens it, then the command is deleted.
+                </p>
+              {/if}
+
+              <p class="muted"><strong>Saved Wi-Fi</strong> · {savedWifi.length}</p>
+              {#each savedWifi as network (network.ssid)}
+                <div class="remote-row">
+                  <span class="field">{network.ssid}</span>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy || !keys}
+                    onclick={() => void requestWifiPassword(network.ssid)}
+                  >
+                    Show password
+                  </button>
+                </div>
+              {:else}
+                <p class="muted">No saved Wi-Fi profiles are shared (off by default on the PC).</p>
+              {/each}
+
+              {#if revealed && revealed.until > now}
+                <div class="remote-row">
+                  <span class="field">{revealed.ssid}: {revealed.password}</span>
+                  <button
+                    type="button"
+                    onclick={() => void navigator.clipboard.writeText(revealed?.password ?? '')}
+                  >
+                    Copy
+                  </button>
+                </div>
+                <p class="muted">
+                  Hidden again in {Math.max(0, Math.ceil((revealed.until - now) / 1000))} s.
+                </p>
+              {/if}
             {/if}
           </div>
 

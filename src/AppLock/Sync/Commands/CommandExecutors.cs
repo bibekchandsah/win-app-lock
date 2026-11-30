@@ -3,15 +3,20 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using AppLock.Sync.Crypto;
 using AppLock.Sync.Media;
 using AppLock.Sync.Power;
 
 namespace AppLock.Sync.Commands;
 
 /// <summary>What one executed command produced; the status is one the database rules accept.</summary>
-public sealed record SyncCommandOutcome(string Status, string Message)
+public sealed record SyncCommandOutcome(string Status, string Message, SyncEnvelope? Secret = null)
 {
     public static SyncCommandOutcome Ok(string message) => new(SyncCommandStatus.Ok, message);
+
+    /// <summary>A result that carries data for the dashboard, sealed under the data key.</summary>
+    public static SyncCommandOutcome OkWithSecret(string message, SyncEnvelope secret) =>
+        new(SyncCommandStatus.Ok, message, secret);
 
     public static SyncCommandOutcome Failed(string message) => new(SyncCommandStatus.Failed, message);
 
@@ -620,6 +625,99 @@ public sealed class WebFilterCommandExecutor : ICommandExecutor
 
     private static SyncCommandOutcome ToOutcome(SyncPowerOutcome outcome)
         => outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+}
+
+/// <summary>Locks and unlocks BitLocker drives (spec feature 25).</summary>
+public sealed class BitLockerCommandExecutor : ICommandExecutor
+{
+    private readonly Func<string, Task<SyncCommandOutcome>>? _lock;
+    private readonly Func<string, SyncEnvelope, Task<SyncCommandOutcome>>? _unlock;
+
+    public BitLockerCommandExecutor(
+        Func<string, Task<SyncCommandOutcome>>? lockDrive,
+        Func<string, SyncEnvelope, Task<SyncCommandOutcome>>? unlockDrive)
+    {
+        _lock = lockDrive;
+        _unlock = unlockDrive;
+    }
+
+    public Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        var letter = command.Payload.TryGetProperty("letter", out var value) && value.ValueKind == JsonValueKind.String
+            ? (value.GetString() ?? string.Empty).Trim()
+            : string.Empty;
+
+        if (command.Type == "bitlocker.lock")
+        {
+            return _lock is null
+                ? Task.FromResult(SyncCommandOutcome.Rejected("This PC cannot lock BitLocker drives."))
+                : _lock(letter);
+        }
+
+        if (command.Type == "bitlocker.unlock")
+        {
+            if (_unlock is null)
+            {
+                return Task.FromResult(SyncCommandOutcome.Rejected("This PC cannot unlock BitLocker drives."));
+            }
+
+            var envelope = ReadEnvelope(command.Payload);
+
+            return envelope is null
+                ? Task.FromResult(SyncCommandOutcome.Rejected("The drive password was not sealed for this PC."))
+                : _unlock(letter, envelope);
+        }
+
+        return Task.FromResult(SyncCommandOutcome.Rejected("That is not a BitLocker command."));
+    }
+
+    internal static SyncEnvelope? ReadEnvelope(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("passwordEnc", out var node) || node.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (!node.TryGetProperty("v", out var version) || version.ValueKind != JsonValueKind.Number ||
+            !version.TryGetInt32(out var v) ||
+            !node.TryGetProperty("n", out var nonce) || nonce.ValueKind != JsonValueKind.String ||
+            !node.TryGetProperty("c", out var cipher) || cipher.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var n = nonce.GetString() ?? string.Empty;
+        var c = cipher.GetString() ?? string.Empty;
+
+        return n.Length == 16 && c.Length is > 0 and <= 8192 ? new SyncEnvelope(v, n, c) : null;
+    }
+}
+
+/// <summary>Returns one saved Wi-Fi password on request (spec feature 30, off by default).</summary>
+public sealed class WifiPasswordCommandExecutor : ICommandExecutor
+{
+    private readonly Func<string, Task<SyncCommandOutcome>>? _getPassword;
+
+    public WifiPasswordCommandExecutor(Func<string, Task<SyncCommandOutcome>>? getPassword)
+    {
+        _getPassword = getPassword;
+    }
+
+    public Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        if (_getPassword is null)
+        {
+            return Task.FromResult(SyncCommandOutcome.Rejected("This PC cannot read saved Wi-Fi passwords."));
+        }
+
+        var ssid = command.Payload.TryGetProperty("ssid", out var value) && value.ValueKind == JsonValueKind.String
+            ? (value.GetString() ?? string.Empty).Trim()
+            : string.Empty;
+
+        return ssid.Length == 0
+            ? Task.FromResult(SyncCommandOutcome.Rejected("The network name is missing."))
+            : _getPassword(ssid);
+    }
 }
 
 /// <summary>Puts text from the dashboard on this PC's clipboard (feature 21, tier 2).</summary>

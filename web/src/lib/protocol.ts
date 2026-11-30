@@ -79,6 +79,9 @@ export interface CommandResult {
   status: CommandStatus;
   message?: string;
   at: number;
+
+  /** A result sealed under the data key, such as one Wi-Fi password (spec feature 30). */
+  secret?: { v: 1; n: string; c: string };
 }
 
 export interface AuditEntry {

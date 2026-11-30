@@ -143,6 +143,42 @@ public sealed class SyncDeviceControlTests
     }
 
     [Fact]
+    public void Bitlocker_and_wifi_commands_check_their_payloads()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("bitlocker.lock", out var lockDrive));
+        Assert.True(SyncCommandCatalog.TryGet("bitlocker.unlock", out var unlockDrive));
+        Assert.True(SyncCommandCatalog.TryGet("wifi.password.get", out var wifiPassword));
+
+        Assert.Equal(2, (int)lockDrive!.ShippedTier);
+        Assert.Equal(3, (int)unlockDrive!.ShippedTier);
+        Assert.Equal(3, (int)wifiPassword!.ShippedTier);
+
+        string Payload(object value) => JsonSerializer.Serialize(value);
+
+        Assert.Null(lockDrive.ValidatePayload(Parse(Payload(new { letter = "d:" }))));
+        Assert.NotNull(lockDrive.ValidatePayload(Parse(Payload(new { letter = "DD" }))));
+        Assert.NotNull(lockDrive.ValidatePayload(Parse("{}")));
+
+        var sealedPassword = Payload(new
+        {
+            letter = "D",
+            passwordEnc = new { v = 1, n = new string('n', 16), c = new string('c', 32) },
+        });
+
+        Assert.Null(unlockDrive.ValidatePayload(Parse(sealedPassword)));
+        Assert.NotNull(unlockDrive.ValidatePayload(Parse(Payload(new { letter = "D" }))));
+        Assert.NotNull(unlockDrive.ValidatePayload(Parse(Payload(new
+        {
+            letter = "D",
+            passwordEnc = new { v = 2, n = new string('n', 16), c = "cc" },
+        }))));
+
+        Assert.Null(wifiPassword.ValidatePayload(Parse(Payload(new { ssid = "Home Wi-Fi" }))));
+        Assert.NotNull(wifiPassword.ValidatePayload(Parse(Payload(new { ssid = "" }))));
+        Assert.NotNull(wifiPassword.ValidatePayload(Parse(Payload(new { ssid = new string('x', 33) }))));
+    }
+
+    [Fact]
     public void Protection_and_website_commands_charge_the_weakening_tier()
     {
         Assert.True(SyncCommandCatalog.TryGet("protected.lock", out var lockApp));

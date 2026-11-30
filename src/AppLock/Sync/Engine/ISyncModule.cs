@@ -83,6 +83,8 @@ public static class SyncCategories
     public const string ScreenTime = "screentime";
     public const string Usage = "usage";
     public const string NetRules = "netrules";
+    public const string BitLocker = "bitlocker";
+    public const string WifiPasswords = "wifipasswords";
 
     /// <summary>Every plain category this milestone can sync.</summary>
     public static readonly IReadOnlyList<string> Plain = new[] { Battery, Perf, Radios, Display, Audio };

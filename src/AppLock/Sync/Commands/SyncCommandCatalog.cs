@@ -69,6 +69,8 @@ public static class SyncCommandCatalog
     public const string ClipboardClass = "clipboard";
     public const string ProtectedClass = "protected";
     public const string WebFilterClass = "webfilter";
+    public const string BitLockerClass = "bitlocker";
+    public const string WifiPasswordClass = "wifipasswords";
 
     private static readonly Regex s_clockPattern = new(
         "^([01][0-9]|2[0-3]):[0-5][0-9]$",
@@ -126,6 +128,14 @@ public static class SyncCommandCatalog
             WebFilterClass, "Website lists",
             "Add a domain to the block list, or to the allow list. Removing a block weakens filtering, so it is a step-up.",
             SyncCommandTier.Proof),
+        new SyncCommandClass(
+            BitLockerClass, "BitLocker drives",
+            "Lock a drive, or unlock one with its own password. Unlocking needs a step-up proof and administrator rights.",
+            SyncCommandTier.Proof),
+        new SyncCommandClass(
+            WifiPasswordClass, "Saved Wi-Fi passwords",
+            "Read one saved Wi-Fi password on request. It is only readable when enabled on the PC and is deleted after a minute.",
+            SyncCommandTier.StepUp),
     };
 
     public static readonly IReadOnlyList<SyncCommandDefinition> Commands = new[]
@@ -192,6 +202,12 @@ public static class SyncCommandCatalog
             DomainPayload),
         new SyncCommandDefinition("web.category.set", WebFilterClass, SyncCommandTier.StepUp,
             "Website category", WebCategoryPayload),
+        new SyncCommandDefinition("bitlocker.lock", BitLockerClass, SyncCommandTier.Proof, "Lock drive",
+            DriveLetterPayload),
+        new SyncCommandDefinition("bitlocker.unlock", BitLockerClass, SyncCommandTier.StepUp, "Unlock drive",
+            DriveUnlockPayload),
+        new SyncCommandDefinition("wifi.password.get", WifiPasswordClass, SyncCommandTier.StepUp,
+            "Read Wi-Fi password", WifiSsidPayload),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =
@@ -264,6 +280,66 @@ public static class SyncCommandCatalog
         }
 
         return null;
+    }
+
+    /// <summary>A drive letter such as "D:" or "D".</summary>
+    private static string? DriveLetterPayload(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("letter", out var letter) || letter.ValueKind != JsonValueKind.String)
+        {
+            return "The drive letter is missing.";
+        }
+
+        var value = (letter.GetString() ?? string.Empty).Trim().TrimEnd(':').ToUpperInvariant();
+
+        return value.Length == 1 && value[0] is >= 'A' and <= 'Z'
+            ? null
+            : "That is not a drive letter.";
+    }
+
+    /// <summary>A drive letter plus the drive password sealed under the data key.</summary>
+    private static string? DriveUnlockPayload(JsonElement payload)
+    {
+        var letterError = DriveLetterPayload(payload);
+        if (letterError is not null) return letterError;
+
+        if (!payload.TryGetProperty("passwordEnc", out var node) || node.ValueKind != JsonValueKind.Object)
+        {
+            return "The drive password is missing.";
+        }
+
+        if (!node.TryGetProperty("v", out var version) || version.ValueKind != JsonValueKind.Number ||
+            !version.TryGetInt32(out var v) || v != 1)
+        {
+            return "The drive password envelope has an unknown version.";
+        }
+
+        if (!node.TryGetProperty("n", out var nonce) || nonce.ValueKind != JsonValueKind.String ||
+            (nonce.GetString() ?? string.Empty).Length != 16)
+        {
+            return "The drive password envelope has no nonce.";
+        }
+
+        if (!node.TryGetProperty("c", out var cipher) || cipher.ValueKind != JsonValueKind.String ||
+            (cipher.GetString() ?? string.Empty).Length is 0 or > 8192)
+        {
+            return "The drive password envelope has no payload.";
+        }
+
+        return null;
+    }
+
+    /// <summary>A saved Wi-Fi profile name.</summary>
+    private static string? WifiSsidPayload(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("ssid", out var ssid) || ssid.ValueKind != JsonValueKind.String)
+        {
+            return "The network name is missing.";
+        }
+
+        var value = (ssid.GetString() ?? string.Empty).Trim();
+
+        return value.Length is > 0 and <= 32 ? null : "The network name length is not valid.";
     }
 
     /// <summary>A web filter category and the switch state to store.</summary>

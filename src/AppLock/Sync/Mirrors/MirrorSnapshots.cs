@@ -160,6 +160,37 @@ public static class MirrorSnapshots
             .ToList();
     }
 
+    /// <summary>BitLocker drives (spec feature 25): letter, label, status, protection and percent.</summary>
+    public static IReadOnlyList<object> BitLockerDrives(IEnumerable<BitLockerDrive> drives)
+    {
+        return drives
+            .Where(drive => !string.IsNullOrWhiteSpace(drive.DriveLetter))
+            .OrderBy(drive => drive.DriveLetter, StringComparer.OrdinalIgnoreCase)
+            .Take(MaxRows)
+            .Select(drive => (object)new Dictionary<string, object>
+            {
+                ["letter"] = Truncate(drive.DriveLetter, 4),
+                ["label"] = Truncate(
+                    string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.DisplayName : drive.VolumeLabel, 80),
+                ["status"] = drive.LockStatus.ToString(),
+                ["protection"] = drive.ProtectionStatus.ToString(),
+                ["percent"] = Math.Clamp(drive.EncryptionPercent, 0, 100),
+            })
+            .ToList();
+    }
+
+    /// <summary>Saved Wi-Fi profile names only; no key ever rides along (spec feature 30).</summary>
+    public static IReadOnlyList<object> WifiSsids(IEnumerable<string> ssids)
+    {
+        return ssids
+            .Where(ssid => !string.IsNullOrWhiteSpace(ssid))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(ssid => ssid, StringComparer.OrdinalIgnoreCase)
+            .Take(MaxRows)
+            .Select(ssid => (object)new Dictionary<string, object> { ["ssid"] = Truncate(ssid, 32) })
+            .ToList();
+    }
+
     private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static string Display(LockRule rule)

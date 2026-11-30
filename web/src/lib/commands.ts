@@ -46,6 +46,9 @@ const COMMAND_TYPES = {
   'web.block.remove': 'Unblock website',
   'web.allow.add': 'Always allow website',
   'web.category.set': 'Website category',
+  'bitlocker.lock': 'Lock drive',
+  'bitlocker.unlock': 'Unlock drive',
+  'wifi.password.get': 'Read Wi-Fi password',
 } as const;
 
 export type CommandType = keyof typeof COMMAND_TYPES;
@@ -57,7 +60,20 @@ export interface WifiScheduleWindow {
   onTime: string;
 }
 
-export type CommandPayloadValue = string | number | boolean | boolean[] | WifiScheduleWindow[];
+/** A sealed value, such as a drive password, before it is handed to the PC. */
+export interface CommandEnvelopeValue {
+  v: number;
+  n: string;
+  c: string;
+}
+
+export type CommandPayloadValue =
+  | string
+  | number
+  | boolean
+  | boolean[]
+  | WifiScheduleWindow[]
+  | CommandEnvelopeValue;
 export type CommandPayload = Record<string, CommandPayloadValue>;
 
 export interface CommandRequest {
@@ -180,6 +196,19 @@ export function cleanResults(value: unknown): Record<string, CommandResult> {
     const result: CommandResult = { status: status as CommandStatus, at };
     if (typeof entry['message'] === 'string') result.message = entry['message'].slice(0, 400);
 
+    const secret = asObject(entry['secret']);
+    if (
+      secret &&
+      secret['v'] === 1 &&
+      typeof secret['n'] === 'string' &&
+      secret['n'].length === 16 &&
+      typeof secret['c'] === 'string' &&
+      secret['c'].length > 0 &&
+      secret['c'].length <= 8192
+    ) {
+      result.secret = { v: 1, n: secret['n'], c: secret['c'] };
+    }
+
     results[cmdId] = result;
   }
 
@@ -216,7 +245,9 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'protected.remove' ||
     type === 'web.block.remove' ||
     type === 'web.allow.add' ||
-    type === 'web.category.set'
+    type === 'web.category.set' ||
+    type === 'bitlocker.unlock' ||
+    type === 'wifi.password.get'
   ) {
     return 3;
   }
@@ -231,7 +262,8 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'clipboard.set' ||
     type === 'protected.lock' ||
     type === 'protected.add' ||
-    type === 'web.block.add'
+    type === 'web.block.add' ||
+    type === 'bitlocker.lock'
   ) {
     return 2;
   }

@@ -54,6 +54,18 @@ export interface NetRule {
   blocked: boolean;
 }
 
+export interface BitLockerDrive {
+  letter: string;
+  label: string;
+  status: string;
+  protection: string;
+  percent: number;
+}
+
+export interface SavedWifi {
+  ssid: string;
+}
+
 export interface WebLists {
   allow: string[];
   block: string[];
@@ -152,6 +164,24 @@ export function parseWebLists(json: string | null): WebLists {
     block: domains(root['block']),
     categories: domains(root['categories']),
   };
+}
+
+export function parseBitLockerDrives(json: string | null): BitLockerDrive[] {
+  return rows(parseJson(json))
+    .map((row) => ({
+      letter: text(row['letter'], 4).toUpperCase(),
+      label: text(row['label'], 80),
+      status: text(row['status'], 24) || 'Unknown',
+      protection: text(row['protection'], 24) || 'Unknown',
+      percent: Math.min(100, count(row['percent'])),
+    }))
+    .filter((row) => row.letter.length > 0);
+}
+
+export function parseSavedWifi(json: string | null): SavedWifi[] {
+  return rows(parseJson(json))
+    .map((row) => ({ ssid: text(row['ssid'], 32) }))
+    .filter((row) => row.ssid.length > 0);
 }
 
 function count(value: unknown): number {
