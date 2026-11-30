@@ -337,6 +337,13 @@ public sealed partial class WindowIslandWindow : Window
     private double _scale = 1.0;
     private int    _windowX, _windowY, _windowWidthPx, _windowHeightPx;
     private bool   _isVisible = true;
+
+    /// <summary>
+    /// True once Show() finished laying the window out. Event cards are held back until then: a card
+    /// raised during construction used to morph the notch before any layer was faded in, which left an
+    /// empty dark pill on screen until the user toggled the command bar.
+    /// </summary>
+    private bool   _isShown;
     private bool   _isPinned;
     private bool   _isQuiet;
 
@@ -402,7 +409,7 @@ public sealed partial class WindowIslandWindow : Window
             onShow: OnShowCard,
             onClear: OnClearCard,
             isHovered: () => _hoverInside,
-            canShow: () => !_isQuiet && _compositor?.IsOpen != true && _compositor?.IsCommand != true);
+            canShow: () => _isShown && !_isQuiet && _compositor?.IsOpen != true && _compositor?.IsCommand != true);
 
         _volumeController = new IslandVolumeController();
         InitAudioListener();
@@ -631,6 +638,29 @@ public sealed partial class WindowIslandWindow : Window
         _isVisible = true;
         SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ShowWindow(_hwnd, 4 /* SW_SHOWNOACTIVATE */);
+
+        // The first paint must be the folded notch, never a half-applied card or tab layer.
+        if (_foldedVisual is not null)  _foldedVisual.Opacity  = 1f;
+        if (_cardVisual is not null)    _cardVisual.Opacity    = 0f;
+        if (_openVisual is not null)    _openVisual.Opacity    = 0f;
+        if (_commandVisual is not null) _commandVisual.Opacity = 0f;
+
+        // Cards raised while the window was still being built are queued; the event queue may now show them.
+        _isShown = true;
+        WindowIslandHost.Log("Show: folded state applied, event cards released");
+
+        // One extra pass after the first layout: the HWND size and rasterization scale are only final
+        // then, so a region or shape left stale by construction is corrected without waiting for a click.
+        _ = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!_isVisible || _compositor is null) return;
+            if (_compositor.IsOpen || _compositor.IsCard || _compositor.IsCommand) return;
+            if (_eventQueue?.HasVisibleCard == true) return;
+
+            PositionAndSize();
+            UpdateHitRegion(open: false);
+            WindowIslandHost.Log("Show: deferred folded pass applied");
+        });
 
         WindowIslandNotificationService.CaptureSessionFallback = IsCaptureAudioSessionActive; // fallback if WASAPI monitor misses something
         WindowIslandNotificationService.CameraFallback = () => (_cameraMonitorInUse, _cameraMonitorApp ?? string.Empty);
@@ -2702,6 +2732,13 @@ public sealed partial class WindowIslandWindow : Window
         {
             _compositor?.AnimateToCard(_activeCardW, _activeCardH);
             UpdateHitRegion(open: false, isCard: true);
+
+            // A preempting or coalescing card must still end up visible: this branch used to only morph
+            // the notch, so any card that replaced another one could leave the pill empty.
+            if (_cardVisual is not null)    _cardVisual.Opacity    = 1f;
+            if (_foldedVisual is not null)  _foldedVisual.Opacity  = 0f;
+            if (_openVisual is not null)    _openVisual.Opacity    = 0f;
+            if (_commandVisual is not null) _commandVisual.Opacity = 0f;
         }
     }
 
