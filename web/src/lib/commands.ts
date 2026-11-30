@@ -38,6 +38,7 @@ const COMMAND_TYPES = {
   'media.pause': 'Pause',
   'media.next': 'Next track',
   'media.prev': 'Previous track',
+  'clipboard.set': 'Send text to clipboard',
 } as const;
 
 export type CommandType = keyof typeof COMMAND_TYPES;
@@ -210,7 +211,8 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'schedule.wifi.set' ||
     type === 'input.keyboard.set' ||
     type === 'audio.render.setDefault' ||
-    type === 'audio.capture.setDefault'
+    type === 'audio.capture.setDefault' ||
+    type === 'clipboard.set'
   ) {
     return 2;
   }

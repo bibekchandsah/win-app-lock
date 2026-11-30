@@ -213,6 +213,16 @@ public sealed partial class SyncSettingsPage : Page
                 sync, AppLock.Sync.Engine.SyncCategories.AudioApps);
             MediaSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
                 sync, AppLock.Sync.Engine.SyncCategories.Media);
+            NotesSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Notes);
+            RemindersSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Reminders);
+            ClipboardSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Clipboard);
+
+            ClipboardItemsBox.Value = Math.Clamp(sync.ClipboardItems, 1, 200);
+            ClipboardTtlBox.Value = Math.Clamp(sync.ClipboardTtlDays, 1, 90);
+            ClipboardPauseSwitch.IsOn = sync.ClipboardSyncPaused;
 
             if (string.IsNullOrEmpty(PassphraseStatusText.Text))
             {
@@ -225,6 +235,33 @@ public sealed partial class SyncSettingsPage : Page
         {
             _refreshingCategories = false;
         }
+    }
+
+    private void ClipboardSetting_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_refreshingCategories) return;
+
+        var settings = ServiceContainer.Settings;
+
+        if (ReferenceEquals(sender, ClipboardItemsBox))
+        {
+            settings.Sync.ClipboardItems = (int)Math.Clamp(args.NewValue, 1, 200);
+        }
+        else
+        {
+            settings.Sync.ClipboardTtlDays = (int)Math.Clamp(args.NewValue, 1, 90);
+        }
+
+        ServiceContainer.SettingsStore.Save(settings);
+    }
+
+    private void ClipboardPause_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingCategories) return;
+
+        var settings = ServiceContainer.Settings;
+        settings.Sync.ClipboardSyncPaused = ClipboardPauseSwitch.IsOn;
+        ServiceContainer.SettingsStore.Save(settings);
     }
 
     private void EncryptedList_Toggled(object sender, RoutedEventArgs e)

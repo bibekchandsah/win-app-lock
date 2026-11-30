@@ -374,6 +374,50 @@
                                           AutomationProperties.Name="Sync the media session list"/>
                             <TextBlock Text="These three only upload while a dashboard is open, and only as encrypted envelopes: device names, app names and track titles never travel in clear."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+
+                            <TextBlock Text="Notes, reminders and clipboard" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                            <ToggleSwitch x:Name="NotesSwitch" Tag="notes"
+                                          Header="Notes"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync notes"/>
+                            <ToggleSwitch x:Name="RemindersSwitch" Tag="reminders"
+                                          Header="Reminders"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync reminders"/>
+                            <ToggleSwitch x:Name="ClipboardSwitch" Tag="clipboard"
+                                          Header="Clipboard history"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync clipboard history"/>
+                            <TextBlock Text="Two devices editing the same note or reminder within a minute keep both: the loser becomes a conflict copy. Deletes are tombstones for 30 days; clipboard rows expire on their own."
+                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+
+                            <Grid ColumnSpacing="16" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <NumberBox x:Name="ClipboardItemsBox" Grid.Column="0" MinWidth="200"
+                                           Header="Clipboard items on the web"
+                                           Minimum="1" Maximum="200" SmallChange="10"
+                                           SpinButtonPlacementMode="Compact"
+                                           ValueChanged="ClipboardSetting_ValueChanged"
+                                           AutomationProperties.Name="Clipboard items to sync"/>
+                                <NumberBox x:Name="ClipboardTtlBox" Grid.Column="1" MinWidth="200"
+                                           Header="Clipboard retention (days)"
+                                           Minimum="1" Maximum="90" SmallChange="1"
+                                           SpinButtonPlacementMode="Compact"
+                                           ValueChanged="ClipboardSetting_ValueChanged"
+                                           AutomationProperties.Name="Clipboard retention in days"/>
+                            </Grid>
+
+                            <ToggleSwitch x:Name="ClipboardPauseSwitch"
+                                          Header="Pause clipboard sync"
+                                          Toggled="ClipboardPause_Toggled"
+                                          OnContent="Paused" OffContent="On"
+                                          AutomationProperties.Name="Pause clipboard sync"/>
                         </StackPanel>
                     </Border>
                 </Grid>

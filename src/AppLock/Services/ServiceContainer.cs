@@ -391,6 +391,7 @@ public static class ServiceContainer
             [SyncCommandCatalog.CameraClass] = new CameraCommandExecutor(SetRemoteCameraBrightnessAsync),
             [SyncCommandCatalog.MixerClass] = new MixerCommandExecutor(SetRemoteAppVolume, SetRemoteAppMute),
             [SyncCommandCatalog.MediaClass] = new MediaCommandExecutor(ControlMediaAsync),
+            [SyncCommandCatalog.ClipboardClass] = new ClipboardCommandExecutor(SetRemoteClipboardAsync),
         };
 
     // ---------------------------------------------------------------- milestone 6: power and device controls
@@ -755,11 +756,86 @@ public static class ServiceContainer
         {
             SyncEngine.Start(account.Uid, SyncDevice.DeviceId);
             SyncCommands.Start(account.Uid, SyncDevice.DeviceId);
+            StartContentSync(account.Uid);
         }
         else
         {
             SyncEngine.Stop();
             SyncCommands.Stop();
+            _contentSync?.StopAsync();
+        }
+    }
+
+    private static AppLock.Sync.Content.ContentSyncService? _contentSync;
+    private static AppLock.WindowIsland.Modules.WindowIslandNotesStore? _notesStoreRef;
+    private static AppLock.WindowIsland.Modules.WindowIslandReminderStore? _reminderStoreRef;
+
+    /// <summary>The Island owns the notes and reminder stores, so it hands them here for content sync.</summary>
+    public static void AttachContentStores(
+        AppLock.WindowIsland.Modules.WindowIslandNotesStore? notes,
+        AppLock.WindowIsland.Modules.WindowIslandReminderStore? reminders,
+        bool startNow = true)
+    {
+        _notesStoreRef = notes;
+        _reminderStoreRef = reminders;
+
+        if (notes is null || reminders is null)
+        {
+            _contentSync?.StopAsync();
+            return;
+        }
+
+        if (startNow && SyncAuth is { CanSync: true, Account: { } account })
+        {
+            StartContentSync(account.Uid);
+        }
+    }
+
+    private static void StartContentSync(string uid)
+    {
+        if (_notesStoreRef is null || _reminderStoreRef is null) return;
+
+        _contentSync ??= new AppLock.Sync.Content.ContentSyncService(
+            CreateRtdb(),
+            () => Settings.Sync,
+            ReadDataKey,
+            () => _notesStoreRef,
+            () => _reminderStoreRef,
+            () => ClipboardStore,
+            () => Settings.Clipboard,
+            message => System.Diagnostics.Debug.WriteLine(message));
+
+        _contentSync.Start(uid, SyncDevice.DeviceId);
+    }
+
+    public static AppLock.Sync.Content.ContentSyncService? ContentSync => _contentSync;
+
+    public static Task SyncContentNowAsync() => _contentSync?.SyncNowAsync() ?? Task.CompletedTask;
+
+    /// <summary>Text the dashboard asked this PC to copy (feature 21, tier 2).</summary>
+    public static async Task<SyncPowerOutcome> SetRemoteClipboardAsync(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return new SyncPowerOutcome(false, "The text is empty.");
+        if (System.Text.Encoding.UTF8.GetByteCount(text) > 65_536)
+        {
+            return new SyncPowerOutcome(false, "The text is larger than 64 KB.");
+        }
+
+        try
+        {
+            await RunOnUiThreadAsync(() =>
+            {
+                var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                package.SetText(text);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+                return true;
+            }).ConfigureAwait(false);
+
+            return new SyncPowerOutcome(true, "Text placed on the clipboard.");
+        }
+        catch (Exception ex)
+        {
+            return new SyncPowerOutcome(false, $"The clipboard could not be set: {ex.Message}");
         }
     }
 

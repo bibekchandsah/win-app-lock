@@ -69,6 +69,11 @@ public static class SyncCategories
     public const string AudioApps = "audioApps";
     public const string Media = "media";
 
+    /// <summary>Account-wide content (milestone 8); synced by ContentSyncService, not by engine modules.</summary>
+    public const string Notes = "notes";
+    public const string Reminders = "reminders";
+    public const string Clipboard = "clipboard";
+
     /// <summary>Every plain category this milestone can sync.</summary>
     public static readonly IReadOnlyList<string> Plain = new[] { Battery, Perf, Radios, Display, Audio };
 

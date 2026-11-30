@@ -491,6 +491,35 @@ public sealed class MixerCommandExecutor : ICommandExecutor
         => outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
 }
 
+/// <summary>Puts text from the dashboard on this PC's clipboard (feature 21, tier 2).</summary>
+public sealed class ClipboardCommandExecutor : ICommandExecutor
+{
+    private readonly Func<string, Task<SyncPowerOutcome>>? _setText;
+
+    public ClipboardCommandExecutor(Func<string, Task<SyncPowerOutcome>>? setText)
+    {
+        _setText = setText;
+    }
+
+    public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        if (command.Type != "clipboard.set")
+        {
+            return SyncCommandOutcome.Rejected("That is not a clipboard command.");
+        }
+
+        if (_setText is null) return SyncCommandOutcome.Rejected("This PC cannot set the clipboard.");
+
+        if (!command.Payload.TryGetProperty("text", out var text) || text.ValueKind != JsonValueKind.String)
+        {
+            return SyncCommandOutcome.Rejected("The text to copy is missing.");
+        }
+
+        var outcome = await _setText(text.GetString() ?? string.Empty).ConfigureAwait(false);
+        return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+    }
+}
+
 /// <summary>Play, pause, next and previous for one open media session (feature 17).</summary>
 public sealed class MediaCommandExecutor : ICommandExecutor
 {

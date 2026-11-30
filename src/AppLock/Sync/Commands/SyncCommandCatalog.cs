@@ -66,6 +66,7 @@ public static class SyncCommandCatalog
     public const string CameraClass = "camera";
     public const string MixerClass = "mixer";
     public const string MediaClass = "media";
+    public const string ClipboardClass = "clipboard";
 
     private static readonly Regex s_clockPattern = new(
         "^([01][0-9]|2[0-3]):[0-5][0-9]$",
@@ -111,6 +112,10 @@ public static class SyncCommandCatalog
             MediaClass, "Media",
             "Play, pause, skip or go back in an app that is already playing. Track titles stay encrypted.",
             SyncCommandTier.SignedIn),
+        new SyncCommandClass(
+            ClipboardClass, "Clipboard",
+            "Put text from the dashboard on this PC's clipboard. It replaces what was copied there.",
+            SyncCommandTier.Proof),
     };
 
     public static readonly IReadOnlyList<SyncCommandDefinition> Commands = new[]
@@ -161,6 +166,8 @@ public static class SyncCommandCatalog
             SessionIdPayload("media.next")),
         new SyncCommandDefinition("media.prev", MediaClass, SyncCommandTier.SignedIn, "Previous track",
             SessionIdPayload("media.prev")),
+        new SyncCommandDefinition("clipboard.set", ClipboardClass, SyncCommandTier.Proof, "Send text",
+            ClipboardTextPayload),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =
@@ -197,6 +204,26 @@ public static class SyncCommandCatalog
     }
 
     /// <summary>A class is allowed unless the owner turned it off.</summary>
+    /// <summary>Clipboard text: non-empty and inside the 64 KB cap from spec feature 21.</summary>
+    private static string? ClipboardTextPayload(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("text", out var text) || text.ValueKind != JsonValueKind.String)
+        {
+            return "The text to copy is missing.";
+        }
+
+        var value = text.GetString() ?? string.Empty;
+
+        if (value.Trim().Length == 0) return "The text to copy is empty.";
+
+        if (System.Text.Encoding.UTF8.GetByteCount(value) > 65_536)
+        {
+            return "The text is larger than 64 KB.";
+        }
+
+        return null;
+    }
+
     public static bool IsClassEnabled(SyncSettings settings, string classId)
         => !settings.Classes.TryGetValue(classId, out var policy) || policy.Enabled;
 

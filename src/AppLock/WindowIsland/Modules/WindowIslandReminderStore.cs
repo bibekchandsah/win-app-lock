@@ -66,6 +66,67 @@ public sealed class WindowIslandReminderStore : IDisposable
         }
     }
 
+    /// <summary>Every reminder, completed ones included, as copies; the sync service needs the whole set.</summary>
+    public IReadOnlyList<IslandReminder> All
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _reminders.Select(Copy).ToList();
+            }
+        }
+    }
+
+    /// <summary>Creates or updates a reminder that came from another device.</summary>
+    public void ApplySynced(string id, string title, DateTime dueTimeUtc, bool completed, DateTime createdAtUtc)
+    {
+        lock (_lock)
+        {
+            var item = _reminders.FirstOrDefault(r => r.Id == id);
+            if (item is null)
+            {
+                item = new IslandReminder { Id = id, CreatedAtUtc = createdAtUtc };
+                _reminders.Add(item);
+            }
+
+            item.Title = string.IsNullOrWhiteSpace(title) ? "Reminder" : title.Trim();
+            item.DueTimeUtc = dueTimeUtc;
+            item.IsCompleted = completed;
+
+            if (completed) _triggeredIds.Remove(id);
+        }
+
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>A delete that came from the cloud.</summary>
+    public bool RemoveSynced(string id)
+    {
+        bool removed;
+        lock (_lock)
+        {
+            removed = _reminders.RemoveAll(r => r.Id == id) > 0;
+            _triggeredIds.Remove(id);
+        }
+
+        if (!removed) return false;
+
+        Save();
+        Changed?.Invoke();
+        return true;
+    }
+
+    private static IslandReminder Copy(IslandReminder item) => new()
+    {
+        Id = item.Id,
+        Title = item.Title,
+        DueTimeUtc = item.DueTimeUtc,
+        IsCompleted = item.IsCompleted,
+        CreatedAtUtc = item.CreatedAtUtc,
+    };
+
     public IslandReminder Add(string title, TimeSpan duration)
     {
         var reminder = new IslandReminder

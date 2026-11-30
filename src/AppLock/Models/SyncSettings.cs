@@ -58,6 +58,12 @@ public sealed class SyncSettings
     public int ClipboardItems { get; set; } = 50;
     public int ClipboardTtlDays { get; set; } = 7;
     public bool ClipboardImages { get; set; }
+
+    /// <summary>
+    /// One-tap pause for clipboard sync (spec feature 21): history stops uploading immediately while the
+    /// clipboard itself and remote commands keep working.
+    /// </summary>
+    public bool ClipboardSyncPaused { get; set; }
     public bool WifiPasswordRequests { get; set; }
     public bool StartElevated { get; set; }
 

@@ -483,6 +483,9 @@ public sealed partial class WindowIslandWindow : Window
         _reminderStore = new WindowIslandReminderStore();
         _reminderStore.Changed += () => DispatcherQueue.TryEnqueue(RefreshRemindersUI);
         _reminderStore.ReminderTriggered += OnReminderTriggered;
+
+        // Content sync writes through these same two stores, so notes and reminders merge into the UI.
+        AppLock.Services.ServiceContainer.AttachContentStores(_notesStore, _reminderStore);
         _timer = new WindowIslandTimer();
         _timer.Tick += (rem, prog) => DispatcherQueue.TryEnqueue(() => OnTimerTick(rem, prog));
         _timer.Finished += () => DispatcherQueue.TryEnqueue(OnTimerFinished);
@@ -800,6 +803,8 @@ public sealed partial class WindowIslandWindow : Window
         _fileIndex?.Dispose();
         _fileIndex = null;
         _commandService = null;
+        AppLock.Services.ServiceContainer.AttachContentStores(null, null, startNow: false);
+
         _reminderStore?.Dispose();
         _reminderStore = null;
         _timer?.Dispose();

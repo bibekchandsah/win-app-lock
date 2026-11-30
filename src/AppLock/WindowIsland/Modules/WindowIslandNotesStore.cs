@@ -128,6 +128,61 @@ public sealed class WindowIslandNotesStore
         Changed?.Invoke();
     }
 
+    /// <summary>A copy of one note, or null when it no longer exists on this PC.</summary>
+    public IslandNote? Find(string id)
+    {
+        lock (_lock)
+        {
+            var note = _notes.FirstOrDefault(n => n.Id == id);
+            if (note is null) return null;
+
+            return new IslandNote
+            {
+                Id = note.Id,
+                Title = note.Title,
+                Content = note.Content,
+                UpdatedAtUtc = note.UpdatedAtUtc,
+            };
+        }
+    }
+
+    /// <summary>Creates or updates a note that came from another device, keeping its id and time.</summary>
+    public void ApplySynced(string id, string title, string content, DateTime updatedAtUtc)
+    {
+        lock (_lock)
+        {
+            var note = _notes.FirstOrDefault(n => n.Id == id);
+            if (note is null)
+            {
+                note = new IslandNote { Id = id };
+                _notes.Add(note);
+            }
+
+            note.Title = string.IsNullOrWhiteSpace(title) ? "Note" : title.Trim();
+            note.Content = content ?? string.Empty;
+            note.UpdatedAtUtc = updatedAtUtc;
+        }
+
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>A delete that came from the cloud. Unlike <see cref="DeleteNote"/> it leaves no blank note.</summary>
+    public bool RemoveSynced(string id)
+    {
+        bool removed;
+        lock (_lock)
+        {
+            removed = _notes.RemoveAll(n => n.Id == id) > 0;
+        }
+
+        if (!removed) return false;
+
+        Save();
+        Changed?.Invoke();
+        return true;
+    }
+
     private void Load()
     {
         try

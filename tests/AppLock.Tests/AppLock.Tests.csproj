@@ -236,6 +236,9 @@
     <!-- Sync add-on (milestone 7): mixer and media transport actions -->
     <Compile Include="..\..\src\AppLock\Sync\Media\MediaAction.cs" Link="Sync\Media\MediaAction.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Crypto\SyncKeyPublisher.cs" Link="Sync\Crypto\SyncKeyPublisher.cs" />
+    <!-- Sync add-on (milestone 8): account-wide encrypted content -->
+    <Compile Include="..\..\src\AppLock\Sync\Content\ContentModels.cs" Link="Sync\Content\ContentModels.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Content\ContentMerge.cs" Link="Sync\Content\ContentMerge.cs" />
     <!-- Sync add-on (milestone 6): power and device guards with no window dependency -->
     <Compile Include="..\..\src\AppLock\Sync\Power\PendingPowerAction.cs" Link="Sync\Power\PendingPowerAction.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Power\RadioPowerService.cs" Link="Sync\Power\RadioPowerService.cs" />

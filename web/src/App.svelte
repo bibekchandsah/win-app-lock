@@ -26,6 +26,19 @@
     type SyncKeys,
   } from './lib/unlock';
   import {
+    deleteContent,
+    describeDue,
+    loadClipboard,
+    loadNotes,
+    loadReminders,
+    newContentId,
+    saveNote,
+    saveReminder,
+    type SyncClipboardEntry,
+    type SyncNote,
+    type SyncReminder,
+  } from './lib/content';
+  import {
     describeSession,
     parseAudioApps,
     parseAudioLists,
@@ -100,6 +113,15 @@
   let audioLists = $state<AudioLists>({ speakers: [], microphones: [] });
   let appVolumes = $state<AppVolume[]>([]);
   let mediaSessions = $state<MediaSession[]>([]);
+  let notes = $state<SyncNote[]>([]);
+  let reminders = $state<SyncReminder[]>([]);
+  let clipboardItems = $state<SyncClipboardEntry[]>([]);
+  let contentError = $state('');
+  let selectedNoteId = $state('');
+  let noteTitle = $state('');
+  let noteBody = $state('');
+  let reminderTitle = $state('');
+  let reminderWhen = $state('');
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -296,6 +318,11 @@
     if (idleExpired(keys, now)) lockNow();
   });
 
+  // Content only exists while the passphrase is entered; every unlock reloads the three categories.
+  $effect(() => {
+    void refreshContent();
+  });
+
   function select(id: string): void {
     selectedId = selectedId === id ? null : id;
   }
@@ -354,6 +381,161 @@
       unlocking = false;
       busy = false;
     }
+  }
+
+  async function refreshContent(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    const current = keys;
+
+    if (!services || !account || !current) {
+      notes = [];
+      reminders = [];
+      clipboardItems = [];
+      return;
+    }
+
+    try {
+      const [loadedNotes, loadedReminders, loadedClipboard] = await Promise.all([
+        loadNotes(services.db, account.uid, current.dataKey),
+        loadReminders(services.db, account.uid, current.dataKey),
+        loadClipboard(services.db, account.uid, current.dataKey),
+      ]);
+
+      notes = loadedNotes;
+      reminders = loadedReminders;
+      clipboardItems = loadedClipboard;
+      contentError = '';
+    } catch {
+      contentError = 'The encrypted content could not be read with this key.';
+    }
+  }
+
+  function editNote(note: SyncNote): void {
+    selectedNoteId = note.id;
+    noteTitle = note.title;
+    noteBody = note.content;
+  }
+
+  function newNote(): void {
+    selectedNoteId = newContentId();
+    noteTitle = 'Note';
+    noteBody = '';
+  }
+
+  async function saveNoteDraft(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    const current = keys;
+    const deviceId = selectedId;
+
+    if (!services || !account || !current || !deviceId || !selectedNoteId) return;
+
+    const done = await run(async () => {
+      await saveNote(services.db, account.uid, deviceId, current.dataKey, {
+        id: selectedNoteId,
+        title: noteTitle,
+        content: noteBody,
+      });
+      await refreshContent();
+    });
+
+    if (done) message = 'Note saved to the account. Other devices pick it up on their next pass.';
+  }
+
+  async function removeNote(id: string): Promise<void> {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+    if (!services || !account || !deviceId) return;
+
+    const done = await run(async () => {
+      await deleteContent(services.db, account.uid, deviceId, 'notes', id);
+      await refreshContent();
+    });
+
+    if (done) {
+      if (selectedNoteId === id) selectedNoteId = '';
+      message = 'Note deleted. The tombstone lasts 30 days.';
+    }
+  }
+
+  async function addReminder(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    const current = keys;
+    const deviceId = selectedId;
+
+    if (!services || !account || !current || !deviceId) return;
+    if (reminderTitle.trim().length === 0) {
+      error = 'Give the reminder a title first.';
+      return;
+    }
+
+    const dueAt = reminderWhen ? new Date(reminderWhen).getTime() : Date.now() + 10 * 60 * 1000;
+
+    const done = await run(async () => {
+      await saveReminder(services.db, account.uid, deviceId, current.dataKey, {
+        id: newContentId(),
+        title: reminderTitle.trim(),
+        dueAt: Number.isFinite(dueAt) ? dueAt : Date.now() + 600_000,
+        completed: false,
+        createdAt: Date.now(),
+      });
+      reminderTitle = '';
+      reminderWhen = '';
+      await refreshContent();
+    });
+
+    if (done) message = 'Reminder saved. It fires on the PC from its own copy.';
+  }
+
+  async function toggleReminder(reminder: SyncReminder): Promise<void> {
+    const services = firebase;
+    const account = user;
+    const current = keys;
+    const deviceId = selectedId;
+    if (!services || !account || !current || !deviceId) return;
+
+    const done = await run(async () => {
+      await saveReminder(services.db, account.uid, deviceId, current.dataKey, {
+        id: reminder.id,
+        title: reminder.title,
+        dueAt: reminder.dueAt,
+        completed: !reminder.completed,
+        createdAt: reminder.createdAt,
+      });
+      await refreshContent();
+    });
+
+    if (done) message = reminder.completed ? 'Reminder reopened.' : 'Reminder completed.';
+  }
+
+  async function removeReminder(id: string): Promise<void> {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+    if (!services || !account || !deviceId) return;
+
+    const done = await run(async () => {
+      await deleteContent(services.db, account.uid, deviceId, 'reminders', id);
+      await refreshContent();
+    });
+
+    if (done) message = 'Reminder deleted on every device.';
+  }
+
+  async function copyText(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      message = 'Copied to this browser\'s clipboard.';
+    } catch {
+      error = 'The browser blocked clipboard access for this page.';
+    }
+  }
+
+  async function sendToPc(text: string): Promise<void> {
+    await send('clipboard.set', { text: text.slice(0, 65_000) });
   }
 
   function lockNow(): void {
@@ -1093,6 +1275,91 @@
                 </div>
               {:else}
                 <p class="muted">Nothing is playing.</p>
+              {/each}
+            {/if}
+          </div>
+
+          <div class="panel content-panel">
+            <h3>
+              Content
+              <span class="count">{keys ? 'encrypted · notes, reminders, clipboard' : 'needs the passphrase'}</span>
+            </h3>
+
+            {#if !keys}
+              <p class="muted">Unlock above to read and edit notes, reminders and clipboard history.</p>
+            {:else}
+              {#if contentError}<p class="notice">{contentError}</p>{/if}
+
+              <div class="actions">
+                <button type="button" onclick={() => void refreshContent()}>Refresh</button>
+                <button type="button" onclick={newNote}>New note</button>
+              </div>
+
+              <p class="muted"><strong>Notes</strong></p>
+              {#each notes as note (note.id)}
+                <div class="remote-row">
+                  <button type="button" onclick={() => editNote(note)}>{note.title}</button>
+                  <span class="muted">{note.content.slice(0, 60)}</span>
+                  <button type="button" onclick={() => void removeNote(note.id)}>Delete</button>
+                </div>
+              {:else}
+                <p class="muted">No notes synced yet.</p>
+              {/each}
+
+              {#if selectedNoteId}
+                <div class="remote-row">
+                  <label class="field" for="note-title">Title</label>
+                  <input id="note-title" bind:value={noteTitle} maxlength="200" />
+                </div>
+                <textarea
+                  bind:value={noteBody}
+                  rows="6"
+                  aria-label="Note text"
+                  style="width:100%;border-radius:8px;padding:8px;font:inherit"
+                ></textarea>
+                <div class="actions">
+                  <button type="button" class="primary" onclick={() => void saveNoteDraft()}>
+                    Save note
+                  </button>
+                </div>
+              {/if}
+
+              <p class="muted"><strong>Reminders</strong></p>
+              <div class="remote-row">
+                <input placeholder="Reminder" bind:value={reminderTitle} maxlength="200" aria-label="Reminder title" />
+                <input type="datetime-local" bind:value={reminderWhen} aria-label="Reminder time" />
+                <button type="button" onclick={() => void addReminder()}>Add reminder</button>
+              </div>
+
+              {#each reminders as reminder (reminder.id)}
+                <div class="remote-row">
+                  <span class="field">{reminder.title}</span>
+                  <span class="muted">{describeDue(reminder.dueAt)}{reminder.completed ? ' · done' : ''}</span>
+                  <button type="button" onclick={() => void toggleReminder(reminder)}>
+                    {reminder.completed ? 'Reopen' : 'Complete'}
+                  </button>
+                  <button type="button" onclick={() => void removeReminder(reminder.id)}>Delete</button>
+                </div>
+              {:else}
+                <p class="muted">No reminders.</p>
+              {/each}
+
+              <p class="muted"><strong>Clipboard</strong></p>
+              {#each clipboardItems as item (item.id)}
+                <div class="remote-row">
+                  <span class="field">{item.text.slice(0, 80)}</span>
+                  <span class="muted">{describeDue(item.createdAt)}{item.source ? ` · ${item.source}` : ''}</span>
+                  <button type="button" onclick={() => void copyText(item.text)}>Copy</button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() => void sendToPc(item.text)}
+                  >
+                    Send to PC
+                  </button>
+                </div>
+              {:else}
+                <p class="muted">Nothing synced yet. Clipboard rows appear here while clipboard sync is on.</p>
               {/each}
             {/if}
           </div>

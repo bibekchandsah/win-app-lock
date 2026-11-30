@@ -143,6 +143,20 @@ public sealed class SyncDeviceControlTests
     }
 
     [Fact]
+    public void Clipboard_set_needs_a_proof_and_bounds_the_text()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("clipboard.set", out var set));
+
+        Assert.Equal(SyncCommandCatalog.ClipboardClass, set!.ClassId);
+        Assert.Equal(2, (int)set.ShippedTier);
+        Assert.Null(set.ValidatePayload(Parse("{\"text\":\"hello\"}")));
+        Assert.NotNull(set.ValidatePayload(Parse("{\"text\":\"   \"}")));
+        Assert.NotNull(set.ValidatePayload(Parse("{\"text\":42}")));
+        Assert.NotNull(set.ValidatePayload(Parse("{}")));
+        Assert.NotNull(set.ValidatePayload(Parse("{\"text\":\"" + new string('x', 70_000) + "\"}")));
+    }
+
+    [Fact]
     public void Media_commands_require_a_session_id()
     {
         foreach (var type in new[] { "media.play", "media.pause", "media.next", "media.prev" })
