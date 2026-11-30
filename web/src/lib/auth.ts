@@ -1,6 +1,7 @@
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
@@ -62,6 +63,16 @@ export async function resendVerification(auth: Auth): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in again to resend the verification email.');
   await sendEmailVerification(user);
+}
+
+/**
+ * Deletes the Firebase account itself. Firebase refuses without a recent sign-in; the page asks the
+ * user to sign in again in that case (`auth/requires-recent-login`).
+ */
+export async function deleteAccountNow(auth: Auth): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in again before deleting the account.');
+  await deleteUser(user);
 }
 
 export async function sendReset(auth: Auth, email: string): Promise<void> {

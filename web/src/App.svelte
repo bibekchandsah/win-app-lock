@@ -3,6 +3,7 @@
   import { firebaseConfigState } from './lib/firebase';
   import { getFirebase } from './lib/firebase-app';
   import {
+    deleteAccountNow,
     describeAuthError,
     refreshUser,
     resendVerification,
@@ -81,6 +82,19 @@
     type PerfSample,
   } from './lib/live';
   import { startViewerHeartbeat } from './lib/viewer';
+  import {
+    auditCsv,
+    deleteAccountData,
+    describeAuditStatus,
+    describeBrowser,
+    exportAccountSnapshot,
+    forgetWebSession,
+    startWebSession,
+    subscribeAudit,
+    subscribeWebSessions,
+    type AuditRow,
+    type WebSession,
+  } from './lib/security';
   import {
     commandLabel,
     describeResult,
@@ -164,6 +178,11 @@
   let drivePassword = $state('');
   let revealed = $state<{ ssid: string; password: string; until: number } | null>(null);
   let wifiPending = $state<Record<string, string>>({});
+  let webSessions = $state<WebSession[]>([]);
+  let auditRows = $state<AuditRow[]>([]);
+  let securityNote = $state('');
+  let confirmDeleteData = $state('');
+  let confirmDeleteAccount = $state('');
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -282,6 +301,54 @@
       deviceId,
       (next) => (results = next),
       (reason) => (error = `Could not read command results: ${reason}`),
+    );
+  });
+
+  // This tab records itself in the account's web session list while it stays open.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+
+    if (!services || !account) return;
+
+    return startWebSession(services.db, account.uid);
+  });
+
+  // Every browser that opened the dashboard, newest heartbeat first.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+
+    if (!services || !account) {
+      webSessions = [];
+      return;
+    }
+
+    return subscribeWebSessions(
+      services.db,
+      account.uid,
+      (rows) => (webSessions = rows),
+      (reason) => (securityNote = `Could not read the browser list: ${reason}`),
+    );
+  });
+
+  // The audit trail of the selected PC; the PC itself keeps the last 200 rows.
+  $effect(() => {
+    const services = firebase;
+    const account = user;
+    const deviceId = selectedId;
+
+    if (!services || !account || !deviceId) {
+      auditRows = [];
+      return;
+    }
+
+    return subscribeAudit(
+      services.db,
+      account.uid,
+      deviceId,
+      (rows) => (auditRows = rows),
+      (reason) => (securityNote = `Could not read the audit trail: ${reason}`),
     );
   });
 
@@ -782,6 +849,61 @@
 
   async function leave(): Promise<void> {
     await run(() => signOutNow(services().auth));
+  }
+
+  async function forgetSession(id: string): Promise<void> {
+    const services = firebase;
+    const account = user;
+    if (!services || !account) return;
+
+    await run(() => forgetWebSession(services.db, account.uid, id));
+  }
+
+  /** Saves text as a file through an object URL, then releases it again. */
+  function downloadText(name: string, text: string, type: string): void {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function exportData(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    if (!services || !account) return;
+
+    await run(async () => {
+      const json = await exportAccountSnapshot(services.db, account.uid);
+      downloadText(`applock-sync-${new Date().toISOString().slice(0, 10)}.json`, json, 'application/json');
+    }, 'Export downloaded.');
+  }
+
+  async function deleteCloudData(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    if (!services || !account || confirmDeleteData !== 'DELETE') return;
+
+    await run(async () => {
+      await deleteAccountData(services.db, account.uid);
+      confirmDeleteData = '';
+      selectedId = null;
+      lockNow();
+    }, 'Cloud data deleted. The PCs keep their local copies and stop syncing.');
+  }
+
+  async function deleteMyAccount(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    if (!services || !account || confirmDeleteAccount !== 'DELETE') return;
+
+    await run(async () => {
+      await deleteAccountData(services.db, account.uid);
+      confirmDeleteAccount = '';
+      lockNow();
+      await deleteAccountNow(services.auth);
+    }, 'Account deleted. Nothing of it is left in the cloud.');
   }
 </script>
 
@@ -1782,6 +1904,121 @@
           </div>
         </section>
       {/if}
+
+      <section class="card security">
+        <div class="section-head">
+          <h2>Account &amp; security</h2>
+          <span class="count">{webSessions.length} browsers · {auditRows.length} audit rows</span>
+        </div>
+
+        {#if securityNote}<p class="notice">{securityNote}</p>{/if}
+
+        <div class="panel">
+          <h3>Browsers that opened this dashboard <span class="count">{webSessions.length}</span></h3>
+          <p class="muted">
+            Each tab adds itself once and refreshes while it stays open. Removing a row only tidies the
+            list: Firebase cannot revoke another browser's token without Cloud Functions, so change the
+            account password if a browser is not yours.
+          </p>
+          {#each webSessions as session (session.id)}
+            <div class="remote-row">
+              <span class="field">{describeBrowser(session.ua)}</span>
+              <span class="muted">{session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}</span>
+              <button type="button" disabled={busy} onclick={() => void forgetSession(session.id)}>
+                Forget
+              </button>
+            </div>
+          {:else}
+            <p class="muted">No browser has recorded itself yet.</p>
+          {/each}
+        </div>
+
+        <div class="panel audit">
+          <h3>
+            Command audit
+            <span class="count">{selected ? `${selected.name} · newest first` : 'pick a PC'}</span>
+          </h3>
+          {#if !selected}
+            <p class="muted">Select a PC above to read the commands it accepted, refused or let expire.</p>
+          {:else}
+            <p class="muted">
+              Metadata only: the time, command, tier, result and web session. Payloads and content are never
+              part of the trail.
+            </p>
+            {#each auditRows.slice(0, 20) as row (row.id)}
+              <div class="remote-row">
+                <span class="pill">{row.type}</span>
+                <span class="field">T{row.tier}</span>
+                <span class="muted">{describeAuditStatus(row.status)} · {describeSeen(row.at)}</span>
+              </div>
+            {:else}
+              <p class="muted">No command has been recorded on this PC yet.</p>
+            {/each}
+            {#if auditRows.length > 0}
+              <div class="actions">
+                <button
+                  type="button"
+                  onclick={() =>
+                    downloadText(`applock-audit-${new Date().toISOString().slice(0, 10)}.csv`, auditCsv(auditRows), 'text/csv')}
+                >
+                  Export CSV
+                </button>
+              </div>
+            {/if}
+          {/if}
+        </div>
+
+        <div class="panel danger">
+          <h3>Your cloud data</h3>
+          <p class="muted">
+            Export downloads the account subtree as JSON. Encrypted values stay encrypted; only the Sync
+            passphrase on a linked PC opens them.
+          </p>
+          <div class="actions">
+            <button type="button" disabled={busy} onclick={() => void exportData()}>Export my data</button>
+          </div>
+
+          <p class="muted">
+            Delete cloud data removes every linked PC, mirror, note, reminder, clipboard row, audit row and
+            key slot from this account. The PCs keep their local data and stop syncing.
+          </p>
+          <div class="remote-row">
+            <input
+              bind:value={confirmDeleteData}
+              placeholder="Type DELETE"
+              aria-label="Type DELETE to delete cloud data"
+            />
+            <button
+              type="button"
+              class="danger-button"
+              disabled={busy || confirmDeleteData !== 'DELETE'}
+              onclick={() => void deleteCloudData()}
+            >
+              Delete cloud data
+            </button>
+          </div>
+
+          <p class="muted">
+            Delete account also removes the sign-in itself. Firebase needs a recent sign-in for that; sign
+            in again and retry if it refuses.
+          </p>
+          <div class="remote-row">
+            <input
+              bind:value={confirmDeleteAccount}
+              placeholder="Type DELETE"
+              aria-label="Type DELETE to delete the account"
+            />
+            <button
+              type="button"
+              class="danger-button"
+              disabled={busy || confirmDeleteAccount !== 'DELETE'}
+              onclick={() => void deleteMyAccount()}
+            >
+              Delete account
+            </button>
+          </div>
+        </div>
+      </section>
     {/if}
 
     {#if error}
@@ -2322,6 +2559,41 @@
     flex-wrap: wrap;
     font-size: 11.5px;
     color: var(--text-muted);
+  }
+
+  .security .panel {
+    margin-top: 14px;
+  }
+
+  .security .remote-row input {
+    width: auto;
+    flex: 1 1 160px;
+  }
+
+  .danger-button {
+    border-color: color-mix(in srgb, #d1435b 45%, var(--border));
+    color: #d1435b;
+  }
+
+  @media (max-width: 640px) {
+    .shell {
+      padding: 14px 12px 24px;
+      gap: 16px;
+    }
+
+    .topbar {
+      align-items: flex-start;
+    }
+
+    .actions button,
+    .remote-row button {
+      flex: 1 1 140px;
+    }
+
+    .remote-row input {
+      flex: 1 1 100%;
+      width: auto;
+    }
   }
 
   @media (max-width: 520px) {
