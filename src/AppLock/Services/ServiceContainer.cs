@@ -392,6 +392,9 @@ public static class ServiceContainer
             [SyncCommandCatalog.MixerClass] = new MixerCommandExecutor(SetRemoteAppVolume, SetRemoteAppMute),
             [SyncCommandCatalog.MediaClass] = new MediaCommandExecutor(ControlMediaAsync),
             [SyncCommandCatalog.ClipboardClass] = new ClipboardCommandExecutor(SetRemoteClipboardAsync),
+            [SyncCommandCatalog.ProtectedClass] = new ProtectedCommandExecutor(
+                LockProtectedApp, AddProtectedApp, RemoveProtectedApp),
+            [SyncCommandCatalog.WebFilterClass] = new WebFilterCommandExecutor(EditWebList),
         };
 
     // ---------------------------------------------------------------- milestone 6: power and device controls
@@ -811,6 +814,104 @@ public static class ServiceContainer
     public static AppLock.Sync.Content.ContentSyncService? ContentSync => _contentSync;
 
     public static Task SyncContentNowAsync() => _contentSync?.SyncNowAsync() ?? Task.CompletedTask;
+
+    /// <summary>Locks a protected app again (feature 23, tier 2). Strengthening is always allowed.</summary>
+    private static SyncPowerOutcome LockProtectedApp(string id)
+    {
+        if (!Guid.TryParseExact(id, "N", out var ruleId)) return new SyncPowerOutcome(false, "That app id is not valid.");
+
+        var rule = Settings.LockRules.FirstOrDefault(item => item.Id == ruleId);
+        if (rule is null) return new SyncPowerOutcome(false, "That app is not protected on this PC.");
+
+        rule.Mode = Models.LockRuleMode.AlwaysLocked;
+        SettingsStore.Save(Settings);
+
+        return new SyncPowerOutcome(true, $"{(string.IsNullOrWhiteSpace(rule.DisplayName) ? rule.ProcessName : rule.DisplayName)} is locked again.");
+    }
+
+    /// <summary>Protects another app (feature 23, tier 2).</summary>
+    private static SyncPowerOutcome AddProtectedApp(string name, string? process)
+    {
+        var display = (name ?? string.Empty).Trim();
+        if (display.Length == 0) return new SyncPowerOutcome(false, "The app name is empty.");
+
+        var rule = new Models.LockRule
+        {
+            DisplayName = display,
+            ProcessName = string.IsNullOrWhiteSpace(process) ? display : process.Trim(),
+            Mode = Models.LockRuleMode.AlwaysLocked,
+        };
+
+        // LockManager rejects duplicates and saves the settings file itself.
+        LockManager.AddRule(rule);
+
+        return new SyncPowerOutcome(true, $"{display} is protected now.");
+    }
+
+    /// <summary>Removes protection (feature 23, tier 3). Weakening needs a step-up proof.</summary>
+    private static SyncPowerOutcome RemoveProtectedApp(string id)
+    {
+        if (!Guid.TryParseExact(id, "N", out var ruleId)) return new SyncPowerOutcome(false, "That app id is not valid.");
+
+        var rule = Settings.LockRules.FirstOrDefault(item => item.Id == ruleId);
+        if (rule is null) return new SyncPowerOutcome(false, "That app is not protected on this PC.");
+
+        var display = string.IsNullOrWhiteSpace(rule.DisplayName) ? rule.ProcessName : rule.DisplayName;
+        LockManager.RemoveRule(ruleId);
+
+        return new SyncPowerOutcome(true, $"{display} is no longer protected.");
+    }
+
+    /// <summary>Adds or removes one domain from the website lists (feature 29).</summary>
+    private static SyncPowerOutcome EditWebList(WebListEdit edit, string domain)
+    {
+        var value = (domain ?? string.Empty).Trim().ToLowerInvariant();
+        if (value.Length == 0) return new SyncPowerOutcome(false, "The domain is empty.");
+
+        var settings = Settings;
+        var filter = settings.WebFilter;
+
+        switch (edit)
+        {
+            case WebListEdit.BlockAdd:
+                if (filter.AlwaysBlock.Any(entry => entry.Domain.Equals(value, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new SyncPowerOutcome(true, $"{value} is already blocked.");
+                }
+
+                filter.AlwaysAllow.RemoveAll(entry => entry.Domain.Equals(value, StringComparison.OrdinalIgnoreCase));
+                filter.AlwaysBlock.Add(new Models.DomainEntry { Domain = value });
+                break;
+
+            case WebListEdit.BlockRemove:
+                filter.AlwaysBlock.RemoveAll(entry => entry.Domain.Equals(value, StringComparison.OrdinalIgnoreCase));
+                break;
+
+            case WebListEdit.AllowAdd:
+                if (filter.AlwaysAllow.Any(entry => entry.Domain.Equals(value, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new SyncPowerOutcome(true, $"{value} is already allowed.");
+                }
+
+                filter.AlwaysBlock.RemoveAll(entry => entry.Domain.Equals(value, StringComparison.OrdinalIgnoreCase));
+                filter.AlwaysAllow.Add(new Models.DomainEntry { Domain = value });
+                break;
+        }
+
+        SettingsStore.Save(settings);
+
+        try { WebFilterService.UpdatePolicy(); } catch { }
+        try { WebFilterListService.Refresh(); } catch { }
+
+        var verb = edit switch
+        {
+            WebListEdit.BlockAdd => "blocked",
+            WebListEdit.BlockRemove => "no longer blocked",
+            _ => "always allowed",
+        };
+
+        return new SyncPowerOutcome(true, $"{value} is {verb}.");
+    }
 
     /// <summary>Text the dashboard asked this PC to copy (feature 21, tier 2).</summary>
     public static async Task<SyncPowerOutcome> SetRemoteClipboardAsync(string text)

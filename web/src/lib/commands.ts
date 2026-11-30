@@ -39,6 +39,12 @@ const COMMAND_TYPES = {
   'media.next': 'Next track',
   'media.prev': 'Previous track',
   'clipboard.set': 'Send text to clipboard',
+  'protected.lock': 'Protect app',
+  'protected.add': 'Add protected app',
+  'protected.remove': 'Unprotect app',
+  'web.block.add': 'Block website',
+  'web.block.remove': 'Unblock website',
+  'web.allow.add': 'Always allow website',
 } as const;
 
 export type CommandType = keyof typeof COMMAND_TYPES;
@@ -203,7 +209,15 @@ export function commandLabel(type: string): string {
  * (unmute, unlock) costs a proof, so the tier depends on the payload as well as the type.
  */
 export function requiredTier(type: CommandType, payload?: CommandPayload): CommandTier {
-  if (type === 'power.restart' || type === 'power.shutdown') return 3;
+  if (
+    type === 'power.restart' ||
+    type === 'power.shutdown' ||
+    type === 'protected.remove' ||
+    type === 'web.block.remove' ||
+    type === 'web.allow.add'
+  ) {
+    return 3;
+  }
 
   if (
     type === 'radio.wifi.set' ||
@@ -212,7 +226,10 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'input.keyboard.set' ||
     type === 'audio.render.setDefault' ||
     type === 'audio.capture.setDefault' ||
-    type === 'clipboard.set'
+    type === 'clipboard.set' ||
+    type === 'protected.lock' ||
+    type === 'protected.add' ||
+    type === 'web.block.add'
   ) {
     return 2;
   }

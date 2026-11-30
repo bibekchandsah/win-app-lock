@@ -491,6 +491,115 @@ public sealed class MixerCommandExecutor : ICommandExecutor
         => outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
 }
 
+/// <summary>Protects another app, locks one again, or removes protection (spec feature 23).</summary>
+public sealed class ProtectedCommandExecutor : ICommandExecutor
+{
+    private readonly Func<string, SyncPowerOutcome>? _lock;
+    private readonly Func<string, string?, SyncPowerOutcome>? _add;
+    private readonly Func<string, SyncPowerOutcome>? _remove;
+
+    public ProtectedCommandExecutor(
+        Func<string, SyncPowerOutcome>? lockApp,
+        Func<string, string?, SyncPowerOutcome>? addApp,
+        Func<string, SyncPowerOutcome>? removeApp)
+    {
+        _lock = lockApp;
+        _add = addApp;
+        _remove = removeApp;
+    }
+
+    public Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        switch (command.Type)
+        {
+            case "protected.lock":
+                if (_lock is not null && ReadId(command) is { } id)
+                {
+                    return Task.FromResult(ToOutcome(_lock(id)));
+                }
+                break;
+
+            case "protected.add":
+            {
+                if (_add is null) break;
+
+                if (!command.Payload.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String)
+                {
+                    return Task.FromResult(SyncCommandOutcome.Rejected("The app name is missing."));
+                }
+
+                var process = command.Payload.TryGetProperty("process", out var processValue) &&
+                              processValue.ValueKind == JsonValueKind.String
+                    ? processValue.GetString()
+                    : null;
+
+                return Task.FromResult(ToOutcome(_add(name.GetString() ?? string.Empty, process)));
+            }
+
+            case "protected.remove":
+                if (_remove is not null && ReadId(command) is { } removeId)
+                {
+                    return Task.FromResult(ToOutcome(_remove(removeId)));
+                }
+                break;
+        }
+
+        return Task.FromResult(SyncCommandOutcome.Rejected("This PC has no handler for that protection command."));
+    }
+
+    private static string? ReadId(SyncCommand command) =>
+        command.Payload.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+            ? id.GetString()
+            : null;
+
+    private static SyncCommandOutcome ToOutcome(SyncPowerOutcome outcome)
+        => outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+}
+
+/// <summary>Which website list one edit touches (spec feature 29).</summary>
+public enum WebListEdit
+{
+    BlockAdd,
+    BlockRemove,
+    AllowAdd,
+}
+
+/// <summary>Edits the website allow and block lists (spec feature 29).</summary>
+public sealed class WebFilterCommandExecutor : ICommandExecutor
+{
+    private readonly Func<WebListEdit, string, SyncPowerOutcome>? _edit;
+
+    public WebFilterCommandExecutor(Func<WebListEdit, string, SyncPowerOutcome>? edit)
+    {
+        _edit = edit;
+    }
+
+    public Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        if (_edit is null) return Task.FromResult(SyncCommandOutcome.Rejected("This PC cannot edit its website lists."));
+
+        var edit = command.Type switch
+        {
+            "web.block.add" => WebListEdit.BlockAdd,
+            "web.block.remove" => WebListEdit.BlockRemove,
+            "web.allow.add" => WebListEdit.AllowAdd,
+            _ => (WebListEdit?)null,
+        };
+
+        if (edit is null) return Task.FromResult(SyncCommandOutcome.Rejected("That is not a website list command."));
+
+        if (!command.Payload.TryGetProperty("domain", out var domain) || domain.ValueKind != JsonValueKind.String)
+        {
+            return Task.FromResult(SyncCommandOutcome.Rejected("The domain is missing."));
+        }
+
+        return Task.FromResult(ToOutcome(_edit(edit.Value, domain.GetString() ?? string.Empty)));
+    }
+
+    private static SyncCommandOutcome ToOutcome(SyncPowerOutcome outcome)
+        => outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+}
+
 /// <summary>Puts text from the dashboard on this PC's clipboard (feature 21, tier 2).</summary>
 public sealed class ClipboardCommandExecutor : ICommandExecutor
 {

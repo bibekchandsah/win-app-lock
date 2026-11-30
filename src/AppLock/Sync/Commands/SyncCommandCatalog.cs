@@ -67,6 +67,8 @@ public static class SyncCommandCatalog
     public const string MixerClass = "mixer";
     public const string MediaClass = "media";
     public const string ClipboardClass = "clipboard";
+    public const string ProtectedClass = "protected";
+    public const string WebFilterClass = "webfilter";
 
     private static readonly Regex s_clockPattern = new(
         "^([01][0-9]|2[0-3]):[0-5][0-9]$",
@@ -115,6 +117,14 @@ public static class SyncCommandCatalog
         new SyncCommandClass(
             ClipboardClass, "Clipboard",
             "Put text from the dashboard on this PC's clipboard. It replaces what was copied there.",
+            SyncCommandTier.Proof),
+        new SyncCommandClass(
+            ProtectedClass, "Protected apps",
+            "Protect another app or lock one again. Removing protection weakens this PC, so it costs a step-up proof.",
+            SyncCommandTier.Proof),
+        new SyncCommandClass(
+            WebFilterClass, "Website lists",
+            "Add a domain to the block list, or to the allow list. Removing a block weakens filtering, so it is a step-up.",
             SyncCommandTier.Proof),
     };
 
@@ -168,6 +178,18 @@ public static class SyncCommandCatalog
             SessionIdPayload("media.prev")),
         new SyncCommandDefinition("clipboard.set", ClipboardClass, SyncCommandTier.Proof, "Send text",
             ClipboardTextPayload),
+        new SyncCommandDefinition("protected.lock", ProtectedClass, SyncCommandTier.Proof, "Protect app",
+            ProtectedIdPayload),
+        new SyncCommandDefinition("protected.add", ProtectedClass, SyncCommandTier.Proof, "Add protected app",
+            ProtectedAddPayload),
+        new SyncCommandDefinition("protected.remove", ProtectedClass, SyncCommandTier.StepUp, "Unprotect app",
+            ProtectedIdPayload),
+        new SyncCommandDefinition("web.block.add", WebFilterClass, SyncCommandTier.Proof, "Block website",
+            DomainPayload),
+        new SyncCommandDefinition("web.block.remove", WebFilterClass, SyncCommandTier.StepUp, "Unblock website",
+            DomainPayload),
+        new SyncCommandDefinition("web.allow.add", WebFilterClass, SyncCommandTier.StepUp, "Always allow website",
+            DomainPayload),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =
@@ -204,6 +226,61 @@ public static class SyncCommandCatalog
     }
 
     /// <summary>A class is allowed unless the owner turned it off.</summary>
+    /// <summary>A protected-app id, which is the rule's Guid in "N" form.</summary>
+    private static string? ProtectedIdPayload(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String)
+        {
+            return "The app id is missing.";
+        }
+
+        var value = id.GetString() ?? string.Empty;
+
+        return value.Length == 32 && Guid.TryParseExact(value, "N", out _)
+            ? null
+            : "The app id is not a protected-app id.";
+    }
+
+    /// <summary>A new protected app: a name, and optionally the process name to match.</summary>
+    private static string? ProtectedAddPayload(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String)
+        {
+            return "The app name is missing.";
+        }
+
+        var value = (name.GetString() ?? string.Empty).Trim();
+
+        if (value.Length == 0) return "The app name is empty.";
+        if (value.Length > 120) return "The app name is longer than 120 characters.";
+
+        if (payload.TryGetProperty("process", out var process) && process.ValueKind == JsonValueKind.String)
+        {
+            var exe = (process.GetString() ?? string.Empty).Trim();
+
+            if (exe.Length > 400) return "The process name is longer than 400 characters.";
+        }
+
+        return null;
+    }
+
+    /// <summary>A single domain for the allow or block list.</summary>
+    private static string? DomainPayload(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("domain", out var domain) || domain.ValueKind != JsonValueKind.String)
+        {
+            return "The domain is missing.";
+        }
+
+        var value = (domain.GetString() ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (value.Length is < 3 or > 253) return "The domain length is not valid.";
+        if (value.Contains(' ') || value.Contains('/') || value.Contains(':')) return "The domain is not a host name.";
+        if (!value.Contains('.')) return "The domain needs a dot, for example example.com.";
+
+        return null;
+    }
+
     /// <summary>Clipboard text: non-empty and inside the 64 KB cap from spec feature 21.</summary>
     private static string? ClipboardTextPayload(JsonElement payload)
     {

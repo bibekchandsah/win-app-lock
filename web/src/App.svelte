@@ -140,6 +140,9 @@
   let lanDevices = $state<LanDevice[]>([]);
   let listeningPorts = $state<PortRow[]>([]);
   let webLists = $state<WebLists>({ allow: [], block: [], categories: [] });
+  let blockDomainInput = $state('');
+  let allowDomainInput = $state('');
+  let protectedNameInput = $state('');
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -564,6 +567,39 @@
 
   async function sendToPc(text: string): Promise<void> {
     await send('clipboard.set', { text: text.slice(0, 65_000) });
+  }
+
+  async function blockDomain(): Promise<void> {
+    const domain = blockDomainInput.trim().toLowerCase();
+    if (!domain.includes('.')) {
+      error = 'Type a host name, for example ads.example.com.';
+      return;
+    }
+
+    await send('web.block.add', { domain });
+    blockDomainInput = '';
+  }
+
+  async function allowDomain(): Promise<void> {
+    const domain = allowDomainInput.trim().toLowerCase();
+    if (!domain.includes('.')) {
+      error = 'Type a host name, for example example.com.';
+      return;
+    }
+
+    await send('web.allow.add', { domain });
+    allowDomainInput = '';
+  }
+
+  async function addProtectedApp(): Promise<void> {
+    const name = protectedNameInput.trim();
+    if (name.length === 0) {
+      error = 'Type the name of the app to protect.';
+      return;
+    }
+
+    await send('protected.add', { name });
+    protectedNameInput = '';
   }
 
   function lockNow(): void {
@@ -1416,10 +1452,30 @@
                 <div class="remote-row">
                   <span class="field">{app.name}</span>
                   <span class="muted">{app.mode === 'limit' ? 'limit only' : 'locked'}</span>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy || app.mode !== 'limit'}
+                    onclick={() => void send('protected.lock', { id: app.id })}
+                  >
+                    Lock
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() => void send('protected.remove', { id: app.id })}
+                  >
+                    Unprotect
+                  </button>
                 </div>
               {:else}
                 <p class="muted">No protected apps.</p>
               {/each}
+              <div class="remote-row">
+                <input placeholder="App name to protect" bind:value={protectedNameInput} maxlength="120" />
+                <button type="button" disabled={!selected.online || busy} onclick={() => void addProtectedApp()}>
+                  Protect app
+                </button>
+              </div>
 
               <p class="muted"><strong>Devices on the network</strong> · {lanDevices.length}</p>
               {#each lanDevices.slice(0, 12) as device (device.mac || device.ip)}
@@ -1446,10 +1502,37 @@
                 · {webLists.block.length} blocked · {webLists.allow.length} allowed
                 · {webLists.categories.length} categories on
               </p>
+              <div class="remote-row">
+                <input placeholder="Domain to block" bind:value={blockDomainInput} maxlength="253" />
+                <button type="button" disabled={!selected.online || busy} onclick={() => void blockDomain()}>
+                  Block
+                </button>
+              </div>
               {#each webLists.block.slice(0, 8) as domain (domain)}
-                <p class="muted">block · {domain}</p>
+                <div class="remote-row">
+                  <span class="field">block · {domain}</span>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() => void send('web.block.remove', { domain })}
+                  >
+                    Unblock
+                  </button>
+                </div>
               {:else}
                 <p class="muted">Nothing on the block list.</p>
+              {/each}
+
+              <div class="remote-row">
+                <input placeholder="Domain to always allow" bind:value={allowDomainInput} maxlength="253" />
+                <button type="button" disabled={!selected.online || busy} onclick={() => void allowDomain()}>
+                  Allow
+                </button>
+              </div>
+              {#each webLists.allow.slice(0, 8) as domain (domain)}
+                <p class="muted">allow · {domain}</p>
+              {:else}
+                <p class="muted">Nothing on the allow list.</p>
               {/each}
             {/if}
           </div>

@@ -143,6 +143,41 @@ public sealed class SyncDeviceControlTests
     }
 
     [Fact]
+    public void Protection_and_website_commands_charge_the_weakening_tier()
+    {
+        Assert.True(SyncCommandCatalog.TryGet("protected.lock", out var lockApp));
+        Assert.True(SyncCommandCatalog.TryGet("protected.add", out var addApp));
+        Assert.True(SyncCommandCatalog.TryGet("protected.remove", out var removeApp));
+        Assert.True(SyncCommandCatalog.TryGet("web.block.add", out var blockAdd));
+        Assert.True(SyncCommandCatalog.TryGet("web.block.remove", out var blockRemove));
+        Assert.True(SyncCommandCatalog.TryGet("web.allow.add", out var allowAdd));
+
+        // Strengthening costs a proof; weakening costs a step-up proof.
+        Assert.Equal(2, (int)lockApp!.ShippedTier);
+        Assert.Equal(2, (int)addApp!.ShippedTier);
+        Assert.Equal(3, (int)removeApp!.ShippedTier);
+        Assert.Equal(2, (int)blockAdd!.ShippedTier);
+        Assert.Equal(3, (int)blockRemove!.ShippedTier);
+        Assert.Equal(3, (int)allowAdd!.ShippedTier);
+
+        var id = Guid.NewGuid().ToString("N");
+
+        Assert.Null(lockApp.ValidatePayload(Parse($"{{\"id\":\"{id}\"}}")));
+        Assert.NotNull(lockApp.ValidatePayload(Parse("{\"id\":\"not-an-id\"}")));
+        Assert.NotNull(lockApp.ValidatePayload(Parse("{}")));
+
+        Assert.Null(addApp.ValidatePayload(Parse("{\"name\":\"Steam\",\"process\":\"steam.exe\"}")));
+        Assert.Null(addApp.ValidatePayload(Parse("{\"name\":\"Steam\"}")));
+        Assert.NotNull(addApp.ValidatePayload(Parse("{\"name\":\"   \"}")));
+        Assert.NotNull(addApp.ValidatePayload(Parse("{\"name\":42}")));
+
+        Assert.Null(blockAdd.ValidatePayload(Parse("{\"domain\":\"ads.example.com\"}")));
+        Assert.NotNull(blockAdd.ValidatePayload(Parse("{\"domain\":\"nope\"}")));
+        Assert.NotNull(blockAdd.ValidatePayload(Parse("{\"domain\":\"https://example.com\"}")));
+        Assert.NotNull(blockAdd.ValidatePayload(Parse("{}")));
+    }
+
+    [Fact]
     public void Clipboard_set_needs_a_proof_and_bounds_the_text()
     {
         Assert.True(SyncCommandCatalog.TryGet("clipboard.set", out var set));
