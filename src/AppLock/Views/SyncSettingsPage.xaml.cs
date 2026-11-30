@@ -220,6 +220,17 @@ public sealed partial class SyncSettingsPage : Page
             ClipboardSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
                 sync, AppLock.Sync.Engine.SyncCategories.Clipboard);
 
+            AppsMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Apps);
+            ProtectedMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Protected);
+            LanMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Lan);
+            PortsMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Ports);
+            WebFilterMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.WebFilter);
+
             ClipboardItemsBox.Value = Math.Clamp(sync.ClipboardItems, 1, 200);
             ClipboardTtlBox.Value = Math.Clamp(sync.ClipboardTtlDays, 1, 90);
             ClipboardPauseSwitch.IsOn = sync.ClipboardSyncPaused;

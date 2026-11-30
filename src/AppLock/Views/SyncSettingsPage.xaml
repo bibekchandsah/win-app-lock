@@ -418,6 +418,35 @@
                                           Toggled="ClipboardPause_Toggled"
                                           OnContent="Paused" OffContent="On"
                                           AutomationProperties.Name="Pause clipboard sync"/>
+
+                            <TextBlock Text="Read-only mirrors" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                            <ToggleSwitch x:Name="AppsMirrorSwitch" Tag="apps"
+                                          Header="Running apps (names and paths, never window titles)"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync the running app list"/>
+                            <ToggleSwitch x:Name="ProtectedMirrorSwitch" Tag="protected"
+                                          Header="Protected apps"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync protected apps"/>
+                            <ToggleSwitch x:Name="LanMirrorSwitch" Tag="lan"
+                                          Header="Devices on the network"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync the LAN device list"/>
+                            <ToggleSwitch x:Name="PortsMirrorSwitch" Tag="ports"
+                                          Header="Listening ports"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync listening ports"/>
+                            <ToggleSwitch x:Name="WebFilterMirrorSwitch" Tag="webfilter"
+                                          Header="Website allow and block lists"
+                                          Toggled="EncryptedList_Toggled"
+                                          OnContent="Synced" OffContent="Off"
+                                          AutomationProperties.Name="Sync the website lists"/>
+                            <TextBlock Text="These five are read-only on the web for now, and only upload while a dashboard is open."
+                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
                 </Grid>

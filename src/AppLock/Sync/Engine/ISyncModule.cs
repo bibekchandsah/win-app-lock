@@ -74,6 +74,13 @@ public static class SyncCategories
     public const string Reminders = "reminders";
     public const string Clipboard = "clipboard";
 
+    /// <summary>Read-only mirrors (milestone 9): running apps, protected apps, LAN, ports, website lists.</summary>
+    public const string Apps = "apps";
+    public const string Protected = "protected";
+    public const string Lan = "lan";
+    public const string Ports = "ports";
+    public const string WebFilter = "webfilter";
+
     /// <summary>Every plain category this milestone can sync.</summary>
     public static readonly IReadOnlyList<string> Plain = new[] { Battery, Perf, Radios, Display, Audio };
 

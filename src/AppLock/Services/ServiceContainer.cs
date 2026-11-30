@@ -855,7 +855,117 @@ public static class ServiceContainer
         // The per-app list needs the one shared mixer; without it the mixer category simply never uploads.
         if (SyncAudioMixer is { } mixer) modules.Add(new AudioAppsSyncModule(mixer));
 
+        modules.AddRange(CreateMirrorModules());
+
         return modules;
+    }
+
+    /// <summary>
+    /// The read-only mirrors (spec features 22, 23, 27, 28 and 29). They only upload while a dashboard is
+    /// open and every list is encrypted, because app names, device names and website lists are personal.
+    /// </summary>
+    private static IReadOnlyList<ISyncModule> CreateMirrorModules() => new ISyncModule[]
+    {
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Apps,
+            "data/apps",
+            CollectRunningAppsAsync,
+            TimeSpan.FromSeconds(10)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Protected,
+            "data/protected",
+            _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.ProtectedApps(Settings.LockRules)),
+            TimeSpan.FromSeconds(30)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Lan,
+            "data/lan",
+            CollectLanDevicesAsync,
+            TimeSpan.FromSeconds(120)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Ports,
+            "data/ports",
+            CollectPortsAsync,
+            TimeSpan.FromSeconds(60)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.WebFilter,
+            "data/webfilter",
+            _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.WebLists(Settings.WebFilter)),
+            TimeSpan.FromSeconds(60)),
+    };
+
+    /// <summary>
+    /// Apps that own a visible top-level window. Window titles are deliberately not collected (feature 22).
+    /// </summary>
+    private static Task<object?> CollectRunningAppsAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(() =>
+        {
+            var apps = new List<(string Name, string Exe)>();
+            var self = Environment.ProcessId;
+
+            foreach (var process in System.Diagnostics.Process.GetProcesses())
+            {
+                try
+                {
+                    if (process.Id == self || process.MainWindowHandle == IntPtr.Zero) continue;
+
+                    apps.Add((process.ProcessName, SafeExecutablePath(process)));
+                }
+                catch
+                {
+                    // A process that exited between enumeration and inspection is simply skipped.
+                }
+                finally
+                {
+                    process.Dispose();
+                }
+            }
+
+            return AppLock.Sync.Mirrors.MirrorSnapshots.RunningApps(apps);
+        }, ct);
+    }
+
+    private static string SafeExecutablePath(System.Diagnostics.Process process)
+    {
+        try
+        {
+            return process.MainModule?.FileName ?? process.ProcessName;
+        }
+        catch
+        {
+            return process.ProcessName;
+        }
+    }
+
+    private static async Task<object?> CollectLanDevicesAsync(CancellationToken ct)
+    {
+        try
+        {
+            var devices = await NetworkScannerService.ScanOnceAsync(ct).ConfigureAwait(false);
+            return AppLock.Sync.Mirrors.MirrorSnapshots.LanDevices(devices);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<object?> CollectPortsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var service = new AppLock.Services.Firewall.ListeningPortService();
+            var ports = await service.GetListeningPortsAsync(ct).ConfigureAwait(false);
+            return AppLock.Sync.Mirrors.MirrorSnapshots.Ports(ports);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static AppLock.Sync.Media.MediaSessionService? _mediaSessions;

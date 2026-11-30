@@ -39,6 +39,19 @@
     type SyncReminder,
   } from './lib/content';
   import {
+    describeSeen,
+    parseLanDevices,
+    parsePorts,
+    parseProtectedApps,
+    parseRunningApps,
+    parseWebLists,
+    type LanDevice,
+    type PortRow,
+    type ProtectedApp,
+    type RunningApp,
+    type WebLists,
+  } from './lib/mirrors';
+  import {
     describeSession,
     parseAudioApps,
     parseAudioLists,
@@ -122,6 +135,11 @@
   let noteBody = $state('');
   let reminderTitle = $state('');
   let reminderWhen = $state('');
+  let runningApps = $state<RunningApp[]>([]);
+  let protectedApps = $state<ProtectedApp[]>([]);
+  let lanDevices = $state<LanDevice[]>([]);
+  let listeningPorts = $state<PortRow[]>([]);
+  let webLists = $state<WebLists>({ allow: [], block: [], categories: [] });
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -291,13 +309,18 @@
       audioLists = { speakers: [], microphones: [] };
       appVolumes = [];
       mediaSessions = [];
+      runningApps = [];
+      protectedApps = [];
+      lanDevices = [];
+      listeningPorts = [];
+      webLists = { allow: [], block: [], categories: [] };
       return;
     }
 
     const stops: (() => void)[] = [];
 
-    const listen = (name: string, apply: (json: string | null) => void): void => {
-      const path = `users/${account.uid}/devices/${deviceId}/live/${name}`;
+    const listen = (relative: string, apply: (json: string | null) => void): void => {
+      const path = `users/${account.uid}/devices/${deviceId}/${relative}`;
 
       stops.push(
         onValue(ref(services.db, path), (snapshot) => {
@@ -306,9 +329,14 @@
       );
     };
 
-    listen('audioDevices', (json) => (audioLists = parseAudioLists(json)));
-    listen('audioApps', (json) => (appVolumes = parseAudioApps(json)));
-    listen('media', (json) => (mediaSessions = parseMediaSessions(json)));
+    listen('live/audioDevices', (json) => (audioLists = parseAudioLists(json)));
+    listen('live/audioApps', (json) => (appVolumes = parseAudioApps(json)));
+    listen('live/media', (json) => (mediaSessions = parseMediaSessions(json)));
+    listen('data/apps', (json) => (runningApps = parseRunningApps(json)));
+    listen('data/protected', (json) => (protectedApps = parseProtectedApps(json)));
+    listen('data/lan', (json) => (lanDevices = parseLanDevices(json)));
+    listen('data/ports', (json) => (listeningPorts = parsePorts(json)));
+    listen('data/webfilter', (json) => (webLists = parseWebLists(json)));
 
     return () => stops.forEach((stop) => stop());
   });
@@ -1360,6 +1388,68 @@
                 </div>
               {:else}
                 <p class="muted">Nothing synced yet. Clipboard rows appear here while clipboard sync is on.</p>
+              {/each}
+            {/if}
+          </div>
+
+          <div class="panel mirrors">
+            <h3>
+              Mirrors
+              <span class="count">{keys ? 'read-only · encrypted' : 'needs the passphrase'}</span>
+            </h3>
+
+            {#if !keys}
+              <p class="muted">Unlock above to read the app, device, port and website mirrors.</p>
+            {:else}
+              <p class="muted"><strong>Running apps</strong> · {runningApps.length}</p>
+              {#each runningApps.slice(0, 12) as app (app.exe)}
+                <div class="remote-row">
+                  <span class="field">{app.name}</span>
+                  <span class="muted">{app.exe}</span>
+                </div>
+              {:else}
+                <p class="muted">This PC has not uploaded its app list yet.</p>
+              {/each}
+
+              <p class="muted"><strong>Protected apps</strong> · {protectedApps.length}</p>
+              {#each protectedApps.slice(0, 12) as app (app.id)}
+                <div class="remote-row">
+                  <span class="field">{app.name}</span>
+                  <span class="muted">{app.mode === 'limit' ? 'limit only' : 'locked'}</span>
+                </div>
+              {:else}
+                <p class="muted">No protected apps.</p>
+              {/each}
+
+              <p class="muted"><strong>Devices on the network</strong> · {lanDevices.length}</p>
+              {#each lanDevices.slice(0, 12) as device (device.mac || device.ip)}
+                <div class="remote-row">
+                  <span class="field">{device.name}</span>
+                  <span class="muted">{device.ip} · {device.type} · seen {describeSeen(device.lastSeen)}</span>
+                </div>
+              {:else}
+                <p class="muted">No scan yet.</p>
+              {/each}
+
+              <p class="muted"><strong>Listening ports</strong> · {listeningPorts.length}</p>
+              {#each listeningPorts.slice(0, 12) as row (`${row.proto}-${row.port}-${row.app}`)}
+                <div class="remote-row">
+                  <span class="field">{row.proto} {row.port}</span>
+                  <span class="muted">{row.app}{row.scope ? ` · ${row.scope}` : ''}</span>
+                </div>
+              {:else}
+                <p class="muted">No listening ports reported.</p>
+              {/each}
+
+              <p class="muted">
+                <strong>Website lists</strong>
+                · {webLists.block.length} blocked · {webLists.allow.length} allowed
+                · {webLists.categories.length} categories on
+              </p>
+              {#each webLists.block.slice(0, 8) as domain (domain)}
+                <p class="muted">block · {domain}</p>
+              {:else}
+                <p class="muted">Nothing on the block list.</p>
               {/each}
             {/if}
           </div>
