@@ -108,3 +108,59 @@ Everything else — device name, notes, reminders, clipboard, app names, media t
 - Undocumented Windows behaviour (energy-saver threshold, `IPolicyConfig`, Bluetooth battery, camera brightness, GPU counters) may not work on every build; failures must be reported, never faked.
 - An attacker holding **both** the account and the passphrase can act within their tiers until revoked; the audit log, Island cards, Pause and the tier design limit and expose that, they do not prevent it.
 - Losing both passphrase and recovery key means the encrypted cloud data is unrecoverable. There is no backdoor; the only remedy is a sync reset that discards it.
+- Signing out of the web removes the local session only. The `sessions/{id}` entry stays as history, and there is no way to revoke another session without a Cloud Function; the UI says so instead of implying otherwise.
+
+## 8. Milestone-12 review record
+
+The threats above were re-read against the code and tests at the end of milestone 12. What is now
+covered by an automated check (not a substitute for the external review in §9):
+
+| Threat | Evidence in the repository |
+|---|---|
+| T1 account takeover | Email-verified rules, password policy (`SyncAuthCoreTests`), tier + proof pipeline (`SyncCommandTests`), rate limit and 5-failure lockout tests |
+| T2 dashboard compromise / XSS | CSP + Trusted Types in `firebase/firebase.json`, text-only rendering, non-extractable keys; web tests, not verified on Hosting |
+| T3 forged/replayed commands | Envelope schema, canonical JSON HMAC with constant-time compare, replay list, 2-minute future-skew limit, `expiresAt` cap, duplicate-delivery test (`SyncCommandTests`, `SyncCryptoTests`, `SyncRtdbTests`) |
+| T4 cloud operator | AES-256-GCM envelopes with path AAD, shared C#/TypeScript vectors, tamper tests (`SyncCryptoTests`, `docs/crypto-vectors.json`) |
+| T5 local attacker | Local-only settings, admin password for weakening, unauthenticated Pause/sign-out, honest-limit text |
+| T6 PC content into the browser | `textContent` rendering, `http(s)` link validation, CSP |
+| T7 destructive actions | Tiers, 30 s cancel window, BitLocker single-shot secret with TTL delete, keyboard recovery path; fakes and tests only, no hardware run |
+| T8 stranding the PC | Mandatory duration, PC-side auto-restore, Ethernet warning |
+| T9 denial of service | 10/min command limit, proof lockout, 5 MB upload queue, viewer-aware cadence, 200-entry audit |
+
+Failure injection is recorded in `docs/release-checks.md`; quota and traffic numbers are in
+`docs/quota-cost.md`.
+
+Gaps found while reviewing, and what was done:
+
+- The REST client had no way to recover from a token Firebase rejected while the PC still believed it
+  was valid. It now forces one refresh and retries once; the stream client refreshes on `auth_revoked`
+  and on a rejected connection.
+- The data-usage counter recorded uploads only, although the UI called it "data used". The client now
+  reports downloaded bytes too, through one shared, thread-safe counter.
+- Command results and audit entries had size caps but no measured number. Fixed overheads are now
+  asserted by `SyncCostTests` and documented.
+
+## 9. What needs an external crypto/security review
+
+These are outside what a coding agent can certify. They should be reviewed by someone independent
+before the add-on is offered to users beyond the author:
+
+1. **Key hierarchy and slots** (`SyncKeys`, `SyncKeySlots`, `SyncKeyPublisher`): Argon2id parameters,
+   HKDF info strings, key-slot wrapping, recovery-key format, verifier, and key rotation/`v` bumps.
+2. **Envelope and canonicalization** (`SyncEnvelope`, `CanonicalJson`, `CommandProof`): AAD binding to
+   database paths, canonical JSON edge cases (numbers, escaping, ordering), HMAC input coverage, and
+   the assumption that C# and TypeScript produce byte-identical canonical forms.
+3. **Argon2id implementation and usage:** `Konscious.Security.Cryptography.Argon2` 1.3.1, its
+   maintenance state, memory/parallelism floors, and side-channel behaviour on Windows.
+4. **DPAPI token storage** (`SyncTokenStore`): scope, roaming profiles, backup/restore behaviour, and
+   what a same-user process can read.
+5. **Firebase rules** (`firebase/database.rules.json`): a pen-test against the deployed rules, not only
+   the emulator — size/type validation on every node, `expiresAt` bounds, and whether any path outside
+   `users/$uid` is writable.
+6. **CSP and Trusted Types** on the real Hosting origin, including the service worker's cache scope and
+   the auth redirect flow.
+7. **Windows privilege boundaries:** the elevation helper, BitLocker and Wi-Fi key reads, keyboard hook
+   recovery, and whether any admin-only command can be reached without elevation or with a forged
+   local settings file.
+8. **Web dependency and build supply chain:** the Vite/Svelte toolchain, Firebase SDK version, and the
+   absence of third-party runtime scripts.

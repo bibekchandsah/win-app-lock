@@ -119,6 +119,56 @@ public sealed class SyncCommandTests
     }
 
     [Fact]
+    public async Task A_command_delivered_twice_at_once_runs_once_and_keeps_one_result()
+    {
+        var rtdb = new FakeRtdb();
+        var executor = new FakeExecutor();
+        var processor = CreateProcessor(rtdb, executor);
+
+        var id = "cmd_duplicate-01";
+        var node = Node(id, "power.lock");
+
+        await Task.WhenAll(
+            processor.ProcessCommandAsync(id, node),
+            processor.ProcessCommandAsync(id, node));
+
+        Assert.Equal(1, executor.Calls);
+        Assert.Single(rtdb.Puts.Where(put => put.Path.EndsWith($"/results/{id}", StringComparison.Ordinal)));
+        Assert.Single(processor.Audit.Snapshot());
+        processor.Stop();
+    }
+
+    [Fact]
+    public async Task A_small_forward_clock_skew_is_tolerated_but_a_large_one_is_refused()
+    {
+        var rtdb = new FakeRtdb();
+        var executor = new FakeExecutor();
+        var processor = CreateProcessor(rtdb, executor);
+        var now = DateTimeOffset.UtcNow;
+
+        // Two minutes of tolerance: a command dated 30 s in the future still runs.
+        var small = "cmd_skew-000001";
+        await processor.ProcessCommandAsync(
+            small,
+            Node(small, "power.lock", createdAt: now.AddSeconds(30).ToUnixTimeMilliseconds(),
+                expiresAt: now.AddMinutes(2).ToUnixTimeMilliseconds()));
+
+        Assert.Equal(1, executor.Calls);
+
+        // Beyond the limit, the PC clock cannot be trusted and the command must not run.
+        var large = "cmd_skew-000002";
+        await processor.ProcessCommandAsync(
+            large,
+            Node(large, "power.lock", createdAt: now.AddMinutes(5).ToUnixTimeMilliseconds(),
+                expiresAt: now.AddMinutes(9).ToUnixTimeMilliseconds()));
+
+        Assert.Equal(1, executor.Calls);
+        Assert.Contains(rtdb.Puts, put => put.Path.EndsWith($"/results/{large}", StringComparison.Ordinal) &&
+                                          put.Json.Contains("future", StringComparison.Ordinal));
+        processor.Stop();
+    }
+
+    [Fact]
     public async Task An_expired_command_is_reported_and_not_run()
     {
         var rtdb = new FakeRtdb();

@@ -209,6 +209,27 @@ public sealed class SyncAuthService
         }
     }
 
+    /// <summary>
+    /// Forces a refresh after Firebase rejected a token that still looked valid locally: a revoked
+    /// session, an early expiry, or a clock that drifted far enough to age the token early. The plan
+    /// was that callers retry once on INVALID_ID_TOKEN; this is the half that makes that possible.
+    /// </summary>
+    public async Task RefreshIdTokenAsync(CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            _idToken = null;
+            _idTokenExpiresAt = DateTimeOffset.MinValue;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        await GetIdTokenAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>Best effort after startup: refresh and re-read the account without blocking the UI.</summary>
     public async Task<bool> TryRestoreSessionAsync(CancellationToken ct = default)
     {

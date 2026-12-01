@@ -256,6 +256,113 @@ public sealed class SyncRtdbTests
     }
 
     [Fact]
+    public async Task Rtdb_client_refreshes_after_a_rejected_token_and_retries_once()
+    {
+        var token = "old";
+        var refreshed = 0;
+
+        var handler = new RecordingHandler(request =>
+            request.RequestUri!.Query.Contains("auth=new", StringComparison.Ordinal)
+                ? Json(HttpStatusCode.OK, "{\"ok\":true}")
+                : Json(HttpStatusCode.Unauthorized, "{\"error\":\"expired\"}"));
+
+        using var http = new HttpClient(handler);
+        using var client = new RtdbClient(
+            new Uri("https://demo.firebaseio.com/"),
+            _ => Task.FromResult(token),
+            http,
+            refreshToken: _ =>
+            {
+                refreshed++;
+                token = "new";
+                return Task.CompletedTask;
+            });
+
+        var result = await client.GetAsync("/users/u/devices/d");
+
+        Assert.Equal(1, refreshed);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.NotNull(result);
+        Assert.True(result!.Value.GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Rtdb_client_gives_up_when_the_refreshed_token_is_rejected_too()
+    {
+        var handler = new RecordingHandler(_ => Json(HttpStatusCode.Unauthorized, "{\"error\":\"no\"}"));
+        using var http = new HttpClient(handler);
+        using var client = new RtdbClient(
+            new Uri("https://demo.firebaseio.com/"),
+            _ => Task.FromResult("tok"),
+            http,
+            refreshToken: _ => Task.CompletedTask);
+
+        var error = await Assert.ThrowsAsync<RtdbException>(
+            () => client.PutAsync("/users/u/devices/d/presence", new { online = true }));
+
+        Assert.Equal(401, error.StatusCode);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Rtdb_client_reports_downloaded_bytes_to_the_usage_counter()
+    {
+        const string body = "{\"percent\":42}";
+        var handler = new RecordingHandler(_ => Json(HttpStatusCode.OK, body));
+        using var http = new HttpClient(handler);
+        var received = 0L;
+
+        using var client = new RtdbClient(
+            new Uri("https://demo.firebaseio.com/"),
+            _ => Task.FromResult("tok"),
+            http,
+            bytesReceived: bytes => received += bytes);
+
+        await client.GetAsync("/users/u/devices/d/live/battery");
+
+        Assert.Equal(Encoding.UTF8.GetByteCount(body), received);
+    }
+
+    [Fact]
+    public async Task Rtdb_client_refreshes_a_revoked_stream_token_before_reconnecting()
+    {
+        var token = "old";
+        var refreshed = 0;
+        var received = new List<RtdbEvent>();
+
+        var handler = new RecordingHandler(request =>
+            request.RequestUri!.Query.Contains("auth=new", StringComparison.Ordinal)
+                ? Sse("event: put\ndata: {\"path\":\"/users/u\",\"data\":{\"n\":1}}\n\n")
+                : Sse("event: auth_revoked\ndata: expired\n\n"));
+
+        using var http = new HttpClient(handler);
+        using var cts = new CancellationTokenSource();
+
+        using var client = new RtdbClient(
+            new Uri("https://demo.firebaseio.com/"),
+            _ => Task.FromResult(token),
+            http,
+            delay: (_, _) =>
+            {
+                // Stop once the refreshed stream has delivered a frame.
+                if (received.Count > 0) cts.Cancel();
+                return Task.CompletedTask;
+            },
+            refreshToken: _ =>
+            {
+                refreshed++;
+                token = "new";
+                return Task.CompletedTask;
+            });
+
+        await client.WatchAsync("/users/u/devices/d", received.Add, cts.Token);
+
+        Assert.Equal(1, refreshed);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Single(received);
+    }
+
+    [Fact]
     public async Task Rtdb_client_reports_a_revoked_stream_token()
     {
         var handler = new RecordingHandler(_ => Sse("event: auth_revoked\ndata: expired\n\n"));

@@ -256,7 +256,8 @@ public static class ServiceContainer
 
                 IRtdbClient rtdb = endpoint is null
                     ? new UnavailableRtdbClient()
-                    : new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync);
+                    : new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync,
+                        refreshToken: SyncAuth.RefreshIdTokenAsync, bytesReceived: RecordSyncDown);
 
                 _syncDevice = new SyncDeviceService(
                     rtdb,
@@ -271,6 +272,18 @@ public static class ServiceContainer
             return _syncDevice;
         }
     }
+
+    private static DataUsage? _syncUsage;
+
+    /// <summary>
+    /// One byte counter shared by every Sync client, so "Data used today" covers downloads as well as
+    /// uploads. It is only a display counter; Firebase's console stays the authority for quota.
+    /// </summary>
+    private static DataUsage SyncUsage => _syncUsage ??= new DataUsage(System.IO.Path.Combine(
+        System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData),
+        "AppLock", "sync-usage.json"));
+
+    private static void RecordSyncDown(long bytes) => SyncUsage.RecordDown(bytes);
 
     private static SyncEngine? _syncEngine;
 
@@ -287,7 +300,8 @@ public static class ServiceContainer
             {
                 var config = SyncConfigStore.Load();
                 IRtdbClient rtdb = config.DatabaseRestUri is { } endpoint
-                    ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync)
+                    ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync,
+                        refreshToken: SyncAuth.RefreshIdTokenAsync, bytesReceived: RecordSyncDown)
                     : new UnavailableRtdbClient();
 
                 var appData = System.IO.Path.Combine(
@@ -299,7 +313,7 @@ public static class ServiceContainer
                     () => Settings.Sync,
                     CreateSyncModules(),
                     new UploadQueue(System.IO.Path.Combine(appData, "sync-queue.json")),
-                    new DataUsage(System.IO.Path.Combine(appData, "sync-usage.json")),
+                    SyncUsage,
                     message => System.Diagnostics.Debug.WriteLine($"[Sync] {message}"),
                     dataKey: ReadDataKey);
 
@@ -326,7 +340,8 @@ public static class ServiceContainer
             {
                 var config = SyncConfigStore.Load();
                 IRtdbClient rtdb = config.DatabaseRestUri is { } endpoint
-                    ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync)
+                    ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync,
+                        refreshToken: SyncAuth.RefreshIdTokenAsync, bytesReceived: RecordSyncDown)
                     : new UnavailableRtdbClient();
 
                 SyncCommandCatalog.EnsureDefaults(Settings.Sync);
@@ -1370,7 +1385,8 @@ public static class ServiceContainer
     {
         var config = SyncConfigStore.Load();
         return config.DatabaseRestUri is { } endpoint
-            ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync)
+            ? new RtdbClient(endpoint, SyncAuth.GetIdTokenAsync,
+                refreshToken: SyncAuth.RefreshIdTokenAsync, bytesReceived: RecordSyncDown)
             : new UnavailableRtdbClient();
     }
 

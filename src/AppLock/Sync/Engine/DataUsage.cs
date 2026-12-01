@@ -7,12 +7,14 @@ namespace AppLock.Sync.Engine;
 
 /// <summary>
 /// Bytes this add-on has sent to and received from Firebase today, so the settings page can show an
-/// honest number instead of a guess. Only counters are stored; no payload ever is.
+/// honest number instead of a guess. Only counters are stored; no payload ever is. Uploads come from
+/// the sync loop and downloads from the REST/SSE client, so both touch this from different threads.
 /// </summary>
 public sealed class DataUsage
 {
     private readonly string? _filePath;
     private readonly Func<DateTimeOffset> _now;
+    private readonly object _gate = new();
 
     private string _day = string.Empty;
     private long _up;
@@ -28,8 +30,11 @@ public sealed class DataUsage
     {
         get
         {
-            RollOverIfNeeded();
-            return _day;
+            lock (_gate)
+            {
+                RollOverIfNeeded();
+                return _day;
+            }
         }
     }
 
@@ -37,8 +42,11 @@ public sealed class DataUsage
     {
         get
         {
-            RollOverIfNeeded();
-            return _up;
+            lock (_gate)
+            {
+                RollOverIfNeeded();
+                return _up;
+            }
         }
     }
 
@@ -46,8 +54,11 @@ public sealed class DataUsage
     {
         get
         {
-            RollOverIfNeeded();
-            return _down;
+            lock (_gate)
+            {
+                RollOverIfNeeded();
+                return _down;
+            }
         }
     }
 
@@ -58,17 +69,25 @@ public sealed class DataUsage
     public void RecordUp(long bytes)
     {
         if (bytes <= 0) return;
-        RollOverIfNeeded();
-        _up += bytes;
-        Save();
+
+        lock (_gate)
+        {
+            RollOverIfNeeded();
+            _up += bytes;
+            SaveCore();
+        }
     }
 
     public void RecordDown(long bytes)
     {
         if (bytes <= 0) return;
-        RollOverIfNeeded();
-        _down += bytes;
-        Save();
+
+        lock (_gate)
+        {
+            RollOverIfNeeded();
+            _down += bytes;
+            SaveCore();
+        }
     }
 
     /// <summary>"840 B", "12.4 KB", "3.2 MB" — short enough for a settings row.</summary>
@@ -81,27 +100,35 @@ public sealed class DataUsage
 
     public void Load()
     {
-        if (_filePath is null || !File.Exists(_filePath)) return;
-
-        try
+        lock (_gate)
         {
-            var persisted = JsonSerializer.Deserialize<PersistedUsage>(File.ReadAllText(_filePath));
-            if (persisted is null) return;
+            if (_filePath is null || !File.Exists(_filePath)) return;
 
-            _day = persisted.Day ?? string.Empty;
-            _up = Math.Max(0, persisted.Up);
-            _down = Math.Max(0, persisted.Down);
-            RollOverIfNeeded();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            _day = string.Empty;
-            _up = 0;
-            _down = 0;
+            try
+            {
+                var persisted = JsonSerializer.Deserialize<PersistedUsage>(File.ReadAllText(_filePath));
+                if (persisted is null) return;
+
+                _day = persisted.Day ?? string.Empty;
+                _up = Math.Max(0, persisted.Up);
+                _down = Math.Max(0, persisted.Down);
+                RollOverIfNeeded();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                _day = string.Empty;
+                _up = 0;
+                _down = 0;
+            }
         }
     }
 
     public void Save()
+    {
+        lock (_gate) SaveCore();
+    }
+
+    private void SaveCore()
     {
         if (_filePath is null) return;
 

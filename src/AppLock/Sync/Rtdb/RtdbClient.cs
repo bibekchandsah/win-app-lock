@@ -56,6 +56,8 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
     private readonly bool _ownsHttpClient;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Func<Task>? _onAuthRevoked;
+    private readonly Func<CancellationToken, Task>? _refreshToken;
+    private readonly Action<long>? _bytesReceived;
     private readonly Action<string>? _log;
 
     public RtdbClient(
@@ -64,6 +66,8 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
         HttpClient? httpClient = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
         Func<Task>? onAuthRevoked = null,
+        Func<CancellationToken, Task>? refreshToken = null,
+        Action<long>? bytesReceived = null,
         Action<string>? log = null)
     {
         _baseUri = baseUri ?? throw new ArgumentNullException(nameof(baseUri));
@@ -72,6 +76,8 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
         _ownsHttpClient = httpClient is null;
         _delay = delay ?? ((duration, ct) => Task.Delay(duration, ct));
         _onAuthRevoked = onAuthRevoked;
+        _refreshToken = refreshToken;
+        _bytesReceived = bytesReceived;
         _log = log;
     }
 
@@ -79,10 +85,10 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
 
     public async Task<JsonElement?> GetAsync(string path, CancellationToken ct = default)
     {
-        using var request = await CreateRequestAsync(HttpMethod.Get, path, ct).ConfigureAwait(false);
-        using var response = await SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await SendAuthorizedAsync(HttpMethod.Get, path, null, null, ct).ConfigureAwait(false);
 
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        _bytesReceived?.Invoke(System.Text.Encoding.UTF8.GetByteCount(text));
         if (string.IsNullOrWhiteSpace(text) || string.Equals(text.Trim(), "null", StringComparison.Ordinal))
         {
             return null;
@@ -116,8 +122,7 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
     {
         var sentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        using var request = await CreateRequestAsync(HttpMethod.Get, path, ct).ConfigureAwait(false);
-        using var response = await SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await SendAuthorizedAsync(HttpMethod.Get, path, null, null, ct).ConfigureAwait(false);
 
         var receivedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var serverTime = response.Headers.Date?.ToUnixTimeMilliseconds();
@@ -146,8 +151,15 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
             }
             catch (RtdbAuthRevokedException)
             {
-                // The token is gone; the next pass asks the auth service for a fresh one.
+                // The token is gone; ask for a fresh one before the reconnect, otherwise the loop keeps
+                // presenting the same dead token until the cached expiry passes.
                 if (_onAuthRevoked is not null) await _onAuthRevoked().ConfigureAwait(false);
+                await RefreshTokenAsync(ct).ConfigureAwait(false);
+            }
+            catch (RtdbException ex) when (ex.StatusCode is 401 or 403)
+            {
+                _log?.Invoke($"stream: {ex.Message}");
+                await RefreshTokenAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or RtdbException or TaskCanceledException)
             {
@@ -200,7 +212,10 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
             var read = await reader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
             if (read == 0) break;
 
-            foreach (var frame in parser.Feed(new string(buffer, 0, read)))
+            var text = new string(buffer, 0, read);
+            _bytesReceived?.Invoke(System.Text.Encoding.UTF8.GetByteCount(text));
+
+            foreach (var frame in parser.Feed(text))
             {
                 count++;
 
@@ -262,15 +277,62 @@ public sealed class RtdbClient : IRtdbClient, IDisposable
 
     private async Task SendWriteAsync(HttpMethod method, string path, object? value, CancellationToken ct)
     {
-        using var request = await CreateRequestAsync(method, path, ct).ConfigureAwait(false);
+        using var response = await SendAuthorizedAsync(method, path, value, null, ct).ConfigureAwait(false);
+    }
 
-        if (value is not null)
+    /// <summary>
+    /// Sends one authorized request. When Firebase rejects an ID token we still believed was valid
+    /// (revoked session, early expiry, a clock that drifted) it asks for a fresh one and retries exactly
+    /// once; a second rejection is reported rather than looped.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAuthorizedAsync(
+        HttpMethod method,
+        string path,
+        object? value,
+        string? accept,
+        CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
         {
-            var json = JsonSerializer.Serialize(value);
-            request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-        }
+            using var request = await CreateRequestAsync(method, path, ct, accept).ConfigureAwait(false);
 
-        using var response = await SendAsync(request, ct).ConfigureAwait(false);
+            if (value is not null)
+            {
+                var json = JsonSerializer.Serialize(value);
+                request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            }
+
+            try
+            {
+                return await SendAsync(request, ct).ConfigureAwait(false);
+            }
+            catch (RtdbException ex) when (attempt == 0 && ex.StatusCode is 401 or 403 && _refreshToken is not null)
+            {
+                await RefreshTokenAsync(ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Asks the auth service for a new token. A failure here is logged, not thrown: the caller still
+    /// has the original rejection (or the reconnect loop its backoff) to decide what happens next.
+    /// </summary>
+    private async Task RefreshTokenAsync(CancellationToken ct)
+    {
+        if (_refreshToken is null) return;
+
+        try
+        {
+            await _refreshToken(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Shutting down.
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke($"token refresh: {ex.Message}");
+        }
     }
 
     /// <summary>
