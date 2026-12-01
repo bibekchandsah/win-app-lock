@@ -115,6 +115,28 @@
   } from './lib/theme';
 
   const modes: readonly ThemeMode[] = ['system', 'light', 'dark'];
+
+  type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'account';
+
+  const pcNav: readonly { id: Section; label: string; hint: string }[] = [
+    { id: 'overview', label: 'Overview', hint: 'Battery, radios, display and live performance.' },
+    {
+      id: 'controls',
+      label: 'Remote control',
+      hint: 'Power, display, radios, keyboard, microphone and the Wi-Fi schedule. The PC enforces its own policy.',
+    },
+    { id: 'media', label: 'Audio & media', hint: 'Speakers, microphones, the app mixer and the current media sessions.' },
+    { id: 'content', label: 'Content', hint: 'Encrypted notes, reminders and clipboard history.' },
+    {
+      id: 'apps',
+      label: 'Apps & data',
+      hint: 'Running and protected apps, network devices, websites, usage, BitLocker and saved Wi-Fi.',
+    },
+  ];
+
+  let section = $state<Section>('devices');
+  const activePcSection = $derived(pcNav.find((item) => item.id === section) ?? null);
+
   const config = firebaseConfigState();
   const firebase = getFirebase();
 
@@ -355,6 +377,7 @@
   // A device that was unlinked while selected simply closes its panel.
   $effect(() => {
     if (selectedId && !summaries.some((device) => device.id === selectedId)) selectedId = null;
+    if (!selectedId && pcNav.some((item) => item.id === section)) section = 'devices';
   });
 
   // Whether the unlock card can be offered at all: the account needs published key slots.
@@ -453,7 +476,12 @@
   });
 
   function select(id: string): void {
-    selectedId = selectedId === id ? null : id;
+    if (!id) return;
+    selectedId = id;
+
+    // Picking a PC from the list or the switcher opens its dashboard; choosing a PC while already on
+    // an account page returns to the device view.
+    if (!pcNav.some((item) => item.id === section)) section = 'overview';
   }
 
   function percent(value: number): number {
@@ -907,7 +935,7 @@
   }
 </script>
 
-<div class="shell">
+<div class="shell" class:with-nav={Boolean(user && user.emailVerified && config.configured && ready)}>
   <header class="topbar">
     <div class="brand">
       <span class="brand-dot" aria-hidden="true"></span>
@@ -937,6 +965,60 @@
       </div>
     </div>
   </header>
+
+  {#if user && user.emailVerified && config.configured && ready}
+    <aside class="sidenav">
+      <div class="device-picker">
+        <label class="nav-title" for="pc-picker">Linked PC</label>
+        <select
+          id="pc-picker"
+          value={selectedId ?? ''}
+          onchange={(event) => select((event.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="">Choose a PC…</option>
+          {#each summaries as device (device.id)}
+            <option value={device.id}>{device.name}{device.online ? ' · online' : ''}</option>
+          {/each}
+        </select>
+        {#if selected}<span class="presence">{selected.presenceLabel}</span>{/if}
+      </div>
+
+      <nav class="nav-group" aria-label="This PC">
+        <span class="nav-title">This PC</span>
+        {#each pcNav as item (item.id)}
+          <button
+            type="button"
+            class:active={section === item.id}
+            aria-current={section === item.id ? 'page' : undefined}
+            disabled={!selected}
+            onclick={() => (section = item.id)}
+          >
+            {item.label}
+          </button>
+        {/each}
+      </nav>
+
+      <nav class="nav-group" aria-label="Account">
+        <span class="nav-title">Account</span>
+        <button
+          type="button"
+          class:active={section === 'devices'}
+          aria-current={section === 'devices' ? 'page' : undefined}
+          onclick={() => (section = 'devices')}
+        >
+          My PCs <span class="nav-count">{summaries.length}</span>
+        </button>
+        <button
+          type="button"
+          class:active={section === 'account'}
+          aria-current={section === 'account' ? 'page' : undefined}
+          onclick={() => (section = 'account')}
+        >
+          Account &amp; security
+        </button>
+      </nav>
+    </aside>
+  {/if}
 
   <main>
     {#if !config.configured}
@@ -1018,12 +1100,18 @@
         </section>
       {/if}
 
+      {#if section === 'devices'}
+      <div class="page-head">
+        <div>
+          <h1>My PCs</h1>
+          <p class="lede">Every computer linked to this account. Pick one to open its dashboard.</p>
+        </div>
+        <span class="presence-chip">{summaries.length} linked · {onlineCount} online</span>
+      </div>
       <section class="card">
         <div class="section-head">
-          <h2>Your PCs</h2>
-          <span class="count">
-            {summaries.length} linked · {onlineCount} online
-          </span>
+          <h2>Linked computers</h2>
+          <span class="count">presence updates every minute</span>
         </div>
 
         {#if summaries.length === 0}
@@ -1068,12 +1156,36 @@
           and become readable here once the passphrase milestone lands.
         </p>
       </section>
+      {/if}
 
-      {#if selected}
+      {#if section !== 'devices' && section !== 'account'}
+        {#if !selected}
+          <section class="card empty">
+            <h2>No PC selected</h2>
+            <p class="lede">
+              Pick a linked PC from My PCs, or choose one in the sidebar, to open its dashboard.
+            </p>
+            <div class="actions">
+              <button type="button" class="primary" onclick={() => (section = 'devices')}>Choose a PC</button>
+            </div>
+          </section>
+        {:else}
+          <div class="page-head">
+            <div>
+              <h1>{activePcSection?.label ?? 'Overview'}</h1>
+              <p class="lede">{activePcSection?.hint ?? ''}</p>
+            </div>
+            <span class="presence-chip">
+              <span class:online={selected.online} class="dot" aria-hidden="true"></span>
+              {selected.name} · {selected.presenceLabel}
+            </span>
+          </div>
+
+          {#if section === 'overview'}
         <section class="card overview">
           <div class="section-head">
-            <h2>{selected.name} · Overview</h2>
-            <span class="count">{selected.presenceLabel}</span>
+            <h2>Status</h2>
+            <span class="count">{selected.name}</span>
           </div>
 
           {#if !selected.online}
@@ -1153,7 +1265,11 @@
               {#if unlockError}<p class="notice">{unlockError}</p>{/if}
             {/if}
           </div>
+        </section>
+          {/if}
 
+          {#if section === 'controls'}
+        <section class="card stack">
           <div class="panel remote">
             <h3>Remote control <span class="count">sent now · the PC enforces its own policy</span></h3>
 
@@ -1430,7 +1546,11 @@
               </ul>
             {/if}
           </div>
+        </section>
+          {/if}
 
+          {#if section === 'media'}
+        <section class="card stack">
           <div class="panel audio-lists">
             <h3>
               Speakers &amp; microphones
@@ -1558,7 +1678,11 @@
               {/each}
             {/if}
           </div>
+        </section>
+          {/if}
 
+          {#if section === 'content'}
+        <section class="card stack">
           <div class="panel content-panel">
             <h3>
               Content
@@ -1643,7 +1767,11 @@
               {/each}
             {/if}
           </div>
+        </section>
+          {/if}
 
+          {#if section === 'apps'}
+        <section class="card stack">
           <div class="panel mirrors">
             <h3>
               Mirrors
@@ -1880,7 +2008,11 @@
               {/if}
             {/if}
           </div>
+        </section>
+          {/if}
 
+          {#if section === 'overview'}
+        <section class="card stack">
           <div class="panel perf">
             <h3>Performance <span class="count">{live.perf ? 'live, every 2 s' : 'idle'}</span></h3>
 
@@ -1903,11 +2035,20 @@
             {/if}
           </div>
         </section>
+          {/if}
+        {/if}
       {/if}
 
+      {#if section === 'account'}
+      <div class="page-head">
+        <div>
+          <h1>Account &amp; security</h1>
+          <p class="lede">Browsers that opened this dashboard, the command audit and your cloud data.</p>
+        </div>
+      </div>
       <section class="card security">
         <div class="section-head">
-          <h2>Account &amp; security</h2>
+          <h2>Web sessions &amp; data</h2>
           <span class="count">{webSessions.length} browsers · {auditRows.length} audit rows</span>
         </div>
 
@@ -2019,6 +2160,7 @@
           </div>
         </div>
       </section>
+      {/if}
     {/if}
 
     {#if error}
@@ -2041,9 +2183,114 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
-    padding: 20px clamp(16px, 4vw, 48px) 32px;
-    max-width: 1120px;
+    padding: 20px clamp(16px, 3vw, 40px) 32px;
+    max-width: 1280px;
     margin: 0 auto;
+  }
+
+  .shell.with-nav {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+      'header header'
+      'nav main'
+      'footer footer';
+    column-gap: 24px;
+    row-gap: 18px;
+  }
+
+  .shell.with-nav .topbar {
+    grid-area: header;
+  }
+
+  .shell.with-nav main {
+    grid-area: main;
+  }
+
+  .shell.with-nav .foot {
+    grid-area: footer;
+  }
+
+  .sidenav {
+    grid-area: nav;
+    align-self: start;
+    position: sticky;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+  }
+
+  .nav-group,
+  .device-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .nav-title {
+    padding: 2px 8px 6px;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--text-muted);
+  }
+
+  .device-picker select {
+    font: inherit;
+    font-size: 13px;
+    max-width: 100%;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .device-picker .presence {
+    padding: 4px 8px 0;
+  }
+
+  .nav-group button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+  }
+
+  .nav-group button:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .nav-group button.active {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-weight: 600;
+  }
+
+  .nav-group button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .nav-count {
+    font-size: 11px;
+    color: var(--text-muted);
   }
 
   .topbar {
@@ -2151,6 +2398,38 @@
     margin: 0;
     font-size: 15px;
     font-weight: 600;
+  }
+
+  .page-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px 18px;
+    flex-wrap: wrap;
+    padding: 2px 2px 0;
+  }
+
+  .page-head h1 {
+    margin: 0 0 4px;
+    font-size: clamp(21px, 2.6vw, 27px);
+  }
+
+  .page-head .lede {
+    max-width: 70ch;
+    font-size: 13px;
+  }
+
+  .presence-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
   }
 
   .lede {
@@ -2441,6 +2720,27 @@
     font-weight: 600;
   }
 
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .stack .panel {
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+
+  .stack .panel + .panel {
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
+  }
+
+  .stack .panel h3 {
+    font-size: 14px;
+  }
+
   .panel p {
     margin: 0;
     font-size: 13px;
@@ -2573,6 +2873,66 @@
   .danger-button {
     border-color: color-mix(in srgb, #d1435b 45%, var(--border));
     color: #d1435b;
+  }
+
+  @media (max-width: 960px) {
+    .shell.with-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .sidenav {
+      position: static;
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+      padding: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .sidenav::-webkit-scrollbar {
+      display: none;
+    }
+
+    .device-picker {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+
+    .device-picker .nav-title,
+    .device-picker .presence {
+      display: none;
+    }
+
+    .device-picker select {
+      width: auto;
+      max-width: 170px;
+    }
+
+    .nav-group {
+      flex-direction: row;
+      align-items: center;
+      gap: 2px;
+      flex: none;
+    }
+
+    .nav-group .nav-title {
+      display: none;
+    }
+
+    .nav-group button {
+      width: auto;
+      white-space: nowrap;
+      padding: 8px 12px;
+    }
+
+    .nav-count {
+      display: none;
+    }
   }
 
   @media (max-width: 640px) {
