@@ -814,6 +814,40 @@
     syncNoteFromEditor();
   }
 
+  /** Flips the ○/✔ marker at the start of the current block, the way Ctrl+click does on the PC. */
+  function toggleChecklist(): void {
+    const editor = noteEditor;
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0) return;
+
+    let block: Node | null = selection.anchorNode;
+    while (
+      block &&
+      block !== editor &&
+      (block.nodeType !== 1 || !/^(P|DIV|LI)$/i.test((block as HTMLElement).tagName))
+    ) {
+      block = block.parentNode;
+    }
+
+    if (!block || block === editor) {
+      insertChecklist();
+      return;
+    }
+
+    const first = document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
+    const text = first?.nodeValue ?? '';
+    const match = /^(\s*)([○✔])(\s+)/.exec(text);
+
+    if (!first || !match) {
+      insertChecklist();
+      return;
+    }
+
+    const checked = match[2] === '○';
+    first.nodeValue = `${match[1] ?? ''}${checked ? '✔' : '○'}${match[3] ?? ''}${text.slice(match[0].length)}`;
+    syncNoteFromEditor();
+  }
+
   function keepEditorSelection(event: MouseEvent): void {
     event.preventDefault();
   }
@@ -2018,6 +2052,7 @@
                   <button type="button" title="Bullet list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertUnorderedList')}>• List</button>
                   <button type="button" title="Numbered list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertOrderedList')}>1. List</button>
                   <button type="button" title="Checklist item" onmousedown={keepEditorSelection} onclick={insertChecklist}>☐ Check</button>
+                  <button type="button" title="Toggle the current checklist item" onmousedown={keepEditorSelection} onclick={toggleChecklist}>Toggle check</button>
                 </div>
                 {#key selectedNoteId}
                   <div
