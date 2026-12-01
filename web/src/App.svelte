@@ -1750,7 +1750,13 @@
 
           <div class="control-groups">
             <section class="control-group wide">
-              <h3>Power</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="13" r="7" />
+                  <path d="M12 6v4" />
+                </svg>
+                Power
+              </h3>
               <div class="actions">
                 <button
                   type="button"
@@ -1796,7 +1802,13 @@
             </section>
 
             <section class="control-group">
-              <h3>Display</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="12" rx="2" />
+                  <path d="M9 21h6M12 17v4" />
+                </svg>
+                Display
+              </h3>
               <div class="remote-row">
                 <label class="field" for="remote-brightness">Brightness %</label>
                 <input
@@ -1818,7 +1830,14 @@
             </section>
 
             <section class="control-group">
-              <h3>Battery saver</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="7" width="15" height="10" rx="2" />
+                  <path d="M18 10h2v4h-2" />
+                  <path d="M7 10v4M10 10v4" />
+                </svg>
+                Battery saver
+              </h3>
               <div class="actions">
                 <button
                   type="button"
@@ -1838,7 +1857,13 @@
             </section>
 
             <section class="control-group wide">
-              <h3>Volume</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 10v4h3l4 4V6L7 10H4z" />
+                  <path d="M16 8a4 4 0 0 1 0 8" />
+                </svg>
+                Volume
+              </h3>
               <div class="remote-row volume-row">
                 <label class="field" for="remote-volume">Volume</label>
                 <input
@@ -1875,7 +1900,15 @@
             </section>
 
             <section class="control-group wide">
-              <h3>Wi-Fi</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3.5 9.4a13 13 0 0 1 17 0" />
+                  <path d="M6.8 13a8.4 8.4 0 0 1 10.4 0" />
+                  <path d="M10 16.4a3.7 3.7 0 0 1 4 0" />
+                  <path d="M12 19.6v.1" />
+                </svg>
+                Wi-Fi
+              </h3>
               <div class="remote-row">
                 <label class="field" for="remote-wifi-restore">Comes back in (min)</label>
                 <input
@@ -1931,7 +1964,12 @@
             </section>
 
             <section class="control-group">
-              <h3>Bluetooth</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 5l7 7-4 3 4 3-7 7V5l4 3-4 3" />
+                </svg>
+                Bluetooth
+              </h3>
               <div class="actions">
                 <button
                   type="button"
@@ -1951,7 +1989,13 @@
             </section>
 
             <section class="control-group">
-              <h3>Keyboard</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="6" width="18" height="12" rx="2" />
+                  <path d="M7 10h.01M11 10h.01M15 10h.01M19 10h.01M7 14h10" />
+                </svg>
+                Keyboard
+              </h3>
               <div class="remote-row">
                 <label class="field" for="remote-keyboard">Auto re-enable (min, 0 = never)</label>
                 <input
@@ -1984,7 +2028,13 @@
             </section>
 
             <section class="control-group">
-              <h3>Microphone</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                </svg>
+                Microphone
+              </h3>
               <div class="actions">
                 <button
                   type="button"
@@ -2018,7 +2068,13 @@
             </section>
 
             <section class="control-group">
-              <h3>Camera</h3>
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h3l2-2h6l2 2h3v11H4z" />
+                  <circle cx="12" cy="12.5" r="3" />
+                </svg>
+                Camera
+              </h3>
               <div class="remote-row">
                 <label class="field" for="remote-camera">Brightness %</label>
                 <input
@@ -4122,12 +4178,16 @@
     color: var(--text-muted);
   }
 
-  .control-group h3::before {
-    content: '';
-    width: 6px;
-    height: 6px;
-    border-radius: 2px;
-    background: var(--accent);
+  .group-icon {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--accent-strong);
   }
 
   .control-group .actions {
