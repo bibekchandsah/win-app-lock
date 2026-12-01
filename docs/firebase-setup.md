@@ -90,9 +90,19 @@ npx firebase --config firebase.json emulators:start --only database,auth
 - Move to **Blaze** when: more than ~80 devices+sessions are online at once, the monthly download cap is approached, or phase-2 features (Cloud Functions for FCM push, custom claims, global sign-out) are needed.
 - Set a **budget alert** in Google Cloud (Billing → Budgets) even on Spark, so a misconfiguration cannot surprise you.
 
-## 9. Phase 2 (Blaze) — not part of v1
+## 9. Phase 2 (Blaze)
 
-- Cloud Functions: FCM push for alerts, `role: "device"` custom claims (rules can then separate the PC from the dashboard), forced session revocation, scheduled cleanup of tombstones/`results`.
+Implemented in `firebase/functions/` (deploy steps in `docs/phase2-functions.md`):
+
+- **Global web sign-out** — `revokeOtherSessions` revokes refresh tokens and marks the other session
+  rows; those tabs sign themselves out.
+- **Scheduled cleanup** — `cleanupExpired` removes expired commands, old results, stale browser rows
+  and revoked rows past their retention.
+
+Still waiting for credentials or hardware, and therefore not shipped:
+
+- FCM push for alerts (needs VAPID keys, a same-origin messaging worker and a real device).
+- `role: "device"` custom claims (needs a PC sign-in migration and rule changes).
 - Storage: nothing in v1 (no album art, no images unless clipboard images are enabled by the user).
 
 ## 10. Checklist before shipping

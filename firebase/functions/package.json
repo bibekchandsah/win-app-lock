@@ -1,0 +1,26 @@
+{
+  "name": "applock-sync-functions",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Phase-2 Cloud Functions: global web sign-out and scheduled cleanup",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "serve": "npm run build && firebase --config ../firebase.json emulators:start --only functions",
+    "deploy": "npm run build && firebase --config ../firebase.json deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0",
+    "firebase-functions": "^6.4.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}

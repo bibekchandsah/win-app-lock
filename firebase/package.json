@@ -8,7 +8,8 @@
     "test": "firebase --config firebase.json emulators:exec --only database --project demo-applock \"vitest run\"",
     "test:watch": "firebase --config firebase.json emulators:exec --only database --project demo-applock \"vitest\"",
     "emulators": "firebase --config firebase.json emulators:start --only database,auth",
-    "deploy:rules": "firebase --config firebase.json deploy --only database"
+    "deploy:rules": "firebase --config firebase.json deploy --only database",
+    "deploy:functions": "npm --prefix functions run deploy"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

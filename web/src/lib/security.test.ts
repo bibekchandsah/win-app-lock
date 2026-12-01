@@ -3,6 +3,7 @@ import {
   auditCsv,
   describeAuditStatus,
   describeBrowser,
+  isSessionRevoked,
   parseAudit,
   parseWebSessions,
 } from './security';
@@ -11,13 +12,15 @@ describe('parseWebSessions', () => {
   it('reads the rows the dashboard writes and sorts them by last seen', () => {
     const sessions = parseWebSessions({
       aaaa1111: { createdAt: 1_700_000_000_000, ua: 'Mozilla/5.0 Chrome/120', lastSeen: 1_700_000_100_000 },
-      bbbb2222: { createdAt: 1_700_000_200_000, ua: 'Mozilla/5.0 Safari/605' },
+      bbbb2222: { createdAt: 1_700_000_200_000, ua: 'Mozilla/5.0 Safari/605', revokedAt: 1_700_000_300_000 },
     });
 
     expect(sessions).toHaveLength(2);
     expect(sessions[0]?.id).toBe('bbbb2222');
     expect(sessions[0]?.lastSeen).toBe(1_700_000_200_000);
+    expect(sessions[0]?.revokedAt).toBe(1_700_000_300_000);
     expect(sessions[1]?.lastSeen).toBe(1_700_000_100_000);
+    expect(sessions[1]?.revokedAt).toBe(0);
   });
 
   it('drops malformed rows instead of rendering blanks', () => {
@@ -30,6 +33,13 @@ describe('parseWebSessions', () => {
       }).map((session) => session.id),
     ).toEqual(['ok']);
     expect(parseWebSessions(null)).toEqual([]);
+  });
+});
+
+describe('isSessionRevoked', () => {
+  it('treats a marked row as revoked and an unmarked row as active', () => {
+    expect(isSessionRevoked({ revokedAt: 1_700_000_000_000 })).toBe(true);
+    expect(isSessionRevoked({ revokedAt: 0 })).toBe(false);
   });
 });
 

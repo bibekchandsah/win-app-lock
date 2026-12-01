@@ -89,6 +89,9 @@
     describeBrowser,
     exportAccountSnapshot,
     forgetWebSession,
+    isSessionRevoked,
+    newWebSessionId,
+    revokeOtherBrowsers,
     startWebSession,
     subscribeAudit,
     subscribeWebSessions,
@@ -207,6 +210,10 @@
   let confirmDeleteAccount = $state('');
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  // Stable id for this tab, so the session list can point at itself and the Cloud Function can
+  // leave it alone when the user signs out everywhere else.
+  const webSessionId = newWebSessionId();
 
   // Plain variable on purpose: appending a sample must not re-run the live subscription effect.
   let perfSamples: PerfSample[] = [];
@@ -333,7 +340,7 @@
 
     if (!services || !account) return;
 
-    return startWebSession(services.db, account.uid);
+    return startWebSession(services.db, account.uid, webSessionId);
   });
 
   // Every browser that opened the dashboard, newest heartbeat first.
@@ -349,7 +356,15 @@
     return subscribeWebSessions(
       services.db,
       account.uid,
-      (rows) => (webSessions = rows),
+      (rows) => {
+        webSessions = rows;
+
+        const own = rows.find((row) => row.id === webSessionId);
+        if (own && isSessionRevoked(own)) {
+          securityNote = 'This browser was signed out from another device.';
+          void leave();
+        }
+      },
       (reason) => (securityNote = `Could not read the browser list: ${reason}`),
     );
   });
@@ -885,6 +900,31 @@
     if (!services || !account) return;
 
     await run(() => forgetWebSession(services.db, account.uid, id));
+  }
+
+  /**
+   * Phase 2: revoke the other browsers' refresh tokens. This tab stays signed in until its current
+   * ID token expires. When the function is not deployed the error says so instead of pretending.
+   */
+  async function signOutOtherBrowsers(): Promise<void> {
+    if (busy) return;
+
+    busy = true;
+    error = '';
+    securityNote = '';
+
+    try {
+      const revoked = await revokeOtherBrowsers(webSessionId);
+      securityNote =
+        revoked > 0
+          ? `${revoked} other ${revoked === 1 ? 'browser was' : 'browsers were'} signed out. This tab keeps its current token for up to an hour.`
+          : 'No other browser session was recorded.';
+    } catch (failure) {
+      error = 'Signing out other browsers needs the phase-2 Cloud Functions deployed for this project.';
+      securityNote = failure instanceof Error ? failure.message : '';
+    } finally {
+      busy = false;
+    }
   }
 
   /** Saves text as a file through an object URL, then releases it again. */
@@ -2057,14 +2097,22 @@
         <div class="panel">
           <h3>Browsers that opened this dashboard <span class="count">{webSessions.length}</span></h3>
           <p class="muted">
-            Each tab adds itself once and refreshes while it stays open. Removing a row only tidies the
-            list: Firebase cannot revoke another browser's token without Cloud Functions, so change the
-            account password if a browser is not yours.
+            Each tab adds itself once and refreshes while it stays open. <strong>Sign out other browsers</strong>
+            revokes their refresh tokens through Cloud Functions and marks their rows; this tab keeps its
+            token for up to an hour. Removing a row only tidies the list, so change the account password if a
+            browser is not yours.
           </p>
           {#each webSessions as session (session.id)}
             <div class="remote-row">
-              <span class="field">{describeBrowser(session.ua)}</span>
-              <span class="muted">{session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}</span>
+              <span class="field">
+                {describeBrowser(session.ua)}
+                {#if session.id === webSessionId}<span class="pill">this browser</span>{/if}
+              </span>
+              <span class="muted">
+                {session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}{isSessionRevoked(session)
+                  ? ' · revoked'
+                  : ''}
+              </span>
               <button type="button" disabled={busy} onclick={() => void forgetSession(session.id)}>
                 Forget
               </button>
@@ -2072,6 +2120,15 @@
           {:else}
             <p class="muted">No browser has recorded itself yet.</p>
           {/each}
+          <div class="actions">
+            <button
+              type="button"
+              disabled={busy || webSessions.filter((session) => session.id !== webSessionId).length === 0}
+              onclick={() => void signOutOtherBrowsers()}
+            >
+              Sign out other browsers
+            </button>
+          </div>
         </div>
 
         <div class="panel audit">

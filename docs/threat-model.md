@@ -35,6 +35,8 @@ Scope: the **Sync & Remote Control** add-on for AppLock (`sync.md`). The PC app 
 - E2EE keeps content unreadable without the passphrase.
 - PC-enforced tiers, rate limits (10/min), 5 failed proofs in 10 min → 15 min block, Island card + audit entry.
 - Local **Pause** (no auth needed) and the audit log make an attack visible and stoppable.
+- **Sign out other browsers** calls the phase-2 function: refresh tokens are revoked, the other session
+  rows are marked, and those tabs sign out without waiting for token expiry.
 
 ### T2 — Compromised dashboard / XSS
 *Injected script steals the passphrase, keys, or session.*
@@ -108,7 +110,7 @@ Everything else — device name, notes, reminders, clipboard, app names, media t
 - Undocumented Windows behaviour (energy-saver threshold, `IPolicyConfig`, Bluetooth battery, camera brightness, GPU counters) may not work on every build; failures must be reported, never faked.
 - An attacker holding **both** the account and the passphrase can act within their tiers until revoked; the audit log, Island cards, Pause and the tier design limit and expose that, they do not prevent it.
 - Losing both passphrase and recovery key means the encrypted cloud data is unrecoverable. There is no backdoor; the only remedy is a sync reset that discards it.
-- Signing out of the web removes the local session only. The `sessions/{id}` entry stays as history, and there is no way to revoke another session without a Cloud Function; the UI says so instead of implying otherwise.
+- Signing out of the web removes the local session only and leaves the row as history. Revoking other browsers needs the deployed `revokeOtherSessions` function; without it the UI still offers the button but reports that phase 2 is not deployed and points at changing the password.
 
 ## 8. Milestone-12 review record
 
@@ -129,6 +131,11 @@ covered by an automated check (not a substitute for the external review in §9):
 
 Failure injection is recorded in `docs/release-checks.md`; quota and traffic numbers are in
 `docs/quota-cost.md`.
+
+Phase 2 adds two server-side pieces in `firebase/functions/`: global web sign-out and scheduled
+cleanup. They run with Admin SDK privileges, so they are part of the external review below; their
+retention decisions are unit-tested in `cleanup.test.ts`, and the dashboard marks its own session
+and signs out when a revocation arrives.
 
 Gaps found while reviewing, and what was done:
 
@@ -164,3 +171,7 @@ before the add-on is offered to users beyond the author:
    local settings file.
 8. **Web dependency and build supply chain:** the Vite/Svelte toolchain, Firebase SDK version, and the
    absence of third-party runtime scripts.
+9. **Cloud Functions (`firebase/functions/`):** the callable derives uid from the verified token and
+   checks `email_verified`; `revokeRefreshTokens` precedes the session marks; the scheduler deletes
+   only paths built from database keys and stays within its per-run caps. A reviewer should also
+   confirm the Admin SDK's rule bypass is not exposed by any other callable added later.

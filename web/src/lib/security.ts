@@ -1,4 +1,6 @@
-import { get, onValue, ref, remove, set, type Database } from 'firebase/database';
+import { get, onValue, ref, remove, update, type Database } from 'firebase/database';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFirebase } from './firebase-app';
 import type { AuditEntry, CommandStatus } from './protocol';
 
 /**
@@ -17,6 +19,8 @@ export interface WebSession {
   createdAt: number;
   lastSeen: number;
   ua: string;
+  /** Set by the Cloud Function when the user signs other browsers out. */
+  revokedAt: number;
 }
 
 export interface AuditRow {
@@ -52,7 +56,7 @@ export function newWebSessionId(): string {
 /**
  * Records this browser in `sessions/{sessionId}` and refreshes `lastSeen` while the tab is visible.
  * The row is deliberately kept after the tab closes: the list is how the user notices a browser
- * they do not recognise, and Firebase cannot revoke another tab's token without Cloud Functions.
+ * they do not recognise. Revoking another browser needs the `revokeOtherSessions` Cloud Function.
  */
 export function startWebSession(db: Database, uid: string, sessionId = newWebSessionId()): () => void {
   const sessionRef = ref(db, `users/${uid}/sessions/${sessionId}`);
@@ -64,7 +68,8 @@ export function startWebSession(db: Database, uid: string, sessionId = newWebSes
   const beat = (): void => {
     if (stopped || document.visibilityState !== 'visible') return;
 
-    void set(sessionRef, { createdAt, ua, lastSeen: Date.now() }).catch(() => {
+    // `update` merges, so a revocation mark written by the function is not wiped by a heartbeat.
+    void update(sessionRef, { createdAt, ua, lastSeen: Date.now() }).catch(() => {
       // Offline or refused by the rules; the next beat retries and the page keeps working.
     });
   };
@@ -98,9 +103,35 @@ export function subscribeWebSessions(
   );
 }
 
-/** Drops one row from the list; it does not sign that browser out (that needs Cloud Functions). */
+/** Drops one row from the list; it does not sign that browser out. Use `revokeOtherBrowsers` for that. */
 export async function forgetWebSession(db: Database, uid: string, sessionId: string): Promise<void> {
   await remove(ref(db, `users/${uid}/sessions/${sessionId}`));
+}
+
+/** True once the Cloud Function marked this row; that tab signs itself out. */
+export function isSessionRevoked(session: Pick<WebSession, 'revokedAt'>): boolean {
+  return session.revokedAt > 0;
+}
+
+/**
+ * Revokes every other browser's refresh token through the phase-2 function and marks their session
+ * rows. This tab is excluded from the marks, so it keeps its current ID token for up to an hour.
+ *
+ * The function only exists after phase 2 is deployed; the caller turns a failure into a clear
+ * "not deployed yet" message instead of pretending the other browsers are gone.
+ */
+export async function revokeOtherBrowsers(sessionId: string): Promise<number> {
+  const services = getFirebase();
+  if (!services) throw new Error('Firebase is not configured for this build.');
+
+  const callable = httpsCallable<{ sessionId: string }, { revoked: number }>(
+    getFunctions(services.app),
+    'revokeOtherSessions',
+  );
+
+  const response = await callable({ sessionId });
+  const revoked = response.data?.revoked;
+  return typeof revoked === 'number' && Number.isFinite(revoked) ? Math.max(0, Math.round(revoked)) : 0;
 }
 
 export function parseWebSessions(value: unknown): WebSession[] {
@@ -118,7 +149,15 @@ export function parseWebSessions(value: unknown): WebSession[] {
 
       const lastSeen = asNumber(node['lastSeen']);
 
-      return [{ id, createdAt, lastSeen: lastSeen > 0 ? lastSeen : createdAt, ua }];
+      return [
+        {
+          id,
+          createdAt,
+          lastSeen: lastSeen > 0 ? lastSeen : createdAt,
+          ua,
+          revokedAt: asNumber(node['revokedAt']),
+        },
+      ];
     })
     .sort((left, right) => right.lastSeen - left.lastSeen);
 }

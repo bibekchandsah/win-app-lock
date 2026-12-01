@@ -22,6 +22,8 @@ Firebase project, or is destructive. Nothing below was re-verified on hardware d
 | Forged and replayed commands rejected and logged | `SyncCommandTests` (proof, replay, duplicate), `SyncCryptoTests` | Automated |
 | Pause stops execution; resume needs auth | `SyncCommandTests`, web `commands` tests | Automated |
 | Delete cloud data empties `/users/{uid}`; account deletion | web `security` tests, `SyncAuthCoreTests` | Automated; not run against a real account |
+| Sign out other browsers revokes refresh tokens and their tabs | functions `cleanup.test.ts`, web `security` tests | Function not deployed; callable path untested |
+| Scheduled cleanup respects command/result/session windows | functions `cleanup.test.ts` | Automated; not run against a real database |
 | Light/Dark/System theme, phone layout, CSP without violations | web build + `security`/layout tests | Not verified on Firebase Hosting (headers only apply there) |
 
 ## Failure injection added in milestone 12
