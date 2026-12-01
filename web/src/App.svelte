@@ -1331,32 +1331,58 @@
         <p class="muted">Connecting to Firebase…</p>
       </section>
     {:else if !user}
-      <section class="card auth">
-        <h1>Sign in to see your PCs</h1>
-        <p class="lede">
-          Use the same account as the desktop app. Only the email and a short-lived session live in
-          this tab; your Sync passphrase and keys never do.
-        </p>
+      <section class="auth">
+        <div class="auth-brief">
+          <span class="auth-mark" aria-hidden="true"></span>
+          <h1>Your PCs, one account</h1>
+          <p class="lede">
+            AppLock Sync is the window into the desktop app: presence, remote controls and the
+            encrypted lists, under the account you already use on the PC.
+          </p>
+          <ul class="auth-points">
+            <li>Only the email and a short-lived session live in this browser tab.</li>
+            <li>Your Sync passphrase and its keys never leave the PC.</li>
+            <li>Owner-only database rules, a verified email and AES-256-GCM content.</li>
+          </ul>
+          <p class="auth-foot">No analytics · no third-party scripts</p>
+        </div>
 
-        <form class="auth-form" onsubmit={(event) => { event.preventDefault(); void signIn(); }}>
-          <label class="field" for="email">Email</label>
-          <input id="email" type="email" autocomplete="email" bind:value={email} required />
+        <div class="auth-panel">
+          <div class="auth-title">
+            <h2>Sign in</h2>
+            <p class="muted">Use the same account as the desktop app, or create one below.</p>
+          </div>
 
-          <label class="field" for="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            autocomplete="current-password"
-            bind:value={password}
-            minlength="8"
-            required
-          />
+          <form class="auth-form" onsubmit={(event) => { event.preventDefault(); void signIn(); }}>
+            <label class="field" for="email">Email</label>
+            <input
+              id="email"
+              type="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              bind:value={email}
+              required
+            />
 
-          <div class="actions">
-            <button type="submit" class="primary" disabled={busy}>Sign in</button>
-            <button type="button" class="ghost" disabled={busy} onclick={() => void createAccount()}>
+            <label class="field" for="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="At least 8 characters"
+              bind:value={password}
+              minlength="8"
+              required
+            />
+
+            <button type="submit" class="primary auth-submit" disabled={busy}>Sign in</button>
+          </form>
+
+          <div class="auth-links">
+            <button type="button" class="link" disabled={busy} onclick={() => void createAccount()}>
               Create account
             </button>
+            <span class="auth-sep" aria-hidden="true">·</span>
             <button
               type="button"
               class="link"
@@ -1366,13 +1392,13 @@
               Forgot password
             </button>
           </div>
-        </form>
 
-        <div class="divider"><span>or</span></div>
+          <div class="divider"><span>or</span></div>
 
-        <button type="button" class="ghost wide" disabled={busy} onclick={() => void googleSignIn()}>
-          Continue with Google
-        </button>
+          <button type="button" class="ghost auth-google" disabled={busy} onclick={() => void googleSignIn()}>
+            Continue with Google
+          </button>
+        </div>
       </section>
     {:else}
       {#if !user.emailVerified}
@@ -2901,12 +2927,164 @@
     padding: 10px 12px;
   }
 
+  /* Sign in / create account: two panels on a wide screen, one column on a narrow one. */
+  .auth {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 400px);
+    width: 100%;
+    max-width: 980px;
+    margin: clamp(6px, 5vh, 52px) auto;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: 0 24px 70px rgb(0 0 0 / 12%);
+    overflow: hidden;
+  }
+
+  .auth-brief {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    padding: clamp(24px, 4vw, 44px);
+    border-right: 1px solid var(--border);
+    background:
+      radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 62%),
+      var(--surface-2);
+  }
+
+  .auth-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #6b3f8a));
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+
+  .auth-brief h1 {
+    margin: 2px 0 0;
+    font-size: clamp(23px, 2.7vw, 30px);
+  }
+
+  .auth-brief .lede {
+    font-size: 13.5px;
+  }
+
+  .auth-points {
+    display: grid;
+    gap: 10px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+
+  .auth-points li {
+    position: relative;
+    padding-left: 22px;
+  }
+
+  .auth-points li::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 0.5em;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+
+  .auth-foot {
+    margin: 6px 0 0;
+    padding-top: 10px;
+    font-size: 11.5px;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .auth-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    padding: clamp(24px, 4vw, 40px);
+  }
+
+  .auth-title h2 {
+    font-size: 19px;
+  }
+
+  .auth-title .muted {
+    margin-top: 6px;
+    font-size: 13px;
+  }
+
   .auth-form {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-top: 18px;
-    max-width: 380px;
+    max-width: none;
+    margin: 4px 0 0;
+  }
+
+  .auth-form input {
+    width: 100%;
+  }
+
+  .auth-submit {
+    margin-top: 16px;
+    padding: 11px 16px;
+    font-size: 14px;
+  }
+
+  .auth-links {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .auth-links .link {
+    padding: 4px 0;
+    font-size: 12.5px;
+  }
+
+  .auth-sep {
+    color: var(--text-muted);
+  }
+
+  .auth-panel .divider {
+    max-width: none;
+    margin: 2px 0;
+  }
+
+  .auth-google {
+    padding: 11px 16px;
+    font-size: 13.5px;
+  }
+
+  @media (max-width: 860px) {
+    .auth {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 520px;
+      margin-top: 8px;
+    }
+
+    .auth-brief {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      gap: 10px;
+      padding: 22px;
+    }
+
+    .auth-points,
+    .auth-foot {
+      display: none;
+    }
   }
 
   .field {
@@ -3090,10 +3268,6 @@
     background: transparent;
     color: var(--accent-strong);
     padding: 9px 4px;
-  }
-
-  .wide {
-    margin-top: 12px;
   }
 
   .divider {
