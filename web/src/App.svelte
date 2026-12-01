@@ -1333,7 +1333,12 @@
     {:else if !user}
       <section class="auth">
         <div class="auth-brief">
-          <span class="auth-mark" aria-hidden="true"></span>
+          <span class="auth-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <rect x="5" y="10.6" width="14" height="9" rx="2.4" />
+              <path d="M8.4 10.6V8a3.6 3.6 0 0 1 7.2 0v2.6" />
+            </svg>
+          </span>
           <h1>Your PCs, one account</h1>
           <p class="lede">
             AppLock Sync is the window into the desktop app: presence, remote controls and the
@@ -1396,7 +1401,13 @@
           <div class="divider"><span>or</span></div>
 
           <button type="button" class="ghost auth-google" disabled={busy} onclick={() => void googleSignIn()}>
-            Continue with Google
+            <svg class="google-icon" viewBox="0 0 18 18" aria-hidden="true">
+              <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.91c1.7-1.57 2.69-3.88 2.69-6.62z" />
+              <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.91-2.26c-.81.54-1.84.86-3.05.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z" />
+              <path fill="#FBBC05" d="M3.96 10.71a5.4 5.4 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3-2.33z" />
+              <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z" />
+            </svg>
+            <span>Continue with Google</span>
           </button>
         </div>
       </section>
@@ -2601,10 +2612,23 @@
     {/if}
 
     {#if error}
-      <p class="banner error" role="alert">{error}</p>
+      <p class="banner error" role="alert">
+        <svg class="banner-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="8" />
+          <path d="M10 5.8v4.6" />
+          <path d="M10 13.6v.1" />
+        </svg>
+        <span>{error}</span>
+      </p>
     {/if}
     {#if message}
-      <p class="banner ok" role="status">{message}</p>
+      <p class="banner ok" role="status">
+        <svg class="banner-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="8" />
+          <path d="M6.4 10.4l2.4 2.4 4.8-5" />
+        </svg>
+        <span>{message}</span>
+      </p>
     {/if}
   </main>
 
@@ -2954,11 +2978,24 @@
   }
 
   .auth-mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 11px;
-    background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #6b3f8a));
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    color: #fff;
+    background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 52%, #5b3172));
     box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+
+  .auth-mark svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .auth-brief h1 {
@@ -3063,8 +3100,18 @@
   }
 
   .auth-google {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
     padding: 11px 16px;
     font-size: 13.5px;
+  }
+
+  .auth-google .google-icon {
+    width: 17px;
+    height: 17px;
+    flex: none;
   }
 
   @media (max-width: 860px) {
@@ -3566,22 +3613,45 @@
   }
 
   .banner {
-    margin: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    max-width: 980px;
+    margin: 0 auto;
     font-size: 13px;
     line-height: 1.5;
-    border-radius: 10px;
-    padding: 10px 12px;
+    border-radius: 12px;
+    padding: 12px 14px;
+    border: 1px solid transparent;
+  }
+
+  .banner-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    margin-top: 1px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .banner.error {
-    background: color-mix(in srgb, #d64545 16%, transparent);
-    color: var(--text);
-    border: 1px solid color-mix(in srgb, #d64545 40%, var(--border));
+    background: color-mix(in srgb, #d64545 10%, var(--surface));
+    border-color: color-mix(in srgb, #d64545 38%, var(--border));
+    color: color-mix(in srgb, #d64545 55%, var(--text));
   }
 
   .banner.ok {
-    background: var(--accent-soft);
-    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+    color: var(--text);
+  }
+
+  .banner.ok .banner-icon {
+    color: var(--accent-strong);
   }
 
   code {
