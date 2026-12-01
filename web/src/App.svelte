@@ -2127,7 +2127,7 @@
               <p class="muted">Unlock above to read the app, device, port and website mirrors.</p>
             {:else}
               <p class="muted"><strong>Running apps</strong> · {runningApps.length}</p>
-              {#each runningApps.slice(0, 12) as app (app.exe)}
+              {#each runningApps.slice(0, 12) as app, index (`${app.exe}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{app.name}</span>
                   <span class="muted">{app.exe}</span>
@@ -2137,7 +2137,7 @@
               {/each}
 
               <p class="muted"><strong>Protected apps</strong> · {protectedApps.length}</p>
-              {#each protectedApps.slice(0, 12) as app (app.id)}
+              {#each protectedApps.slice(0, 12) as app, index (`${app.id}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{app.name}</span>
                   <span class="muted">{app.mode === 'limit' ? 'limit only' : 'locked'}</span>
@@ -2167,7 +2167,7 @@
               </div>
 
               <p class="muted"><strong>Devices on the network</strong> · {lanDevices.length}</p>
-              {#each lanDevices.slice(0, 12) as device (device.mac || device.ip)}
+              {#each lanDevices.slice(0, 12) as device, index (`${device.mac || device.ip}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{device.name}</span>
                   <span class="muted">{device.ip} · {device.type} · seen {describeSeen(device.lastSeen)}</span>
@@ -2177,7 +2177,7 @@
               {/each}
 
               <p class="muted"><strong>Listening ports</strong> · {listeningPorts.length}</p>
-              {#each listeningPorts.slice(0, 12) as row (`${row.proto}-${row.port}-${row.app}`)}
+              {#each listeningPorts.slice(0, 12) as row, index (`${row.proto}-${row.port}-${row.app}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{row.proto} {row.port}</span>
                   <span class="muted">{row.app}{row.scope ? ` · ${row.scope}` : ''}</span>
@@ -2197,7 +2197,7 @@
                   Block
                 </button>
               </div>
-              {#each webLists.block.slice(0, 8) as domain (domain)}
+              {#each webLists.block.slice(0, 8) as domain, index (`${domain}-${index}`)}
                 <div class="remote-row">
                   <span class="field">block · {domain}</span>
                   <button
@@ -2218,7 +2218,7 @@
                   Allow
                 </button>
               </div>
-              {#each webLists.allow.slice(0, 8) as domain (domain)}
+              {#each webLists.allow.slice(0, 8) as domain, index (`${domain}-${index}`)}
                 <p class="muted">allow · {domain}</p>
               {:else}
                 <p class="muted">Nothing on the allow list.</p>
@@ -2226,7 +2226,7 @@
 
               {#if webLists.categories.length > 0}
                 <p class="muted"><strong>Categories on</strong> · turning one off costs a step-up</p>
-                {#each webLists.categories.slice(0, 10) as category (category)}
+                {#each webLists.categories.slice(0, 10) as category, index (`${category}-${index}`)}
                   <div class="remote-row">
                     <span class="field">{category}</span>
                     <button
@@ -2248,7 +2248,7 @@
                   · nothing recorded in the last week
                 {/if}
               </p>
-              {#each screenTime.apps.slice(0, 8) as row (row.app)}
+              {#each screenTime.apps.slice(0, 8) as row, index (`${row.app}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{row.app}</span>
                   <span class="muted">{describeDuration(row.seconds)}</span>
@@ -2256,7 +2256,7 @@
               {/each}
 
               <p class="muted"><strong>Daily usage</strong> · last {usage.days.length} days</p>
-              {#each usage.days.slice(-7) as row (row.day)}
+              {#each usage.days.slice(-7) as row, index (`${row.day}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{row.day}</span>
                   <span class="muted">{describeDuration(row.seconds)}</span>
@@ -2266,7 +2266,7 @@
               {/each}
 
               <p class="muted"><strong>Internet block list</strong> · {netRules.length}</p>
-              {#each netRules.slice(0, 10) as rule (rule.id)}
+              {#each netRules.slice(0, 10) as rule, index (`${rule.id}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{rule.app}</span>
                   <span class="muted">{rule.blocked ? 'blocked' : 'allowed'}</span>
@@ -2276,7 +2276,7 @@
               {/each}
 
               <p class="muted"><strong>BitLocker drives</strong> · {drives.length}</p>
-              {#each drives as drive (drive.letter)}
+              {#each drives as drive, index (`${drive.letter}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{drive.letter} {drive.label}</span>
                   <span class="muted">{drive.status} · {drive.protection} · {drive.percent}%</span>
@@ -2322,7 +2322,7 @@
               {/if}
 
               <p class="muted"><strong>Saved Wi-Fi</strong> · {savedWifi.length}</p>
-              {#each savedWifi as network (network.ssid)}
+              {#each savedWifi as network, index (`${network.ssid}-${index}`)}
                 <div class="remote-row">
                   <span class="field">{network.ssid}</span>
                   <button

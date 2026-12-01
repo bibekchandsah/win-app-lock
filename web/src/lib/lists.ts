@@ -52,10 +52,25 @@ function percent(value: unknown): number {
     : 0;
 }
 
+/** Keeps the first row of each id so a keyed list never meets the same key twice. */
+function unique<T>(items: T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+
+  for (const item of items) {
+    const id = key(item).toLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(item);
+  }
+
+  return result;
+}
+
 function devices(value: unknown): AudioDevice[] {
   if (!Array.isArray(value)) return [];
 
-  return value
+  const parsed = value
     .map((entry) => {
       const item = asObject(entry);
       if (!item) return null;
@@ -71,8 +86,9 @@ function devices(value: unknown): AudioDevice[] {
         isDefault: item['isDefault'] === true,
       };
     })
-    .filter((item): item is AudioDevice => item !== null)
-    .slice(0, MAX_ROWS);
+    .filter((item): item is AudioDevice => item !== null);
+
+  return unique(parsed, (item) => item.id).slice(0, MAX_ROWS);
 }
 
 /** `{ speakers: [...], microphones: [...] }`; empty lists when the plaintext is missing or wrong. */
@@ -104,7 +120,7 @@ export function parseAudioApps(json: string | null): AppVolume[] {
 
   if (!root || !Array.isArray(root['apps'])) return [];
 
-  return root['apps']
+  const parsed = root['apps']
     .map((entry) => {
       const item = asObject(entry);
       if (!item) return null;
@@ -119,8 +135,9 @@ export function parseAudioApps(json: string | null): AppVolume[] {
         muted: item['muted'] === true,
       };
     })
-    .filter((item): item is AppVolume => item !== null)
-    .slice(0, MAX_ROWS);
+    .filter((item): item is AppVolume => item !== null);
+
+  return unique(parsed, (item) => item.id).slice(0, MAX_ROWS);
 }
 
 /** `{ sessions: [{ id, app, title, artist, state, canNext, canPrev }] }`. */
@@ -136,7 +153,7 @@ export function parseMediaSessions(json: string | null): MediaSession[] {
 
   if (!root || !Array.isArray(root['sessions'])) return [];
 
-  return root['sessions']
+  const parsed = root['sessions']
     .map((entry) => {
       const item = asObject(entry);
       if (!item) return null;
@@ -154,8 +171,9 @@ export function parseMediaSessions(json: string | null): MediaSession[] {
         canPrev: item['canPrev'] === true,
       };
     })
-    .filter((item): item is MediaSession => item !== null)
-    .slice(0, MAX_ROWS);
+    .filter((item): item is MediaSession => item !== null);
+
+  return unique(parsed, (item) => item.id).slice(0, MAX_ROWS);
 }
 
 /** "Spotify — Song name" style caption for one media card. */

@@ -25,6 +25,39 @@ describe('mirror decoders', () => {
     expect(parseRunningApps(null)).toEqual([]);
   });
 
+  it('drops repeated rows so keyed lists never carry the same key twice', () => {
+    const apps = parseRunningApps(
+      JSON.stringify([
+        { name: 'Chrome', exe: 'C:/chrome.exe' },
+        { name: 'Chrome', exe: 'C:/chrome.exe' },
+        { name: 'Edge', exe: 'C:/edge.exe' },
+      ]),
+    );
+    expect(apps.map((app) => app.exe)).toEqual(['C:/chrome.exe', 'C:/edge.exe']);
+
+    const ports = parsePorts(
+      JSON.stringify([
+        { proto: 'tcp', port: 445, app: 'System', scope: 'LAN' },
+        { proto: 'TCP', port: 445, app: 'System', scope: 'LAN' },
+        { proto: 'TCP', port: 445, app: 'System', scope: 'Loopback' },
+      ]),
+    );
+    expect(ports).toHaveLength(2);
+
+    const lan = parseLanDevices(
+      JSON.stringify([
+        { ip: '192.168.1.5', mac: 'AA:BB:CC:DD:EE:FF' },
+        { ip: '192.168.1.5', mac: 'aa:bb:cc:dd:ee:ff' },
+      ]),
+    );
+    expect(lan).toHaveLength(1);
+
+    expect(parseWebLists(JSON.stringify({ block: ['a.com', 'A.COM', 'b.com'] })).block).toEqual([
+      'a.com',
+      'b.com',
+    ]);
+  });
+
   it('reads protected apps with their mode', () => {
     const apps = parseProtectedApps(
       JSON.stringify([{ id: 'abc', name: 'Steam', mode: 'limit', process: 'steam.exe' }, { name: 'no id' }]),

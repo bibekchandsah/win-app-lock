@@ -93,6 +93,21 @@ function rows(value: unknown): Record<string, unknown>[] {
     .slice(0, MAX_ROWS);
 }
 
+/** Keeps the first row of each identity so a keyed list never meets the same key twice. */
+function unique<T>(items: T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+
+  for (const item of items) {
+    const id = key(item).toLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(item);
+  }
+
+  return result;
+}
+
 function parseJson(json: string | null): unknown {
   if (!json) return null;
 
@@ -104,37 +119,46 @@ function parseJson(json: string | null): unknown {
 }
 
 export function parseRunningApps(json: string | null): RunningApp[] {
-  return rows(parseJson(json))
-    .map((row) => ({ name: text(row['name'], 80), exe: text(row['exe'], 200) }))
-    .filter((row) => row.name.length > 0);
+  return unique(
+    rows(parseJson(json))
+      .map((row) => ({ name: text(row['name'], 80), exe: text(row['exe'], 200) }))
+      .filter((row) => row.name.length > 0),
+    (row) => row.exe || row.name,
+  );
 }
 
 export function parseProtectedApps(json: string | null): ProtectedApp[] {
-  return rows(parseJson(json))
-    .map((row) => ({
-      id: text(row['id'], 64),
-      name: text(row['name'], 120) || 'Protected app',
-      mode: text(row['mode'], 16) || 'locked',
-      process: text(row['process'], 120),
-    }))
-    .filter((row) => row.id.length > 0);
+  return unique(
+    rows(parseJson(json))
+      .map((row) => ({
+        id: text(row['id'], 64),
+        name: text(row['name'], 120) || 'Protected app',
+        mode: text(row['mode'], 16) || 'locked',
+        process: text(row['process'], 120),
+      }))
+      .filter((row) => row.id.length > 0),
+    (row) => row.id,
+  );
 }
 
 export function parseLanDevices(json: string | null): LanDevice[] {
-  return rows(parseJson(json))
-    .map((row) => ({
-      name: text(row['name'], 80) || text(row['ip'], 45) || 'Device',
-      ip: text(row['ip'], 45),
-      mac: text(row['mac'], 17),
-      type: text(row['type'], 24) || 'Unknown',
-      lastSeen: typeof row['lastSeen'] === 'number' ? row['lastSeen'] : 0,
-      trusted: row['trusted'] === true,
-    }))
-    .filter((row) => row.ip.length > 0 || row.mac.length > 0);
+  return unique(
+    rows(parseJson(json))
+      .map((row) => ({
+        name: text(row['name'], 80) || text(row['ip'], 45) || 'Device',
+        ip: text(row['ip'], 45),
+        mac: text(row['mac'], 17),
+        type: text(row['type'], 24) || 'Unknown',
+        lastSeen: typeof row['lastSeen'] === 'number' ? row['lastSeen'] : 0,
+        trusted: row['trusted'] === true,
+      }))
+      .filter((row) => row.ip.length > 0 || row.mac.length > 0),
+    (row) => row.mac || row.ip,
+  );
 }
 
 export function parsePorts(json: string | null): PortRow[] {
-  return rows(parseJson(json))
+  const parsed = rows(parseJson(json))
     .map((row) => ({
       proto: (text(row['proto'], 8) || 'TCP').toUpperCase(),
       port: typeof row['port'] === 'number' ? row['port'] : 0,
@@ -143,15 +167,18 @@ export function parsePorts(json: string | null): PortRow[] {
     }))
     .filter((row) => row.port > 0)
     .sort((a, b) => a.port - b.port);
+
+  return unique(parsed, (row) => `${row.proto}:${row.port}:${row.app}:${row.scope}`);
 }
 
 function domains(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
 
-  return value
+  const parsed = value
     .map((entry) => text(entry, 200).trim().toLowerCase())
-    .filter((entry) => entry.length > 0)
-    .slice(0, MAX_ROWS);
+    .filter((entry) => entry.length > 0);
+
+  return unique(parsed, (entry) => entry).slice(0, MAX_ROWS);
 }
 
 export function parseWebLists(json: string | null): WebLists {
@@ -167,21 +194,27 @@ export function parseWebLists(json: string | null): WebLists {
 }
 
 export function parseBitLockerDrives(json: string | null): BitLockerDrive[] {
-  return rows(parseJson(json))
-    .map((row) => ({
-      letter: text(row['letter'], 4).toUpperCase(),
-      label: text(row['label'], 80),
-      status: text(row['status'], 24) || 'Unknown',
-      protection: text(row['protection'], 24) || 'Unknown',
-      percent: Math.min(100, count(row['percent'])),
-    }))
-    .filter((row) => row.letter.length > 0);
+  return unique(
+    rows(parseJson(json))
+      .map((row) => ({
+        letter: text(row['letter'], 4).toUpperCase(),
+        label: text(row['label'], 80),
+        status: text(row['status'], 24) || 'Unknown',
+        protection: text(row['protection'], 24) || 'Unknown',
+        percent: Math.min(100, count(row['percent'])),
+      }))
+      .filter((row) => row.letter.length > 0),
+    (row) => row.letter,
+  );
 }
 
 export function parseSavedWifi(json: string | null): SavedWifi[] {
-  return rows(parseJson(json))
-    .map((row) => ({ ssid: text(row['ssid'], 32) }))
-    .filter((row) => row.ssid.length > 0);
+  return unique(
+    rows(parseJson(json))
+      .map((row) => ({ ssid: text(row['ssid'], 32) }))
+      .filter((row) => row.ssid.length > 0),
+    (row) => row.ssid,
+  );
 }
 
 function count(value: unknown): number {
@@ -197,10 +230,13 @@ export function parseScreenTime(json: string | null): ScreenTimeMirror {
     from: text(root['from'], 10),
     to: text(root['to'], 10),
     unlocks: count(root['unlocks']),
-    apps: rows(root['apps'])
-      .map((row) => ({ app: text(row['app'], 120), seconds: count(row['seconds']) }))
-      .filter((row) => row.app.length > 0 && row.seconds > 0)
-      .sort((a, b) => b.seconds - a.seconds),
+    apps: unique(
+      rows(root['apps'])
+        .map((row) => ({ app: text(row['app'], 120), seconds: count(row['seconds']) }))
+        .filter((row) => row.app.length > 0 && row.seconds > 0)
+        .sort((a, b) => b.seconds - a.seconds),
+      (row) => row.app,
+    ),
   };
 }
 
@@ -210,20 +246,26 @@ export function parseUsage(json: string | null): UsageMirror {
   if (!root) return { days: [] };
 
   return {
-    days: rows(root['days'])
-      .map((row) => ({ day: text(row['day'], 10), seconds: count(row['seconds']) }))
-      .filter((row) => row.day.length > 0),
+    days: unique(
+      rows(root['days'])
+        .map((row) => ({ day: text(row['day'], 10), seconds: count(row['seconds']) }))
+        .filter((row) => row.day.length > 0),
+      (row) => row.day,
+    ),
   };
 }
 
 export function parseNetRules(json: string | null): NetRule[] {
-  return rows(parseJson(json))
-    .map((row) => ({
-      id: text(row['id'], 64),
-      app: text(row['app'], 120) || 'App',
-      blocked: row['blocked'] !== false,
-    }))
-    .filter((row) => row.id.length > 0);
+  return unique(
+    rows(parseJson(json))
+      .map((row) => ({
+        id: text(row['id'], 64),
+        app: text(row['app'], 120) || 'App',
+        blocked: row['blocked'] !== false,
+      }))
+      .filter((row) => row.id.length > 0),
+    (row) => row.id,
+  );
 }
 
 /** "1 h 20 min" style caption for a number of seconds. */
