@@ -168,6 +168,8 @@
   let busy = $state(false);
   let error = $state('');
   let message = $state('');
+  let accountMenuOpen = $state(false);
+  let accountMenuElement = $state<HTMLDivElement | null>(null);
   let devices = $state<Record<string, DeviceRecord>>({});
   let now = $state(Date.now());
   let selectedId = $state<string | null>(null);
@@ -283,6 +285,29 @@
     applyTheme(mode);
     storeTheme(mode);
     return watchSystemTheme(() => applyTheme(mode));
+  });
+
+  // The account card closes on a click anywhere else and on Escape, like a real menu.
+  $effect(() => {
+    if (!accountMenuOpen) return;
+
+    const closeOnOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && accountMenuElement?.contains(target)) return;
+      accountMenuOpen = false;
+    };
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') accountMenuOpen = false;
+    };
+
+    document.addEventListener('pointerdown', closeOnOutside);
+    document.addEventListener('keydown', closeOnEscape);
+
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
   });
 
   onMount(() => {
@@ -1238,8 +1263,43 @@
 
     <div class="topbar-right">
       {#if user}
-        <span class="account" title={user.email}>{user.email}</span>
-        <button type="button" class="ghost" onclick={() => void leave()} disabled={busy}>Sign out</button>
+        <div class="account-menu" bind:this={accountMenuElement}>
+          <button
+            type="button"
+            class="account-pill"
+            aria-haspopup="menu"
+            aria-expanded={accountMenuOpen}
+            aria-label={`Account menu for ${user.email}`}
+            onclick={() => (accountMenuOpen = !accountMenuOpen)}
+          >
+            <span class="account-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="8.7" r="3.5" />
+                <path d="M4.9 19.8c.9-3.4 3.7-5.3 7.1-5.3s6.2 1.9 7.1 5.3" />
+              </svg>
+            </span>
+            <svg class="account-caret" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 9.5l6 6 6-6" />
+            </svg>
+          </button>
+
+          {#if accountMenuOpen}
+            <div class="account-card">
+              <p class="account-email" title={user.email}>{user.email}</p>
+              <button
+                type="button"
+                class="danger-button account-signout"
+                disabled={busy}
+                onclick={() => {
+                  accountMenuOpen = false;
+                  void leave();
+                }}
+              >
+                Sign out
+              </button>
+            </div>
+          {/if}
+        </div>
       {/if}
 
       <div class="theme-switch" role="group" aria-label="Theme">
@@ -2853,13 +2913,96 @@
     color: var(--text-muted);
   }
 
-  .account {
-    max-width: 240px;
+  .account-menu {
+    position: relative;
+  }
+
+  .account-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px 3px 3px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .account-pill:hover,
+  .account-pill[aria-expanded='true'] {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
+
+  .account-avatar {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .account-avatar svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .account-caret {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--text-muted);
+    transition: transform 140ms ease;
+  }
+
+  .account-pill[aria-expanded='true'] .account-caret {
+    transform: rotate(180deg);
+  }
+
+  .account-card {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: max-content;
+    min-width: 220px;
+    max-width: min(280px, calc(100vw - 24px));
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 18px 44px rgb(0 0 0 / 18%);
+  }
+
+  .account-email {
+    margin: 0;
+    padding: 2px 4px 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12.5px;
     color: var(--text-muted);
+  }
+
+  .account-signout {
+    width: 100%;
   }
 
   .theme-switch {
