@@ -2902,10 +2902,10 @@
                                                        FontSize="9"
                                                        Foreground="{ThemeResource IslandTextHint}"
                                                        VerticalAlignment="Center"
-                                                       Margin="0,0,2,0" />
-                                            <Button Content="10 min" FontSize="8.5" Padding="7,2" CornerRadius="10" Style="{StaticResource TabButtonStyle}" Click="ReminderQuickPreset_Click" Tag="10m" />
-                                            <Button Content="1 hour" FontSize="8.5" Padding="7,2" CornerRadius="10" Style="{StaticResource TabButtonStyle}" Click="ReminderQuickPreset_Click" Tag="1h" />
-                                            <Button Content="Tomorrow" FontSize="8.5" Padding="7,2" CornerRadius="10" Style="{StaticResource TabButtonStyle}" Click="ReminderQuickPreset_Click" Tag="tomorrow" />
+                                                       Margin="0,0,0,0" />
+                                            <Button Content="10 min" FontSize="8.5" Padding="2,2" CornerRadius="10" Style="{StaticResource TabButtonStyle}" Click="ReminderQuickPreset_Click" Tag="10m" />
+                                            <Button Content="1 hour" FontSize="8.5" Padding="2,2" CornerRadius="10" Style="{StaticResource TabButtonStyle}" Click="ReminderQuickPreset_Click" Tag="1h" />
+                                            <Button Content="Tomorrow" FontSize="8.5" Padding="2,2" CornerRadius="10" Style="{StaticResource TabButtonStyle}" Click="ReminderQuickPreset_Click" Tag="tomorrow" />
                                         </StackPanel>
                                     </ScrollViewer>
 

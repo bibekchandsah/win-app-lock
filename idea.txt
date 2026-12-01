@@ -533,6 +533,40 @@ fixed - speed meter exclusion app list
 fixed - optimize microphone detection
 
 icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
+camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
+music search
+home tab:
+     copy the content automatically of scanned qr code
+     auto select speaker output (default) in real time 
+     let user add custom icon for web urls and files shortcuts
+clipboard tab:
+     move the delete icon to the place of "arrow enter" text, show the text "clear history" instead of delete icon and merge "arrow enter" text with "click to paste .Shift+click to copy only"
+note tab:
+     remove up & down margin/padding from 10 min, 1 hour, tomorrow buttons of remainders which is below the remainder input box
+date tab:
+     sync the time according to theme 
+weather tab:
+     scrolling in time row using mouse scroll isn't scrolling in both hours & week 
+controls tab:
+     list of VPN as like wifi and bluetooth
+     auto select default microphone in the dropdown and sync in real-time
+     in custom quick cards show icons in full width, currenlty in right side there is blank space
+when island starts it shows blank event card shaped island and when pressing "alt + space" to toggle command search and after that it shows the normal island 
+dashed (lavender)
+minimal (dark bars)
+thin (fine ticks)
+show live frame-time & FPS overlay on the island is off but still shows on island
+title bar search:
+     going to every page is showing search dropdown 
+     clicking in searchbox isn't focusing in input box 
+     navigating suggestion isn't working correctly, when user is pressing down arrow then it instantly selects the dropdown and user is unable to go more down
+sync card page:
+     in sync card remove the status of signed in as user email .Remote control
+     show the "this PC" in single row card
+     improve the UI of sync page
+
+bitlocker in web remote
+
 
 
 
@@ -616,3 +650,6 @@ or:
 dotnet build src/AppLock/AppLock.csproj -c Release
 
 # It should now finish in 1 to 2 minutes (and subsequent incremental builds will take just 10–15 seconds).
+
+
+cd "/d/programming exercise/winUI/win app lock/web" && npm run check 2>&1 | tail -20; echo "CHECK_EXIT=${PIPESTATUS[0]}"; npm run build 2>&1 | tail -3; echo "BUILD_EXIT=${PIPESTATUS[0]}"

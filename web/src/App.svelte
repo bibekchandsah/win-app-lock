@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { firebaseConfigState } from './lib/firebase';
   import { getFirebase } from './lib/firebase-app';
@@ -65,7 +65,6 @@
     type WebLists,
   } from './lib/mirrors';
   import {
-    describeSession,
     parseAudioApps,
     parseAudioLists,
     parseMediaSessions,
@@ -207,12 +206,38 @@
   let noteEditor = $state<HTMLDivElement | null>(null);
   let volumeDragging = $state(false);
   let micDragging = $state(false);
+  let brightnessDragging = $state(false);
   // The PC's own value comes back a few seconds late; a local change has to win until then.
   const LOCAL_ECHO_GRACE_MS = 10_000;
   let volumeSetAt = 0;
   let micSetAt = 0;
+  let brightnessSetAt = 0;
   let reminderTitle = $state('');
   let reminderWhen = $state('');
+  let noteSearch = $state('');
+  let reminderSearch = $state('');
+  let clipboardSearch = $state('');
+
+  const filteredNotes = $derived(
+    noteSearch.trim()
+      ? notes.filter(n =>
+          n.title.toLowerCase().includes(noteSearch.toLowerCase()) ||
+          noteSummary(n.content, 200).toLowerCase().includes(noteSearch.toLowerCase())
+        )
+      : notes
+  );
+
+  const filteredReminders = $derived(
+    reminderSearch.trim()
+      ? reminders.filter(r => r.title.toLowerCase().includes(reminderSearch.toLowerCase()))
+      : reminders
+  );
+
+  const filteredClipboard = $derived(
+    clipboardSearch.trim()
+      ? clipboardItems.filter(c => c.text.toLowerCase().includes(clipboardSearch.toLowerCase()))
+      : clipboardItems
+  );
   let runningApps = $state<RunningApp[]>([]);
   let protectedApps = $state<ProtectedApp[]>([]);
   let lanDevices = $state<LanDevice[]>([]);
@@ -221,8 +246,26 @@
   let blockDomainInput = $state('');
   let allowDomainInput = $state('');
   let protectedNameInput = $state('');
+  
+  // Search state for Apps & Data
+  let runningAppsSearch = $state('');
+  let protectedAppsSearch = $state('');
+  let webBlockSearch = $state('');
+  let webAllowSearch = $state('');
+  let lanDevicesSearch = $state('');
+  let listeningPortsSearch = $state('');
+  let screenTimeSearch = $state('');
+  let drivesSearch = $state('');
+  let savedWifiSearch = $state('');
+  
+  // Sorting state
+  let runningAppsSort = $state<'name' | 'exe'>('name');
+  let protectedAppsSort = $state<'name' | 'mode'>('name');
+  let lanDevicesSort = $state<'name' | 'ip' | 'lastSeen'>('name');
+  let screenTimeSort = $state<'app' | 'duration'>('duration');
   let screenTime = $state<ScreenTimeMirror>({ from: '', to: '', unlocks: 0, apps: [] });
   let usage = $state<UsageMirror>({ days: [] });
+  // @ts-expect-error - netRules loaded but not yet displayed in UI
   let netRules = $state<NetRule[]>([]);
   let drives = $state<BitLockerDrive[]>([]);
   let savedWifi = $state<SavedWifi[]>([]);
@@ -246,6 +289,109 @@
   let confirmDeleteAccount = $state('');
 
   const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  // Filtered and sorted Apps & Data (derived state must come after all base state)
+  const filteredRunningApps = $derived(
+    (() => {
+      let filtered = runningAppsSearch.trim()
+        ? runningApps.filter(a =>
+            a.name.toLowerCase().includes(runningAppsSearch.toLowerCase()) ||
+            a.exe.toLowerCase().includes(runningAppsSearch.toLowerCase())
+          )
+        : runningApps;
+      
+      // Create a copy before sorting to avoid mutating state
+      return [...filtered].sort((a, b) => {
+        if (runningAppsSort === 'name') return a.name.localeCompare(b.name);
+        return a.exe.localeCompare(b.exe);
+      });
+    })()
+  );
+
+  const filteredProtectedApps = $derived(
+    (() => {
+      let filtered = protectedAppsSearch.trim()
+        ? protectedApps.filter(a => a.name.toLowerCase().includes(protectedAppsSearch.toLowerCase()))
+        : protectedApps;
+      
+      // Create a copy before sorting to avoid mutating state
+      return [...filtered].sort((a, b) => {
+        if (protectedAppsSort === 'name') return a.name.localeCompare(b.name);
+        return a.mode.localeCompare(b.mode);
+      });
+    })()
+  );
+
+  const filteredWebBlock = $derived(
+    webBlockSearch.trim()
+      ? webLists.block.filter(d => d.toLowerCase().includes(webBlockSearch.toLowerCase()))
+      : webLists.block
+  );
+
+  const filteredWebAllow = $derived(
+    webAllowSearch.trim()
+      ? webLists.allow.filter(d => d.toLowerCase().includes(webAllowSearch.toLowerCase()))
+      : webLists.allow
+  );
+
+  const filteredLanDevices = $derived(
+    (() => {
+      let filtered = lanDevicesSearch.trim()
+        ? lanDevices.filter(d =>
+            (d.name || d.ip).toLowerCase().includes(lanDevicesSearch.toLowerCase()) ||
+            d.ip.toLowerCase().includes(lanDevicesSearch.toLowerCase()) ||
+            d.type.toLowerCase().includes(lanDevicesSearch.toLowerCase())
+          )
+        : lanDevices;
+      
+      // Create a copy before sorting to avoid mutating state
+      return [...filtered].sort((a, b) => {
+        if (lanDevicesSort === 'name') return (a.name || a.ip).localeCompare(b.name || b.ip);
+        if (lanDevicesSort === 'ip') return a.ip.localeCompare(b.ip);
+        return b.lastSeen - a.lastSeen;
+      });
+    })()
+  );
+
+  const filteredListeningPorts = $derived(
+    listeningPortsSearch.trim()
+      ? listeningPorts.filter(p =>
+          p.app.toLowerCase().includes(listeningPortsSearch.toLowerCase()) ||
+          p.proto.toLowerCase().includes(listeningPortsSearch.toLowerCase()) ||
+          p.port.toString().includes(listeningPortsSearch)
+        )
+      : listeningPorts
+  );
+
+  const filteredScreenTime = $derived(
+    (() => {
+      let filtered = screenTimeSearch.trim()
+        ? screenTime.apps.filter(a => a.app.toLowerCase().includes(screenTimeSearch.toLowerCase()))
+        : screenTime.apps;
+      
+      // Create a copy before sorting to avoid mutating state
+      return [...filtered].sort((a, b) => {
+        if (screenTimeSort === 'app') return a.app.localeCompare(b.app);
+        return b.seconds - a.seconds;
+      });
+    })()
+  );
+
+  const filteredDrives = $derived(
+    drivesSearch.trim()
+      ? drives.filter(d =>
+          d.letter.toLowerCase().includes(drivesSearch.toLowerCase()) ||
+          d.label.toLowerCase().includes(drivesSearch.toLowerCase()) ||
+          d.status.toLowerCase().includes(drivesSearch.toLowerCase())
+        )
+      : drives
+  );
+
+  const filteredSavedWifi = $derived(
+    savedWifiSearch.trim()
+      ? savedWifi.filter(w => w.ssid.toLowerCase().includes(savedWifiSearch.toLowerCase()))
+      : savedWifi
+  );
 
   // Stable id for this tab, so the session list can point at itself and the Cloud Function can
   // leave it alone when the user signs out everywhere else.
@@ -802,6 +948,13 @@
     if (typeof current !== 'number' || volumeDragging) return;
     if (Date.now() - volumeSetAt < LOCAL_ECHO_GRACE_MS) return;
     volumeInput = percent(current);
+  });
+
+  $effect(() => {
+    const current = live.display?.brightness;
+    if (typeof current !== 'number' || brightnessDragging) return;
+    if (Date.now() - brightnessSetAt < LOCAL_ECHO_GRACE_MS) return;
+    brightnessInput = percent(current);
   });
 
   $effect(() => {
@@ -1727,6 +1880,32 @@
               {#if unlockError}<p class="notice">{unlockError}</p>{/if}
             {/if}
           </div>
+
+          <!-- Performance charts -->
+          <div class="panel perf">
+            <h3>Performance <span class="count">{live.perf ? 'live, every 2 s' : 'idle'}</span></h3>
+
+            {#if perf.length > 0}
+              <div class="charts">
+                {#each charts as chart (chart.key)}
+                  <div class="chart">
+                    <div class="chart-head">
+                      <span class="chart-label">{chart.label}</span>
+                      <span class="chart-value">{chart.latest !== undefined ? `${chart.latest}%` : '—'}</span>
+                    </div>
+                    <svg viewBox="0 0 160 40" preserveAspectRatio="none" role="img" aria-label={`${chart.label} history`}>
+                      <path d={chart.path} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <p class="muted">
+                Performance is sent every 2 seconds only while this page is open. Charts appear once
+                the first sample arrives.
+              </p>
+            {/if}
+          </div>
         </section>
           {/if}
 
@@ -1749,6 +1928,153 @@
           {/if}
 
           <div class="control-groups">
+            <section class="control-group wide">
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="12" rx="2" />
+                  <path d="M9 21h6M12 17v4" />
+                </svg>
+                Display
+              </h3>
+              <div class="remote-row volume-row">
+                <label class="field" for="remote-brightness">Brightness</label>
+                <input
+                  id="remote-brightness"
+                  class="slider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  bind:value={brightnessInput}
+                  onpointerdown={() => (brightnessDragging = true)}
+                  onpointercancel={() => (brightnessDragging = false)}
+                  onblur={() => (brightnessDragging = false)}
+                  onchange={(event) => {
+                    const value = percent(Number(event.currentTarget.value));
+                    brightnessInput = value;
+                    brightnessDragging = false;
+                    brightnessSetAt = Date.now();
+                    void send('display.brightness.set', { value });
+                  }}
+                />
+                <span class="muted reading">{brightnessInput}%</span>
+              </div>
+            </section>
+
+            <section class="control-group wide">
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 10v4h3l4 4V6L7 10H4z" />
+                  <path d="M16 8a4 4 0 0 1 0 8" />
+                </svg>
+                Volume
+              </h3>
+              <div class="remote-row volume-row">
+                <label class="field" for="remote-volume">Volume</label>
+                <input
+                  id="remote-volume"
+                  class="slider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  bind:value={volumeInput}
+                  onpointerdown={() => (volumeDragging = true)}
+                  onpointercancel={() => (volumeDragging = false)}
+                  onblur={() => (volumeDragging = false)}
+                  onchange={(event) => {
+                    // Read the value from the input itself: reactive state can already be reset by the
+                    // echo effect, which would send the PC's old volume back to it.
+                    const value = percent(Number(event.currentTarget.value));
+                    volumeInput = value;
+                    volumeDragging = false;
+                    volumeSetAt = Date.now();
+                    void send('audio.render.setVolume', { value });
+                  }}
+                />
+                <span class="muted reading">{live.audio?.muted ? 'Muted' : `${volumeInput}%`}</span>
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() =>
+                    void send('audio.render.mute', { muted: !(live.audio?.muted ?? false) })}
+                >
+                  {live.audio?.muted ? 'Unmute' : 'Mute'}
+                </button>
+              </div>
+            </section>
+
+            <section class="control-group compact">
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="7" width="15" height="10" rx="2" />
+                  <path d="M18 10h2v4h-2" />
+                  <path d="M7 10v4M10 10v4" />
+                </svg>
+                Battery saver
+              </h3>
+              <div class="actions">
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('power.batterySaver.set', { on: !(live.battery?.saver ?? false) })}
+                >
+                  {live.battery?.saver ? 'Turn off' : 'Turn on'}
+                </button>
+              </div>
+            </section>
+
+            <section class="control-group compact">
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 5l7 7-4 3 4 3-7 7V5l4 3-4 3" />
+                </svg>
+                Bluetooth
+              </h3>
+              <div class="actions">
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('radio.bluetooth.set', { on: !(live.radios?.bluetooth ?? false) })}
+                >
+                  {live.radios?.bluetooth ? 'Turn off' : 'Turn on'}
+                </button>
+              </div>
+            </section>
+
+            <section class="control-group">
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                </svg>
+                Microphone
+              </h3>
+              <div class="actions">
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('audio.capture.mute', { muted: !(defaultMic?.muted ?? false) })}
+                >
+                  {defaultMic?.muted ? 'Unmute mic' : 'Mute mic'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('audio.capture.lock', { locked: true })}
+                >
+                  Lock mic
+                </button>
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('audio.capture.lock', { locked: false })}
+                >
+                  Unlock mic
+                </button>
+              </div>
+            </section>
+
             <section class="control-group wide">
               <h3>
                 <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1801,104 +2127,6 @@
               </p>
             </section>
 
-            <section class="control-group">
-              <h3>
-                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="5" width="18" height="12" rx="2" />
-                  <path d="M9 21h6M12 17v4" />
-                </svg>
-                Display
-              </h3>
-              <div class="remote-row">
-                <label class="field" for="remote-brightness">Brightness %</label>
-                <input
-                  id="remote-brightness"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="5"
-                  bind:value={brightnessInput}
-                />
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('display.brightness.set', { value: percent(brightnessInput) })}
-                >
-                  Set brightness
-                </button>
-              </div>
-            </section>
-
-            <section class="control-group">
-              <h3>
-                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="7" width="15" height="10" rx="2" />
-                  <path d="M18 10h2v4h-2" />
-                  <path d="M7 10v4M10 10v4" />
-                </svg>
-                Battery saver
-              </h3>
-              <div class="actions">
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('power.batterySaver.set', { on: true })}
-                >
-                  Turn on
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('power.batterySaver.set', { on: false })}
-                >
-                  Turn off
-                </button>
-              </div>
-            </section>
-
-            <section class="control-group wide">
-              <h3>
-                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 10v4h3l4 4V6L7 10H4z" />
-                  <path d="M16 8a4 4 0 0 1 0 8" />
-                </svg>
-                Volume
-              </h3>
-              <div class="remote-row volume-row">
-                <label class="field" for="remote-volume">Volume</label>
-                <input
-                  id="remote-volume"
-                  class="slider"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  bind:value={volumeInput}
-                  onpointerdown={() => (volumeDragging = true)}
-                  onpointercancel={() => (volumeDragging = false)}
-                  onblur={() => (volumeDragging = false)}
-                  onchange={(event) => {
-                    // Read the value from the input itself: reactive state can already be reset by the
-                    // echo effect, which would send the PC's old volume back to it.
-                    const value = percent(Number(event.currentTarget.value));
-                    volumeInput = value;
-                    volumeDragging = false;
-                    volumeSetAt = Date.now();
-                    void send('audio.render.setVolume', { value });
-                  }}
-                />
-                <span class="muted reading">{live.audio?.muted ? 'Muted' : `${volumeInput}%`}</span>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() =>
-                    void send('audio.render.mute', { muted: !(live.audio?.muted ?? false) })}
-                >
-                  {live.audio?.muted ? 'Unmute' : 'Mute'}
-                </button>
-              </div>
-            </section>
-
             <section class="control-group wide">
               <h3>
                 <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1909,8 +2137,27 @@
                 </svg>
                 Wi-Fi
               </h3>
+              
+              <div class="actions">
+                <button
+                  type="button"
+                  class={live.radios?.wifi ? '' : 'primary'}
+                  disabled={!selected.online || busy}
+                  onclick={() => {
+                    const isOn = live.radios?.wifi ?? false;
+                    if (isOn) {
+                      void send('radio.wifi.set', { on: false, restoreMinutes: whole(wifiRestoreInput, 1, 720) });
+                    } else {
+                      void send('radio.wifi.set', { on: true });
+                    }
+                  }}
+                >
+                  {live.radios?.wifi ? 'Turn off' : 'Turn on'}
+                </button>
+              </div>
+
               <div class="remote-row">
-                <label class="field" for="remote-wifi-restore">Comes back in (min)</label>
+                <label class="field" for="remote-wifi-restore">Auto re-enable after (minutes)</label>
                 <input
                   id="remote-wifi-restore"
                   type="number"
@@ -1919,38 +2166,15 @@
                   step="5"
                   bind:value={wifiRestoreInput}
                 />
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() =>
-                    void send('radio.wifi.set', { on: false, restoreMinutes: whole(wifiRestoreInput, 1, 720) })}
-                >
-                  Wi-Fi off
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('radio.wifi.set', { on: true })}
-                >
-                  Wi-Fi on
-                </button>
               </div>
+
+              <p class="muted"><strong>Schedule</strong></p>
 
               <div class="remote-row">
                 <label class="field" for="remote-wifi-off">Off at</label>
                 <input id="remote-wifi-off" type="time" bind:value={wifiOffTime} />
                 <label class="field" for="remote-wifi-on">On at</label>
                 <input id="remote-wifi-on" type="time" bind:value={wifiOnTime} />
-                <button type="button" disabled={!selected.online || busy} onclick={sendWifiSchedule}>
-                  Set window
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('schedule.wifi.set', { blocks: [] })}
-                >
-                  Clear schedule
-                </button>
               </div>
 
               <div class="actions days">
@@ -1961,29 +2185,17 @@
                   </label>
                 {/each}
               </div>
-            </section>
 
-            <section class="control-group">
-              <h3>
-                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 5l7 7-4 3 4 3-7 7V5l4 3-4 3" />
-                </svg>
-                Bluetooth
-              </h3>
               <div class="actions">
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('radio.bluetooth.set', { on: false })}
-                >
-                  Turn off
+                <button type="button" disabled={!selected.online || busy} onclick={sendWifiSchedule}>
+                  Set schedule
                 </button>
                 <button
                   type="button"
                   disabled={!selected.online || busy}
-                  onclick={() => void send('radio.bluetooth.set', { on: true })}
+                  onclick={() => void send('schedule.wifi.set', { blocks: [] })}
                 >
-                  Turn on
+                  Clear schedule
                 </button>
               </div>
             </section>
@@ -1996,18 +2208,11 @@
                 </svg>
                 Keyboard
               </h3>
-              <div class="remote-row">
-                <label class="field" for="remote-keyboard">Auto re-enable (min, 0 = never)</label>
-                <input
-                  id="remote-keyboard"
-                  type="number"
-                  min="0"
-                  max="1440"
-                  step="5"
-                  bind:value={keyboardMinutesInput}
-                />
+              
+              <div class="actions">
                 <button
                   type="button"
+                  class="primary"
                   disabled={!selected.online || busy}
                   onclick={() =>
                     void send('input.keyboard.set', {
@@ -2025,49 +2230,21 @@
                   Enable
                 </button>
               </div>
-            </section>
 
-            <section class="control-group">
-              <h3>
-                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="9" y="3" width="6" height="11" rx="3" />
-                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-                </svg>
-                Microphone
-              </h3>
-              <div class="actions">
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('audio.capture.mute', { muted: true })}
-                >
-                  Mute mic
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('audio.capture.mute', { muted: false })}
-                >
-                  Unmute mic
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('audio.capture.lock', { locked: true })}
-                >
-                  Lock mic
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('audio.capture.lock', { locked: false })}
-                >
-                  Unlock mic
-                </button>
+              <div class="remote-row">
+                <label class="field" for="remote-keyboard">Auto re-enable after (minutes, 0 = never)</label>
+                <input
+                  id="remote-keyboard"
+                  type="number"
+                  min="0"
+                  max="1440"
+                  step="5"
+                  bind:value={keyboardMinutesInput}
+                />
               </div>
             </section>
 
-            <section class="control-group">
+            <section class="control-group wide">
               <h3>
                 <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M4 7h3l2-2h6l2 2h3v11H4z" />
@@ -2075,23 +2252,23 @@
                 </svg>
                 Camera
               </h3>
-              <div class="remote-row">
-                <label class="field" for="remote-camera">Brightness %</label>
+              <div class="remote-row volume-row">
+                <label class="field" for="remote-camera">Brightness</label>
                 <input
                   id="remote-camera"
-                  type="number"
+                  class="slider"
+                  type="range"
                   min="0"
                   max="100"
                   step="5"
                   bind:value={cameraInput}
+                  onchange={(event) => {
+                    const value = percent(Number(event.currentTarget.value));
+                    cameraInput = value;
+                    void send('camera.brightness.set', { value });
+                  }}
                 />
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('camera.brightness.set', { value: percent(cameraInput) })}
-                >
-                  Set brightness
-                </button>
+                <span class="muted reading">{cameraInput}%</span>
               </div>
             </section>
           </div>
@@ -2116,66 +2293,164 @@
 
           {#if section === 'media'}
         <section class="card stack">
-          <div class="panel audio-lists">
-            <h3>
-              Speakers &amp; microphones
-              <span class="count">{keys ? 'live · encrypted' : 'needs the passphrase'}</span>
-            </h3>
+          <div class="audio-section">
+            <div class="section-header">
+              <h3>Master volume</h3>
+              <span class="status-badge">{keys ? 'live · encrypted' : 'needs passphrase'}</span>
+            </div>
 
             {#if !keys}
-              <p class="muted">Unlock above to read the device lists. Their names never travel in clear.</p>
+              <p class="muted">Unlock above to control the system volume.</p>
             {:else}
-              <p class="muted"><strong>Speakers</strong></p>
-              {#each audioLists.speakers as device (device.id)}
-                <div class="remote-row">
-                  <span class="field">{device.name}{device.isDefault ? ' · default' : ''}</span>
-                  <span class="muted">{device.muted ? 'muted' : `${device.volume}%`}</span>
+              <div class="volume-control-modern">
+                <div class="volume-label-row">
+                  <svg class="volume-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+                  </svg>
+                  <label for="media-master-volume">System Volume</label>
+                  <span class="volume-percentage">{live.audio?.muted ? 'Muted' : `${volumeInput}%`}</span>
                 </div>
-              {:else}
-                <p class="muted">No speakers reported.</p>
-              {/each}
-
-              <p class="muted"><strong>Microphones</strong></p>
-              {#each audioLists.microphones as device (device.id)}
-                <div class="remote-row">
-                  <span class="field">{device.name}{device.isDefault ? ' · default' : ''}</span>
-                  <span class="muted">{device.muted ? 'muted' : `${device.volume}%`}</span>
-                </div>
-              {:else}
-                <p class="muted">No microphones reported.</p>
-              {/each}
-
-              {#if defaultMic}
-                <div class="remote-row volume-row">
-                  <label class="field" for="remote-mic-volume">Microphone volume</label>
+                <div class="volume-slider-row">
                   <input
-                    id="remote-mic-volume"
+                    id="media-master-volume"
                     class="slider"
                     type="range"
                     min="0"
                     max="100"
                     step="1"
-                    bind:value={micVolumeInput}
-                    onpointerdown={() => (micDragging = true)}
-                    onpointercancel={() => (micDragging = false)}
-                    onblur={() => (micDragging = false)}
+                    bind:value={volumeInput}
+                    onpointerdown={() => (volumeDragging = true)}
+                    onpointercancel={() => (volumeDragging = false)}
+                    onblur={() => (volumeDragging = false)}
                     onchange={(event) => {
                       const value = percent(Number(event.currentTarget.value));
-                      micVolumeInput = value;
-                      micDragging = false;
-                      micSetAt = Date.now();
-                      void send('audio.capture.setVolume', { value });
+                      volumeInput = value;
+                      volumeDragging = false;
+                      volumeSetAt = Date.now();
+                      void send('audio.render.setVolume', { value });
                     }}
                   />
-                  <span class="muted reading">{defaultMic.muted ? 'Muted' : `${micVolumeInput}%`}</span>
                   <button
                     type="button"
+                    class="mute-toggle"
                     disabled={!selected.online || busy}
                     onclick={() =>
-                      void send('audio.capture.mute', { muted: !defaultMic.muted })}
+                      void send('audio.render.mute', { muted: !(live.audio?.muted ?? false) })}
                   >
-                    {defaultMic.muted ? 'Unmute' : 'Mute'}
+                    {#if live.audio?.muted}
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+                      </svg>
+                    {:else}
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+                      </svg>
+                    {/if}
                   </button>
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <div class="audio-section">
+            <div class="section-header">
+              <h3>Audio devices</h3>
+              <span class="status-badge">{keys ? 'live · encrypted' : 'needs passphrase'}</span>
+            </div>
+
+            {#if !keys}
+              <p class="muted">Unlock above to read the device lists. Their names never travel in clear.</p>
+            {:else}
+              <div class="device-category">
+                <h4>Speakers</h4>
+                <div class="device-list">
+                  {#each audioLists.speakers as device (device.id)}
+                    <div class="device-item">
+                      <svg class="device-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07" />
+                      </svg>
+                      <span class="device-name">{device.name}</span>
+                      {#if device.isDefault}
+                        <span class="default-badge">default</span>
+                      {/if}
+                      <span class="device-status">{device.muted ? 'muted' : `${device.volume}%`}</span>
+                    </div>
+                  {:else}
+                    <p class="empty-state">No speakers reported.</p>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="device-category">
+                <h4>Microphones</h4>
+                <div class="device-list">
+                  {#each audioLists.microphones as device (device.id)}
+                    <div class="device-item">
+                      <svg class="device-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="9" y="2" width="6" height="12" rx="3" />
+                        <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v4M8 23h8" />
+                      </svg>
+                      <span class="device-name">{device.name}</span>
+                      {#if device.isDefault}
+                        <span class="default-badge">default</span>
+                      {/if}
+                      <span class="device-status">{device.muted ? 'muted' : `${device.volume}%`}</span>
+                    </div>
+                  {:else}
+                    <p class="empty-state">No microphones reported.</p>
+                  {/each}
+                </div>
+              </div>
+
+              {#if defaultMic}
+                <div class="volume-control-modern">
+                  <div class="volume-label-row">
+                    <svg class="volume-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="9" y="2" width="6" height="12" rx="3" />
+                      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v4" />
+                    </svg>
+                    <label for="remote-mic-volume">Microphone Volume</label>
+                    <span class="volume-percentage">{defaultMic.muted ? 'Muted' : `${micVolumeInput}%`}</span>
+                  </div>
+                  <div class="volume-slider-row">
+                    <input
+                      id="remote-mic-volume"
+                      class="slider"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      bind:value={micVolumeInput}
+                      onpointerdown={() => (micDragging = true)}
+                      onpointercancel={() => (micDragging = false)}
+                      onblur={() => (micDragging = false)}
+                      onchange={(event) => {
+                        const value = percent(Number(event.currentTarget.value));
+                        micVolumeInput = value;
+                        micDragging = false;
+                        micSetAt = Date.now();
+                        void send('audio.capture.setVolume', { value });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      class="mute-toggle"
+                      disabled={!selected.online || busy}
+                      onclick={() =>
+                        void send('audio.capture.mute', { muted: !defaultMic.muted })}
+                    >
+                      {#if defaultMic.muted}
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M2 2l20 20M15 9.34V5a3 3 0 0 0-5.68-1.33M9 9v3a3 3 0 0 0 5.12 2.12M17 16.95A7 7 0 0 1 5 12v-2" />
+                        </svg>
+                      {:else}
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="9" y="2" width="6" height="12" rx="3" />
+                          <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+                        </svg>
+                      {/if}
+                    </button>
+                  </div>
                 </div>
               {:else}
                 <p class="muted">No microphone reported. The volume slider appears when one is connected.</p>
@@ -2183,81 +2458,127 @@
             {/if}
           </div>
 
-          <div class="panel mixer">
-            <h3>App volume <span class="count">{appVolumes.length} apps · mixer</span></h3>
+          <div class="audio-section">
+            <div class="section-header">
+              <h3>App volume</h3>
+              <span class="status-badge">{appVolumes.length} apps · mixer</span>
+            </div>
 
             {#if !keys}
               <p class="muted">Unlock above to see which apps are playing audio and change their volume.</p>
             {:else}
               {#each appVolumes as app (app.id)}
-                <div class="remote-row volume-row">
-                  <span class="field">{app.name}</span>
-                  <input
-                    class="slider"
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value={app.volume}
-                    aria-label={`${app.name} volume`}
-                    oninput={(event) => {
-                      const value = Number(event.currentTarget.value);
-                      appVolumes = appVolumes.map((item) =>
-                        item.id === app.id ? { ...item, volume: value } : item,
-                      );
-                    }}
-                    onchange={(event) =>
-                      void send('audio.app.setVolume', {
-                        id: app.id,
-                        value: percent(Number(event.currentTarget.value)),
-                      })}
-                  />
-                  <span class="muted reading">{app.muted ? 'Muted' : `${app.volume}%`}</span>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() => void send('audio.app.mute', { id: app.id, muted: !app.muted })}
-                  >
-                    {app.muted ? 'Unmute' : 'Mute'}
-                  </button>
+                <div class="app-volume-item">
+                  <div class="app-info">
+                    <span class="app-name">{app.name}</span>
+                    <span class="app-volume-value">{app.muted ? 'Muted' : `${app.volume}%`}</span>
+                  </div>
+                  <div class="volume-slider-row">
+                    <input
+                      class="slider"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={app.volume}
+                      aria-label={`${app.name} volume`}
+                      oninput={(event) => {
+                        const value = Number(event.currentTarget.value);
+                        appVolumes = appVolumes.map((item) =>
+                          item.id === app.id ? { ...item, volume: value } : item,
+                        );
+                      }}
+                      onchange={(event) =>
+                        void send('audio.app.setVolume', {
+                          id: app.id,
+                          value: percent(Number(event.currentTarget.value)),
+                        })}
+                    />
+                    <button
+                      type="button"
+                      class="mute-toggle small"
+                      disabled={!selected.online || busy}
+                      onclick={() => void send('audio.app.mute', { id: app.id, muted: !app.muted })}
+                    >
+                      {#if app.muted}
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+                        </svg>
+                      {:else}
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                        </svg>
+                      {/if}
+                    </button>
+                  </div>
                 </div>
               {:else}
-                <p class="muted">No app is playing audio right now.</p>
+                <p class="empty-state">No app is playing audio right now.</p>
               {/each}
             {/if}
           </div>
 
-          <div class="panel media">
-            <h3>Media <span class="count">{mediaSessions.length} sessions</span></h3>
+          <div class="audio-section">
+            <div class="section-header">
+              <h3>Now playing</h3>
+              <span class="status-badge">{mediaSessions.length} sessions</span>
+            </div>
 
             {#if !keys}
               <p class="muted">Unlock above to see what this PC is playing.</p>
             {:else}
               {#each mediaSessions as session (session.id)}
-                <div class="remote-row">
-                  <span class="field">{describeSession(session)}</span>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy || !session.canPrev}
-                    onclick={() => void send('media.prev', { sessionId: session.id })}
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() =>
-                      void send(session.playing ? 'media.pause' : 'media.play', { sessionId: session.id })}
-                  >
-                    {session.playing ? 'Pause' : 'Play'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy || !session.canNext}
-                    onclick={() => void send('media.next', { sessionId: session.id })}
-                  >
-                    Next
-                  </button>
+                <div class="media-card">
+                  <div class="media-info">
+                    <div class="media-app">{session.app}</div>
+                    <div class="media-title">{session.title || 'Nothing playing'}</div>
+                    {#if session.artist}
+                      <div class="media-artist">{session.artist}</div>
+                    {/if}
+                  </div>
+                  <div class="media-controls">
+                    <button
+                      type="button"
+                      class="media-button"
+                      disabled={!selected.online || busy || !session.canPrev}
+                      onclick={() => void send('media.prev', { sessionId: session.id })}
+                      aria-label="Previous"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 6v12M18 6l-10 6 10 6z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="media-button primary-media"
+                      disabled={!selected.online || busy}
+                      onclick={() =>
+                        void send(session.playing ? 'media.pause' : 'media.play', { sessionId: session.id })}
+                      aria-label={session.playing ? 'Pause' : 'Play'}
+                    >
+                      {#if session.playing}
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="6" y="5" width="4" height="14" rx="1" />
+                          <rect x="14" y="5" width="4" height="14" rx="1" />
+                        </svg>
+                      {:else}
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M8 5v14l11-7z" />
+                        </svg>
+                      {/if}
+                    </button>
+                    <button
+                      type="button"
+                      class="media-button"
+                      disabled={!selected.online || busy || !session.canNext}
+                      onclick={() => void send('media.next', { sessionId: session.id })}
+                      aria-label="Next"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 6l10 6-10 6zM18 6v12" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               {:else}
                 <p class="muted">Nothing is playing.</p>
@@ -2268,396 +2589,635 @@
           {/if}
 
           {#if section === 'content'}
-        <section class="card stack">
-          <div class="panel content-panel">
-            <h3>
-              Content
-              <span class="count">{keys ? 'encrypted · notes, reminders, clipboard' : 'needs the passphrase'}</span>
-            </h3>
+        <section class="card content-grid">
+
+          <!-- ── Notes ── -->
+          <div class="content-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="16" y1="13" x2="8" y2="13"/>
+                  <line x1="16" y1="17" x2="8" y2="17"/>
+                  <polyline points="10 9 9 9 8 9"/>
+                </svg>
+                <h3>Notes</h3>
+                <span class="content-count">{notes.length}</span>
+              </div>
+              <div class="content-section-actions">
+                {#if !selectedNoteId && keys}
+                  <div class="content-search">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="search" placeholder="Search notes…" bind:value={noteSearch} />
+                  </div>
+                {/if}
+                <button type="button" class="icon-btn" title="Refresh" onclick={() => void refreshContent()}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"/>
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                  </svg>
+                </button>
+                <button type="button" class="primary" onclick={newNote}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  New note
+                </button>
+              </div>
+            </div>
 
             {#if !keys}
-              <p class="muted">Unlock above to read and edit notes, reminders and clipboard history.</p>
+              <p class="content-locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Unlock above to read and edit notes.
+              </p>
             {:else}
               {#if contentError}<p class="notice">{contentError}</p>{/if}
 
-              <div class="actions">
-                <button type="button" onclick={() => void refreshContent()}>Refresh</button>
-                <button type="button" onclick={newNote}>New note</button>
-              </div>
-
-              <p class="muted"><strong>Notes</strong></p>
-              {#each notes as note (note.id)}
-                <div class="remote-row">
-                  <button type="button" onclick={() => editNote(note)}>{note.title}</button>
-                  <span class="muted">{noteSummary(note.content, 60)}</span>
-                  <button type="button" onclick={() => void removeNote(note.id)}>Delete</button>
+              {#if selectedNoteId}
+                <!-- Note editor -->
+                <div class="note-edit-panel">
+                  <input
+                    id="note-title"
+                    class="note-title-input"
+                    bind:value={noteTitle}
+                    maxlength="200"
+                    placeholder="Note title…"
+                  />
+                  <div class="note-toolbar" role="toolbar" aria-label="Note formatting">
+                    <div class="toolbar-group">
+                      <button type="button" title="Bold" onmousedown={keepEditorSelection} onclick={() => formatNote('bold')}><strong>B</strong></button>
+                      <button type="button" title="Italic" onmousedown={keepEditorSelection} onclick={() => formatNote('italic')}><em>I</em></button>
+                      <button type="button" title="Underline" onmousedown={keepEditorSelection} onclick={() => formatNote('underline')}><u>U</u></button>
+                      <button type="button" title="Strike-through" onmousedown={keepEditorSelection} onclick={() => formatNote('strikeThrough')}><s>S</s></button>
+                    </div>
+                    <div class="toolbar-group">
+                      {#each HIGHLIGHT_COLORS as color (color.hex)}
+                        <button
+                          type="button"
+                          class="swatch"
+                          style={`background:${color.hex}`}
+                          title={`Highlight ${color.name}`}
+                          aria-label={`Highlight ${color.name}`}
+                          onmousedown={keepEditorSelection}
+                          onclick={() => highlightNote(color.hex)}
+                        ></button>
+                      {/each}
+                    </div>
+                    <div class="toolbar-group">
+                      <button type="button" title="Bullet list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertUnorderedList')}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/></svg>
+                      </button>
+                      <button type="button" title="Numbered list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertOrderedList')}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1.5"/></svg>
+                      </button>
+                      <button type="button" title="Checklist item" onmousedown={keepEditorSelection} onclick={insertChecklist}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="6" height="6" rx="1"/><line x1="12" y1="8" x2="20" y2="8"/><rect x="3" y="13" width="6" height="6" rx="1"/><line x1="12" y1="16" x2="20" y2="16"/></svg>
+                      </button>
+                      <button type="button" title="Toggle checklist item" onmousedown={keepEditorSelection} onclick={toggleChecklist}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                  {#key selectedNoteId}
+                    <div
+                      class="note-editor"
+                      bind:this={noteEditor}
+                      contenteditable="true"
+                      role="textbox"
+                      aria-multiline="true"
+                      aria-label="Note text"
+                      tabindex="0"
+                      oninput={syncNoteFromEditor}
+                    >{@html noteHtml}</div>
+                  {/key}
+                  <div class="note-edit-footer">
+                    <button type="button" class="footer-btn" onclick={() => { selectedNoteId = ''; }}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      Close
+                    </button>
+                    <button type="button" class="footer-btn primary" onclick={() => void saveNoteDraft()}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                      Save
+                    </button>
+                  </div>
                 </div>
               {:else}
-                <p class="muted">No notes synced yet.</p>
-              {/each}
-
-              {#if selectedNoteId}
-                <div class="remote-row">
-                  <label class="field" for="note-title">Title</label>
-                  <input id="note-title" bind:value={noteTitle} maxlength="200" />
-                </div>
-                <div class="note-toolbar" role="toolbar" aria-label="Note formatting">
-                  <button type="button" title="Bold" onmousedown={keepEditorSelection} onclick={() => formatNote('bold')}>
-                    <strong>B</strong>
-                  </button>
-                  <button type="button" title="Italic" onmousedown={keepEditorSelection} onclick={() => formatNote('italic')}>
-                    <em>I</em>
-                  </button>
-                  <button type="button" title="Underline" onmousedown={keepEditorSelection} onclick={() => formatNote('underline')}>
-                    <u>U</u>
-                  </button>
-                  <button type="button" title="Strike-through" onmousedown={keepEditorSelection} onclick={() => formatNote('strikeThrough')}>
-                    <s>S</s>
-                  </button>
-                  {#each HIGHLIGHT_COLORS as color (color.hex)}
-                    <button
-                      type="button"
-                      class="swatch"
-                      style={`background:${color.hex}`}
-                      title={`Highlight ${color.name}`}
-                      aria-label={`Highlight ${color.name}`}
-                      onmousedown={keepEditorSelection}
-                      onclick={() => highlightNote(color.hex)}
-                    ></button>
+                <div class="note-list scrollable-list">
+                  {#each filteredNotes as note (note.id)}
+                    <div class="note-card">
+                      <button class="note-card-body" type="button" onclick={() => editNote(note)}>
+                        <span class="note-card-title">{note.title || 'Untitled'}</span>
+                        <span class="note-card-preview">{noteSummary(note.content, 80)}</span>
+                      </button>
+                      <button class="icon-btn danger" type="button" title="Delete" onclick={() => void removeNote(note.id)}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                      </button>
+                    </div>
+                  {:else}
+                    <p class="content-empty">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                      {noteSearch ? 'No notes match your search.' : 'No notes yet — click New note to create one.'}
+                    </p>
                   {/each}
-                  <button type="button" title="Bullet list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertUnorderedList')}>• List</button>
-                  <button type="button" title="Numbered list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertOrderedList')}>1. List</button>
-                  <button type="button" title="Checklist item" onmousedown={keepEditorSelection} onclick={insertChecklist}>☐ Check</button>
-                  <button type="button" title="Toggle the current checklist item" onmousedown={keepEditorSelection} onclick={toggleChecklist}>Toggle check</button>
-                </div>
-                {#key selectedNoteId}
-                  <div
-                    class="note-editor"
-                    bind:this={noteEditor}
-                    contenteditable="true"
-                    role="textbox"
-                    aria-multiline="true"
-                    aria-label="Note text"
-                    tabindex="0"
-                    oninput={syncNoteFromEditor}
-                  >{@html noteHtml}</div>
-                {/key}
-                <div class="actions">
-                  <button type="button" class="primary" onclick={() => void saveNoteDraft()}>
-                    Save note
-                  </button>
                 </div>
               {/if}
-
-              <p class="muted"><strong>Reminders</strong></p>
-              <div class="remote-row">
-                <input placeholder="Reminder" bind:value={reminderTitle} maxlength="200" aria-label="Reminder title" />
-                <input type="datetime-local" bind:value={reminderWhen} aria-label="Reminder time" />
-                <button type="button" onclick={() => void addReminder()}>Add reminder</button>
-              </div>
-
-              {#each reminders as reminder (reminder.id)}
-                <div class="remote-row">
-                  <span class="field">{reminder.title}</span>
-                  <span class="muted">{describeDue(reminder.dueAt)}{reminder.completed ? ' · done' : ''}</span>
-                  <button type="button" onclick={() => void toggleReminder(reminder)}>
-                    {reminder.completed ? 'Reopen' : 'Complete'}
-                  </button>
-                  <button type="button" onclick={() => void removeReminder(reminder.id)}>Delete</button>
-                </div>
-              {:else}
-                <p class="muted">No reminders.</p>
-              {/each}
-
-              <p class="muted"><strong>Clipboard</strong></p>
-              {#each clipboardItems as item (item.id)}
-                <div class="remote-row">
-                  <span class="field">{item.text.slice(0, 80)}</span>
-                  <span class="muted">{describeDue(item.createdAt)}{item.source ? ` · ${item.source}` : ''}</span>
-                  <button type="button" onclick={() => void copyText(item.text)}>Copy</button>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() => void sendToPc(item.text)}
-                  >
-                    Send to PC
-                  </button>
-                </div>
-              {:else}
-                <p class="muted">Nothing synced yet. Clipboard rows appear here while clipboard sync is on.</p>
-              {/each}
             {/if}
           </div>
+
+          <!-- ── Reminders ── -->
+          <div class="content-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                </svg>
+                <h3>Reminders</h3>
+                <span class="content-count">{reminders.length}</span>
+              </div>
+              {#if keys}
+                <div class="content-search">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input type="search" placeholder="Search reminders…" bind:value={reminderSearch} />
+                </div>
+              {/if}
+            </div>
+
+            {#if !keys}
+              <p class="content-locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Unlock above to read reminders.
+              </p>
+            {:else}
+              <div class="reminder-add-row">
+                <input
+                  class="reminder-input"
+                  placeholder="New reminder…"
+                  bind:value={reminderTitle}
+                  maxlength="200"
+                  aria-label="Reminder title"
+                />
+                <input
+                  class="reminder-when"
+                  type="datetime-local"
+                  bind:value={reminderWhen}
+                  aria-label="Reminder time"
+                />
+                <button type="button" class="primary" onclick={() => void addReminder()}>Add</button>
+              </div>
+
+              <div class="reminder-list scrollable-list">
+                {#each filteredReminders as reminder (reminder.id)}
+                  <div class="reminder-item" class:reminder-done={reminder.completed}>
+                    <button
+                      type="button"
+                      class="reminder-check"
+                      title={reminder.completed ? 'Reopen' : 'Mark complete'}
+                      onclick={() => void toggleReminder(reminder)}
+                    >
+                      {#if reminder.completed}
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                      {:else}
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>
+                      {/if}
+                    </button>
+                    <div class="reminder-body">
+                      <span class="reminder-title">{reminder.title}</span>
+                      <span class="reminder-due">{describeDue(reminder.dueAt)}</span>
+                    </div>
+                    <button class="icon-btn danger" type="button" title="Delete" onclick={() => void removeReminder(reminder.id)}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                    </button>
+                  </div>
+                {:else}
+                  <p class="content-empty">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                    {reminderSearch ? 'No reminders match your search.' : 'No reminders yet.'}
+                  </p>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <!-- ── Clipboard ── -->
+          <div class="content-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                  <rect x="8" y="2" width="8" height="4" rx="1"/>
+                </svg>
+                <h3>Clipboard</h3>
+                <span class="content-count">{clipboardItems.length}</span>
+              </div>
+              {#if keys}
+                <div class="content-search">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input type="search" placeholder="Search clipboard…" bind:value={clipboardSearch} />
+                </div>
+              {/if}
+            </div>
+
+            {#if !keys}
+              <p class="content-locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Unlock above to read clipboard history.
+              </p>
+            {:else}
+              <div class="clipboard-list scrollable-list">
+                {#each filteredClipboard as item (item.id)}
+                  <div class="clipboard-item">
+                    <div class="clipboard-body">
+                      <span class="clipboard-text">{item.text.slice(0, 100)}{item.text.length > 100 ? '…' : ''}</span>
+                      <span class="clipboard-meta">{describeDue(item.createdAt)}{item.source ? ` · ${item.source}` : ''}</span>
+                    </div>
+                    <div class="clipboard-actions">
+                      <button type="button" class="icon-btn" title="Copy to browser clipboard" onclick={() => void copyText(item.text)}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      </button>
+                      <button type="button" class="icon-btn" title="Send to PC" disabled={!selected.online || busy} onclick={() => void sendToPc(item.text)}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                {:else}
+                  <p class="content-empty">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+                    {clipboardSearch ? 'No clipboard entries match your search.' : 'Nothing synced yet — clipboard rows appear while sync is on.'}
+                  </p>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
         </section>
           {/if}
 
           {#if section === 'apps'}
-        <section class="card stack">
-          <div class="panel mirrors">
-            <h3>
-              Mirrors
-              <span class="count">{keys ? 'read-only · encrypted' : 'needs the passphrase'}</span>
-            </h3>
+        <section class="card content-grid">
 
+          <!-- Running apps -->
+          <div class="content-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <h3>Running apps</h3>
+                <span class="content-count">{runningApps.length}</span>
+              </div>
+              {#if keys && runningApps.length > 0}
+                <div class="content-section-controls">
+                  <input class="content-search" type="text" placeholder="Search apps…" bind:value={runningAppsSearch} maxlength="100" />
+                  <select class="sort-select" bind:value={runningAppsSort}>
+                    <option value="name">Sort by name</option>
+                    <option value="exe">Sort by exe</option>
+                  </select>
+                </div>
+              {/if}
+            </div>
             {#if !keys}
-              <p class="muted">Unlock above to read the app, device, port and website mirrors.</p>
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock above to read mirrors.</p>
             {:else}
-              <p class="muted"><strong>Running apps</strong> · {runningApps.length}</p>
-              {#each runningApps.slice(0, 12) as app, index (`${app.exe}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{app.name}</span>
-                  <span class="muted">{app.exe}</span>
-                </div>
-              {:else}
-                <p class="muted">This PC has not uploaded its app list yet.</p>
-              {/each}
-
-              <p class="muted"><strong>Protected apps</strong> · {protectedApps.length}</p>
-              {#each protectedApps.slice(0, 12) as app, index (`${app.id}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{app.name}</span>
-                  <span class="muted">{app.mode === 'limit' ? 'limit only' : 'locked'}</span>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy || app.mode !== 'limit'}
-                    onclick={() => void send('protected.lock', { id: app.id })}
-                  >
-                    Lock
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() => void send('protected.remove', { id: app.id })}
-                  >
-                    Unprotect
-                  </button>
-                </div>
-              {:else}
-                <p class="muted">No protected apps.</p>
-              {/each}
-              <div class="remote-row">
-                <input placeholder="App name to protect" bind:value={protectedNameInput} maxlength="120" />
-                <button type="button" disabled={!selected.online || busy} onclick={() => void addProtectedApp()}>
-                  Protect app
-                </button>
-              </div>
-
-              <p class="muted"><strong>Devices on the network</strong> · {lanDevices.length}</p>
-              {#each lanDevices.slice(0, 12) as device, index (`${device.mac || device.ip}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{device.name}</span>
-                  <span class="muted">{device.ip} · {device.type} · seen {describeSeen(device.lastSeen)}</span>
-                </div>
-              {:else}
-                <p class="muted">No scan yet.</p>
-              {/each}
-
-              <p class="muted"><strong>Listening ports</strong> · {listeningPorts.length}</p>
-              {#each listeningPorts.slice(0, 12) as row, index (`${row.proto}-${row.port}-${row.app}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{row.proto} {row.port}</span>
-                  <span class="muted">{row.app}{row.scope ? ` · ${row.scope}` : ''}</span>
-                </div>
-              {:else}
-                <p class="muted">No listening ports reported.</p>
-              {/each}
-
-              <p class="muted">
-                <strong>Website lists</strong>
-                · {webLists.block.length} blocked · {webLists.allow.length} allowed
-                · {webLists.categories.length} categories on
-              </p>
-              <div class="remote-row">
-                <input placeholder="Domain to block" bind:value={blockDomainInput} maxlength="253" />
-                <button type="button" disabled={!selected.online || busy} onclick={() => void blockDomain()}>
-                  Block
-                </button>
-              </div>
-              {#each webLists.block.slice(0, 8) as domain, index (`${domain}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">block · {domain}</span>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() => void send('web.block.remove', { domain })}
-                  >
-                    Unblock
-                  </button>
-                </div>
-              {:else}
-                <p class="muted">Nothing on the block list.</p>
-              {/each}
-
-              <div class="remote-row">
-                <input placeholder="Domain to always allow" bind:value={allowDomainInput} maxlength="253" />
-                <button type="button" disabled={!selected.online || busy} onclick={() => void allowDomain()}>
-                  Allow
-                </button>
-              </div>
-              {#each webLists.allow.slice(0, 8) as domain, index (`${domain}-${index}`)}
-                <p class="muted">allow · {domain}</p>
-              {:else}
-                <p class="muted">Nothing on the allow list.</p>
-              {/each}
-
-              {#if webLists.categories.length > 0}
-                <p class="muted"><strong>Categories on</strong> · turning one off costs a step-up</p>
-                {#each webLists.categories.slice(0, 10) as category, index (`${category}-${index}`)}
-                  <div class="remote-row">
-                    <span class="field">{category}</span>
-                    <button
-                      type="button"
-                      disabled={!selected.online || busy}
-                      onclick={() => void send('web.category.set', { id: category, on: false })}
-                    >
-                      Turn off
-                    </button>
-                  </div>
-                {/each}
-              {/if}
-
-              <p class="muted">
-                <strong>Screen time</strong>
-                {#if screenTime.apps.length > 0}
-                  · {screenTime.from} to {screenTime.to} · {screenTime.unlocks} unlocks
-                {:else}
-                  · nothing recorded in the last week
-                {/if}
-              </p>
-              {#each screenTime.apps.slice(0, 8) as row, index (`${row.app}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{row.app}</span>
-                  <span class="muted">{describeDuration(row.seconds)}</span>
-                </div>
-              {/each}
-
-              <p class="muted"><strong>Daily usage</strong> · last {usage.days.length} days</p>
-              {#each usage.days.slice(-7) as row, index (`${row.day}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{row.day}</span>
-                  <span class="muted">{describeDuration(row.seconds)}</span>
-                </div>
-              {:else}
-                <p class="muted">No usage totals yet.</p>
-              {/each}
-
-              <p class="muted"><strong>Internet block list</strong> · {netRules.length}</p>
-              {#each netRules.slice(0, 10) as rule, index (`${rule.id}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{rule.app}</span>
-                  <span class="muted">{rule.blocked ? 'blocked' : 'allowed'}</span>
-                </div>
-              {:else}
-                <p class="muted">Nothing blocked by the connection firewall.</p>
-              {/each}
-
-              <p class="muted"><strong>BitLocker drives</strong> · {drives.length}</p>
-              {#each drives as drive, index (`${drive.letter}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{drive.letter} {drive.label}</span>
-                  <span class="muted">{drive.status} · {drive.protection} · {drive.percent}%</span>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() => void lockDrive(drive.letter)}
-                  >
-                    Lock
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() => (unlockDriveLetter = drive.letter)}
-                  >
-                    Unlock…
-                  </button>
-                </div>
-              {:else}
-                <p class="muted">No BitLocker drives reported.</p>
-              {/each}
-
-              {#if unlockDriveLetter}
-                <div class="remote-row">
-                  <span class="field">Drive {unlockDriveLetter} password</span>
-                  <input type="password" bind:value={drivePassword} autocomplete="off" maxlength="256" />
-                  <button type="button" disabled={!selected.online || busy} onclick={() => void unlockDrive()}>
-                    Unlock
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => {
-                      unlockDriveLetter = '';
-                      drivePassword = '';
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-                <p class="muted">
-                  The password is sealed in this browser; only your PC opens it, then the command is deleted.
-                </p>
-              {/if}
-
-              <p class="muted"><strong>Saved Wi-Fi</strong> · {savedWifi.length}</p>
-              {#each savedWifi as network, index (`${network.ssid}-${index}`)}
-                <div class="remote-row">
-                  <span class="field">{network.ssid}</span>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy || !keys}
-                    onclick={() => void requestWifiPassword(network.ssid)}
-                  >
-                    Show password
-                  </button>
-                </div>
-              {:else}
-                <p class="muted">No saved Wi-Fi profiles are shared (off by default on the PC).</p>
-              {/each}
-
-              {#if revealed && revealed.until > now}
-                <div class="remote-row">
-                  <span class="field">{revealed.ssid}: {revealed.password}</span>
-                  <button
-                    type="button"
-                    onclick={() => void navigator.clipboard.writeText(revealed?.password ?? '')}
-                  >
-                    Copy
-                  </button>
-                </div>
-                <p class="muted">
-                  Hidden again in {Math.max(0, Math.ceil((revealed.until - now) / 1000))} s.
-                </p>
-              {/if}
-            {/if}
-          </div>
-        </section>
-          {/if}
-
-          {#if section === 'overview'}
-        <section class="card stack">
-          <div class="panel perf">
-            <h3>Performance <span class="count">{live.perf ? 'live, every 2 s' : 'idle'}</span></h3>
-
-            {#if perf.length > 0}
-              <div class="charts">
-                {#each charts as chart (chart.key)}
-                  <div class="chart">
-                    <div class="chart-head">
-                      <span class="chart-label">{chart.label}</span>
-                      <span class="chart-value">{chart.latest !== undefined ? `${chart.latest}%` : '—'}</span>
+              <div class="apps-list scrollable-list">
+                {#each filteredRunningApps.slice(0, 50) as app, i (`${app.exe}-${i}`)}
+                  <div class="apps-row fade-in">
+                    <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                    <div class="apps-info">
+                      <span class="apps-name">{app.name}</span>
+                      <span class="apps-detail">{app.exe}</span>
                     </div>
-                    <svg viewBox="0 0 160 40" preserveAspectRatio="none" role="img" aria-label={`${chart.label} history`}>
-                      <path d={chart.path} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
                   </div>
+                {:else}
+                  <p class="content-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/></svg>{runningAppsSearch ? 'No matching apps.' : 'No running apps reported.'}</p>
                 {/each}
               </div>
-            {:else}
-              <p class="muted">
-                Performance is sent every 2 seconds only while this page is open. Charts appear once
-                the first sample arrives.
-              </p>
             {/if}
           </div>
+
+          <!-- Protected apps -->
+          <div class="content-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <h3>Protected apps</h3>
+                <span class="content-count">{protectedApps.length}</span>
+              </div>
+              {#if keys && protectedApps.length > 0}
+                <div class="content-section-controls">
+                  <input class="content-search" type="text" placeholder="Search protected apps…" bind:value={protectedAppsSearch} maxlength="100" />
+                  <select class="sort-select" bind:value={protectedAppsSort}>
+                    <option value="name">Sort by name</option>
+                    <option value="mode">Sort by mode</option>
+                  </select>
+                </div>
+              {/if}
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to manage protected apps.</p>
+            {:else}
+              <div class="apps-add-row">
+                <input class="apps-add-input" placeholder="App name to protect…" bind:value={protectedNameInput} maxlength="120" />
+                <button type="button" class="footer-btn primary" disabled={!selected.online || busy} onclick={() => void addProtectedApp()}>Protect</button>
+              </div>
+              <div class="apps-list scrollable-list">
+                {#each filteredProtectedApps.slice(0, 50) as app, i (`${app.id}-${i}`)}
+                  <div class="apps-row fade-in">
+                    <svg class="apps-icon accent" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <div class="apps-info">
+                      <span class="apps-name">{app.name}</span>
+                      <span class="apps-badge">{app.mode === 'limit' ? 'limit' : 'locked'}</span>
+                    </div>
+                    <div class="apps-actions">
+                      <button type="button" class="footer-btn" disabled={!selected.online || busy || app.mode !== 'limit'} onclick={() => void send('protected.lock', { id: app.id })}>Lock</button>
+                      <button type="button" class="footer-btn danger-text" disabled={!selected.online || busy} onclick={() => void send('protected.remove', { id: app.id })}>Remove</button>
+                    </div>
+                  </div>
+                {:else}
+                  <p class="content-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>{protectedAppsSearch ? 'No matching apps.' : 'No protected apps.'}</p>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <!-- Web filter -->
+          <div class="content-section wide-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <h3>Web filter</h3>
+                <span class="content-count">{webLists.block.length} blocked · {webLists.allow.length} allowed</span>
+              </div>
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to manage web filter.</p>
+            {:else}
+              <div class="webfilter-cols">
+                <div class="webfilter-col">
+                  <div class="webfilter-col-header">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                    <span>Blocked</span>
+                  </div>
+                  <div class="apps-add-row">
+                    <input class="apps-add-input" placeholder="domain.com" bind:value={blockDomainInput} maxlength="253" />
+                    <button type="button" class="footer-btn danger-text" disabled={!selected.online || busy} onclick={() => void blockDomain()}>Block</button>
+                  </div>
+                  {#if webLists.block.length > 0}
+                    <input class="content-search" type="text" placeholder="Search blocked…" bind:value={webBlockSearch} maxlength="100" style="margin-bottom: 8px;" />
+                  {/if}
+                  <div class="domain-list scrollable-list">
+                    {#each filteredWebBlock.slice(0, 50) as domain, i (`block-${domain}-${i}`)}
+                      <div class="domain-row fade-in">
+                        <span class="domain-name">{domain}</span>
+                        <button type="button" class="icon-btn" title="Unblock" disabled={!selected.online || busy} onclick={() => void send('web.block.remove', { domain })}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>{webBlockSearch ? 'No matching domains.' : 'Nothing blocked.'}</p>
+                    {/each}
+                  </div>
+                </div>
+                <div class="webfilter-col">
+                  <div class="webfilter-col-header">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    <span>Allowed</span>
+                  </div>
+                  <div class="apps-add-row">
+                    <input class="apps-add-input" placeholder="domain.com" bind:value={allowDomainInput} maxlength="253" />
+                    <button type="button" class="footer-btn primary" disabled={!selected.online || busy} onclick={() => void allowDomain()}>Allow</button>
+                  </div>
+                  {#if webLists.allow.length > 0}
+                    <input class="content-search" type="text" placeholder="Search allowed…" bind:value={webAllowSearch} maxlength="100" style="margin-bottom: 8px;" />
+                  {/if}
+                  <div class="domain-list scrollable-list">
+                    {#each filteredWebAllow.slice(0, 50) as domain, i (`allow-${domain}-${i}`)}
+                      <div class="domain-row fade-in">
+                        <span class="domain-name">{domain}</span>
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/></svg>{webAllowSearch ? 'No matching domains.' : 'Nothing allowed.'}</p>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+              {#if webLists.categories.length > 0}
+                <div class="webfilter-categories">
+                  <div class="webfilter-col-header">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h8m-8 6h16"/></svg>
+                    <span>Active categories</span>
+                  </div>
+                  <div class="category-chips">
+                    {#each webLists.categories.slice(0, 20) as cat, i (`${cat}-${i}`)}
+                      <div class="category-chip">
+                        <span>{cat}</span>
+                        <button type="button" class="chip-remove" title="Turn off" disabled={!selected.online || busy} onclick={() => void send('web.category.set', { id: cat, on: false })}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            {/if}
+          </div>
+
+          <!-- Network -->
+          <div class="content-section wide-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+                <h3>Network</h3>
+                <span class="content-count">{lanDevices.length} devices · {listeningPorts.length} ports</span>
+              </div>
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read network data.</p>
+            {:else}
+              <div class="two-col-grid">
+                <div>
+                  <div class="sub-label-row">
+                    <div class="sub-label">LAN devices</div>
+                    {#if lanDevices.length > 0}
+                      <select class="sort-select-sm" bind:value={lanDevicesSort}>
+                        <option value="name">Name</option>
+                        <option value="ip">IP</option>
+                        <option value="lastSeen">Recent</option>
+                      </select>
+                    {/if}
+                  </div>
+                  {#if lanDevices.length > 0}
+                    <input class="content-search" type="text" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" style="margin-bottom: 8px;" />
+                  {/if}
+                  <div class="apps-list scrollable-list">
+                    {#each filteredLanDevices.slice(0, 30) as device, i (`${device.mac || device.ip}-${i}`)}
+                      <div class="apps-row fade-in">
+                        <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg>
+                        <div class="apps-info">
+                          <span class="apps-name">{device.name || device.ip}</span>
+                          <span class="apps-detail">{device.ip} · {device.type} · {describeSeen(device.lastSeen)}</span>
+                        </div>
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/></svg>{lanDevicesSearch ? 'No matching devices.' : 'No scan yet.'}</p>
+                    {/each}
+                  </div>
+                </div>
+                <div>
+                  <div class="sub-label">Listening ports</div>
+                  {#if listeningPorts.length > 0}
+                    <input class="content-search" type="text" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" style="margin-bottom: 8px;" />
+                  {/if}
+                  <div class="apps-list scrollable-list">
+                    {#each filteredListeningPorts.slice(0, 30) as row, i (`${row.proto}-${row.port}-${i}`)}
+                      <div class="apps-row fade-in">
+                        <span class="apps-badge mono">{row.proto} {row.port}</span>
+                        <div class="apps-info">
+                          <span class="apps-name">{row.app}</span>
+                          {#if row.scope}<span class="apps-detail">{row.scope}</span>{/if}
+                        </div>
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>{listeningPortsSearch ? 'No matching ports.' : 'No ports reported.'}</p>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <!-- Screen time -->
+          <div class="content-section wide-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <h3>Screen time</h3>
+                {#if screenTime.apps.length > 0}
+                  <span class="content-count">{screenTime.from} – {screenTime.to} · {screenTime.unlocks} unlocks</span>
+                {/if}
+              </div>
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read screen time.</p>
+            {:else}
+              <div class="two-col-grid">
+                <div>
+                  <div class="sub-label-row">
+                    <div class="sub-label">By app</div>
+                    {#if screenTime.apps.length > 0}
+                      <select class="sort-select-sm" bind:value={screenTimeSort}>
+                        <option value="duration">Duration</option>
+                        <option value="app">Name</option>
+                      </select>
+                    {/if}
+                  </div>
+                  {#if screenTime.apps.length > 0}
+                    <input class="content-search" type="text" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" style="margin-bottom: 8px;" />
+                  {/if}
+                  <div class="apps-list scrollable-list">
+                    {#each filteredScreenTime.slice(0, 30) as row, i (`${row.app}-${i}`)}
+                      <div class="apps-row fade-in">
+                        <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                        <span class="apps-name">{row.app}</span>
+                        <span class="apps-badge">{describeDuration(row.seconds)}</span>
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>{screenTimeSearch ? 'No matching apps.' : 'Nothing recorded in the last week.'}</p>
+                    {/each}
+                  </div>
+                </div>
+                <div>
+                  <div class="sub-label">Daily usage</div>
+                  <div class="apps-list scrollable-list">
+                    {#each usage.days.slice(-10) as row, i (`${row.day}-${i}`)}
+                      <div class="apps-row">
+                        <span class="apps-name">{row.day}</span>
+                        <span class="apps-badge">{describeDuration(row.seconds)}</span>
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>No usage data.</p>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <!-- Storage & Wi-Fi -->
+          <div class="content-section wide-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                <h3>Storage & Wi-Fi</h3>
+                <span class="content-count">{drives.length} drives · {savedWifi.length} networks</span>
+              </div>
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read storage and Wi-Fi.</p>
+            {:else}
+              <div class="two-col-grid">
+                <div>
+                  <div class="sub-label">BitLocker drives</div>
+                  {#if drives.length > 0}
+                    <input class="content-search" type="text" placeholder="Search drives…" bind:value={drivesSearch} maxlength="100" style="margin-bottom: 8px;" />
+                  {/if}
+                  <div class="apps-list scrollable-list">
+                    {#each filteredDrives as drive, i (`${drive.letter}-${i}`)}
+                      <div class="apps-row vertical fade-in">
+                        <div class="apps-row-inline">
+                          <svg class="apps-icon accent" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                          <div class="apps-info">
+                            <span class="apps-name">{drive.letter} {drive.label}</span>
+                            <span class="apps-detail">{drive.status} · {drive.protection} · {drive.percent}%</span>
+                          </div>
+                          <div class="apps-actions">
+                            <button type="button" class="footer-btn" disabled={!selected.online || busy} onclick={() => void lockDrive(drive.letter)}>Lock</button>
+                            <button type="button" class="footer-btn" disabled={!selected.online || busy} onclick={() => (unlockDriveLetter = drive.letter)}>Unlock…</button>
+                          </div>
+                        </div>
+                        {#if unlockDriveLetter === drive.letter}
+                          <div class="drive-unlock-row">
+                            <input type="password" placeholder="Drive password…" bind:value={drivePassword} autocomplete="off" maxlength="256" />
+                            <button type="button" class="footer-btn primary" disabled={!selected.online || busy} onclick={() => void unlockDrive()}>Unlock</button>
+                            <button type="button" class="footer-btn" onclick={() => { unlockDriveLetter = ''; drivePassword = ''; }}>Cancel</button>
+                          </div>
+                        {/if}
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/></svg>{drivesSearch ? 'No matching drives.' : 'No drives reported.'}</p>
+                    {/each}
+                  </div>
+                </div>
+                <div>
+                  <div class="sub-label">Saved Wi-Fi</div>
+                  {#if savedWifi.length > 0}
+                    <input class="content-search" type="text" placeholder="Search networks…" bind:value={savedWifiSearch} maxlength="100" style="margin-bottom: 8px;" />
+                  {/if}
+                  <div class="apps-list scrollable-list">
+                    {#each filteredSavedWifi as network, i (`${network.ssid}-${i}`)}
+                      <div class="apps-row fade-in">
+                        <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+                        <span class="apps-name">{network.ssid}</span>
+                        <button type="button" class="footer-btn" disabled={!selected.online || busy || !keys} onclick={() => void requestWifiPassword(network.ssid)}>Password</button>
+                      </div>
+                    {:else}
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/></svg>{savedWifiSearch ? 'No matching networks.' : 'No saved Wi-Fi.'}</p>
+                    {/each}
+                    {#if revealed && revealed.until > now}
+                      <div class="revealed-password-row">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <div class="apps-info">
+                          <span class="apps-name">{revealed.ssid}</span>
+                          <span class="apps-badge mono">{revealed.password}</span>
+                        </div>
+                        <button type="button" class="footer-btn" onclick={() => void navigator.clipboard.writeText(revealed?.password ?? '')}>Copy</button>
+                        <span class="apps-detail">hides in {Math.max(0, Math.ceil((revealed.until - now) / 1000))}s</span>
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+              </div>
+            {/if}
+          </div>
+
         </section>
           {/if}
         {/if}
@@ -3577,6 +4137,632 @@
     border-radius: 2px;
   }
 
+  /* ── Content page ── */
+
+  .content-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+  }
+
+  .content-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  .content-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .content-section-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .content-section-title svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: var(--accent-strong);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .content-section-title h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .content-count {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .content-section-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex: none;
+  }
+
+  .icon-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text);
+    border-color: var(--accent);
+  }
+
+  .icon-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .icon-btn.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, #d64545 10%, var(--surface));
+    border-color: color-mix(in srgb, #d64545 50%, var(--border));
+    color: #d64545;
+  }
+
+  .icon-btn svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  button.primary svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    margin-right: 4px;
+    vertical-align: -1px;
+  }
+
+  .content-locked {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 20px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  .content-locked svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .content-empty {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 32px 20px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  .content-empty svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.5;
+  }
+
+  /* Notes */
+
+  .note-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .note-card {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    background: var(--surface);
+    transition: background 0.15s ease;
+  }
+
+  .note-card:hover {
+    background: var(--surface-hover);
+  }
+
+  .note-card-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 14px 16px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+    font-family: inherit;
+  }
+
+  .note-card-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .note-card-preview {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .note-card .icon-btn {
+    margin: auto 10px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .note-card:hover .icon-btn {
+    opacity: 1;
+  }
+
+  .note-edit-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .note-title-input {
+    width: 100%;
+    padding: 16px 20px;
+    font-size: 16px;
+    font-weight: 650;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    outline: none;
+  }
+
+  .note-title-input:focus {
+    background: var(--surface-2);
+  }
+
+  .note-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-right: 8px;
+    margin-right: 4px;
+    border-right: 1px solid var(--border);
+  }
+
+  .toolbar-group:last-child {
+    border-right: none;
+    padding-right: 0;
+    margin-right: 0;
+  }
+
+  .note-toolbar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 13px;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+
+  .note-toolbar button:hover {
+    background: var(--surface-hover);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .note-toolbar button svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .note-toolbar .swatch {
+    width: 22px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 50%;
+  }
+
+  .note-toolbar .swatch:hover {
+    border-color: var(--text);
+    transform: scale(1.15);
+  }
+
+  .note-editor {
+    width: 100%;
+    min-height: 180px;
+    padding: 16px 20px;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    line-height: 1.6;
+    overflow: auto;
+    font-size: 14px;
+    color: var(--text);
+    font-family: inherit;
+    outline: none;
+  }
+
+  .note-editor:focus-visible {
+    outline: none;
+    background: var(--surface-2);
+  }
+
+  /* Reminders */
+
+  .reminder-add-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .reminder-input {
+    flex: 1 1 160px;
+    min-width: 120px;
+  }
+
+  .reminder-when {
+    flex: 0 1 auto;
+  }
+
+  .reminder-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .reminder-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--surface);
+    transition: background 0.15s ease;
+  }
+
+  .reminder-item:hover {
+    background: var(--surface-hover);
+  }
+
+  .reminder-done .reminder-title {
+    text-decoration: line-through;
+    opacity: 0.5;
+  }
+
+  .reminder-check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    flex: none;
+    border: 1.5px solid var(--border);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .reminder-done .reminder-check {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+
+  .reminder-check svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .reminder-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .reminder-title {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .reminder-due {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .reminder-item .icon-btn {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .reminder-item:hover .icon-btn {
+    opacity: 1;
+  }
+
+  /* Clipboard */
+
+  .clipboard-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .clipboard-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--surface);
+    transition: background 0.15s ease;
+  }
+
+  .clipboard-item:hover {
+    background: var(--surface-hover);
+  }
+
+  .clipboard-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .clipboard-text {
+    font-size: 13.5px;
+    color: var(--text);
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .clipboard-meta {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .clipboard-actions {
+    display: flex;
+    gap: 6px;
+    flex: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .clipboard-item:hover .clipboard-actions {
+    opacity: 1;
+  }
+
+  /* Scrollable list containers */
+
+  .scrollable-list {
+    max-height: 320px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .scrollable-list::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  .scrollable-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scrollable-list::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 999px;
+  }
+
+  /* Search bar */
+
+  .content-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    min-width: 0;
+    width: 180px;
+    transition: border-color 0.15s ease;
+  }
+
+  .content-search:focus-within {
+    border-color: var(--accent);
+  }
+
+  .content-search svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: none;
+    stroke: var(--text-muted);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .content-search input {
+    flex: 1;
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 13px;
+    color: var(--text);
+    font-family: inherit;
+    min-width: 0;
+    padding: 0;
+    height: auto;
+    width: auto;
+  }
+
+  .content-search input::placeholder {
+    color: var(--text-muted);
+  }
+
+  /* Note edit footer — close + save side by side */
+
+  .note-edit-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 10px 14px;
+    background: var(--surface-2);
+    border-top: 1px solid var(--border);
+  }
+
+  .footer-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    height: 32px;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    white-space: nowrap;
+  }
+
+  .footer-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  }
+
+  .footer-btn.primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .footer-btn.primary:hover:not(:disabled) {
+    background: var(--accent-strong);
+    color: #fff;
+  }
+
+  .footer-btn svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   .modal-backdrop {
     position: fixed;
     inset: 0;
@@ -4065,11 +5251,6 @@
     padding: 0;
   }
 
-  .stack .panel + .panel {
-    border-top: 1px solid var(--border);
-    padding-top: 18px;
-  }
-
   .stack .panel h3 {
     font-size: 14px;
   }
@@ -4152,6 +5333,45 @@
     gap: 14px;
   }
 
+  /* Compact cards with single toggle buttons take less space */
+  .control-group.compact {
+    grid-column: span 1;
+    min-width: 200px;
+  }
+
+  /* On larger screens, force compact cards to fit 3 per row */
+  @media (min-width: 960px) {
+    .control-groups {
+      grid-template-columns: repeat(12, 1fr);
+    }
+
+    .control-group.wide {
+      grid-column: span 12;
+    }
+
+    .control-group.compact {
+      grid-column: span 3;
+    }
+
+    .control-group:not(.wide):not(.compact) {
+      grid-column: span 6;
+    }
+  }
+
+  @media (min-width: 640px) and (max-width: 959px) {
+    .control-groups {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .control-group.wide {
+      grid-column: span 2;
+    }
+
+    .control-group.compact {
+      grid-column: span 1;
+    }
+  }
+
   .control-group {
     display: flex;
     flex-direction: column;
@@ -4210,6 +5430,10 @@
     width: 88px;
   }
 
+  .remote-row input[type='time'] {
+    width: 110px;
+  }
+
   .results {
     list-style: none;
     margin: 12px 0 0;
@@ -4241,6 +5465,380 @@
     width: 14px;
     height: 14px;
     accent-color: var(--accent);
+  }
+
+  .media-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+    margin-top: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    transition: all 0.2s ease;
+  }
+
+  .media-card:hover {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
+
+  .media-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .media-app {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent-strong);
+  }
+
+  .media-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.4;
+  }
+
+  .media-artist {
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .media-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .media-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .media-button:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--accent);
+    transform: scale(1.05);
+  }
+
+  .media-button:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  .media-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .media-button.primary-media {
+    width: 54px;
+    height: 54px;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+
+  .media-button.primary-media:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+  }
+
+  .media-button svg {
+    width: 20px;
+    height: 20px;
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .media-button.primary-media svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .audio-section {
+    padding: 24px;
+    margin-bottom: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+  }
+
+  .audio-section:last-child {
+    margin-bottom: 0;
+  }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .section-header h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .status-badge {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    text-transform: lowercase;
+  }
+
+  .volume-control-modern {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    background: var(--surface-2);
+    border-radius: 12px;
+    margin-bottom: 16px;
+  }
+
+  .volume-control-modern:last-child {
+    margin-bottom: 0;
+  }
+
+  .volume-label-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .volume-icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: var(--accent-strong);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .volume-label-row label {
+    flex: 1;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    margin: 0;
+  }
+
+  .volume-percentage {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+    min-width: 48px;
+    text-align: right;
+  }
+
+  .volume-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .volume-slider-row .slider {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+
+  .mute-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    flex: none;
+  }
+
+  .mute-toggle:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--accent);
+  }
+
+  .mute-toggle:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .mute-toggle svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .mute-toggle.small {
+    width: 36px;
+    height: 36px;
+  }
+
+  .mute-toggle.small svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .device-category {
+    margin-bottom: 24px;
+  }
+
+  .device-category:last-child {
+    margin-bottom: 0;
+  }
+
+  .device-category h4 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin: 0 0 12px 0;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .device-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .device-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: all 0.2s ease;
+  }
+
+  .device-item:hover {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
+
+  .device-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: var(--accent-strong);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .device-name {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .default-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .device-status {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    min-width: 50px;
+    text-align: right;
+  }
+
+  .app-volume-item {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    margin-bottom: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: all 0.2s ease;
+  }
+
+  .app-volume-item:last-child {
+    margin-bottom: 0;
+  }
+
+  .app-volume-item:hover {
+    background: var(--surface-hover);
+  }
+
+  .app-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .app-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .app-volume-value {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .empty-state {
+    padding: 32px 20px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-muted);
+    background: var(--surface-2);
+    border-radius: 10px;
   }
 
   .device-notes {
@@ -4445,5 +6043,590 @@
     .presence {
       white-space: normal;
     }
+  }
+
+  /* ── Apps & Data page ── */
+
+  .wide-section {
+    grid-column: 1 / -1;
+  }
+
+  .apps-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .apps-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface);
+    transition: background 0.15s ease;
+  }
+
+  .apps-row:hover {
+    background: var(--surface-hover);
+  }
+
+  .apps-row.vertical {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .apps-row-inline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .apps-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: var(--text-muted);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .apps-icon.accent {
+    stroke: var(--accent-strong);
+  }
+
+  .apps-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .apps-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .apps-detail {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .apps-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    white-space: nowrap;
+  }
+
+  .apps-badge.mono {
+    font-family: var(--mono);
+    background: var(--surface-2);
+    color: var(--text-muted);
+  }
+
+  .apps-actions {
+    display: flex;
+    gap: 4px;
+    flex: none;
+  }
+
+  .apps-add-row {
+    display: flex;
+    gap: 6px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .apps-add-input {
+    flex: 1;
+    min-width: 120px;
+  }
+
+  .footer-btn.danger-text {
+    color: #d64545;
+  }
+
+  .footer-btn.danger-text:hover:not(:disabled) {
+    background: color-mix(in srgb, #d64545 10%, var(--surface));
+    border-color: #d64545;
+  }
+
+  /* Web filter */
+
+  .webfilter-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .webfilter-col {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+
+  .webfilter-col-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .webfilter-col-header svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .domain-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .domain-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--surface);
+    transition: background 0.15s ease;
+  }
+
+  .domain-row:hover {
+    background: var(--surface-hover);
+  }
+
+  .domain-name {
+    flex: 1;
+    font-size: 12.5px;
+    font-family: var(--mono);
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .domain-row .icon-btn {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .domain-row:hover .icon-btn {
+    opacity: 1;
+  }
+
+  .webfilter-categories {
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .category-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .category-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text);
+    transition: all 0.15s ease;
+  }
+
+  .category-chip:hover {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  }
+
+  .chip-remove {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .chip-remove:hover:not(:disabled) {
+    background: color-mix(in srgb, #d64545 15%, transparent);
+    color: #d64545;
+  }
+
+  .chip-remove svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Two-column grid */
+
+  .two-col-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .two-col-grid > div {
+    background: var(--surface);
+  }
+
+  .sub-label {
+    padding: 10px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    margin: 0;
+  }
+
+  .content-empty.compact {
+    padding: 16px;
+    font-size: 12px;
+  }
+
+  /* Drive unlock row */
+
+  .drive-unlock-row {
+    display: flex;
+    gap: 6px;
+    padding: 10px;
+    background: var(--surface-2);
+    border-radius: 8px;
+  }
+
+  .drive-unlock-row input {
+    flex: 1;
+    min-width: 100px;
+  }
+
+  /* Revealed Wi-Fi password */
+
+  .revealed-password-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+  }
+
+  .revealed-password-row svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: none;
+    stroke: var(--accent-strong);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  @media (max-width: 800px) {
+    .webfilter-cols,
+    .two-col-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Search and sorting controls */
+  .content-section-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .sort-select {
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .sort-select:hover {
+    border-color: var(--accent);
+    background: var(--surface-hover);
+  }
+
+  .sort-select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  .sub-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .sort-select-sm {
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .sort-select-sm:hover {
+    border-color: var(--accent);
+  }
+
+  .sort-select-sm:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  /* Animations */
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes slideDown {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes scaleIn {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .fade-in {
+    animation: fadeIn 0.3s ease;
+  }
+
+  .content-section {
+    animation: slideDown 0.4s ease;
+  }
+
+  .content-search {
+    animation: fadeIn 0.3s ease;
+  }
+
+  /* Smooth transitions */
+  .apps-row,
+  .domain-row,
+  .note-row,
+  .reminder-row,
+  .clipboard-row {
+    transition: all 0.2s ease;
+  }
+
+  .apps-row:hover,
+  .domain-row:hover,
+  .note-row:hover,
+  .reminder-row:hover,
+  .clipboard-row:hover {
+    background: var(--surface-hover);
+    transform: translateX(2px);
+  }
+
+  .footer-btn,
+  .icon-btn,
+  button {
+    transition: all 0.2s ease;
+  }
+
+  .footer-btn:hover:not(:disabled),
+  .icon-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  }
+
+  .footer-btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  /* Mobile responsiveness improvements */
+  @media (max-width: 960px) {
+    .content-grid {
+      gap: 16px;
+    }
+
+    .content-section {
+      padding: 16px;
+    }
+
+    .content-section-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .content-section-controls {
+      width: 100%;
+      flex-direction: column;
+    }
+
+    .content-search,
+    .sort-select {
+      width: 100%;
+    }
+
+    .webfilter-cols {
+      flex-direction: column;
+    }
+
+    .webfilter-col {
+      width: 100%;
+    }
+
+    .two-col-grid {
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+
+    .apps-row {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .apps-actions {
+      width: 100%;
+      justify-content: flex-end;
+    }
+
+    .apps-add-row {
+      flex-direction: column;
+    }
+
+    .apps-add-input {
+      width: 100%;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .content-section {
+      padding: 12px;
+    }
+
+    .content-section-title h3 {
+      font-size: 15px;
+    }
+
+    .content-count {
+      font-size: 11px;
+    }
+
+    .scrollable-list {
+      max-height: 240px;
+    }
+
+    .apps-name {
+      font-size: 13px;
+    }
+
+    .apps-detail {
+      font-size: 11px;
+    }
+
+    .footer-btn {
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+  }
+
+  /* Loading states */
+  @keyframes pulse {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  .loading {
+    animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  /* Empty state improvements */
+  .content-empty {
+    animation: fadeIn 0.5s ease;
+    padding: 32px 20px;
+  }
+
+  .content-empty.compact {
+    padding: 24px 16px;
+  }
+
+  .content-locked {
+    animation: fadeIn 0.5s ease;
   }
 </style>
