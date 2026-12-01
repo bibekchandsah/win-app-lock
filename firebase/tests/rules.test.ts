@@ -234,6 +234,20 @@ describe('commands', () => {
     );
   });
 
+  it('accepts the camelCase type segments used by battery saver and volume commands', async () => {
+    const db = verified(ALICE);
+    const ref = db.ref(`users/${ALICE}/devices/${DEVICE}/commands/${CMD}`);
+
+    for (const type of [
+      'power.batterySaver.set',
+      'audio.render.setVolume',
+      'audio.capture.setVolume',
+      'audio.app.setVolume',
+    ]) {
+      await assertSucceeds(ref.set(command({ type })));
+    }
+  });
+
   it('rejects oversized payloads', async () => {
     const db = verified(ALICE);
     await assertFails(

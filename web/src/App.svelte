@@ -126,6 +126,13 @@
     watchSystemTheme,
     type ThemeMode,
   } from './lib/theme';
+  import {
+    HIGHLIGHT_COLORS,
+    htmlToMarkdown,
+    markdownToHtml,
+    noteSummary,
+    noteToMarkdown,
+  } from './lib/richtext';
 
   const modes: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
@@ -194,6 +201,10 @@
   let selectedNoteId = $state('');
   let noteTitle = $state('');
   let noteBody = $state('');
+  let noteHtml = $state('');
+  let noteEditor = $state<HTMLDivElement | null>(null);
+  let volumeDragging = $state(false);
+  let micDragging = $state(false);
   let reminderTitle = $state('');
   let reminderWhen = $state('');
   let runningApps = $state<RunningApp[]>([]);
@@ -751,16 +762,60 @@
     }
   }
 
+  const defaultMic = $derived(
+    audioLists.microphones.find((device) => device.isDefault) ?? audioLists.microphones[0] ?? null,
+  );
+
+  // Follow the PC's live volume unless the owner is holding the slider.
+  $effect(() => {
+    const current = live.audio?.volume;
+    if (typeof current === 'number' && !volumeDragging) volumeInput = percent(current);
+  });
+
+  $effect(() => {
+    const mic = defaultMic;
+    if (mic && !micDragging) micVolumeInput = mic.volume;
+  });
+
   function editNote(note: SyncNote): void {
     selectedNoteId = note.id;
     noteTitle = note.title;
-    noteBody = note.content;
+    noteBody = noteToMarkdown(note.content);
+    noteHtml = markdownToHtml(noteBody);
   }
 
   function newNote(): void {
     selectedNoteId = newContentId();
     noteTitle = 'Note';
     noteBody = '';
+    noteHtml = '';
+  }
+
+  function syncNoteFromEditor(): void {
+    if (noteEditor) noteBody = htmlToMarkdown(noteEditor);
+  }
+
+  function formatNote(command: 'bold' | 'italic' | 'underline' | 'strikeThrough' | 'insertUnorderedList' | 'insertOrderedList'): void {
+    noteEditor?.focus();
+    document.execCommand(command, false);
+    syncNoteFromEditor();
+  }
+
+  function highlightNote(color: string): void {
+    noteEditor?.focus();
+    const applied = document.execCommand('hiliteColor', false, color);
+    if (!applied) document.execCommand('backColor', false, color);
+    syncNoteFromEditor();
+  }
+
+  function insertChecklist(): void {
+    noteEditor?.focus();
+    document.execCommand('insertText', false, '○ ');
+    syncNoteFromEditor();
+  }
+
+  function keepEditorSelection(event: MouseEvent): void {
+    event.preventDefault();
   }
 
   async function saveNoteDraft(): Promise<void> {
@@ -1511,22 +1566,31 @@
               </button>
             </div>
 
-            <div class="remote-row">
-              <label class="field" for="remote-volume">Volume %</label>
+            <div class="remote-row volume-row">
+              <label class="field" for="remote-volume">Volume</label>
               <input
                 id="remote-volume"
-                type="number"
+                class="slider"
+                type="range"
                 min="0"
                 max="100"
-                step="5"
+                step="1"
                 bind:value={volumeInput}
+                onpointerdown={() => (volumeDragging = true)}
+                onpointerup={() => (volumeDragging = false)}
+                onchange={() => {
+                  volumeDragging = false;
+                  void send('audio.render.setVolume', { value: percent(volumeInput) });
+                }}
               />
+              <span class="muted reading">{live.audio?.muted ? 'Muted' : `${volumeInput}%`}</span>
               <button
                 type="button"
                 disabled={!selected.online || busy}
-                onclick={() => void send('audio.render.setVolume', { value: percent(volumeInput) })}
+                onclick={() =>
+                  void send('audio.render.mute', { muted: !(live.audio?.muted ?? false) })}
               >
-                Set volume
+                {live.audio?.muted ? 'Unmute' : 'Mute'}
               </button>
             </div>
 
@@ -1775,24 +1839,37 @@
                 <p class="muted">No microphones reported.</p>
               {/each}
 
-              <div class="remote-row">
-                <label class="field" for="remote-mic-volume">Microphone volume %</label>
-                <input
-                  id="remote-mic-volume"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="5"
-                  bind:value={micVolumeInput}
-                />
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('audio.capture.setVolume', { value: percent(micVolumeInput) })}
-                >
-                  Set microphone volume
-                </button>
-              </div>
+              {#if defaultMic}
+                <div class="remote-row volume-row">
+                  <label class="field" for="remote-mic-volume">Microphone volume</label>
+                  <input
+                    id="remote-mic-volume"
+                    class="slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    bind:value={micVolumeInput}
+                    onpointerdown={() => (micDragging = true)}
+                    onpointerup={() => (micDragging = false)}
+                    onchange={() => {
+                      micDragging = false;
+                      void send('audio.capture.setVolume', { value: percent(micVolumeInput) });
+                    }}
+                  />
+                  <span class="muted reading">{defaultMic.muted ? 'Muted' : `${micVolumeInput}%`}</span>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() =>
+                      void send('audio.capture.mute', { muted: !defaultMic.muted })}
+                  >
+                    {defaultMic.muted ? 'Unmute' : 'Mute'}
+                  </button>
+                </div>
+              {:else}
+                <p class="muted">No microphone reported. The volume slider appears when one is connected.</p>
+              {/if}
             {/if}
           </div>
 
@@ -1803,25 +1880,29 @@
               <p class="muted">Unlock above to see which apps are playing audio and change their volume.</p>
             {:else}
               {#each appVolumes as app (app.id)}
-                <div class="remote-row">
+                <div class="remote-row volume-row">
                   <span class="field">{app.name}</span>
-                  <span class="muted">{app.muted ? 'muted' : `${app.volume}%`}</span>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() =>
-                      void send('audio.app.setVolume', { id: app.id, value: percent(app.volume - 10) })}
-                  >
-                    −10
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!selected.online || busy}
-                    onclick={() =>
-                      void send('audio.app.setVolume', { id: app.id, value: percent(app.volume + 10) })}
-                  >
-                    +10
-                  </button>
+                  <input
+                    class="slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={app.volume}
+                    aria-label={`${app.name} volume`}
+                    oninput={(event) => {
+                      const value = Number(event.currentTarget.value);
+                      appVolumes = appVolumes.map((item) =>
+                        item.id === app.id ? { ...item, volume: value } : item,
+                      );
+                    }}
+                    onchange={(event) =>
+                      void send('audio.app.setVolume', {
+                        id: app.id,
+                        value: percent(Number(event.currentTarget.value)),
+                      })}
+                  />
+                  <span class="muted reading">{app.muted ? 'Muted' : `${app.volume}%`}</span>
                   <button
                     type="button"
                     disabled={!selected.online || busy}
@@ -1898,7 +1979,7 @@
               {#each notes as note (note.id)}
                 <div class="remote-row">
                   <button type="button" onclick={() => editNote(note)}>{note.title}</button>
-                  <span class="muted">{note.content.slice(0, 60)}</span>
+                  <span class="muted">{noteSummary(note.content, 60)}</span>
                   <button type="button" onclick={() => void removeNote(note.id)}>Delete</button>
                 </div>
               {:else}
@@ -1910,12 +1991,46 @@
                   <label class="field" for="note-title">Title</label>
                   <input id="note-title" bind:value={noteTitle} maxlength="200" />
                 </div>
-                <textarea
-                  bind:value={noteBody}
-                  rows="6"
-                  aria-label="Note text"
-                  style="width:100%;border-radius:8px;padding:8px;font:inherit"
-                ></textarea>
+                <div class="note-toolbar" role="toolbar" aria-label="Note formatting">
+                  <button type="button" title="Bold" onmousedown={keepEditorSelection} onclick={() => formatNote('bold')}>
+                    <strong>B</strong>
+                  </button>
+                  <button type="button" title="Italic" onmousedown={keepEditorSelection} onclick={() => formatNote('italic')}>
+                    <em>I</em>
+                  </button>
+                  <button type="button" title="Underline" onmousedown={keepEditorSelection} onclick={() => formatNote('underline')}>
+                    <u>U</u>
+                  </button>
+                  <button type="button" title="Strike-through" onmousedown={keepEditorSelection} onclick={() => formatNote('strikeThrough')}>
+                    <s>S</s>
+                  </button>
+                  {#each HIGHLIGHT_COLORS as color (color.hex)}
+                    <button
+                      type="button"
+                      class="swatch"
+                      style={`background:${color.hex}`}
+                      title={`Highlight ${color.name}`}
+                      aria-label={`Highlight ${color.name}`}
+                      onmousedown={keepEditorSelection}
+                      onclick={() => highlightNote(color.hex)}
+                    ></button>
+                  {/each}
+                  <button type="button" title="Bullet list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertUnorderedList')}>• List</button>
+                  <button type="button" title="Numbered list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertOrderedList')}>1. List</button>
+                  <button type="button" title="Checklist item" onmousedown={keepEditorSelection} onclick={insertChecklist}>☐ Check</button>
+                </div>
+                {#key selectedNoteId}
+                  <div
+                    class="note-editor"
+                    bind:this={noteEditor}
+                    contenteditable="true"
+                    role="textbox"
+                    aria-multiline="true"
+                    aria-label="Note text"
+                    tabindex="0"
+                    oninput={syncNoteFromEditor}
+                  >{@html noteHtml}</div>
+                {/key}
                 <div class="actions">
                   <button type="button" class="primary" onclick={() => void saveNoteDraft()}>
                     Save note
@@ -2792,6 +2907,82 @@
     background: var(--accent);
     color: var(--on-accent, #fff);
     font-weight: 600;
+  }
+
+  .volume-row .slider {
+    flex: 1 1 160px;
+    min-width: 120px;
+    accent-color: var(--accent);
+  }
+
+  .reading {
+    min-width: 52px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .note-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0;
+  }
+
+  .note-toolbar button {
+    min-width: 34px;
+    padding: 6px 9px;
+  }
+
+  .note-toolbar .swatch {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .note-editor {
+    width: 100%;
+    min-height: 150px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    font: inherit;
+    line-height: 1.55;
+    overflow: auto;
+  }
+
+  .note-editor:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .note-editor :global(p) {
+    margin: 0 0 6px;
+  }
+
+  .note-editor :global(ul),
+  .note-editor :global(ol) {
+    margin: 0 0 6px;
+    padding-left: 24px;
+  }
+
+  .note-editor :global(.check) {
+    display: flex;
+    gap: 7px;
+    margin: 0 0 4px;
+  }
+
+  .note-editor :global(.check.done) {
+    opacity: 0.7;
+    text-decoration: line-through;
+  }
+
+  .note-editor :global(mark) {
+    color: #111;
+    border-radius: 2px;
   }
 
   .modal-backdrop {

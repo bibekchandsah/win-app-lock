@@ -42,6 +42,9 @@ Scope: the **Sync & Remote Control** add-on for AppLock (`sync.md`). The PC app 
 *Injected script steals the passphrase, keys, or session.*
 - Strict CSP with `script-src 'self'`, no third-party scripts, `require-trusted-types-for 'script'`.
 - No `innerHTML`/`eval`; all PC-provided text (clipboard, titles, device names) rendered with `textContent`.
+- Notes are the one rich-text surface: RTF is parsed into a fixed set of tags and every text node is
+  HTML-escaped, so `{@html}` only ever receives the converter's own output; the editor reduces pasted
+  markup to the same supported tags before it is encrypted and saved.
 - Keys are **non-extractable `CryptoKey`** objects in memory; passphrase never in `localStorage`, cookies, URLs, or logs.
 - `frame-ancestors 'none'`, `base-uri 'none'`, `object-src 'none'`.
 - PC-side validation means a malicious page cannot exceed the tier it can prove.

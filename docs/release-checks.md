@@ -16,6 +16,7 @@ Firebase project, or is destructive. Nothing below was re-verified on hardware d
 | Media: two sessions, per-session controls | `SyncDeviceControlTests`, web `media` tests | Automated with fakes |
 | Keyboard disable, OSK works, recovery chord | `SyncDeviceControlTests` | Automated with fakes; **hook not exercised on hardware** |
 | Notes/reminders/clipboard sync, conflicts, exclusions, TTL | `ContentSyncTests`, web `content` tests | Automated |
+| Notes rich text: RTF from the PC, formatting, lists and checklists | web `richtext` tests | Automated; not captured from a live RichEditBox note |
 | Protected-app lock, step-up unlock/remove, website allow | `SyncCommandTests`, web `commands` tests | Automated |
 | Dashboard T3 step-up goes stale after 5 min and re-prompts | web `commands` tests (`stepUpTimestamp`) | Automated; modal not clicked in a browser |
 | BitLocker lock/unlock, command deleted after unlock | `BitLockerDriveTests`, `SyncDeviceControlTests` | Automated with fakes; **no real BitLocker volume touched** |

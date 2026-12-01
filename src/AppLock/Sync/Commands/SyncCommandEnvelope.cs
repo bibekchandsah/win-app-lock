@@ -38,8 +38,10 @@ public static class SyncCommandEnvelope
     /// <summary>How far a command timestamp may run ahead of the server clock before it is refused.</summary>
     public const int MaxClockSkewMs = 120_000;
 
+    // Segments may be camelCase (batterySaver, setVolume); the first letter stays lower-case so
+    // types still look like power.lock rather than arbitrary identifiers.
     private static readonly Regex s_typePattern = new(
-        "^[a-z]+(\\.[a-z]+)+$",
+        "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)+$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex s_idPattern = new(

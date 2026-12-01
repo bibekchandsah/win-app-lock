@@ -71,6 +71,19 @@ public sealed class SyncCommandTests
         Assert.Null(command);
     }
 
+    [Theory]
+    [InlineData("power.batterySaver.set")]
+    [InlineData("audio.render.setVolume")]
+    [InlineData("audio.capture.setVolume")]
+    [InlineData("audio.app.setVolume")]
+    public void Envelope_accepts_camel_case_type_segments(string type)
+    {
+        string json = $"{{\"type\":\"{type}\",\"createdAt\":1,\"expiresAt\":2,\"nonce\":\"BBBBBBBBBBBBBBBB\",\"tier\":1,\"session\":\"s\",\"status\":\"pending\"}}";
+
+        Assert.True(SyncCommandEnvelope.TryParse("cmd_0001-abcdef", Parse(json), out var command, out var error), error);
+        Assert.Equal(type, command!.Type);
+    }
+
     // ---------------------------------------------------------------- pipeline
 
     [Fact]
