@@ -432,6 +432,16 @@ public sealed partial class OthersPage : Page
             },
             new UtilityCard
             {
+                Id = "cameraspike",
+                Order = 99,
+                Icon = "\uE714", // Camera glyph
+                Title = "Camera Spike Test",
+                Description = "Test camera capabilities for Milestone 1",
+                Status = "DEBUG",
+                StatusVisibility = Visibility.Visible
+            },
+            new UtilityCard
+            {
                 Id = "sync",
                 Order = 100,
                 Icon = "\uE753", // Cloud / sync glyph
@@ -503,6 +513,10 @@ public sealed partial class OthersPage : Page
             else if (card.Id == "sync")
             {
                 Frame.Navigate(typeof(SyncSettingsPage));
+            }
+            else if (card.Id == "cameraspike")
+            {
+                Frame.Navigate(typeof(CameraSpikeDebugPage));
             }
         }
     }

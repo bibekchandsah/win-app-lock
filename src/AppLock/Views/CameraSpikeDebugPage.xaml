@@ -1,0 +1,63 @@
+<Page
+    x:Class="AppLock.Views.CameraSpikeDebugPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <ScrollViewer>
+        <StackPanel Padding="20" Spacing="10">
+            <TextBlock Text="Camera Spike Test" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock Text="Test camera properties while other apps use the camera" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,0">
+                <Button Content="Enumerate Cameras" Click="EnumerateCameras_Click" />
+                <Button Content="Test Selected" Click="TestSelected_Click" IsEnabled="{x:Bind ViewModel.HasSelectedCamera, Mode=OneWay}" />
+                <Button Content="Test Privacy Switch" Click="TestPrivacySwitch_Click" />
+                <Button Content="Export Results" Click="ExportResults_Click" />
+            </StackPanel>
+
+            <ComboBox x:Name="CameraCombo" 
+                      Header="Select Camera" 
+                      ItemsSource="{x:Bind ViewModel.Cameras, Mode=OneWay}"
+                      SelectedItem="{x:Bind ViewModel.SelectedCamera, Mode=TwoWay}"
+                      DisplayMemberPath="Name"
+                      MinWidth="300"
+                      Margin="0,10,0,0"/>
+
+            <TextBlock Text="Status:" FontWeight="SemiBold" Margin="0,20,0,0" />
+            <TextBlock x:Name="StatusText" 
+                       Text="{x:Bind ViewModel.Status, Mode=OneWay}" 
+                       TextWrapping="Wrap" 
+                       FontFamily="Consolas" />
+
+            <TextBlock Text="Capabilities:" FontWeight="SemiBold" Margin="0,20,0,0" />
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" 
+                    BorderThickness="1" 
+                    CornerRadius="8"
+                    Padding="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <ScrollViewer MaxHeight="400">
+                    <TextBlock x:Name="CapabilitiesText" 
+                               Text="{x:Bind ViewModel.Capabilities, Mode=OneWay}"
+                               TextWrapping="Wrap" 
+                               FontFamily="Consolas"
+                               FontSize="12" />
+                </ScrollViewer>
+            </Border>
+
+            <TextBlock Text="Test Instructions:" FontWeight="SemiBold" Margin="0,20,0,0" />
+            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                1. Open Windows Camera or start a video call in Chrome/Zoom<LineBreak/>
+                2. Click "Enumerate Cameras" to find cameras<LineBreak/>
+                3. Select a camera from the dropdown<LineBreak/>
+                4. Click "Test Selected" to read capabilities while camera is in use<LineBreak/>
+                5. Try adjusting properties in Windows Camera while this test runs<LineBreak/>
+                6. Click "Export Results" to save to docs/camera-spike.md<LineBreak/>
+                7. Test "Privacy Switch" to verify camera blocking works
+            </TextBlock>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
