@@ -1460,7 +1460,14 @@
                   aria-pressed={selectedId === device.id}
                   onclick={() => select(device.id)}
                 >
-                  <span class:online={device.online} class="dot" aria-hidden="true"></span>
+                  <span class="device-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <rect x="3" y="4.5" width="18" height="12" rx="2" />
+                      <path d="M9 20h6" />
+                      <path d="M12 16.5V20" />
+                    </svg>
+                  </span>
+
                   <span class="device-body">
                     <span class="device-title">
                       <span class="device-name">{device.name}</span>
@@ -1472,19 +1479,33 @@
                       {[device.os, device.app && `AppLock ${device.app}`].filter(Boolean).join(' · ') || 'metadata pending'}
                     </span>
                   </span>
-                  <span class="presence">{device.presenceLabel}</span>
+
+                  <span class="device-state">
+                    <span class:online={device.online} class="device-status">
+                      <span class:online={device.online} class="dot" aria-hidden="true"></span>
+                      {device.presenceLabel}
+                    </span>
+                    <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 6l6 6-6 6" />
+                    </svg>
+                  </span>
                 </button>
               </li>
             {/each}
           </ul>
         {/if}
 
-        <p class="limits">
-          A PC counts as online while it sends a heartbeat every minute. Commands are written here,
-          but this PC still decides what may run: its master switch, Pause button, per-class policy,
-          tiers and rate limits all live on the PC, never here. Device names are encrypted on the PC
-          and become readable here once the passphrase milestone lands.
-        </p>
+        <ul class="device-notes">
+          <li>A PC counts as online while it sends a heartbeat every minute.</li>
+          <li>
+            Commands are written here, but this PC still decides what may run: its master switch,
+            Pause button, per-class policy, tiers and rate limits all live on the PC, never here.
+          </li>
+          <li>
+            Device names are encrypted on the PC and become readable here once the passphrase
+            milestone lands.
+          </li>
+        </ul>
       </section>
       {/if}
 
@@ -3357,11 +3378,11 @@
 
   .devices {
     list-style: none;
-    margin: 0 0 16px;
+    margin: 0 0 4px;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
 
   .devices li {
@@ -3371,25 +3392,115 @@
   .device {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     width: 100%;
-    padding: 12px 14px;
-    border-radius: 12px;
+    padding: 14px 16px;
+    border-radius: 14px;
     background: var(--surface-2);
     border: 1px solid var(--border);
     font: inherit;
     color: inherit;
     text-align: left;
     cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
   }
 
   .device:hover {
     background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
   }
 
   .device.selected {
     border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface-2));
+    box-shadow: inset 0 0 0 1px var(--accent), 0 8px 22px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+
+  .device-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+  }
+
+  .device-icon svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .device:hover .device-icon {
+    color: var(--text);
+  }
+
+  .device.selected .device-icon {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .device-state {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    margin-left: auto;
+  }
+
+  .device-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .device-status.online {
+    border-color: color-mix(in srgb, #2fbf71 40%, var(--border));
+    background: color-mix(in srgb, #2fbf71 10%, var(--surface));
+    color: color-mix(in srgb, #2fbf71 60%, var(--text));
+  }
+
+  .device-status .dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .device-status.online .dot {
+    background: #2fbf71;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #2fbf71 22%, transparent);
+  }
+
+  .chevron {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--text-muted);
+    opacity: 0.5;
+  }
+
+  .device:hover .chevron,
+  .device.selected .chevron {
+    opacity: 1;
   }
 
   .dot {
@@ -3603,13 +3714,32 @@
     margin-top: 10px;
   }
 
-  .limits {
-    margin: 0;
+  .device-notes {
+    display: grid;
+    gap: 8px;
+    margin: 18px 0 0;
+    padding: 16px 0 0;
+    border-top: 1px solid var(--border);
+    list-style: none;
     font-size: 12.5px;
-    color: var(--text-muted);
     line-height: 1.55;
-    border-left: 2px solid var(--accent-soft);
-    padding-left: 12px;
+    color: var(--text-muted);
+  }
+
+  .device-notes li {
+    position: relative;
+    padding-left: 18px;
+  }
+
+  .device-notes li::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 0.6em;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 70%, var(--border));
   }
 
   .banner {
@@ -3696,6 +3826,9 @@
       align-items: center;
       gap: 6px;
       padding: 8px;
+      /* Big enough to scroll inside itself, never wide enough to scroll the page sideways. */
+      min-width: 0;
+      max-width: 100%;
       overflow-x: auto;
       scrollbar-width: none;
     }
@@ -3751,6 +3884,17 @@
 
     .topbar {
       align-items: flex-start;
+    }
+
+    .device {
+      flex-wrap: wrap;
+      row-gap: 10px;
+    }
+
+    .device-state {
+      width: calc(100% - 54px);
+      margin-left: 54px;
+      justify-content: space-between;
     }
 
     .actions button,
