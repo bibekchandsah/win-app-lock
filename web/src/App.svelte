@@ -205,6 +205,10 @@
   let noteEditor = $state<HTMLDivElement | null>(null);
   let volumeDragging = $state(false);
   let micDragging = $state(false);
+  // The PC's own value comes back a few seconds late; a local change has to win until then.
+  const LOCAL_ECHO_GRACE_MS = 10_000;
+  let volumeSetAt = 0;
+  let micSetAt = 0;
   let reminderTitle = $state('');
   let reminderWhen = $state('');
   let runningApps = $state<RunningApp[]>([]);
@@ -766,15 +770,20 @@
     audioLists.microphones.find((device) => device.isDefault) ?? audioLists.microphones[0] ?? null,
   );
 
-  // Follow the PC's live volume unless the owner is holding the slider.
+  // Follow the PC's live volume unless the owner is holding the slider or just moved it: the echo
+  // of an older value must never drag the thumb back to where it was.
   $effect(() => {
     const current = live.audio?.volume;
-    if (typeof current === 'number' && !volumeDragging) volumeInput = percent(current);
+    if (typeof current !== 'number' || volumeDragging) return;
+    if (Date.now() - volumeSetAt < LOCAL_ECHO_GRACE_MS) return;
+    volumeInput = percent(current);
   });
 
   $effect(() => {
     const mic = defaultMic;
-    if (mic && !micDragging) micVolumeInput = mic.volume;
+    if (!mic || micDragging) return;
+    if (Date.now() - micSetAt < LOCAL_ECHO_GRACE_MS) return;
+    micVolumeInput = mic.volume;
   });
 
   function editNote(note: SyncNote): void {
@@ -1611,10 +1620,16 @@
                 step="1"
                 bind:value={volumeInput}
                 onpointerdown={() => (volumeDragging = true)}
-                onpointerup={() => (volumeDragging = false)}
-                onchange={() => {
+                onpointercancel={() => (volumeDragging = false)}
+                onblur={() => (volumeDragging = false)}
+                onchange={(event) => {
+                  // Read the value from the input itself: reactive state can already be reset by the
+                  // echo effect, which would send the PC's old volume back to it.
+                  const value = percent(Number(event.currentTarget.value));
+                  volumeInput = value;
                   volumeDragging = false;
-                  void send('audio.render.setVolume', { value: percent(volumeInput) });
+                  volumeSetAt = Date.now();
+                  void send('audio.render.setVolume', { value });
                 }}
               />
               <span class="muted reading">{live.audio?.muted ? 'Muted' : `${volumeInput}%`}</span>
@@ -1885,10 +1900,14 @@
                     step="1"
                     bind:value={micVolumeInput}
                     onpointerdown={() => (micDragging = true)}
-                    onpointerup={() => (micDragging = false)}
-                    onchange={() => {
+                    onpointercancel={() => (micDragging = false)}
+                    onblur={() => (micDragging = false)}
+                    onchange={(event) => {
+                      const value = percent(Number(event.currentTarget.value));
+                      micVolumeInput = value;
                       micDragging = false;
-                      void send('audio.capture.setVolume', { value: percent(micVolumeInput) });
+                      micSetAt = Date.now();
+                      void send('audio.capture.setVolume', { value });
                     }}
                   />
                   <span class="muted reading">{defaultMic.muted ? 'Muted' : `${micVolumeInput}%`}</span>
