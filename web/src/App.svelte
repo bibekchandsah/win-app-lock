@@ -109,7 +109,9 @@
   import {
     commandLabel,
     describeResult,
+    requiredTier,
     sendSignedCommand,
+    stepUpTimestamp,
     subscribeResults,
     wifiSchedulePayload,
     type CommandPayload,
@@ -211,6 +213,15 @@
   let drivePassword = $state('');
   let revealed = $state<{ ssid: string; password: string; until: number } | null>(null);
   let wifiPending = $state<Record<string, string>>({});
+  let stepUpOpen = $state(false);
+  let stepUpPassphrase = $state('');
+  let stepUpError = $state('');
+  let stepUpBusy = $state(false);
+  let pendingCommand = $state<{
+    type: CommandType;
+    payload?: CommandPayload | undefined;
+    afterSend?: ((cmdId: string) => void) | undefined;
+  } | null>(null);
   let webSessions = $state<WebSession[]>([]);
   let auditRows = $state<AuditRow[]>([]);
   let securityNote = $state('');
@@ -546,7 +557,11 @@
     return Math.min(max, Math.max(min, Math.round(value)));
   }
 
-  async function send(type: CommandType, payload?: CommandPayload): Promise<string | null> {
+  async function send(
+    type: CommandType,
+    payload?: CommandPayload,
+    afterSend?: (cmdId: string) => void,
+  ): Promise<string | null> {
     const services = firebase;
     const account = user;
     const deviceId = selectedId;
@@ -558,6 +573,25 @@
       return null;
     }
 
+    const tier = requiredTier(type, payload);
+
+    // A T3 command weakens protection, so the passphrase must have been entered in the last five
+    // minutes. The PC cannot tell how old the entry really is; this dashboard must be honest about it.
+    if (tier === 3) {
+      if (!keys) {
+        error = 'Enter the Sync passphrase above before sending this command.';
+        return null;
+      }
+
+      if (stepUpTimestamp(tier, keys.unlockedAt, Date.now()) === null) {
+        pendingCommand = { type, payload, afterSend };
+        stepUpPassphrase = '';
+        stepUpError = '';
+        stepUpOpen = true;
+        return null;
+      }
+    }
+
     let created = '';
 
     const done = await run(async () => {
@@ -567,14 +601,47 @@
         deviceId,
         { type, payload },
         keys?.commandKey,
+        Date.now(),
+        { stepUpAt: tier === 3 ? (keys?.unlockedAt ?? null) : null },
       );
       sentTypes = { ...sentTypes, [created]: type };
     });
 
     if (!done) return null;
 
+    afterSend?.(created);
     message = `${commandLabel(type)} sent. The PC decides whether to run it.`;
     return created;
+  }
+
+  /** A T3 command waits here while the owner re-enters the passphrase, then it is sent as typed. */
+  async function confirmStepUp(): Promise<void> {
+    const account = user;
+    const pending = pendingCommand;
+
+    if (!account || !slotBundle || !pending || stepUpBusy) return;
+
+    stepUpBusy = true;
+    stepUpError = '';
+
+    try {
+      keys = await unlockWithPassphrase(account.uid, stepUpPassphrase, slotBundle);
+      stepUpOpen = false;
+      stepUpPassphrase = '';
+      pendingCommand = null;
+      await send(pending.type, pending.payload, pending.afterSend);
+    } catch (failure) {
+      stepUpError = failure instanceof Error ? failure.message : 'That passphrase did not work.';
+    } finally {
+      stepUpBusy = false;
+    }
+  }
+
+  function cancelStepUp(): void {
+    stepUpOpen = false;
+    stepUpPassphrase = '';
+    stepUpError = '';
+    pendingCommand = null;
   }
 
   /** Locks one drive; the PC refuses the OS drive itself. */
@@ -600,13 +667,15 @@
     const sealed = await sealString(keys.dataKey, password, 'bitlocker.unlock', 1);
     drivePassword = '';
 
-    const cmdId = await send('bitlocker.unlock', { letter, passwordEnc: sealed });
-    if (cmdId) unlockDriveLetter = '';
+    await send('bitlocker.unlock', { letter, passwordEnc: sealed }, () => {
+      unlockDriveLetter = '';
+    });
   }
 
   async function requestWifiPassword(ssid: string): Promise<void> {
-    const cmdId = await send('wifi.password.get', { ssid });
-    if (cmdId) wifiPending = { ...wifiPending, [cmdId]: ssid };
+    await send('wifi.password.get', { ssid }, (cmdId) => {
+      wifiPending = { ...wifiPending, [cmdId]: ssid };
+    });
   }
 
   // A Wi-Fi password arrives sealed in the result; it is opened here and shown for 30 s.
@@ -2348,6 +2417,42 @@
     <span>AppLock Sync · no analytics, no third-party scripts</span>
     <span>Owner-only database rules · email verified · AES-256-GCM content</span>
   </footer>
+
+  {#if stepUpOpen}
+    <div class="modal-backdrop" role="presentation">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="step-up-title">
+        <h2 id="step-up-title">Confirm with your Sync passphrase</h2>
+        <p class="muted">
+          This command can weaken protection. Enter the passphrase again so the PC has an entry from the
+          last five minutes.
+        </p>
+        <form
+          class="modal-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void confirmStepUp();
+          }}
+        >
+          <label for="step-up-passphrase">Sync passphrase</label>
+          <input
+            id="step-up-passphrase"
+            type="password"
+            autocomplete="off"
+            bind:value={stepUpPassphrase}
+          />
+          {#if stepUpError}
+            <p class="notice" role="alert">{stepUpError}</p>
+          {/if}
+          <div class="modal-actions">
+            <button type="submit" class="primary" disabled={stepUpBusy || stepUpPassphrase.length === 0}>
+              {stepUpBusy ? 'Checking…' : 'Confirm and send'}
+            </button>
+            <button type="button" class="ghost" disabled={stepUpBusy} onclick={cancelStepUp}>Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -2687,6 +2792,47 @@
     background: var(--accent);
     color: var(--on-accent, #fff);
     font-weight: 600;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgb(0 0 0 / 45%);
+  }
+
+  .modal {
+    width: min(420px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: 0 20px 60px rgb(0 0 0 / 30%);
+  }
+
+  .modal h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .modal-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
   }
 
   .ghost:hover:not(:disabled),

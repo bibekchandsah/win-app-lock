@@ -103,9 +103,10 @@ Implemented in `firebase/functions/` (deploy steps in `docs/phase2-functions.md`
   (VAPID, no Firebase Messaging worker) when a command finishes while no dashboard is open. It
   needs the key pair and subject described in `docs/phase2-functions.md` §3.
 
-Still waiting for a migration, and therefore not shipped:
+Rejected by design, and therefore not shipped:
 
-- `role: "device"` custom claims (needs a PC sign-in migration and rule changes).
+- `role: "device"` custom claims: claims belong to the user, so the PC and the web would carry the
+  same claim. Rules cannot separate them this way (see `docs/phase2-functions.md` §6).
 - Storage: nothing in v1 (no album art, no images unless clipboard images are enabled by the user).
 
 ## 10. Checklist before shipping

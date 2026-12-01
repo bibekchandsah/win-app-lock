@@ -283,10 +283,32 @@ export function wifiSchedulePayload(windows: WifiScheduleWindow[]): Record<strin
   return { blocks: windows };
 }
 
+/** How fresh a T3 passphrase entry must be; the PC checks the same window. */
+export const STEP_UP_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * The timestamp a T3 proof may claim, or null when the entry is missing or older than five minutes.
+ * The PC cannot verify when the passphrase was really entered, so the dashboard has to be honest:
+ * it sends the time of the actual unlock, not "now".
+ */
+export function stepUpTimestamp(
+  tier: CommandTier,
+  unlockedAt: number | null | undefined,
+  now: number,
+): number | null {
+  if (tier !== 3) return null;
+  if (typeof unlockedAt !== 'number' || !Number.isFinite(unlockedAt)) return null;
+  if (unlockedAt > now || now - unlockedAt > STEP_UP_WINDOW_MS) return null;
+  return unlockedAt;
+}
+
 /**
  * Writes one command with the proof the PC's tier requires (sync.md §5.5). The proof is an HMAC over the
  * canonical command with the `cmd-v1` key, so a tier-2 or tier-3 command cannot be sent without the
  * passphrase having been entered in this tab.
+ *
+ * A tier-3 command must pass the `unlockedAt` time of a recent passphrase entry; otherwise it is
+ * refused here instead of pretending a step-up happened.
  */
 export async function sendSignedCommand(
   db: Database,
@@ -295,6 +317,7 @@ export async function sendSignedCommand(
   request: CommandRequest,
   commandKey?: Uint8Array | undefined,
   now = Date.now(),
+  options?: { stepUpAt?: number | null },
 ): Promise<string> {
   const tier = request.tier ?? requiredTier(request.type, request.payload);
   const cmdId = newCommandId();
@@ -306,7 +329,11 @@ export async function sendSignedCommand(
     }
 
     const payload = JSON.parse(command.payload) as CanonicalValue;
-    const stepUpAt = tier === 3 ? (now - 1_000) : null;
+    const stepUpAt = stepUpTimestamp(tier, options?.stepUpAt, now);
+
+    if (tier === 3 && stepUpAt === null) {
+      throw new Error('Enter the Sync passphrase again before sending this command.');
+    }
 
     command.proof = await computeCommandProof(commandKey, {
       deviceId,

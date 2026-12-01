@@ -116,10 +116,12 @@ emulator or push service.
 
 ## 6. Not implemented in this pass
 
-**`role: "device"` custom claims.** This requires the PC to exchange a custom token at link time, the
-rules to separate device writes from dashboard writes, and a migration for already-linked PCs. It is
-its own milestone, not a toggle. Until then the PC still re-validates every command and ignores any
-cloud-stored policy, which is the property that actually matters.
+**`role: "device"` custom claims — rejected as designed.** Firebase custom claims belong to the user,
+not to a device or a session. Minting `role: "device"` for the PC would also stamp every dashboard
+token for that same account on its next refresh, so rules still could not tell the PC from the web and
+the claim would add no boundary. A device-specific identity means a separate Firebase account per PC
+plus an ownership/ACL layer — a different architecture, not the optional milestone sync.md describes.
+The PC-side revalidation and its own policy remain the enforcement.
 
 ## 7. Review items
 

@@ -9,6 +9,8 @@ import {
   newCommandId,
   newNonce,
   requiredTier,
+  stepUpTimestamp,
+  STEP_UP_WINDOW_MS,
   wifiSchedulePayload,
 } from './commands';
 import { COMMAND_ID_PATTERN } from './protocol';
@@ -82,6 +84,18 @@ describe('labels', () => {
     expect(needsPassphrase('power.restart')).toBe(true);
     expect(needsPassphrase('power.lock')).toBe(false);
     expect(needsPassphrase('display.brightness.set')).toBe(false);
+  });
+});
+
+describe('stepUpTimestamp', () => {
+  const now = 1_800_000_000_000;
+
+  it('only returns a timestamp for a recent, non-future T3 unlock', () => {
+    expect(stepUpTimestamp(2, now, now)).toBeNull();
+    expect(stepUpTimestamp(3, null, now)).toBeNull();
+    expect(stepUpTimestamp(3, now + 1, now)).toBeNull();
+    expect(stepUpTimestamp(3, now - STEP_UP_WINDOW_MS - 1, now)).toBeNull();
+    expect(stepUpTimestamp(3, now - 60_000, now)).toBe(now - 60_000);
   });
 });
 

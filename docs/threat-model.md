@@ -51,7 +51,9 @@ Scope: the **Sync & Remote Control** add-on for AppLock (`sync.md`). The PC app 
 - Command envelope: `nonce` (16 random bytes), `expiresAt` (≤ 10 min, default 60 s), `cmdId` one-time (persisted 24 h on the PC), `tier`, `session`.
 - Freshness compared against a **ServerClock** derived from `{".sv":"timestamp"}`, not the PC clock (skew is logged and rejected).
 - T2/T3: HMAC-SHA256 over the canonical JSON `{deviceId, cmdId, type, payload, expiresAt, nonce, tier, stepUpAt}` with the `cmd-v1` key, constant-time compare.
-- T3 adds `stepUpAt` within 5 minutes of `createdAt` plus a local cancel window where applicable.
+- T3 adds `stepUpAt` within 5 minutes of `createdAt` plus a local cancel window where applicable. The
+dashboard stamps it only from a real passphrase entry (`SyncKeys.unlockedAt`) and re-prompts instead of
+inventing a time; `sendSignedCommand` refuses a T3 proof without a recent entry.
 - Rules validate shape, type, size and `expiresAt <= now + 600000` server-side as defence in depth.
 
 ### T4 — Cloud operator / data breach
