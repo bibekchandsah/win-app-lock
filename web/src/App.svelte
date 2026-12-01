@@ -1604,12 +1604,16 @@
           {/if}
 
           {#if live.battery}
-            <div class="stat">
+            <div class="battery">
               <span class="stat-label">Battery</span>
-              <span class="stat-value">{live.battery.percent}%</span>
+              <div class="battery-head">
+                <span class="stat-value">{live.battery.percent}<span class="stat-unit">%</span></span>
+                <span class:on={live.battery.charging || live.battery.pluggedIn} class="state-chip">
+                  {live.battery.charging ? 'Charging' : live.battery.pluggedIn ? 'Plugged in' : 'On battery'}
+                </span>
+              </div>
               <span class="device-meta">
-                {live.battery.charging ? 'Charging' : live.battery.pluggedIn ? 'Plugged in' : 'On battery'}
-                · {describeRemaining(live.battery.remainingMinutes)}{live.battery.saver ? ' · energy saver on' : ''}
+                {describeRemaining(live.battery.remainingMinutes)}{live.battery.saver ? ' · energy saver on' : ''}
               </span>
               <div class="meter" aria-hidden="true">
                 <span style={`width:${live.battery.percent}%`}></span>
@@ -1621,28 +1625,75 @@
 
           <div class="panels">
             <div class="panel">
-              <h3>Radios</h3>
+              <h3>
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3.5 9.4a13 13 0 0 1 17 0" />
+                  <path d="M6.8 13a8.4 8.4 0 0 1 10.4 0" />
+                  <path d="M10 16.4a3.7 3.7 0 0 1 4 0" />
+                  <path d="M12 19.6v.1" />
+                </svg>
+                Radios
+              </h3>
               {#if live.radios}
-                <p>{radioLabel('Wi-Fi', live.radios.wifi)} · {radioLabel('Bluetooth', live.radios.bluetooth)}</p>
+                <div class="switch-rows">
+                  <p class="switch-row">
+                    <span class:online={live.radios.wifi === true} class="dot" aria-hidden="true"></span>
+                    {radioLabel('Wi-Fi', live.radios.wifi)}
+                  </p>
+                  <p class="switch-row">
+                    <span class:online={live.radios.bluetooth === true} class="dot" aria-hidden="true"></span>
+                    {radioLabel('Bluetooth', live.radios.bluetooth)}
+                  </p>
+                </div>
               {:else}
                 <p class="muted">Not reported by this PC.</p>
               {/if}
             </div>
 
             <div class="panel">
-              <h3>Display &amp; sound</h3>
-              <p>
-                Brightness {live.display?.brightness !== undefined ? `${live.display.brightness}%` : '—'}
-                · {live.audio?.muted ? 'Muted' : live.audio?.volume !== undefined ? `Volume ${live.audio.volume}%` : 'Volume —'}
-              </p>
+              <h3>
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 15.5h16" />
+                  <path d="M7 15.5a5 5 0 0 1 10 0" />
+                  <path d="M12 6v1.6" />
+                  <path d="M5.7 8.6l1.1 1.1" />
+                  <path d="M18.3 8.6l-1.1 1.1" />
+                </svg>
+                Display &amp; sound
+              </h3>
+              <div class="switch-rows">
+                <p class="switch-row">
+                  <span class="switch-name">Brightness</span>
+                  <span class="switch-value">
+                    {live.display?.brightness !== undefined ? `${live.display.brightness}%` : '—'}
+                  </span>
+                </p>
+                <p class="switch-row">
+                  <span class="switch-name">Volume</span>
+                  <span class="switch-value">
+                    {live.audio?.muted ? 'Muted' : live.audio?.volume !== undefined ? `${live.audio.volume}%` : '—'}
+                  </span>
+                </p>
+              </div>
             </div>
           </div>
 
           <div class="panel unlock">
-            <h3>
-              Encrypted data
-              <span class="count">{keys ? 'unlocked' : slotBundle ? 'locked' : 'not set up'}</span>
-            </h3>
+            <div class="unlock-head">
+              <span class="unlock-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <rect x="5" y="10.6" width="14" height="9" rx="2.4" />
+                  <path d="M8.4 10.6V8a3.6 3.6 0 0 1 7.2 0v2.6" />
+                </svg>
+              </span>
+              <div class="unlock-title">
+                <h3>Encrypted data</h3>
+                <p class="muted">Names, notes and lists stay sealed until you unlock them in this tab.</p>
+              </div>
+              <span class:on={Boolean(keys)} class="state-chip">
+                {keys ? 'Unlocked' : slotBundle ? 'Locked' : 'Not set up'}
+              </span>
+            </div>
 
             {#if keys}
               <p class="muted">
@@ -1660,7 +1711,7 @@
                 only show plain status, and passphrase-protected commands are refused by the PC.
               </p>
             {:else}
-              <div class="remote-row">
+              <div class="unlock-form">
                 <label class="field" for="sync-passphrase">Sync passphrase</label>
                 <input id="sync-passphrase" type="password" bind:value={passphrase} autocomplete="off" />
                 <button
@@ -2502,9 +2553,12 @@
               <div class="charts">
                 {#each charts as chart (chart.key)}
                   <div class="chart">
-                    <span class="chart-label">{chart.label} {chart.latest !== undefined ? `${chart.latest}%` : '—'}</span>
+                    <div class="chart-head">
+                      <span class="chart-label">{chart.label}</span>
+                      <span class="chart-value">{chart.latest !== undefined ? `${chart.latest}%` : '—'}</span>
+                    </div>
                     <svg viewBox="0 0 160 40" preserveAspectRatio="none" role="img" aria-label={`${chart.label} history`}>
-                      <path d={chart.path} fill="none" stroke="currentColor" stroke-width="1.5" />
+                      <path d={chart.path} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                   </div>
                 {/each}
@@ -3003,6 +3057,13 @@
 
   .account-signout {
     width: 100%;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .account-signout:hover:not(:disabled) {
+    background: color-mix(in srgb, #d1435b 14%, var(--surface));
+    border-color: #d1435b;
+    color: #d1435b;
   }
 
   .theme-switch {
@@ -3706,10 +3767,43 @@
     gap: 14px;
   }
 
-  .stat {
+  .battery {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
+  }
+
+  .battery-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .stat-unit {
+    margin-left: 2px;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .state-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .state-chip.on {
+    border-color: color-mix(in srgb, #2fbf71 40%, var(--border));
+    background: color-mix(in srgb, #2fbf71 10%, var(--surface));
+    color: color-mix(in srgb, #2fbf71 60%, var(--text));
   }
 
   .stat-label {
@@ -3726,8 +3820,8 @@
   }
 
   .meter {
-    height: 6px;
-    max-width: 320px;
+    width: 100%;
+    height: 8px;
     border-radius: 999px;
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -3737,7 +3831,13 @@
   .meter span {
     display: block;
     height: 100%;
-    background: var(--accent);
+    border-radius: 999px;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--accent) 68%, var(--surface)),
+      var(--accent)
+    );
+    transition: width 240ms ease;
   }
 
   .panels {
@@ -3754,9 +3854,115 @@
   }
 
   .panel h3 {
-    margin: 0 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
     font-size: 12.5px;
     font-weight: 600;
+  }
+
+  .panel-icon {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--accent-strong);
+  }
+
+  .switch-rows {
+    display: grid;
+    gap: 6px;
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .switch-row .dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
+  }
+
+  .switch-name {
+    flex: 1;
+  }
+
+  .switch-value {
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .unlock-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .unlock-icon {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--accent-strong);
+  }
+
+  .unlock-icon svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .unlock-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .unlock-title h3 {
+    margin-bottom: 2px;
+  }
+
+  .unlock-title p {
+    font-size: 12.5px;
+  }
+
+  .unlock-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .unlock-form .field {
+    margin: 0;
+  }
+
+  .unlock-form input {
+    flex: 1 1 200px;
+    max-width: 340px;
+    min-width: 0;
+  }
+
+  .unlock-form button {
+    flex: none;
   }
 
   .stack {
@@ -3795,18 +4001,39 @@
   .chart {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
     color: var(--accent-strong);
   }
 
+  .chart-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
   .chart-label {
-    font-size: 12px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     color: var(--text-muted);
+  }
+
+  .chart-value {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
   }
 
   .chart svg {
     width: 100%;
-    height: 44px;
+    height: 46px;
     display: block;
   }
 
