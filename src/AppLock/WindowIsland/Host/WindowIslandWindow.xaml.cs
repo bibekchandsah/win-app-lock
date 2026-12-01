@@ -2524,10 +2524,16 @@ public sealed partial class WindowIslandWindow : Window
         bool hasActions = !string.IsNullOrEmpty(card.PrimaryActionLabel);
         CardLayer.IsHitTestVisible = hasActions;
 
-        if (card.IsStacked)
+        // A remote command's result is a whole sentence, so it gets the two-line layout with a wrapped
+        // body and a height that fits every line, instead of one trimmed row.
+        bool isRemoteCard = card.Kind is "remote-command" or "remote-security";
+        bool wrapDetail = isRemoteCard;
+
+        if (card.IsStacked || isRemoteCard)
         {
             bool isDownloadProgress = card.Kind == "download-progress";
-            _activeCardW = (hasActions || isDownloadProgress) ? 400f : 330f;
+            bool wide = hasActions || isDownloadProgress;
+            _activeCardW = wide ? 400f : (wrapDetail ? 360f : 330f);
             _activeCardH = 58f;
             CardLayer.Width = _activeCardW;
             CardLayer.Height = _activeCardH;
@@ -2553,9 +2559,14 @@ public sealed partial class WindowIslandWindow : Window
             CardStackedDetail.Text = card.Detail;
             CardStackedDetail.Visibility = string.IsNullOrEmpty(card.Detail) ? Visibility.Collapsed : Visibility.Visible;
             bool isMicWarnCard = card.Kind == "mic-in-use";
-            double maxTextW = isDownloadProgress ? 200.0 : (hasActions ? (isMicWarnCard ? 245.0 : 200.0) : 250.0);
+            double maxTextW = wrapDetail
+                ? (wide ? 268.0 : 288.0)
+                : isDownloadProgress ? 200.0 : (hasActions ? (isMicWarnCard ? 245.0 : 200.0) : 250.0);
             CardStackedTitle.MaxWidth = maxTextW;
             CardStackedDetail.MaxWidth = maxTextW;
+            CardStackedTitle.TextWrapping = TextWrapping.NoWrap;
+            CardStackedDetail.TextWrapping = wrapDetail ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            CardStackedDetail.MaxLines = wrapDetail ? 5 : 1;
             CardStackedTextPanel.Visibility = Visibility.Visible;
             CardActionPanel.Visibility = hasActions ? Visibility.Visible : Visibility.Collapsed;
             if (hasActions)
@@ -2615,6 +2626,19 @@ public sealed partial class WindowIslandWindow : Window
                     CardDismissActionIcon.Foreground = new SolidColorBrush(AdaptiveInverseInkColor(255));
                     ToolTipService.SetToolTip(CardDismissActionBtn, "Dismiss");
                 }
+            }
+
+            if (wrapDetail)
+            {
+                // Measure the wrapped body at the width it will really get, so the card grows to show
+                // the whole message instead of clipping it, then add room for the title and the edges.
+                CardStackedDetail.Measure(new Windows.Foundation.Size(maxTextW, double.PositiveInfinity));
+                double detailH = CardStackedDetail.Visibility == Visibility.Visible
+                    ? CardStackedDetail.DesiredSize.Height
+                    : 0;
+                double titleH = string.IsNullOrEmpty(card.Title) ? 0 : 16;
+                _activeCardH = (float)Math.Max(58.0, Math.Min(150.0, titleH + detailH + 24.0));
+                CardLayer.Height = _activeCardH;
             }
 
             var thumb = card.Kind switch
