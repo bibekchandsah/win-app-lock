@@ -272,6 +272,33 @@ describe('results, audit and viewers', () => {
   });
 });
 
+describe('sessions and push subscriptions', () => {
+  it('accepts a session row and a revocation mark', async () => {
+    const db = verified(ALICE);
+    await assertSucceeds(
+      db.ref(`users/${ALICE}/sessions/${SESSION}`).set({ createdAt: NOW, lastSeen: NOW, ua: 'Chrome' }),
+    );
+    await assertSucceeds(db.ref(`users/${ALICE}/sessions/${SESSION}`).update({ revokedAt: NOW }));
+  });
+
+  it('accepts a well-formed push subscription and rejects non-https or empty keys', async () => {
+    const db = verified(ALICE);
+    const row = {
+      endpoint: 'https://push.example/sub/1',
+      p256dh: 'B'.repeat(40),
+      auth: 'A'.repeat(20),
+      ua: 'Chrome on Windows',
+      at: NOW,
+    };
+
+    await assertSucceeds(db.ref(`users/${ALICE}/pushSubscriptions/abcd1234abcd1234`).set(row));
+    await assertFails(
+      db.ref(`users/${ALICE}/pushSubscriptions/abcd1234abcd1234`).set({ ...row, endpoint: 'http://push.example/1' }),
+    );
+    await assertFails(db.ref(`users/${ALICE}/pushSubscriptions/abcd1234abcd1234`).set({ ...row, auth: '' }));
+  });
+});
+
 describe('encrypted content', () => {
   it('accepts a note with an envelope and a delete tombstone without one', async () => {
     const db = verified(ALICE);

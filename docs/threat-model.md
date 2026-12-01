@@ -99,7 +99,7 @@ Never available from the web, at any tier: disable AppLock protection, change ad
 
 ## 6. What the cloud sees in plaintext (and must be stated in the UI)
 
-`online`, `lastSeen`, app version, OS string, battery %, charging/plugged-in, radio on/off, mute/brightness/volume numbers, CPU/RAM/disk/GPU percentages, network up/down, command ids + types + tiers + statuses + timestamps, result statuses, session user-agent strings, record sizes and counts.
+`online`, `lastSeen`, app version, OS string, battery %, charging/plugged-in, radio on/off, mute/brightness/volume numbers, CPU/RAM/disk/GPU percentages, network up/down, command ids + types + tiers + statuses + timestamps, result statuses, session user-agent strings, push-subscription endpoints/keys, record sizes and counts.
 
 Everything else — device name, notes, reminders, clipboard, app names, media titles, Wi-Fi SSIDs, LAN devices, ports, website lists, protected lists, Wi-Fi schedule bodies, histories — is **ciphertext**.
 
@@ -111,6 +111,7 @@ Everything else — device name, notes, reminders, clipboard, app names, media t
 - An attacker holding **both** the account and the passphrase can act within their tiers until revoked; the audit log, Island cards, Pause and the tier design limit and expose that, they do not prevent it.
 - Losing both passphrase and recovery key means the encrypted cloud data is unrecoverable. There is no backdoor; the only remedy is a sync reset that discards it.
 - Signing out of the web removes the local session only and leaves the row as history. Revoking other browsers needs the deployed `revokeOtherSessions` function; without it the UI still offers the button but reports that phase 2 is not deployed and points at changing the password.
+- Push alerts rely on the browser's push service (Google/Mozilla), which sees the endpoint and the encrypted payload envelope. A notification can show the command type/status (and the result message) on a locked screen; sealed secrets are never included, but the metadata is visible to whoever sees the device.
 
 ## 8. Milestone-12 review record
 
@@ -132,10 +133,10 @@ covered by an automated check (not a substitute for the external review in §9):
 Failure injection is recorded in `docs/release-checks.md`; quota and traffic numbers are in
 `docs/quota-cost.md`.
 
-Phase 2 adds two server-side pieces in `firebase/functions/`: global web sign-out and scheduled
-cleanup. They run with Admin SDK privileges, so they are part of the external review below; their
-retention decisions are unit-tested in `cleanup.test.ts`, and the dashboard marks its own session
-and signs out when a revocation arrives.
+Phase 2 adds three server-side pieces in `firebase/functions/`: global web sign-out, scheduled
+cleanup and Web Push command alerts. They run with Admin SDK privileges, so they are part of the
+external review below; retention and payload decisions are unit-tested in `cleanup.test.ts` and
+`push.test.ts`, and the dashboard marks its own session and signs out when a revocation arrives.
 
 Gaps found while reviewing, and what was done:
 
@@ -173,5 +174,6 @@ before the add-on is offered to users beyond the author:
    absence of third-party runtime scripts.
 9. **Cloud Functions (`firebase/functions/`):** the callable derives uid from the verified token and
    checks `email_verified`; `revokeRefreshTokens` precedes the session marks; the scheduler deletes
-   only paths built from database keys and stays within its per-run caps. A reviewer should also
-   confirm the Admin SDK's rule bypass is not exposed by any other callable added later.
+   only paths built from database keys and stays within its per-run caps; push payloads never carry a
+   sealed secret and endpoints are never logged. A reviewer should also confirm the Admin SDK's rule
+   bypass is not exposed by any other callable added later.

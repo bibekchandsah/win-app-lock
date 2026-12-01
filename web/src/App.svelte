@@ -83,6 +83,14 @@
   } from './lib/live';
   import { startViewerHeartbeat } from './lib/viewer';
   import {
+    currentPushSubscription,
+    enablePushAlerts,
+    pushIsSupported,
+    readPushPublicKey,
+    removePushSubscription,
+    savePushSubscription,
+  } from './lib/push';
+  import {
     auditCsv,
     deleteAccountData,
     describeAuditStatus,
@@ -214,6 +222,13 @@
   // Stable id for this tab, so the session list can point at itself and the Cloud Function can
   // leave it alone when the user signs out everywhere else.
   const webSessionId = newWebSessionId();
+
+  // Alerts are opt-in per browser and only shown when this build has a VAPID public key.
+  const pushKey = readPushPublicKey();
+  const pushSupported = pushIsSupported();
+  let pushEnabled = $state(false);
+  let pushBusy = $state(false);
+  let pushNote = $state('');
 
   // Plain variable on purpose: appending a sample must not re-run the live subscription effect.
   let perfSamples: PerfSample[] = [];
@@ -367,6 +382,27 @@
       },
       (reason) => (securityNote = `Could not read the browser list: ${reason}`),
     );
+  });
+
+  // Reflect this browser's real push subscription, not a stored toggle.
+  $effect(() => {
+    const account = user;
+
+    if (!account || !pushSupported) {
+      pushEnabled = false;
+      return;
+    }
+
+    let cancelled = false;
+    void currentPushSubscription()
+      .then((subscription) => {
+        if (!cancelled) pushEnabled = subscription !== null;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   });
 
   // The audit trail of the selected PC; the PC itself keeps the last 200 rows.
@@ -891,6 +927,15 @@
   }
 
   async function leave(): Promise<void> {
+    const connection = firebase;
+    const account = user;
+
+    // Signing out must also stop alerts on this browser: the row is account-scoped, so leaving it
+    // behind would show command metadata to the next person who opens the page signed out.
+    if (connection && account && pushEnabled) {
+      await removePushSubscription(connection.db, account.uid).catch(() => {});
+    }
+
     await run(() => signOutNow(services().auth));
   }
 
@@ -900,6 +945,47 @@
     if (!services || !account) return;
 
     await run(() => forgetWebSession(services.db, account.uid, id));
+  }
+
+  async function turnOnAlerts(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    if (!services || !account || pushBusy) return;
+
+    pushBusy = true;
+    error = '';
+    pushNote = '';
+
+    try {
+      const subscription = await enablePushAlerts(pushKey);
+      await savePushSubscription(services.db, account.uid, subscription);
+      pushEnabled = true;
+      pushNote = 'Alerts are on for this browser. The PC still decides what it will run.';
+    } catch (failure) {
+      error = failure instanceof Error ? failure.message : 'Alerts could not be enabled.';
+    } finally {
+      pushBusy = false;
+    }
+  }
+
+  async function turnOffAlerts(): Promise<void> {
+    const services = firebase;
+    const account = user;
+    if (!services || !account || pushBusy) return;
+
+    pushBusy = true;
+    error = '';
+    pushNote = '';
+
+    try {
+      await removePushSubscription(services.db, account.uid);
+      pushEnabled = false;
+      pushNote = 'Alerts are off for this browser.';
+    } catch (failure) {
+      error = failure instanceof Error ? failure.message : 'Alerts could not be turned off.';
+    } finally {
+      pushBusy = false;
+    }
   }
 
   /**
@@ -2129,6 +2215,36 @@
               Sign out other browsers
             </button>
           </div>
+        </div>
+
+        <div class="panel">
+          <h3>Alerts in this browser <span class="count">{pushEnabled ? 'on' : 'off'}</span></h3>
+          <p class="muted">
+            One notification per finished command, sent by the <code>notifyCommandResult</code> Cloud
+            Function while no dashboard tab is watching. The subscription is stored under this account,
+            signs out with this browser, and can be removed here at any time.
+          </p>
+          {#if !pushKey}
+            <p class="muted">
+              This build has no <code>VITE_WEB_PUSH_PUBLIC_KEY</code>. Set it and the matching VAPID
+              secrets for Cloud Functions to turn alerts on.
+            </p>
+          {:else if !pushSupported}
+            <p class="muted">This browser does not support Web Push.</p>
+          {:else}
+            <div class="actions">
+              {#if pushEnabled}
+                <button type="button" disabled={pushBusy} onclick={() => void turnOffAlerts()}>
+                  Turn off alerts
+                </button>
+              {:else}
+                <button type="button" class="primary" disabled={pushBusy} onclick={() => void turnOnAlerts()}>
+                  Enable alerts
+                </button>
+              {/if}
+            </div>
+            {#if pushNote}<p class="muted">{pushNote}</p>{/if}
+          {/if}
         </div>
 
         <div class="panel audit">

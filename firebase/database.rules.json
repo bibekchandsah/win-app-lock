@@ -220,7 +220,12 @@
         },
         "sessions": {
           "$sessionId": {
-            ".validate": "$sessionId.matches(/^[A-Za-z0-9_-]{8,64}$/) && newData.hasChildren(['createdAt','ua']) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('ua').isString() && newData.child('ua').val().length <= 200 && (!newData.hasChild('lastSeen') || (newData.child('lastSeen').isNumber() && newData.child('lastSeen').val() > 0))"
+            ".validate": "$sessionId.matches(/^[A-Za-z0-9_-]{8,64}$/) && newData.hasChildren(['createdAt','ua']) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('ua').isString() && newData.child('ua').val().length <= 200 && (!newData.hasChild('lastSeen') || (newData.child('lastSeen').isNumber() && newData.child('lastSeen').val() > 0)) && (!newData.hasChild('revokedAt') || (newData.child('revokedAt').isNumber() && newData.child('revokedAt').val() > 0))"
+          }
+        },
+        "pushSubscriptions": {
+          "$id": {
+            ".validate": "$id.matches(/^[A-Za-z0-9_-]{8,64}$/) && newData.hasChildren(['endpoint','p256dh','auth','at']) && newData.child('endpoint').isString() && newData.child('endpoint').val().length > 0 && newData.child('endpoint').val().length <= 1000 && newData.child('endpoint').val().matches(/^https:/) && newData.child('p256dh').isString() && newData.child('p256dh').val().length >= 20 && newData.child('p256dh').val().length <= 200 && newData.child('auth').isString() && newData.child('auth').val().length >= 10 && newData.child('auth').val().length <= 100 && newData.child('at').isNumber() && newData.child('at').val() > 0 && (!newData.hasChild('ua') || (newData.child('ua').isString() && newData.child('ua').val().length <= 200))"
           }
         }
       }

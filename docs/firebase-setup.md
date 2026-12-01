@@ -99,9 +99,12 @@ Implemented in `firebase/functions/` (deploy steps in `docs/phase2-functions.md`
 - **Scheduled cleanup** — `cleanupExpired` removes expired commands, old results, stale browser rows
   and revoked rows past their retention.
 
-Still waiting for credentials or hardware, and therefore not shipped:
+- **Web Push command alerts** — `notifyCommandResult` sends a standard Push API notification
+  (VAPID, no Firebase Messaging worker) when a command finishes while no dashboard is open. It
+  needs the key pair and subject described in `docs/phase2-functions.md` §3.
 
-- FCM push for alerts (needs VAPID keys, a same-origin messaging worker and a real device).
+Still waiting for a migration, and therefore not shipped:
+
 - `role: "device"` custom claims (needs a PC sign-in migration and rule changes).
 - Storage: nothing in v1 (no album art, no images unless clipboard images are enabled by the user).
 

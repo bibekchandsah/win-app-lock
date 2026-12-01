@@ -24,6 +24,7 @@ Firebase project, or is destructive. Nothing below was re-verified on hardware d
 | Delete cloud data empties `/users/{uid}`; account deletion | web `security` tests, `SyncAuthCoreTests` | Automated; not run against a real account |
 | Sign out other browsers revokes refresh tokens and their tabs | functions `cleanup.test.ts`, web `security` tests | Function not deployed; callable path untested |
 | Scheduled cleanup respects command/result/session windows | functions `cleanup.test.ts` | Automated; not run against a real database |
+| Push alerts: opt-in per browser, metadata only, suppressed while watching | functions `push.test.ts`, web `push` tests | Payload/validation automated; **no alert delivered** (needs VAPID keys, a deploy and a real browser) |
 | Light/Dark/System theme, phone layout, CSP without violations | web build + `security`/layout tests | Not verified on Firebase Hosting (headers only apply there) |
 
 ## Failure injection added in milestone 12
