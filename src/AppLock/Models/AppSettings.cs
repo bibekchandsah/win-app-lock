@@ -116,6 +116,9 @@ public class AppSettings
     // Sync & Remote Control add-on (secrets live in the DPAPI store, not here)
     public SyncSettings Sync { get; set; } = new();
 
+    // Camera
+    public CameraSettings Camera { get; set; } = new();
+
     // First run
     public bool IsFirstRun { get; set; } = true;
 }

@@ -1,0 +1,315 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using AppLock.Camera;
+using AppLock.Services;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Xaml;
+
+namespace AppLock.ViewModels.Camera;
+
+/// <summary>
+/// Camera page state: camera list, live capability discovery and the Image property rows.
+/// </summary>
+public partial class CameraPageViewModel : ObservableObject
+{
+    private readonly ICameraService _service;
+    private readonly Dictionary<CameraProperty, CancellationTokenSource> _debounces = new();
+    private bool _suppressAccessToggle;
+    private bool _suppressSelectionChange;
+
+    public CameraPageViewModel()
+        : this(ServiceContainer.CameraService)
+    {
+    }
+
+    public CameraPageViewModel(ICameraService service)
+    {
+        _service = service ?? throw new ArgumentNullException(nameof(service));
+    }
+
+    [ObservableProperty]
+    private ObservableCollection<CameraInfo> _cameras = new();
+
+    [ObservableProperty]
+    private CameraInfo? _selectedCamera;
+
+    [ObservableProperty]
+    private string _statusText = "No camera selected";
+
+    [ObservableProperty]
+    private bool _cameraAccessEnabled = true;
+
+    [ObservableProperty]
+    private bool _cameraAccessToggleEnabled = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessReasonVisibility))]
+    [NotifyPropertyChangedFor(nameof(HasAccessReason))]
+    private string? _accessReason;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotBusy))]
+    [NotifyPropertyChangedFor(nameof(LoadingVisibility))]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBackendText))]
+    private string _backendText = string.Empty;
+
+    public ObservableCollection<CameraPropertyViewModel> ImageProperties { get; } = new();
+
+    public bool HasNoCamera => Cameras.Count == 0;
+
+    public bool HasCamera => SelectedCamera != null;
+
+    public bool HasImageProperties => ImageProperties.Count > 0;
+
+    public Visibility EmptyImageVisibility => HasImageProperties ? Visibility.Collapsed : Visibility.Visible;
+
+    public bool IsNotBusy => !IsBusy;
+
+    public bool HasAccessReason => !string.IsNullOrWhiteSpace(AccessReason);
+
+    public bool HasBackendText => !string.IsNullOrWhiteSpace(BackendText);
+
+    public Visibility AccessReasonVisibility =>
+        HasAccessReason ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility LoadingVisibility => IsBusy ? Visibility.Visible : Visibility.Collapsed;
+
+    partial void OnSelectedCameraChanged(CameraInfo? value)
+    {
+        OnPropertyChanged(nameof(HasCamera));
+        OnPropertyChanged(nameof(HasNoCamera));
+
+        if (_suppressSelectionChange || value == null)
+            return;
+
+        _ = LoadCapabilitiesAsync(value);
+    }
+
+    partial void OnCameraAccessEnabledChanged(bool value)
+    {
+        if (_suppressAccessToggle)
+            return;
+
+        _ = ApplyAccessAsync(value);
+    }
+
+    public async Task LoadAsync(bool forceRefresh = false)
+    {
+        await LoadCamerasAsync(forceRefresh);
+        await LoadAccessAsync();
+    }
+
+    public async Task LoadCamerasAsync(bool forceRefresh = false)
+    {
+        try
+        {
+            IsBusy = true;
+
+            if (forceRefresh)
+                await _service.RefreshAsync();
+
+            var cameras = await _service.GetCamerasAsync();
+            var previousId = SelectedCamera?.Id;
+
+            _suppressSelectionChange = true;
+            try
+            {
+                Cameras.Clear();
+                foreach (var camera in cameras)
+                    Cameras.Add(camera);
+
+                SelectedCamera = cameras.FirstOrDefault(c => c.Id == previousId)
+                                 ?? cameras.FirstOrDefault();
+            }
+            finally
+            {
+                _suppressSelectionChange = false;
+            }
+
+            OnPropertyChanged(nameof(HasNoCamera));
+            OnPropertyChanged(nameof(HasCamera));
+
+            if (SelectedCamera == null)
+            {
+                ImageProperties.Clear();
+                OnPropertyChanged(nameof(HasImageProperties));
+                OnPropertyChanged(nameof(EmptyImageVisibility));
+                StatusText = "No camera found";
+                return;
+            }
+
+            await LoadCapabilitiesAsync(SelectedCamera);
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task LoadCapabilitiesAsync(CameraInfo camera)
+    {
+        var requestedId = camera.Id;
+        try
+        {
+            IsBusy = true;
+            StatusText = "Loading...";
+
+            var capabilities = await _service.GetCapabilitiesAsync(requestedId);
+
+            // The user may have switched cameras while the backend was busy.
+            if (SelectedCamera?.Id != requestedId)
+                return;
+
+            RebuildImageProperties(capabilities);
+            BackendText = $"{capabilities.Backend}  •  discovered {capabilities.CapturedAt:HH:mm:ss}";
+
+            StatusText = string.IsNullOrWhiteSpace(capabilities.Error)
+                ? "Available"
+                : capabilities.Error;
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void RebuildImageProperties(CameraCapabilitySet capabilities)
+    {
+        ImageProperties.Clear();
+
+        foreach (var property in CapabilityMatrix.ImageProperties)
+        {
+            var row = new CameraPropertyViewModel(property, ApplyDebounced);
+            row.Load(capabilities.Get(property));
+            ImageProperties.Add(row);
+        }
+
+        OnPropertyChanged(nameof(HasImageProperties));
+        OnPropertyChanged(nameof(EmptyImageVisibility));
+    }
+
+    private void ApplyDebounced(CameraPropertyViewModel row)
+    {
+        var camera = SelectedCamera;
+        if (camera == null || !row.IsUsable)
+            return;
+
+        if (_debounces.TryGetValue(row.Property, out var previous))
+            previous.Cancel();
+
+        var source = new CancellationTokenSource();
+        _debounces[row.Property] = source;
+        _ = ApplyAfterDelayAsync(camera, row, source.Token);
+    }
+
+    private async Task ApplyAfterDelayAsync(
+        CameraInfo camera,
+        CameraPropertyViewModel row,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Sliders fire continuously; 30 ms matches the spec and the other control pages.
+            await Task.Delay(30, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested || SelectedCamera?.Id != camera.Id)
+            return;
+
+        try
+        {
+            var applied = await _service.SetPropertyAsync(
+                camera.Id, row.Property, row.Value, row.IsAuto);
+
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
+            if (applied)
+                row.MarkApplied();
+            else
+                row.MarkFailed("This camera did not accept the value");
+        }
+        catch (Exception ex)
+        {
+            row.MarkFailed(ex.Message);
+        }
+    }
+
+    public void ResetImageSection()
+    {
+        foreach (var row in ImageProperties)
+            row.ResetToDefault();
+    }
+
+    private async Task LoadAccessAsync()
+    {
+        try
+        {
+            var state = await _service.GetAccessStateAsync();
+
+            _suppressAccessToggle = true;
+            try
+            {
+                CameraAccessEnabled = state.Enabled;
+                CameraAccessToggleEnabled = !state.ManagedByPolicy;
+                AccessReason = state.Reason;
+            }
+            finally
+            {
+                _suppressAccessToggle = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            AccessReason = ex.Message;
+        }
+    }
+
+    private async Task ApplyAccessAsync(bool enabled)
+    {
+        try
+        {
+            var applied = await _service.SetCameraAccessAsync(enabled);
+            if (!applied)
+            {
+                _suppressAccessToggle = true;
+                try
+                {
+                    CameraAccessEnabled = !enabled;
+                }
+                finally
+                {
+                    _suppressAccessToggle = false;
+                }
+
+                AccessReason = "Windows did not accept the camera permission change";
+                return;
+            }
+
+            await LoadAccessAsync();
+        }
+        catch (Exception ex)
+        {
+            AccessReason = ex.Message;
+        }
+    }
+}

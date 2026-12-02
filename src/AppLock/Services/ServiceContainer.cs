@@ -57,6 +57,7 @@ public static class ServiceContainer
     private static ClipboardPasteService? _clipboardPasteService;
     private static ClipboardExportService? _clipboardExportService;
     private static AppLock.Services.RingLight.RingLightService? _ringLightService;
+    private static AppLock.Camera.ICameraService? _cameraService;
     private static AppLock.Services.VolumeMixer.VolumeOverlayService? _volumeOverlayService;
     private static AppLock.Services.VolumeMixer.VolumeMixerHotkeyManager? _volumeMixerHotkeyManager;
     private static AppLock.Services.VolumeMixer.MuteScheduleService? _muteScheduleService;
@@ -1945,6 +1946,22 @@ public static class ServiceContainer
     {
         RingLightService.SetEnabled(enabled, "user");
         RingLightEnabledChanged?.Invoke(null, enabled);
+    }
+
+    // ── Camera ────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Camera enumeration and control. Property control uses DirectShow so it keeps working
+    /// while another app is streaming; the preview backend arrives with the preview milestone.
+    /// </summary>
+    public static AppLock.Camera.ICameraService CameraService
+    {
+        get
+        {
+            if (_cameraService == null)
+                _cameraService = new AppLock.Camera.CameraService();
+            return _cameraService;
+        }
     }
 
     // ── Speed Meter ───────────────────────────────────────────────────────────

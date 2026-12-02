@@ -1,0 +1,62 @@
+<UserControl
+    x:Class="AppLock.Views.Controls.CameraPropertyControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    IsTabStop="False">
+
+    <Grid ColumnSpacing="12" Margin="0,2"
+          ToolTipService.ToolTip="{Binding Details}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="140"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="80"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+
+        <TextBlock Grid.Column="0"
+                   Text="{Binding Label}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"/>
+
+        <Slider Grid.Column="1"
+                Minimum="{Binding Minimum}"
+                Maximum="{Binding Maximum}"
+                StepFrequency="{Binding Step}"
+                Value="{Binding Value, Mode=TwoWay}"
+                IsEnabled="{Binding IsUsable}"
+                Opacity="{Binding RowOpacity}"
+                DoubleTapped="Slider_DoubleTapped"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="{Binding Label}"/>
+
+        <NumberBox Grid.Column="2"
+                   Value="{Binding Value, Mode=OneWay}"
+                   Minimum="{Binding Minimum}"
+                   Maximum="{Binding Maximum}"
+                   SmallChange="{Binding Step}"
+                   IsEnabled="{Binding IsUsable}"
+                   SpinButtonPlacementMode="Compact"
+                   ValueChanged="NumberBox_ValueChanged"
+                   AutomationProperties.Name="{Binding Label}"/>
+
+        <ToggleButton Grid.Column="3"
+                      Content="Auto"
+                      MinWidth="60"
+                      IsChecked="{Binding IsAuto, Mode=TwoWay}"
+                      Visibility="{Binding AutoVisibility}"
+                      IsEnabled="{Binding IsUsable}"
+                      ToolTipService.ToolTip="Let the camera choose this value automatically"/>
+
+        <FontIcon Grid.Column="4"
+                  Glyph="&#xE7BA;"
+                  FontSize="14"
+                  VerticalAlignment="Center"
+                  Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                  Visibility="{Binding WarningVisibility}"
+                  ToolTipService.ToolTip="{Binding Warning}"/>
+    </Grid>
+</UserControl>

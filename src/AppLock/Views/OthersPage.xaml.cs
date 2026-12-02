@@ -178,6 +178,43 @@ public sealed partial class OthersPage : Page
         UpdateSpeedMeterCardState();
         UpdateWindowIslandCardState();
         UpdateSyncCardState();
+        _ = RefreshCameraCardAsync();
+    }
+
+    /// <summary>Reads the camera list and permission instead of claiming "Available".</summary>
+    private async System.Threading.Tasks.Task RefreshCameraCardAsync()
+    {
+        var card = Cards.FirstOrDefault(c => c.Id == "camera");
+        if (card == null)
+            return;
+
+        try
+        {
+            var access = await ServiceContainer.CameraService.GetAccessStateAsync();
+            if (access.ManagedByPolicy && !access.Enabled)
+            {
+                card.Status = "Blocked by policy";
+                return;
+            }
+
+            if (!access.Enabled)
+            {
+                card.Status = "Blocked";
+                return;
+            }
+
+            var cameras = await ServiceContainer.CameraService.GetCamerasAsync();
+            card.Status = cameras.Count switch
+            {
+                0 => "No camera found",
+                1 => cameras[0].Name,
+                _ => $"{cameras.Count} cameras"
+            };
+        }
+        catch (Exception)
+        {
+            card.Status = "Camera status unavailable";
+        }
     }
 
     private void OthersPage_Unloaded(object sender, RoutedEventArgs e)
@@ -432,6 +469,16 @@ public sealed partial class OthersPage : Page
             },
             new UtilityCard
             {
+                Id = "camera",
+                Order = 55,
+                Icon = "\uE714", // Camera glyph
+                Title = "Camera",
+                Description = "Control your webcam: image, focus, zoom, flip",
+                Status = "Available",
+                StatusVisibility = Visibility.Visible
+            },
+            new UtilityCard
+            {
                 Id = "cameraspike",
                 Order = 99,
                 Icon = "\uE714", // Camera glyph
@@ -513,6 +560,10 @@ public sealed partial class OthersPage : Page
             else if (card.Id == "sync")
             {
                 Frame.Navigate(typeof(SyncSettingsPage));
+            }
+            else if (card.Id == "camera")
+            {
+                Frame.Navigate(typeof(CameraPage));
             }
             else if (card.Id == "cameraspike")
             {
