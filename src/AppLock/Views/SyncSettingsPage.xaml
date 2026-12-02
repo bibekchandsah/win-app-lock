@@ -229,10 +229,6 @@
                                         <TextBlock Text="{x:Bind ViewModel.VerificationBadge, Mode=OneWay}"
                                                    FontSize="11"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        <TextBlock Text="·" FontSize="11"
-                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                        <TextBlock Text="Remote control off" FontSize="11"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
@@ -269,60 +265,60 @@
                     </StackPanel>
                 </Border>
 
-                <!-- The remaining sections are filled in by the later milestones; the skeleton is here
-                     so the page already matches the spec's structure. -->
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+                <!-- This PC is one full-width row: the name, its buttons and the device id at a glance. -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                    <Grid Padding="20,16" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-                        <StackPanel Padding="20" Spacing="10">
+                        <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <FontIcon Glyph="&#xE7F8;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
                                 <TextBlock Text="This PC" FontSize="14" FontWeight="SemiBold"/>
-                            </StackPanel>
-
-                            <TextBlock Text="{x:Bind ViewModel.DeviceStatus, Mode=OneWay}"
-                                       FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-
-                            <TextBox Header="Device name"
-                                     MaxLength="64"
-                                     MaxWidth="320"
-                                     HorizontalAlignment="Left"
-                                     Text="{x:Bind ViewModel.DeviceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     Visibility="{x:Bind ViewModel.DeviceSignedInVisibility, Mode=OneWay}"
-                                     AutomationProperties.Name="Device name"/>
-
-                            <StackPanel Orientation="Horizontal" Spacing="8"
-                                        Visibility="{x:Bind ViewModel.DeviceNotLinkedVisibility, Mode=OneWay}">
-                                <Button Content="Link this PC"
-                                        Style="{StaticResource AccentButtonStyle}"
-                                        Command="{x:Bind ViewModel.LinkThisPcCommand}"
-                                        IsEnabled="{x:Bind ViewModel.CanLinkDevice, Mode=OneWay}"
-                                        AutomationProperties.Name="Link this PC"/>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Spacing="8"
-                                        Visibility="{x:Bind ViewModel.DeviceLinkedVisibility, Mode=OneWay}">
-                                <Button Content="Save name"
-                                        Command="{x:Bind ViewModel.SaveDeviceNameCommand}"
-                                        AutomationProperties.Name="Save device name"/>
-                                <Button Content="Unlink this PC"
-                                        Click="UnlinkDevice_Click"
-                                        AutomationProperties.Name="Unlink this PC"/>
                                 <TextBlock Text="{x:Bind ViewModel.DeviceIdLabel, Mode=OneWay}"
                                            FontSize="11" VerticalAlignment="Center"
                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
+                            <TextBlock Text="{x:Bind ViewModel.DeviceStatus, Mode=OneWay}"
+                                       FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
-                    </Border>
 
-                    <Border Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-                        <StackPanel Padding="20" Spacing="4">
+                        <TextBox Grid.Column="1"
+                                 Header="Device name"
+                                 MinWidth="220"
+                                 MaxWidth="320"
+                                 MaxLength="64"
+                                 VerticalAlignment="Center"
+                                 Text="{x:Bind ViewModel.DeviceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 Visibility="{x:Bind ViewModel.DeviceSignedInVisibility, Mode=OneWay}"
+                                 AutomationProperties.Name="Device name"/>
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button Content="Link this PC"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Command="{x:Bind ViewModel.LinkThisPcCommand}"
+                                    IsEnabled="{x:Bind ViewModel.CanLinkDevice, Mode=OneWay}"
+                                    Visibility="{x:Bind ViewModel.DeviceNotLinkedVisibility, Mode=OneWay}"
+                                    AutomationProperties.Name="Link this PC"/>
+                            <Button Content="Save name"
+                                    Command="{x:Bind ViewModel.SaveDeviceNameCommand}"
+                                    Visibility="{x:Bind ViewModel.DeviceLinkedVisibility, Mode=OneWay}"
+                                    AutomationProperties.Name="Save device name"/>
+                            <Button Content="Unlink this PC"
+                                    Click="UnlinkDevice_Click"
+                                    Visibility="{x:Bind ViewModel.DeviceLinkedVisibility, Mode=OneWay}"
+                                    AutomationProperties.Name="Unlink this PC"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                    <StackPanel Padding="20" Spacing="4">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <FontIcon Glyph="&#xE72E;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
                                 <TextBlock Text="Sync passphrase" FontSize="14" FontWeight="SemiBold"/>
@@ -356,6 +352,7 @@
                             <TextBlock Text="This PC already keeps the key protected with Windows DPAPI so it can sync while you are away. Changing the passphrase later re-wraps the same key; nothing is re-encrypted."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
 
+                            <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,12,0,0"/>
                             <TextBlock Text="Encrypted lists" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
                             <ToggleSwitch x:Name="AudioDevicesSwitch" Tag="audioDevices"
                                           Header="Speakers &amp; microphones"
@@ -375,6 +372,7 @@
                             <TextBlock Text="These three only upload while a dashboard is open, and only as encrypted envelopes: device names, app names and track titles never travel in clear."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
 
+                            <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,12,0,0"/>
                             <TextBlock Text="Notes, reminders and clipboard" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
                             <ToggleSwitch x:Name="NotesSwitch" Tag="notes"
                                           Header="Notes"
@@ -419,6 +417,7 @@
                                           OnContent="Paused" OffContent="On"
                                           AutomationProperties.Name="Pause clipboard sync"/>
 
+                            <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,12,0,0"/>
                             <TextBlock Text="Read-only mirrors" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
                             <ToggleSwitch x:Name="AppsMirrorSwitch" Tag="apps"
                                           Header="Running apps (names and paths, never window titles)"
@@ -480,8 +479,7 @@
                             <TextBlock Text="These mirrors only upload while a dashboard is open."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
-                    </Border>
-                </Grid>
+                </Border>
 
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
@@ -798,8 +796,11 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="2">
-                                <TextBlock Text="Sync status" FontSize="14" FontWeight="SemiBold"/>
+                            <StackPanel Grid.Column="0" Spacing="4">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE895;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <TextBlock Text="Sync status" FontSize="14" FontWeight="SemiBold"/>
+                                </StackPanel>
                                 <TextBlock Text="{x:Bind ViewModel.SyncStatusText, Mode=OneWay}"
                                            FontSize="12"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -893,7 +894,10 @@
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
                     <StackPanel Padding="20" Spacing="4">
-                        <TextBlock Text="What leaves this PC" FontSize="14" FontWeight="SemiBold"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,2">
+                            <FontIcon Glyph="&#xE898;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                            <TextBlock Text="What leaves this PC" FontSize="14" FontWeight="SemiBold"/>
+                        </StackPanel>
                         <TextBlock Text="Signed in, AppLock stores an account label and a refresh token protected with Windows DPAPI on this PC. Notes, clipboard items, window titles and device names are encrypted end to end before they are uploaded in later milestones; Firebase never sees them in plain text. Nothing is synced until you turn it on."
                                    FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
                     </StackPanel>

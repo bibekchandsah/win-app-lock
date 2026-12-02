@@ -235,17 +235,19 @@ public sealed partial class OthersPage : Page
     private void OnSyncStateChanged(object? sender, EventArgs e)
         => DispatcherQueue.TryEnqueue(UpdateSyncCardState);
 
-    /// <summary>One line the card can show: signed out, verified, or waiting for the email link.</summary>
+    /// <summary>
+    /// The card only speaks up when something needs attention: not configured, signed out or an
+    /// unverified address. A signed-in account needs no status line, and the account itself is on
+    /// the Sync page.
+    /// </summary>
     private static string DescribeSyncState()
     {
         var auth = ServiceContainer.SyncAuth;
 
         if (!auth.Config.IsConfigured) return "Firebase not configured";
         if (!auth.IsSignedIn) return "Not signed in";
-
-        var email = auth.Account?.Email ?? string.Empty;
-        if (auth.NeedsEmailVerification) return $"Signed in as {email} · Email not verified";
-        return $"Signed in as {email} · Remote control off";
+        if (auth.NeedsEmailVerification) return "Email not verified";
+        return string.Empty;
     }
 
     private void UpdateSyncCardState()
@@ -253,8 +255,9 @@ public sealed partial class OthersPage : Page
         var card = Cards.FirstOrDefault(c => c.Id == "sync");
         if (card is null) return;
 
-        card.Status = DescribeSyncState();
-        card.StatusVisibility = Visibility.Visible;
+        var status = DescribeSyncState();
+        card.Status = status;
+        card.StatusVisibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnWindowIslandEnabledChanged(object? sender, bool enabled) => DispatcherQueue?.TryEnqueue(UpdateWindowIslandCardState);
