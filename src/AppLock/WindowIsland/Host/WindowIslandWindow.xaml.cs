@@ -645,22 +645,48 @@ public sealed partial class WindowIslandWindow : Window
         if (_openVisual is not null)    _openVisual.Opacity    = 0f;
         if (_commandVisual is not null) _commandVisual.Opacity = 0f;
 
-        // Cards raised while the window was still being built are queued; the event queue may now show them.
-        _isShown = true;
-        WindowIslandHost.Log("Show: folded state applied, event cards released");
+        WindowIslandHost.Log("Show: folded state applied, awaiting first layout");
 
-        // One extra pass after the first layout: the HWND size and rasterization scale are only final
-        // then, so a region or shape left stale by construction is corrected without waiting for a click.
-        _ = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        // Wait until XAML has loaded and committed its first layout/render pass before releasing
+        // queued event cards. Otherwise a startup card (e.g. overdue reminder) fires at Normal
+        // priority before Frame 1 completes, and XAML's initial CardLayer Opacity="0" commit
+        // overwrites FadeVisual(_cardVisual, 1f) and leaves a blank card-shaped notch.
+        void ReleaseAfterFirstLayout()
         {
-            if (!_isVisible || _compositor is null) return;
-            if (_compositor.IsOpen || _compositor.IsCard || _compositor.IsCommand) return;
-            if (_eventQueue?.HasVisibleCard == true) return;
+            _ = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (_eventQueue is null || _compositor is null) return;
 
-            PositionAndSize();
-            UpdateHitRegion(open: false);
-            WindowIslandHost.Log("Show: deferred folded pass applied");
-        });
+                if (_isVisible && !_compositor.IsOpen && !_compositor.IsCard && !_compositor.IsCommand &&
+                    !_eventQueue.HasVisibleCard)
+                {
+                    PositionAndSize();
+                    UpdateHitRegion(open: false);
+                    if (_foldedVisual is not null)  _foldedVisual.Opacity  = 1f;
+                    if (_cardVisual is not null)    _cardVisual.Opacity    = 0f;
+                    if (_openVisual is not null)    _openVisual.Opacity    = 0f;
+                    if (_commandVisual is not null) _commandVisual.Opacity = 0f;
+                    WindowIslandHost.Log("Show: deferred folded pass applied");
+                }
+
+                _isShown = true;
+                WindowIslandHost.Log("Show: event cards released");
+            });
+        }
+
+        if (RootGrid != null && !RootGrid.IsLoaded)
+        {
+            void OnRootLoaded(object s, RoutedEventArgs e)
+            {
+                RootGrid.Loaded -= OnRootLoaded;
+                ReleaseAfterFirstLayout();
+            }
+            RootGrid.Loaded += OnRootLoaded;
+        }
+        else
+        {
+            ReleaseAfterFirstLayout();
+        }
 
         WindowIslandNotificationService.CaptureSessionFallback = IsCaptureAudioSessionActive; // fallback if WASAPI monitor misses something
         WindowIslandNotificationService.CameraFallback = () => (_cameraMonitorInUse, _cameraMonitorApp ?? string.Empty);

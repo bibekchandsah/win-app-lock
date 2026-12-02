@@ -551,15 +551,16 @@ controls tab:
      list of VPN as like wifi and bluetooth
      auto select default microphone in the dropdown and sync in real-time
      in custom quick cards show icons in full width, currenlty in right side there is blank space
-when island starts it shows blank event card shaped island and when pressing "alt + space" to toggle command search and after that it shows the normal island 
+fixed - when island starts it shows blank event card shaped island and when pressing "alt + space" to toggle command search and after that it shows the normal island 
+show live frame-time & FPS overlay on the island is off but still shows on island
 dashed (lavender)
 minimal (dark bars)
 thin (fine ticks)
-show live frame-time & FPS overlay on the island is off but still shows on island
 title bar search:
-     going to every page is showing search dropdown 
-     clicking in searchbox isn't focusing in input box 
+     going to every page is showing search dropdown though user hasn't clicked search
+     clicking in searchbox isn't focusing in input box, only it gets focused when page is loaded and navigating to other page
      navigating suggestion isn't working correctly, when user is pressing down arrow then it instantly selects the dropdown and user is unable to go more down
+     it's not respecting when the app is locked, thought the app is locked it's opening the pages without showing unlock dialgo
 sync card page:
      in sync card remove the status of signed in as user email .Remote control
      show the "this PC" in single row card
