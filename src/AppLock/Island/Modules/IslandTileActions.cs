@@ -253,17 +253,31 @@ public sealed class IslandTileActions
 
     private async Task<TileOutcome?> ScanQrAsync()
     {
-        string? text = null;
+        List<string> results = new();
         string? error = null;
+        var captures = new List<Bitmap>();
 
         try
         {
             await _hideIsland();
             await Task.Delay(180);
 
-            var bounds = ScreenCapture.MonitorUnderCursor();
-            using Bitmap bitmap = ScreenCapture.Capture(bounds);
-            text = DecodeQr(bitmap);
+            var screens = System.Windows.Forms.Screen.AllScreens;
+            if (screens.Length > 0)
+            {
+                // Capture cursor monitor first so its QR codes appear first in results.
+                var primary = ScreenCapture.MonitorUnderCursor();
+                captures.Add(ScreenCapture.Capture(primary));
+                foreach (var s in screens)
+                {
+                    if (s.Bounds == primary) continue;
+                    try { captures.Add(ScreenCapture.Capture(s.Bounds)); } catch { }
+                }
+            }
+            else
+            {
+                captures.Add(ScreenCapture.Capture(ScreenCapture.MonitorUnderCursor()));
+            }
         }
         catch (Exception ex)
         {
@@ -275,18 +289,62 @@ public sealed class IslandTileActions
             await _showIsland();
         }
 
+        if (error == null && captures.Count > 0)
+        {
+            try
+            {
+                results = await Task.Run(() =>
+                {
+                    var found = new List<string>();
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var bmp in captures)
+                    {
+                        foreach (var qr in DecodeAllQrs(bmp))
+                        {
+                            if (!string.IsNullOrWhiteSpace(qr) && seen.Add(qr))
+                                found.Add(qr);
+                        }
+                    }
+                    return found;
+                });
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Logger.Write($"tile: qr decode failed ({ex.GetType().Name}: {ex.Message})");
+            }
+            finally
+            {
+                foreach (var bmp in captures)
+                {
+                    try { bmp.Dispose(); } catch { }
+                }
+            }
+        }
+        else
+        {
+            foreach (var bmp in captures)
+            {
+                try { bmp.Dispose(); } catch { }
+            }
+        }
+
         if (error != null) return new TileOutcome("QR code scan failed", error, "\uE9F9", "#FF8A80", "qr");
 
-        if (string.IsNullOrWhiteSpace(text))
+        if (results.Count == 0)
         {
             return new TileOutcome("No QR code found", "Nothing readable on screen", "\uE9F9", "#9E9E9E", "qr");
         }
+
+        string combined = results.Count == 1
+            ? results[0]
+            : string.Join(Environment.NewLine, results);
 
         bool copied = false;
         try
         {
             var package = new DataPackage();
-            package.SetText(text);
+            package.SetText(combined);
             Clipboard.SetContent(package);
             Clipboard.Flush();
             copied = true;
@@ -296,16 +354,39 @@ public sealed class IslandTileActions
             Logger.Write($"tile: qr clipboard copy failed ({ex.GetType().Name})");
         }
 
-        bool isLink = Uri.TryCreate(text, UriKind.Absolute, out Uri? uri)
-                      && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        string? firstLink = null;
+        foreach (var item in results)
+        {
+            if (Uri.TryCreate(item, UriKind.Absolute, out Uri? uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                firstLink = item;
+                break;
+            }
+        }
 
         var actions = new List<IslandCardAction>();
-        if (isLink) actions.Add(new IslandCardAction("qr.open", "Open", true));
+        if (firstLink != null) actions.Add(new IslandCardAction("qr.open", "Open", true));
         actions.Add(new IslandCardAction("qr.copy", "Copy"));
 
-        Logger.Write($"tile: qr found ({text.Length} chars, copied={copied})");
-        string title = copied ? "QR code · Copied" : "QR code";
-        return new TileOutcome(title, Trim(text, 140), "\uE9F9", "#60CDFF", "qr", text, actions);
+        Logger.Write($"tile: qr found {results.Count} code(s) ({combined.Length} chars, copied={copied})");
+
+        if (results.Count == 1)
+        {
+            string title = copied ? "QR code · Copied" : "QR code";
+            return new TileOutcome(title, Trim(results[0], 140), "\uE9F9", "#60CDFF", "qr", firstLink ?? results[0], actions);
+        }
+        else
+        {
+            string title = copied ? $"{results.Count} QR codes · Copied" : $"{results.Count} QR codes found";
+            var lines = new List<string>(results.Count);
+            for (int i = 0; i < results.Count; i++)
+            {
+                lines.Add($"{i + 1}. {Trim(results[i], 64)}");
+            }
+            string detail = string.Join(Environment.NewLine, lines);
+            return new TileOutcome(title, detail, "\uE9F9", "#60CDFF", "qr", firstLink ?? combined, actions);
+        }
     }
 
     private static string Trim(string value, int max)
@@ -314,21 +395,66 @@ public sealed class IslandTileActions
         return single.Length <= max ? single : single[..max] + "\u2026";
     }
 
-    private static string? DecodeQr(Bitmap bitmap)
+    private static List<string> DecodeAllQrs(Bitmap bitmap)
     {
+        var results = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        void Collect(Result[]? decoded)
+        {
+            if (decoded == null) return;
+            foreach (var r in decoded)
+            {
+                if (!string.IsNullOrWhiteSpace(r?.Text) && seen.Add(r.Text))
+                    results.Add(r.Text);
+            }
+        }
+
         byte[] pixels = ScreenCapture.ToBgra(bitmap, out int width, out int height);
-        var source = new RGBLuminanceSource(pixels, width, height, RGBLuminanceSource.BitmapFormat.BGRA32);
+        var fullSource = new RGBLuminanceSource(pixels, width, height, RGBLuminanceSource.BitmapFormat.BGRA32);
+
         var reader = new BarcodeReaderGeneric
         {
-            AutoRotate = false,
+            AutoRotate = true,
             Options = new DecodingOptions
             {
                 TryHarder = true,
+                TryInverted = true,
                 PossibleFormats = new[] { BarcodeFormat.QR_CODE },
             },
         };
 
-        return reader.Decode(source)?.Text;
+        // 1. Full-screen multi-QR pass (normal + inverted)
+        Collect(reader.DecodeMultiple(fullSource));
+
+        // 2. Overlapping 2x2 quadrant crops catch small or dense QRs that a full-screen binarizer misses
+        if (width >= 400 && height >= 400 && fullSource.CropSupported)
+        {
+            int halfW = width / 2;
+            int halfH = height / 2;
+            int padW = Math.Min(120, halfW / 4);
+            int padH = Math.Min(120, halfH / 4);
+
+            var regions = new[]
+            {
+                (X: 0,                      Y: 0,                      W: halfW + padW, H: halfH + padH),
+                (X: Math.Max(0, halfW - padW), Y: 0,                   W: width - Math.Max(0, halfW - padW), H: halfH + padH),
+                (X: 0,                      Y: Math.Max(0, halfH - padH), W: halfW + padW, H: height - Math.Max(0, halfH - padH)),
+                (X: Math.Max(0, halfW - padW), Y: Math.Max(0, halfH - padH), W: width - Math.Max(0, halfW - padW), H: height - Math.Max(0, halfH - padH)),
+            };
+
+            foreach (var r in regions)
+            {
+                try
+                {
+                    var crop = fullSource.crop(r.X, r.Y, r.W, r.H);
+                    Collect(reader.DecodeMultiple(crop));
+                }
+                catch { }
+            }
+        }
+
+        return results;
     }
 
     /// <summary>Small log shim so the tile code does not depend on the host namespace.</summary>
