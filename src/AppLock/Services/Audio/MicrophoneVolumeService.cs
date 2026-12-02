@@ -152,11 +152,21 @@ namespace AppLock.Services.Audio
                 string? defaultId = null;
                 try
                 {
-                    var defaultDevice = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, NAudio.CoreAudioApi.Role.Communications);
+                    var defaultDevice = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, NAudio.CoreAudioApi.Role.Multimedia);
                     defaultId = defaultDevice?.ID;
                     defaultDevice?.Dispose();
                 }
                 catch { }
+                if (string.IsNullOrEmpty(defaultId))
+                {
+                    try
+                    {
+                        var commDevice = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, NAudio.CoreAudioApi.Role.Communications);
+                        defaultId = commDevice?.ID;
+                        commDevice?.Dispose();
+                    }
+                    catch { }
+                }
 
                 if (string.Equals(_defaultDeviceId, defaultId, StringComparison.Ordinal)) return false;
 
@@ -213,13 +223,23 @@ namespace AppLock.Services.Audio
             {
                 try
                 {
-                    var defaultDevice = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, NAudio.CoreAudioApi.Role.Communications);
+                    var defaultDevice = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, NAudio.CoreAudioApi.Role.Multimedia);
                     defaultId = defaultDevice?.ID;
                     defaultDevice?.Dispose();
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"[Microphone] No default capture device: {ex.Message}");
+                }
+                if (string.IsNullOrEmpty(defaultId))
+                {
+                    try
+                    {
+                        var commDevice = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, NAudio.CoreAudioApi.Role.Communications);
+                        defaultId = commDevice?.ID;
+                        commDevice?.Dispose();
+                    }
+                    catch { }
                 }
 
                 var devices = _deviceEnumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);

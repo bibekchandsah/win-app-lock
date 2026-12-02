@@ -1583,6 +1583,21 @@ public sealed class WindowIslandControlsService
     public static async Task<bool> ConnectVpnAsync(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
+
+        // Prefer WinRT VpnManagementAgent for Windows-managed VPN profiles (keeps stored credentials & stays connected).
+        try
+        {
+            var agent = new Windows.Networking.Vpn.VpnManagementAgent();
+            var profiles = await agent.GetProfilesAsync();
+            var match = profiles.FirstOrDefault(p => string.Equals(p?.ProfileName, name, StringComparison.OrdinalIgnoreCase));
+            if (match != null)
+            {
+                var status = await agent.ConnectProfileAsync(match);
+                if (status == Windows.Networking.Vpn.VpnManagementErrorStatus.Ok) return true;
+            }
+        }
+        catch { }
+
         return await Task.Run(() =>
         {
             try
@@ -1612,6 +1627,20 @@ public sealed class WindowIslandControlsService
     public static async Task<bool> DisconnectVpnAsync(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
+
+        try
+        {
+            var agent = new Windows.Networking.Vpn.VpnManagementAgent();
+            var profiles = await agent.GetProfilesAsync();
+            var match = profiles.FirstOrDefault(p => string.Equals(p?.ProfileName, name, StringComparison.OrdinalIgnoreCase));
+            if (match != null)
+            {
+                var status = await agent.DisconnectProfileAsync(match);
+                if (status == Windows.Networking.Vpn.VpnManagementErrorStatus.Ok) return true;
+            }
+        }
+        catch { }
+
         return await Task.Run(() =>
         {
             try

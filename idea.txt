@@ -548,10 +548,11 @@ date tab:
      sync the time according to theme 
 weather tab:
      scrolling in time row using mouse scroll isn't scrolling in both hours & week 
-controls tab:
+fixed - controls tab:
      list of VPN as like wifi and bluetooth
      auto select default microphone in the dropdown and sync in real-time
      in custom quick cards show icons in full width, currenlty in right side there is blank space
+     show the error during connecting vpn too so that user can know what error they get during connection
 fixed - when island starts it shows blank event card shaped island and when pressing "alt + space" to toggle command search and after that it shows the normal island 
 show live frame-time & FPS overlay on the island is off but still shows on island
 dashed (lavender)

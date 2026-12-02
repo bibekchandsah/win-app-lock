@@ -516,7 +516,7 @@ public sealed class WindowIslandAudio : IDisposable
                     System.Threading.Tasks.Task.Run(ScanAndNotify);
                 }
             }
-            else if (flow == DataFlow.Capture && role is Role.Communications or Role.Multimedia)
+            else if (flow == DataFlow.Capture && role == Role.Multimedia)
             {
                 if (string.Equals(_lastNotifiedCaptureId, defaultDeviceId, StringComparison.Ordinal)) return;
                 _lastNotifiedCaptureId = defaultDeviceId;
