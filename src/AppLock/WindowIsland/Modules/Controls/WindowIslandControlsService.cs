@@ -1580,11 +1580,40 @@ public sealed class WindowIslandControlsService
         }).ConfigureAwait(false);
     }
 
-    public static async Task<bool> ConnectVpnAsync(string name)
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
+    private struct RASDIALPARAMSW
     {
-        if (string.IsNullOrWhiteSpace(name)) return false;
+        public int dwSize;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szEntryName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szPhoneNumber;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 129)] public string szCallbackNumber;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szUserName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 257)] public string szPassword;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 16)] public string szDomain;
+        public int dwSubEntry;
+        public IntPtr dwCallbackId;
+    }
 
-        // Prefer WinRT VpnManagementAgent for Windows-managed VPN profiles (keeps stored credentials & stays connected).
+    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RasGetEntryDialParamsW(string? lpszPhonebook, ref RASDIALPARAMSW lprasdialparams, out bool lpfPassword);
+
+    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RasDialW(IntPtr lpRasDialExtensions, string? lpszPhonebook, ref RASDIALPARAMSW lprasdialparams, uint dwNotifierType, IntPtr lpvNotifier, ref IntPtr lphRasConn);
+
+    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RasHangUpW(IntPtr hRasConn);
+
+    [DllImport("rasapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RasGetErrorStringW(uint uErrorValue, [Out] char[] lpszErrorString, int cBufSize);
+
+    public static async Task<(bool Success, string? Error)> ConnectVpnAsync(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return (false, "Invalid VPN profile name.");
+
+        string? agentError = null;
+        bool foundInAgent = false;
+
+        // 1. Prefer WinRT VpnManagementAgent for UWP/modern VPN profiles.
         try
         {
             var agent = new Windows.Networking.Vpn.VpnManagementAgent();
@@ -1592,36 +1621,145 @@ public sealed class WindowIslandControlsService
             var match = profiles.FirstOrDefault(p => string.Equals(p?.ProfileName, name, StringComparison.OrdinalIgnoreCase));
             if (match != null)
             {
+                foundInAgent = true;
                 var status = await agent.ConnectProfileAsync(match);
-                if (status == Windows.Networking.Vpn.VpnManagementErrorStatus.Ok) return true;
+                if (status == Windows.Networking.Vpn.VpnManagementErrorStatus.Ok)
+                    return (true, null);
+
+                agentError = FormatVpnStatusError(status);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            agentError = ex.Message;
+        }
 
-        return await Task.Run(() =>
+        // 2. Dial Windows RAS phonebook entries in-process using saved credentials
+        //    (rasdial.exe without CLI credentials sends empty auth and triggers Error 645).
+        return await Task.Run<(bool Success, string? Error)>(() =>
         {
             try
             {
+                var dialParams = new RASDIALPARAMSW
+                {
+                    dwSize = Marshal.SizeOf<RASDIALPARAMSW>(),
+                    szEntryName = name,
+                    szPhoneNumber = string.Empty,
+                    szCallbackNumber = string.Empty,
+                    szUserName = string.Empty,
+                    szPassword = string.Empty,
+                    szDomain = string.Empty
+                };
+
+                string? pbk = null;
+                uint paramErr = RasGetEntryDialParamsW(null, ref dialParams, out _);
+                if (paramErr == 623 /* ERROR_CANNOT_FIND_PHONEBOOK_ENTRY */)
+                {
+                    string userPbk = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "Microsoft", "Network", "Connections", "Pbk", "rasphone.pbk");
+                    if (File.Exists(userPbk))
+                    {
+                        pbk = userPbk;
+                        paramErr = RasGetEntryDialParamsW(pbk, ref dialParams, out _);
+                    }
+                }
+
+                if (paramErr == 0)
+                {
+                    IntPtr hConn = IntPtr.Zero;
+                    uint dialErr = RasDialW(IntPtr.Zero, pbk, ref dialParams, 0, IntPtr.Zero, ref hConn);
+                    if (dialErr == 0)
+                        return (true, null);
+
+                    if (hConn != IntPtr.Zero)
+                        RasHangUpW(hConn);
+
+                    return (false, FormatRasErrorCode(dialErr));
+                }
+
+                // 3. Fallback to rasdial.exe if entry wasn't in RAS phonebook.
                 using var proc = Process.Start(new ProcessStartInfo
                 {
                     FileName = "rasdial.exe",
                     Arguments = $"\"{name}\"",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
                     CreateNoWindow = true,
                     UseShellExecute = false
                 });
-                proc?.WaitForExit(10000);
-                if (proc?.ExitCode == 0) return true;
+                if (proc == null)
+                    return (false, agentError ?? FormatRasErrorCode(paramErr));
 
-                // Some VPNs require interactive credentials or a 3rd-party client UI.
-                Process.Start(new ProcessStartInfo
+                string stdout = proc.StandardOutput.ReadToEnd();
+                string stderr = proc.StandardError.ReadToEnd();
+                if (!proc.WaitForExit(15000))
                 {
-                    FileName = "ms-settings:network-vpn",
-                    UseShellExecute = true
-                });
-                return false;
+                    try { proc.Kill(); } catch { }
+                    return (false, "Connection timed out.");
+                }
+
+                if (proc.ExitCode == 0)
+                    return (true, null);
+
+                string raw = string.IsNullOrWhiteSpace(stderr) ? stdout : $"{stderr}\n{stdout}";
+                string? rasError = ParseRasError(raw);
+                string message = !string.IsNullOrWhiteSpace(rasError)
+                    ? rasError
+                    : (foundInAgent && !string.IsNullOrWhiteSpace(agentError)
+                        ? agentError
+                        : $"Connection failed (exit code {proc.ExitCode}).");
+                return (false, message);
             }
-            catch { return false; }
+            catch (Exception ex)
+            {
+                return (false, agentError ?? ex.Message);
+            }
         }).ConfigureAwait(false);
+    }
+
+    private static string FormatRasErrorCode(uint code)
+    {
+        try
+        {
+            var buf = new char[512];
+            if (RasGetErrorStringW(code, buf, buf.Length) == 0)
+            {
+                int nullIdx = Array.IndexOf(buf, '\0');
+                string msg = (nullIdx >= 0 ? new string(buf, 0, nullIdx) : new string(buf)).Trim();
+                if (!string.IsNullOrEmpty(msg))
+                    return $"Error {code}: {msg}";
+            }
+        }
+        catch { }
+        return $"VPN connection failed (error {code}).";
+    }
+
+    private static string FormatVpnStatusError(Windows.Networking.Vpn.VpnManagementErrorStatus status) => status switch
+    {
+        Windows.Networking.Vpn.VpnManagementErrorStatus.AccessDenied => "Access denied by Windows VPN policy.",
+        Windows.Networking.Vpn.VpnManagementErrorStatus.CannotFindProfile => "VPN profile not found.",
+        Windows.Networking.Vpn.VpnManagementErrorStatus.EapFailure => "Authentication (EAP) failed.",
+        Windows.Networking.Vpn.VpnManagementErrorStatus.GeneralAuthenticationFailure => "Authentication failed (check credentials).",
+        Windows.Networking.Vpn.VpnManagementErrorStatus.NoConnection => "No internet connection available.",
+        Windows.Networking.Vpn.VpnManagementErrorStatus.ServerConfiguration => "VPN server configuration error.",
+        Windows.Networking.Vpn.VpnManagementErrorStatus.ServerConnection => "Could not reach VPN server.",
+        Windows.Networking.Vpn.VpnManagementErrorStatus.UserNamePassword => "Invalid username or password.",
+        _ => $"VPN error: {status}"
+    };
+
+    private static string? ParseRasError(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var lines = raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .Where(l => !string.IsNullOrEmpty(l)
+                && !l.StartsWith("Connecting to ", StringComparison.OrdinalIgnoreCase)
+                && !l.StartsWith("Verifying ", StringComparison.OrdinalIgnoreCase)
+                && !l.StartsWith("For more help", StringComparison.OrdinalIgnoreCase)
+                && !l.StartsWith("hh netcfg.chm", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return lines.Count > 0 ? string.Join(" ", lines) : null;
     }
 
     public static async Task<bool> DisconnectVpnAsync(string name)

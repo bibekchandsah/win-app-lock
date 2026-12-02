@@ -9992,6 +9992,7 @@ public sealed partial class WindowIslandWindow : Window
     private bool _isPopulatingDeviceList;
     private string _lastDeviceListSignature = string.Empty;
     private string _pendingWifiSsid = string.Empty;
+    private readonly Dictionary<string, string> _vpnErrors = new(StringComparer.OrdinalIgnoreCase);
 
     private void ControlsWifiListBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -10017,6 +10018,7 @@ public sealed partial class WindowIslandWindow : Window
     {
         _controlsDeviceMode = "vpn";
         _lastDeviceListSignature = string.Empty;
+        _vpnErrors.Clear();
         ControlsDeviceList.Children.Clear();
         ControlsDeviceOverlayTitle.Text = "VPN connections";
         ControlsDeviceOverlay.Visibility = Visibility.Visible;
@@ -10222,7 +10224,11 @@ public sealed partial class WindowIslandWindow : Window
                 var vpns = await WindowIslandControlsService.GetVpnConnectionsAsync();
                 if (_controlsDeviceMode != "vpn") return;
 
-                string signature = "vpn:" + string.Join("|", vpns.Select(v => $"{v.Name}:{(v.IsConnected ? 1 : 0)}:{(v.CanToggle ? 1 : 0)}"));
+                string signature = "vpn:" + string.Join("|", vpns.Select(v =>
+                {
+                    _vpnErrors.TryGetValue(v.Name, out var err);
+                    return $"{v.Name}:{(v.IsConnected ? 1 : 0)}:{(v.CanToggle ? 1 : 0)}:{err ?? ""}";
+                }));
                 if (signature == _lastDeviceListSignature && ControlsDeviceList.Children.Count > 0 && ControlsDeviceList.Children[0] is Grid)
                 {
                     return;
@@ -10246,8 +10252,10 @@ public sealed partial class WindowIslandWindow : Window
                 var newRows = new System.Collections.Generic.List<(string Key, Grid Row)>(vpns.Count);
                 foreach (var vpn in vpns)
                 {
-                    var row = BuildVpnDeviceRow(vpn);
-                    string rowSig = $"{vpn.Name}:{(nOrZero(vpn.IsConnected))}:{(nOrZero(vpn.CanToggle))}";
+                    if (vpn.IsConnected) _vpnErrors.Remove(vpn.Name);
+                    _vpnErrors.TryGetValue(vpn.Name, out var err);
+                    var row = BuildVpnDeviceRow(vpn, err);
+                    string rowSig = $"{vpn.Name}:{(nOrZero(vpn.IsConnected))}:{(nOrZero(vpn.CanToggle))}:{err ?? ""}";
                     row.Tag = rowSig;
                     newRows.Add((rowSig, row));
                 }
@@ -10298,9 +10306,11 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
-    private Grid BuildVpnDeviceRow(WindowIslandControlsService.IslandVpnConnection vpn)
+    private Grid BuildVpnDeviceRow(WindowIslandControlsService.IslandVpnConnection vpn, string? error = null)
     {
         var accentBrush = new SolidColorBrush(GetSystemAccentColor());
+        var errorBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 118, 118));
+        bool hasError = !vpn.IsConnected && !string.IsNullOrWhiteSpace(error);
 
         var grid = new Grid
         {
@@ -10322,9 +10332,11 @@ public sealed partial class WindowIslandWindow : Window
         };
         iconBorder.Child = new FontIcon
         {
-            Glyph = "\uE705",
+            Glyph = hasError ? "\uE7BA" : "\uE705",
             FontSize = 14,
-            Foreground = vpn.IsConnected ? accentBrush : new SolidColorBrush(AdaptiveInkColor(180))
+            Foreground = hasError
+                ? errorBrush
+                : (vpn.IsConnected ? accentBrush : new SolidColorBrush(AdaptiveInkColor(180)))
         };
         Grid.SetColumn(iconBorder, 0);
         grid.Children.Add(iconBorder);
@@ -10338,13 +10350,21 @@ public sealed partial class WindowIslandWindow : Window
             Foreground = new SolidColorBrush(AdaptiveInkColor(240)),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
-        textStack.Children.Add(new TextBlock
+        var subText = new TextBlock
         {
-            Text = vpn.IsConnected ? $"Connected · {vpn.TypeLabel}" : vpn.TypeLabel,
+            Text = hasError
+                ? error!
+                : (vpn.IsConnected ? $"Connected · {vpn.TypeLabel}" : vpn.TypeLabel),
             FontSize = 9.5,
-            Foreground = vpn.IsConnected ? accentBrush : new SolidColorBrush(AdaptiveInkColor(135)),
+            Foreground = hasError
+                ? errorBrush
+                : (vpn.IsConnected ? accentBrush : new SolidColorBrush(AdaptiveInkColor(135))),
+            TextWrapping = hasError ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            MaxLines = hasError ? 3 : 1,
             TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        };
+        if (hasError) ToolTipService.SetToolTip(subText, error);
+        textStack.Children.Add(subText);
         Grid.SetColumn(textStack, 1);
         grid.Children.Add(textStack);
 
@@ -10356,6 +10376,7 @@ public sealed partial class WindowIslandWindow : Window
             Padding = new Thickness(10, 0, 10, 0),
             CornerRadius = new CornerRadius(13),
             VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
             Background = vpn.IsConnected
                 ? new SolidColorBrush(AdaptiveSurfaceColor(35))
                 : accentBrush,
@@ -10381,13 +10402,23 @@ public sealed partial class WindowIslandWindow : Window
                 }
                 else
                 {
-                    await WindowIslandControlsService.ConnectVpnAsync(vpnName);
+                    _vpnErrors.Remove(vpnName);
+                    var (ok, errMsg) = await WindowIslandControlsService.ConnectVpnAsync(vpnName);
+                    if (!ok && !string.IsNullOrWhiteSpace(errMsg))
+                        _vpnErrors[vpnName] = errMsg;
+                    else if (ok)
+                        _vpnErrors.Remove(vpnName);
                 }
                 _lastDeviceListSignature = string.Empty;
                 await PopulateDeviceListAsync(showLoading: false);
                 RefreshControlsUI();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                _vpnErrors[vpnName] = ex.Message;
+                _lastDeviceListSignature = string.Empty;
+                await PopulateDeviceListAsync(showLoading: false);
+            }
         };
         Grid.SetColumn(actionBtn, 2);
         grid.Children.Add(actionBtn);
