@@ -2134,7 +2134,18 @@
             {:else}
               <div class="unlock-form">
                 <label class="field" for="sync-passphrase">Sync passphrase</label>
-                <input id="sync-passphrase" type="password" bind:value={passphrase} autocomplete="off" />
+                <input
+                  id="sync-passphrase"
+                  type="password"
+                  bind:value={passphrase}
+                  autocomplete="off"
+                  enterkeyhint="go"
+                  onkeydown={(event) => {
+                    if (event.key !== 'Enter' || unlocking || passphrase.length === 0) return;
+                    event.preventDefault();
+                    void unlock();
+                  }}
+                />
                 <button
                   type="button"
                   class="primary"
@@ -5645,6 +5656,7 @@
     flex: 1 1 200px;
     max-width: 340px;
     min-width: 0;
+    border-radius: 10px;
   }
 
   .unlock-form button {
