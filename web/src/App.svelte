@@ -16,8 +16,13 @@
     type SessionUser,
   } from './lib/auth';
   import { onValue, ref } from 'firebase/database';
-  import { fromUtf8, openEnvelope, sealString } from './lib/crypto';
-  import { subscribeDevices, toDeviceSummaries, type DeviceRecord } from './lib/devices';
+  import { ENVELOPE_VERSION, fromUtf8, openEnvelope, sealString } from './lib/crypto';
+  import {
+    deviceNamePath,
+    subscribeDevices,
+    toDeviceSummaries,
+    type DeviceRecord,
+  } from './lib/devices';
   import {
     idleExpired,
     loadSlotBundle,
@@ -428,7 +433,47 @@
   // Plain variable on purpose: appending a sample must not re-run the live subscription effect.
   let perfSamples: PerfSample[] = [];
 
-  const summaries = $derived(toDeviceSummaries(devices, now));
+  // Names the PC sealed with the data key, opened while the passphrase is entered.
+  let decryptedNames = $state<Record<string, string>>({});
+
+  $effect(() => {
+    const dataKey = keys?.dataKey ?? null;
+    const account = user;
+    const records = devices;
+
+    if (!dataKey || !account) {
+      decryptedNames = {};
+      return;
+    }
+
+    let cancelled = false;
+
+    void (async () => {
+      const opened: Record<string, string> = {};
+
+      for (const [id, record] of Object.entries(records)) {
+        const sealed = record.meta?.nameEnc;
+        if (!sealed) continue;
+
+        try {
+          const name = fromUtf8(
+            await openEnvelope(dataKey, sealed, deviceNamePath(account.uid, id), ENVELOPE_VERSION),
+          ).trim();
+          if (name.length > 0) opened[id] = name.slice(0, 64);
+        } catch {
+          // A name sealed with another key stays hidden rather than showing a wrong one.
+        }
+      }
+
+      if (!cancelled) decryptedNames = opened;
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  const summaries = $derived(toDeviceSummaries(devices, now, decryptedNames));
   const onlineCount = $derived(summaries.filter((device) => device.online).length);
   const selected = $derived(summaries.find((device) => device.id === selectedId) ?? null);
   const charts = $derived(
@@ -1974,8 +2019,10 @@
                   </span>
 
                   <span class="device-state">
-                    {#if device.nameEncrypted}
+                    {#if device.nameEncrypted && !device.nameReadable}
                       <span class="pill">name encrypted</span>
+                    {:else if device.nameReadable}
+                      <span class="pill unlocked">unlocked name</span>
                     {/if}
                     <span class:online={device.online} class="device-status">
                       <span class:online={device.online} class="dot" aria-hidden="true"></span>
@@ -1998,8 +2045,8 @@
             Pause button, per-class policy, tiers and rate limits all live on the PC, never here.
           </li>
           <li>
-            Device names are encrypted on the PC and become readable here once the passphrase
-            milestone lands.
+            Device names are sealed on the PC with the Sync data key, so they appear here once you
+            unlock with the Sync passphrase. Until then each PC shows as its short id.
           </li>
         </ul>
       </section>
@@ -5495,8 +5542,11 @@
   .device-state {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 10px;
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     margin-left: auto;
   }
 
@@ -5588,6 +5638,12 @@
     border: 1px solid var(--border);
     border-radius: 999px;
     padding: 2px 8px;
+  }
+
+  .device-state .pill.unlocked {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    color: var(--accent-strong);
   }
 
   /* Sits beside the presence chip, so it matches that chip's size and surface. */
@@ -6441,7 +6497,8 @@
     stroke-linejoin: round;
   }
 
-  .device-name {
+  /* Audio device rows; scoped so these do not restyle the PCs list. */
+  .device-item .device-name {
     flex: 1;
     font-size: 13px;
     font-weight: 500;
@@ -6459,7 +6516,7 @@
     letter-spacing: 0.03em;
   }
 
-  .device-status {
+  .device-item .device-status {
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);

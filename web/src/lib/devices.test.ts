@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanDeviceRecords, toDeviceSummaries } from './devices';
+import { cleanDeviceRecords, deviceNamePath, toDeviceSummaries } from './devices';
 
 const NOW = 1_790_000_000_000;
 const ONLINE = '0123456789abcdef0123456789abcdef';
@@ -51,9 +51,23 @@ describe('devices', () => {
     const summaries = toDeviceSummaries(cleanDeviceRecords(records()), NOW);
 
     expect(summaries[0].nameEncrypted).toBe(true);
+    expect(summaries[0].nameReadable).toBe(false);
     expect(summaries[0].name).toBe(`PC ${ONLINE.slice(0, 8)}`);
     expect(summaries[0].name).not.toContain('AAAA');
     expect(summaries[0].os).toBe('Windows 11');
+  });
+
+  it('shows the name the unlocked data key opened', () => {
+    const summaries = toDeviceSummaries(cleanDeviceRecords(records()), NOW, { [ONLINE]: 'DESKTOP-4F2K' });
+
+    expect(summaries[0].name).toBe('DESKTOP-4F2K');
+    expect(summaries[0].nameReadable).toBe(true);
+    expect(summaries[1].nameReadable).toBe(false);
+    expect(summaries[1].name).toBe(`PC ${OFFLINE.slice(0, 8)}`);
+  });
+
+  it('binds the sealed name to the path the PC used', () => {
+    expect(deviceNamePath('uid-1', ONLINE)).toBe(`users/uid-1/devices/${ONLINE}/meta/nameEnc`);
   });
 
   it('falls back to an unnamed PC and never crashes on partial metadata', () => {

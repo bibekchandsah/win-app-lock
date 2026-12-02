@@ -19,9 +19,11 @@ export interface DeviceRecord {
 export interface DeviceSummary {
   id: string;
   shortId: string;
-  /** Always safe to render; the real name is encrypted until the passphrase milestone. */
+  /** The decrypted name once the Sync passphrase is entered, otherwise `PC <short id>`. */
   name: string;
   nameEncrypted: boolean;
+  /** True when `name` came from the sealed `meta/nameEnc` envelope. */
+  nameReadable: boolean;
   app: string;
   os: string;
   platform: string;
@@ -91,18 +93,29 @@ export function subscribeDevices(
   );
 }
 
+/** Where the PC seals this PC's name, used as the envelope's associated data. */
+export function deviceNamePath(uid: string, deviceId: string): string {
+  return `users/${uid}/devices/${deviceId}/meta/nameEnc`;
+}
+
 /** Online PCs first, then the most recent heartbeat. */
-export function toDeviceSummaries(records: Record<string, DeviceRecord>, now: number): DeviceSummary[] {
+export function toDeviceSummaries(
+  records: Record<string, DeviceRecord>,
+  now: number,
+  names: Record<string, string> = {},
+): DeviceSummary[] {
   return Object.entries(records)
     .map(([id, record]): DeviceSummary => {
       const shortId = id.slice(0, 8);
       const presence = record.presence ?? null;
+      const readable = names[id] ?? '';
 
       return {
         id,
         shortId,
-        name: `PC ${shortId}`,
+        name: readable.length > 0 ? readable : `PC ${shortId}`,
         nameEncrypted: Boolean(record.meta?.nameEnc),
+        nameReadable: readable.length > 0,
         app: record.meta?.app ?? '',
         os: record.meta?.os ?? '',
         platform: record.meta?.platform ?? '',
