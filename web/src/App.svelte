@@ -234,6 +234,14 @@
       : reminders
   );
 
+  /** Unchecked reminders come first; completed ones settle underneath them. */
+  const orderedReminders = $derived([
+    ...filteredReminders.filter(r => !r.completed),
+    ...filteredReminders.filter(r => r.completed),
+  ]);
+
+  const remainingReminders = $derived(filteredReminders.filter(r => !r.completed).length);
+
   const filteredClipboard = $derived(
     clipboardSearch.trim()
       ? clipboardItems.filter(c => c.text.toLowerCase().includes(clipboardSearch.toLowerCase()))
@@ -2943,7 +2951,7 @@
                   <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
                 </svg>
                 <h3>Reminders</h3>
-                <span class="content-count">{reminders.length}</span>
+                <span class="content-count" title={`${reminders.length} in total`}>{remainingReminders} left</span>
               </div>
               {#if keys}
                 <div class="content-search">
@@ -2977,7 +2985,7 @@
               </div>
 
               <div class="reminder-list scrollable-list">
-                {#each filteredReminders as reminder (reminder.id)}
+                {#each orderedReminders as reminder (reminder.id)}
                   <div class="reminder-item" class:reminder-done={reminder.completed}>
                     <button
                       type="button"
@@ -4586,20 +4594,34 @@
   }
 
   .note-title-input {
-    width: 100%;
-    padding: 16px 20px;
+    width: auto;
+    min-width: 0;
+    margin: 14px 16px 12px;
+    padding: 10px 14px;
     font-size: 16px;
     font-weight: 650;
-    border: none;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
     color: var(--text);
     font-family: inherit;
     outline: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .note-title-input::placeholder {
+    font-weight: 500;
+    color: var(--text-muted);
   }
 
   .note-title-input:focus {
-    background: var(--surface-2);
+    border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+    background: var(--surface);
+  }
+
+  /* The field's own border marks focus; the global ring would hug the card edge. */
+  .note-title-input:focus-visible {
+    outline: none;
   }
 
   .note-toolbar {
