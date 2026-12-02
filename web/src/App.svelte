@@ -3529,7 +3529,7 @@
                       <div class="apps-row fade-in">
                         <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
                         <span class="apps-name">{network.ssid}</span>
-                        <button type="button" class="footer-btn" disabled={!selected.online || busy || !keys} onclick={() => void requestWifiPassword(network.ssid)}>Password</button>
+                        <button type="button" class="footer-btn wifi-password-btn" disabled={!selected.online || busy || !keys} onclick={() => void requestWifiPassword(network.ssid)}>Password</button>
                       </div>
                     {:else}
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/></svg>{savedWifiSearch ? 'No matching networks.' : 'No saved Wi-Fi.'}</p>
@@ -6557,6 +6557,12 @@
     flex: 1;
     min-width: 120px;
     border-radius: 10px;
+  }
+
+  /* The Wi-Fi password button sits at the far end of its row, not next to the name. */
+  .wifi-password-btn {
+    margin-left: auto;
+    flex: none;
   }
 
   /* The add button lines up with the field beside it instead of sitting short. */
