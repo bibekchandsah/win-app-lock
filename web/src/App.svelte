@@ -3594,165 +3594,205 @@
           <h1>Account &amp; security</h1>
           <p class="lede">Browsers that opened this dashboard, the command audit and your cloud data.</p>
         </div>
+        <div class="page-head-meta">
+          <span class="presence-chip">
+            {webSessions.length} browsers · {auditRows.length} audit rows
+          </span>
+        </div>
       </div>
       <section class="card security">
-        <div class="section-head">
-          <h2>Web sessions &amp; data</h2>
-          <span class="count">{webSessions.length} browsers · {auditRows.length} audit rows</span>
-        </div>
-
         {#if securityNote}<p class="notice">{securityNote}</p>{/if}
 
-        <div class="panel">
-          <h3>Browsers that opened this dashboard <span class="count">{webSessions.length}</span></h3>
-          <p class="muted">
-            Each tab adds itself once and refreshes while it stays open. <strong>Sign out other browsers</strong>
-            revokes their refresh tokens through Cloud Functions and marks their rows; this tab keeps its
-            token for up to an hour. Removing a row only tidies the list, so change the account password if a
-            browser is not yours.
-          </p>
-          {#each webSessions as session (session.id)}
-            <div class="remote-row">
-              <span class="field">
-                {describeBrowser(session.ua)}
-                {#if session.id === webSessionId}<span class="pill">this browser</span>{/if}
+        <div class="two-col-grid account-grid">
+          <div class="panel account-panel">
+            <div class="account-panel-head">
+              <span class="account-panel-title">
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg>
+                Browsers
               </span>
-              <span class="muted">
-                {session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}{isSessionRevoked(session)
-                  ? ' · revoked'
-                  : ''}
-              </span>
-              <button type="button" disabled={busy} onclick={() => void forgetSession(session.id)}>
-                Forget
+              <span class="count">{webSessions.length}</span>
+            </div>
+            <p class="hint">
+              Each tab adds itself once and refreshes while it stays open. Signing out other browsers revokes
+              their refresh tokens; removing a row only tidies the list, so change the account password if a
+              browser is not yours.
+            </p>
+            <div class="apps-list scrollable-list">
+              {#each webSessions as session (session.id)}
+                <div class="apps-row fade-in">
+                  <div class="apps-info">
+                    <span class="apps-name">
+                      {describeBrowser(session.ua)}
+                      {#if session.id === webSessionId}<span class="pill">this browser</span>{/if}
+                    </span>
+                    <span class="apps-detail">
+                      {session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}{isSessionRevoked(session)
+                        ? ' · revoked'
+                        : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="footer-btn"
+                    disabled={busy}
+                    onclick={() => void forgetSession(session.id)}
+                  >
+                    Forget
+                  </button>
+                </div>
+              {:else}
+                <p class="content-empty compact">No browser has recorded itself yet.</p>
+              {/each}
+            </div>
+            <div class="panel-actions">
+              <button
+                type="button"
+                disabled={busy || webSessions.filter((session) => session.id !== webSessionId).length === 0}
+                onclick={() => void signOutOtherBrowsers()}
+              >
+                Sign out other browsers
               </button>
             </div>
-          {:else}
-            <p class="muted">No browser has recorded itself yet.</p>
-          {/each}
-          <div class="actions">
-            <button
-              type="button"
-              disabled={busy || webSessions.filter((session) => session.id !== webSessionId).length === 0}
-              onclick={() => void signOutOtherBrowsers()}
-            >
-              Sign out other browsers
-            </button>
           </div>
-        </div>
 
-        <div class="panel">
-          <h3>Alerts in this browser <span class="count">{pushEnabled ? 'on' : 'off'}</span></h3>
-          <p class="muted">
-            One notification per finished command, sent by the <code>notifyCommandResult</code> Cloud
-            Function while no dashboard tab is watching. The subscription is stored under this account,
-            signs out with this browser, and can be removed here at any time.
-          </p>
-          {#if !pushKey}
-            <p class="muted">
-              This build has no <code>VITE_WEB_PUSH_PUBLIC_KEY</code>. Set it and the matching VAPID
-              secrets for Cloud Functions to turn alerts on.
-            </p>
-          {:else if !pushSupported}
-            <p class="muted">This browser does not support Web Push.</p>
-          {:else}
-            <div class="actions">
-              {#if pushEnabled}
-                <button type="button" disabled={pushBusy} onclick={() => void turnOffAlerts()}>
-                  Turn off alerts
-                </button>
-              {:else}
-                <button type="button" class="primary" disabled={pushBusy} onclick={() => void turnOnAlerts()}>
-                  Enable alerts
-                </button>
-              {/if}
+          <div class="panel account-panel">
+            <div class="account-panel-head">
+              <span class="account-panel-title">
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
+                Alerts in this browser
+              </span>
+              <span class="count">{pushEnabled ? 'on' : 'off'}</span>
             </div>
-            {#if pushNote}<p class="muted">{pushNote}</p>{/if}
-          {/if}
-        </div>
-
-        <div class="panel audit">
-          <h3>
-            Command audit
-            <span class="count">{selected ? `${selected.name} · newest first` : 'pick a PC'}</span>
-          </h3>
-          {#if !selected}
-            <p class="muted">Select a PC above to read the commands it accepted, refused or let expire.</p>
-          {:else}
-            <p class="muted">
-              Metadata only: the time, command, tier, result and web session. Payloads and content are never
-              part of the trail.
+            <p class="hint">
+              One notification per finished command, sent by the <code>notifyCommandResult</code> Cloud
+              Function while no dashboard tab is watching. The subscription signs out with this browser and
+              can be removed here at any time.
             </p>
-            {#each auditRows.slice(0, 20) as row (row.id)}
-              <div class="remote-row">
-                <span class="pill">{row.type}</span>
-                <span class="field">T{row.tier}</span>
-                <span class="muted">{describeAuditStatus(row.status)} · {describeSeen(row.at)}</span>
-              </div>
+            {#if !pushKey}
+              <p class="hint">
+                This build has no <code>VITE_WEB_PUSH_PUBLIC_KEY</code>. Set it and the matching VAPID
+                secrets for Cloud Functions to turn alerts on.
+              </p>
+            {:else if !pushSupported}
+              <p class="hint">This browser does not support Web Push.</p>
             {:else}
-              <p class="muted">No command has been recorded on this PC yet.</p>
-            {/each}
-            {#if auditRows.length > 0}
-              <div class="actions">
+              <div class="panel-actions">
+                {#if pushEnabled}
+                  <button type="button" disabled={pushBusy} onclick={() => void turnOffAlerts()}>
+                    Turn off alerts
+                  </button>
+                {:else}
+                  <button type="button" class="primary" disabled={pushBusy} onclick={() => void turnOnAlerts()}>
+                    Enable alerts
+                  </button>
+                {/if}
+              </div>
+              {#if pushNote}<p class="hint">{pushNote}</p>{/if}
+            {/if}
+          </div>
+
+          <div class="panel account-panel wide-panel">
+            <div class="account-panel-head">
+              <span class="account-panel-title">
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M9 12h6M9 19h6"/><path d="M5 3h14v18H5z"/></svg>
+                Command audit
+              </span>
+              <span class="count">{selected ? `${selected.name} · newest first` : 'pick a PC'}</span>
+            </div>
+            {#if !selected}
+              <p class="hint">Select a PC above to read the commands it accepted, refused or let expire.</p>
+            {:else}
+              <p class="hint">
+                Metadata only: the time, command, tier, result and web session. Payloads and content are never
+                part of the trail.
+              </p>
+              <div class="audit-list">
+                {#each auditRows.slice(0, 20) as row (row.id)}
+                  <div class="audit-row">
+                    <span class="pill">{row.type}</span>
+                    <span class="field">T{row.tier}</span>
+                    <span class="muted">{describeAuditStatus(row.status)}</span>
+                    <span class="audit-time">{describeSeen(row.at)}</span>
+                  </div>
+                {:else}
+                  <p class="content-empty compact">No command has been recorded on this PC yet.</p>
+                {/each}
+              </div>
+              {#if auditRows.length > 0}
+                <div class="panel-actions">
+                  <button
+                    type="button"
+                    onclick={() =>
+                      downloadText(`applock-audit-${new Date().toISOString().slice(0, 10)}.csv`, auditCsv(auditRows), 'text/csv')}
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              {/if}
+            {/if}
+          </div>
+
+          <div class="panel account-panel wide-panel">
+            <div class="account-panel-head">
+              <span class="account-panel-title">
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                Your cloud data
+              </span>
+              <span class="count">export · delete</span>
+            </div>
+            <p class="hint">
+              Export downloads the account subtree as JSON. Encrypted values stay encrypted; only the Sync
+              passphrase on a linked PC opens them.
+            </p>
+            <div class="panel-actions">
+              <button type="button" disabled={busy} onclick={() => void exportData()}>Export my data</button>
+            </div>
+
+            <div class="danger-block">
+              <span class="danger-title">Delete cloud data</span>
+              <p class="hint">
+                Removes every linked PC, mirror, note, reminder, clipboard row, audit row and key slot from
+                this account. The PCs keep their local data and stop syncing.
+              </p>
+              <div class="remote-row">
+                <input
+                  bind:value={confirmDeleteData}
+                  placeholder="Type DELETE"
+                  aria-label="Type DELETE to delete cloud data"
+                />
                 <button
                   type="button"
-                  onclick={() =>
-                    downloadText(`applock-audit-${new Date().toISOString().slice(0, 10)}.csv`, auditCsv(auditRows), 'text/csv')}
+                  class="danger-button"
+                  disabled={busy || confirmDeleteData !== 'DELETE'}
+                  onclick={() => void deleteCloudData()}
                 >
-                  Export CSV
+                  Delete cloud data
                 </button>
               </div>
-            {/if}
-          {/if}
-        </div>
+            </div>
 
-        <div class="panel danger">
-          <h3>Your cloud data</h3>
-          <p class="muted">
-            Export downloads the account subtree as JSON. Encrypted values stay encrypted; only the Sync
-            passphrase on a linked PC opens them.
-          </p>
-          <div class="actions">
-            <button type="button" disabled={busy} onclick={() => void exportData()}>Export my data</button>
-          </div>
-
-          <p class="muted">
-            Delete cloud data removes every linked PC, mirror, note, reminder, clipboard row, audit row and
-            key slot from this account. The PCs keep their local data and stop syncing.
-          </p>
-          <div class="remote-row">
-            <input
-              bind:value={confirmDeleteData}
-              placeholder="Type DELETE"
-              aria-label="Type DELETE to delete cloud data"
-            />
-            <button
-              type="button"
-              class="danger-button"
-              disabled={busy || confirmDeleteData !== 'DELETE'}
-              onclick={() => void deleteCloudData()}
-            >
-              Delete cloud data
-            </button>
-          </div>
-
-          <p class="muted">
-            Delete account also removes the sign-in itself. Firebase needs a recent sign-in for that; sign
-            in again and retry if it refuses.
-          </p>
-          <div class="remote-row">
-            <input
-              bind:value={confirmDeleteAccount}
-              placeholder="Type DELETE"
-              aria-label="Type DELETE to delete the account"
-            />
-            <button
-              type="button"
-              class="danger-button"
-              disabled={busy || confirmDeleteAccount !== 'DELETE'}
-              onclick={() => void deleteMyAccount()}
-            >
-              Delete account
-            </button>
+            <div class="danger-block">
+              <span class="danger-title">Delete account</span>
+              <p class="hint">
+                Also removes the sign-in itself. Firebase needs a recent sign-in for that; sign in again and
+                retry if it refuses.
+              </p>
+              <div class="remote-row">
+                <input
+                  bind:value={confirmDeleteAccount}
+                  placeholder="Type DELETE"
+                  aria-label="Type DELETE to delete the account"
+                />
+                <button
+                  type="button"
+                  class="danger-button"
+                  disabled={busy || confirmDeleteAccount !== 'DELETE'}
+                  onclick={() => void deleteMyAccount()}
+                >
+                  Delete account
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -6524,13 +6564,114 @@
     color: var(--text-muted);
   }
 
-  .security .panel {
-    margin-top: 14px;
+  /* Account & security: same panel language as the rest of the dashboard. */
+  .account-grid {
+    padding: 0;
+  }
+
+  .security .account-panel {
+    margin-top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+
+  .account-panel.wide-panel {
+    grid-column: 1 / -1;
+  }
+
+  .account-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .account-panel-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .account-panel .hint {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--text-muted);
+  }
+
+  .account-panel .apps-list {
+    max-height: 260px;
+  }
+
+  .account-panel .apps-list .apps-row {
+    padding: 10px 12px;
+    border-radius: 10px;
+  }
+
+  .panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .audit-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .audit-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    font-size: 12.5px;
+  }
+
+  .audit-row .audit-time {
+    margin-left: auto;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .danger-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, #d1435b 28%, var(--border));
+    border-radius: 10px;
+    background: color-mix(in srgb, #d1435b 5%, var(--surface));
+  }
+
+  .danger-block .danger-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #d1435b;
+  }
+
+  .danger-block .remote-row {
+    margin-top: 0;
   }
 
   .security .remote-row input {
     width: auto;
     flex: 1 1 160px;
+    border-radius: 10px;
   }
 
   .danger-button {
