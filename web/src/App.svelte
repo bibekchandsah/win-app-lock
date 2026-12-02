@@ -240,10 +240,10 @@
       : reminders
   );
 
-  /** Unchecked reminders come first; completed ones settle underneath them. */
+  /** Unchecked reminders come first; checked ones settle underneath, newest date first. */
   const orderedReminders = $derived([
     ...filteredReminders.filter(r => !r.completed),
-    ...filteredReminders.filter(r => r.completed),
+    ...filteredReminders.filter(r => r.completed).sort((a, b) => b.dueAt - a.dueAt),
   ]);
 
   const remainingReminders = $derived(filteredReminders.filter(r => !r.completed).length);
