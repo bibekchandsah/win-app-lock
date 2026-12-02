@@ -378,6 +378,11 @@
       : listeningPorts
   );
 
+  // Newest day first, so today's usage heads the list.
+  const recentUsageDays = $derived(
+    [...usage.days].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 10)
+  );
+
   const filteredScreenTime = $derived(
     (() => {
       let filtered = screenTimeSearch.trim()
@@ -3447,7 +3452,7 @@
                 <div>
                   <div class="sub-label">Daily usage</div>
                   <div class="apps-list scrollable-list">
-                    {#each usage.days.slice(-10) as row, i (`${row.day}-${i}`)}
+                    {#each recentUsageDays as row, i (`${row.day}-${i}`)}
                       <div class="apps-row">
                         <span class="apps-name">{row.day}</span>
                         <span class="apps-badge">{describeDuration(row.seconds)}</span>
