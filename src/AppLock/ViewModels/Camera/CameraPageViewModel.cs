@@ -79,6 +79,40 @@ public partial class CameraPageViewModel : ObservableObject
     public Visibility AccessReasonVisibility =>
         HasAccessReason ? Visibility.Visible : Visibility.Collapsed;
 
+    // Preview properties
+    [ObservableProperty]
+    private bool _previewRunning;
+
+    [ObservableProperty]
+    private bool _previewMirror;
+
+    [ObservableProperty]
+    private bool _showGrid;
+
+    [ObservableProperty]
+    private string _previewStatus = "";
+
+    [ObservableProperty]
+    private ObservableCollection<AppLock.Camera.Preview.VideoFormatInfo> _availableFormats = new();
+
+    [ObservableProperty]
+    private AppLock.Camera.Preview.VideoFormatInfo? _selectedFormat;
+
+    public Visibility PreviewStoppedVisibility => PreviewRunning ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility PreviewRunningVisibility => PreviewRunning ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility GridVisibility => ShowGrid ? Visibility.Visible : Visibility.Collapsed;
+
+    partial void OnPreviewRunningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PreviewStoppedVisibility));
+        OnPropertyChanged(nameof(PreviewRunningVisibility));
+    }
+
+    partial void OnShowGridChanged(bool value)
+    {
+        OnPropertyChanged(nameof(GridVisibility));
+    }
+
     public Visibility LoadingVisibility => IsBusy ? Visibility.Visible : Visibility.Collapsed;
 
     partial void OnSelectedCameraChanged(CameraInfo? value)

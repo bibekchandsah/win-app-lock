@@ -1,23 +1,45 @@
+﻿using System;
+using System.Threading.Tasks;
+using AppLock.Camera.Preview;
 using AppLock.ViewModels.Camera;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Media.Core;
+using Windows.Media.Playback;
 
 namespace AppLock.Views;
 
 public sealed partial class CameraPage : Page
 {
     public CameraPageViewModel ViewModel { get; }
+    private CameraPreviewService? _previewService;
+    private MediaPlayer? _mediaPlayer;
 
     public CameraPage()
     {
         ViewModel = new CameraPageViewModel();
         InitializeComponent();
         Loaded += CameraPage_Loaded;
+        Unloaded += CameraPage_Unloaded;
     }
 
     private async void CameraPage_Loaded(object sender, RoutedEventArgs e)
     {
+        _previewService = new CameraPreviewService(DispatcherQueue);
+        _previewService.StateChanged += PreviewService_StateChanged;
+        _previewService.Error += PreviewService_Error;
+
         await ViewModel.LoadAsync();
+    }
+
+    private async void CameraPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        await StopPreviewInternalAsync();
+        _previewService?.Dispose();
+        _previewService = null;
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
@@ -36,5 +58,182 @@ public sealed partial class CameraPage : Page
     private void ResetImageSection_Click(object sender, RoutedEventArgs e)
     {
         ViewModel.ResetImageSection();
+    }
+
+    // Preview methods
+    private async void StartPreview_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.SelectedCamera == null || _previewService == null)
+            return;
+
+        ViewModel.PreviewStatus = "Starting preview...";
+        
+        var success = await _previewService.StartPreviewAsync(
+            ViewModel.SelectedCamera.Id,
+            ViewModel.SelectedFormat?.Properties);
+
+        if (success)
+        {
+            var mediaCapture = _previewService.GetMediaCapture();
+            if (mediaCapture != null)
+            {
+                _mediaPlayer = new MediaPlayer();
+                var frameSource = mediaCapture.FrameSources.Values.FirstOrDefault();
+                if (frameSource != null)
+                {
+                    _mediaPlayer.Source = MediaSource.CreateFromMediaFrameSource(frameSource);
+                    _mediaPlayer.Play();
+                    PreviewPlayer.SetMediaPlayer(_mediaPlayer);
+
+                    ApplyPreviewMirror();
+                    ViewModel.PreviewRunning = true;
+                    ViewModel.PreviewStatus = "Preview running";
+                }
+            }
+        }
+        else
+        {
+            ViewModel.PreviewStatus = "Failed to start preview";
+        }
+    }
+
+    private async void StopPreview_Click(object sender, RoutedEventArgs e)
+    {
+        await StopPreviewInternalAsync();
+    }
+
+    private async Task StopPreviewInternalAsync()
+    {
+        if (_previewService != null)
+        {
+            await _previewService.StopPreviewAsync();
+        }
+
+        _mediaPlayer?.Pause();
+        _mediaPlayer?.Dispose();
+        _mediaPlayer = null;
+
+        ViewModel.PreviewRunning = false;
+        ViewModel.PreviewStatus = "";
+    }
+
+    private async void Snapshot_Click(object sender, RoutedEventArgs e)
+    {
+        if (_previewService == null || !_previewService.IsRunning)
+            return;
+
+        ViewModel.PreviewStatus = "Taking snapshot...";
+        
+        var snapshotFolder = string.IsNullOrEmpty(Services.ServiceContainer.Settings.Camera.SnapshotFolder)
+            ? null
+            : Services.ServiceContainer.Settings.Camera.SnapshotFolder;
+
+        var filePath = await _previewService.TakeSnapshotAsync(snapshotFolder);
+
+        if (filePath != null)
+        {
+            ViewModel.PreviewStatus = "Snapshot saved";
+            await Task.Delay(2000);
+            ViewModel.PreviewStatus = "Preview running";
+        }
+        else
+        {
+            ViewModel.PreviewStatus = "Snapshot failed";
+            await Task.Delay(2000);
+            ViewModel.PreviewStatus = "Preview running";
+        }
+    }
+
+    private void MirrorToggle_Checked(object sender, RoutedEventArgs e)
+    {
+        ApplyPreviewMirror();
+    }
+
+    private void MirrorToggle_Unchecked(object sender, RoutedEventArgs e)
+    {
+        ApplyPreviewMirror();
+    }
+
+    private void ApplyPreviewMirror()
+    {
+        if (PreviewPlayer == null)
+            return;
+
+        var scaleX = ViewModel.PreviewMirror ? -1 : 1;
+        PreviewPlayer.RenderTransform = new ScaleTransform { ScaleX = scaleX };
+    }
+
+    private void GridToggle_Checked(object sender, RoutedEventArgs e)
+    {
+        DrawGrid();
+    }
+
+    private void GridToggle_Unchecked(object sender, RoutedEventArgs e)
+    {
+        GridOverlay?.Children.Clear();
+    }
+
+    private void DrawGrid()
+    {
+        if (GridOverlay == null || !ViewModel.ShowGrid)
+            return;
+
+        GridOverlay.Children.Clear();
+
+        var width = PreviewContainer.ActualWidth;
+        var height = PreviewContainer.ActualHeight;
+
+        if (width == 0 || height == 0)
+            return;
+
+        // Draw rule of thirds grid
+        var brush = new SolidColorBrush(Colors.White) { Opacity = 0.3 };
+        var thickness = 1.0;
+
+        // Vertical lines
+        AddGridLine(width / 3, 0, width / 3, height, brush, thickness);
+        AddGridLine(2 * width / 3, 0, 2 * width / 3, height, brush, thickness);
+
+        // Horizontal lines
+        AddGridLine(0, height / 3, width, height / 3, brush, thickness);
+        AddGridLine(0, 2 * height / 3, width, 2 * height / 3, brush, thickness);
+    }
+
+    private void AddGridLine(double x1, double y1, double x2, double y2, Brush stroke, double thickness)
+    {
+        var line = new Line
+        {
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            Stroke = stroke,
+            StrokeThickness = thickness
+        };
+        GridOverlay.Children.Add(line);
+    }
+
+    private async void FormatSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ViewModel.PreviewRunning || ViewModel.SelectedFormat == null)
+            return;
+
+        // Restart preview with new format
+        await StopPreviewInternalAsync();
+        await Task.Delay(100);
+        StartPreview_Click(sender, e);
+    }
+
+    private void PreviewService_StateChanged(object? sender, PreviewStateChangedEventArgs e)
+    {
+        // Handle state changes if needed
+    }
+
+    private void PreviewService_Error(object? sender, string message)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ViewModel.PreviewStatus = $"Error: {message}";
+        });
     }
 }
