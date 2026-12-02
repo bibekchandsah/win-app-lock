@@ -1001,6 +1001,88 @@
     syncNoteFromEditor();
   }
 
+  /** Clicking a task's marker ticks it, the way Ctrl+click does on the PC. */
+  function toggleChecklistAt(event: MouseEvent): void {
+    const mark = (event.target as HTMLElement | null)?.closest?.('.check-mark');
+    if (!mark) return;
+
+    event.preventDefault();
+    const next = mark.textContent === '○' ? '✔' : '○';
+    mark.textContent = next;
+    mark.parentElement?.classList.toggle('done', next === '✔');
+    syncNoteFromEditor();
+  }
+
+  /** Puts the caret at the end of a block after it was inserted. */
+  function caretInto(element: HTMLElement): void {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  /** Enter starts the next task in a checklist; Enter on an empty one leaves the list. */
+  function continueChecklist(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+
+    const editor = noteEditor;
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0 || !selection.isCollapsed) return;
+
+    let block: Node | null = selection.anchorNode;
+    while (block && block !== editor) {
+      if (block.nodeType === 1 && (block as HTMLElement).classList.contains('check')) break;
+      block = block.parentNode;
+    }
+
+    if (!block || block === editor) return;
+
+    const row = block as HTMLElement;
+    const empty = (row.textContent ?? '').replace(/^[○✔●☑☐]\s?/, '').trim().length === 0;
+
+    event.preventDefault();
+
+    if (empty) {
+      const paragraph = document.createElement('p');
+      paragraph.appendChild(document.createElement('br'));
+      row.after(paragraph);
+      caretInto(paragraph);
+    } else {
+      const next = document.createElement('div');
+      next.className = 'check';
+      const mark = document.createElement('span');
+      mark.className = 'check-mark';
+      mark.textContent = '○';
+      next.append(mark, document.createTextNode(' '));
+      row.after(next);
+      caretInto(next);
+    }
+
+    syncNoteFromEditor();
+  }
+
+  /** Removes inline formatting and any list style from the current selection. */
+  function clearNoteFormat(): void {
+    const editor = noteEditor;
+    if (!editor) return;
+
+    editor.focus();
+
+    const anchor = window.getSelection()?.anchorNode ?? null;
+    const element = anchor?.nodeType === 1 ? (anchor as HTMLElement) : (anchor?.parentElement ?? null);
+    const list = element?.closest('ul, ol') ?? null;
+
+    document.execCommand('removeFormat', false);
+
+    if (list) {
+      document.execCommand(list.tagName === 'UL' ? 'insertUnorderedList' : 'insertOrderedList', false);
+    }
+
+    syncNoteFromEditor();
+  }
+
   /** Flips the ○/✔ marker at the start of the current block, the way Ctrl+click does on the PC. */
   function toggleChecklist(): void {
     const editor = noteEditor;
@@ -1032,6 +1114,7 @@
 
     const checked = match[2] === '○';
     first.nodeValue = `${match[1] ?? ''}${checked ? '✔' : '○'}${match[3] ?? ''}${text.slice(match[0].length)}`;
+    (block as HTMLElement).classList.toggle('done', checked);
     syncNoteFromEditor();
   }
 
@@ -2664,16 +2747,18 @@
                       {/each}
                     </div>
                     <div class="toolbar-group">
+                      <button type="button" title="Clear formatting" onmousedown={keepEditorSelection} onclick={clearNoteFormat}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M8.4 16.6 3.9 12a1.6 1.6 0 0 1 0-2.2l7.2-7.2a1.6 1.6 0 0 1 2.2 0l4.4 4.4a1.6 1.6 0 0 1 0 2.2l-7 7z"/><path d="m5.6 10.4 7.9 7.9"/></svg>
+                      </button>
+                    </div>
+                    <div class="toolbar-group">
                       <button type="button" title="Bullet list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertUnorderedList')}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/></svg>
                       </button>
                       <button type="button" title="Numbered list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertOrderedList')}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1.5"/></svg>
                       </button>
-                      <button type="button" title="Checklist item" onmousedown={keepEditorSelection} onclick={insertChecklist}>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="6" height="6" rx="1"/><line x1="12" y1="8" x2="20" y2="8"/><rect x="3" y="13" width="6" height="6" rx="1"/><line x1="12" y1="16" x2="20" y2="16"/></svg>
-                      </button>
-                      <button type="button" title="Toggle checklist item" onmousedown={keepEditorSelection} onclick={toggleChecklist}>
+                      <button type="button" title="Checklist — insert a task or tick the current line" onmousedown={keepEditorSelection} onclick={toggleChecklist}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                       </button>
                     </div>
@@ -2688,6 +2773,8 @@
                       aria-label="Note text"
                       tabindex="0"
                       oninput={syncNoteFromEditor}
+                      onclick={toggleChecklistAt}
+                      onkeydown={continueChecklist}
                     >{@html noteHtml}</div>
                   {/key}
                   <div class="note-edit-footer">
@@ -4456,17 +4543,39 @@
 
   .note-editor {
     width: 100%;
-    min-height: 180px;
+    height: 340px;
+    max-height: 340px;
     padding: 16px 20px;
     border: none;
     border-bottom: 1px solid var(--border);
     background: var(--surface);
     line-height: 1.6;
-    overflow: auto;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--accent) 65%, var(--text-muted)) transparent;
     font-size: 14px;
     color: var(--text);
     font-family: inherit;
     outline: none;
+  }
+
+  .note-editor::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .note-editor::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .note-editor::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+    border: 2px solid var(--surface);
+    border-radius: 999px;
+  }
+
+  .note-editor::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
   }
 
   .note-editor:focus-visible {
@@ -4639,21 +4748,27 @@
   .scrollable-list {
     max-height: 320px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: color-mix(in srgb, var(--accent) 65%, var(--text-muted)) transparent;
   }
 
   .scrollable-list::-webkit-scrollbar {
-    width: 5px;
+    width: 8px;
   }
 
   .scrollable-list::-webkit-scrollbar-track {
-    background: transparent;
+    background: color-mix(in srgb, var(--border) 55%, transparent);
+    border-radius: 999px;
   }
 
   .scrollable-list::-webkit-scrollbar-thumb {
-    background: var(--border);
+    background: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
     border-radius: 999px;
+  }
+
+  .scrollable-list::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
   }
 
   /* Search bar */
