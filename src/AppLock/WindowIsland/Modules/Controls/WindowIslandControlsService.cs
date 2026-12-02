@@ -1430,6 +1430,8 @@ public sealed class WindowIslandControlsService
 
     // ── VPN ────────────────────────────────────────────────────────────────────
 
+    public sealed record IslandVpnConnection(string Name, string TypeLabel, bool IsConnected, bool CanToggle);
+
     public static (bool IsConnected, string Name) GetVpnStatus()
     {
         try
@@ -1452,6 +1454,180 @@ public sealed class WindowIslandControlsService
         }
         catch { }
         return (false, "Disconnected");
+    }
+
+    public static async Task<List<IslandVpnConnection>> GetVpnConnectionsAsync()
+    {
+        return await Task.Run(async () =>
+        {
+            var map = new Dictionary<string, IslandVpnConnection>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. Active RAS connections via `rasdial`
+            var activeRas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "rasdial.exe",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var proc = Process.Start(psi);
+                if (proc != null)
+                {
+                    string output = proc.StandardOutput.ReadToEnd();
+                    proc.WaitForExit(2000);
+                    bool inList = false;
+                    foreach (var rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string line = rawLine.Trim();
+                        if (line.StartsWith("Connected to", StringComparison.OrdinalIgnoreCase))
+                        {
+                            inList = true;
+                            continue;
+                        }
+                        if (line.StartsWith("Command completed", StringComparison.OrdinalIgnoreCase))
+                            break;
+                        if (inList && !string.IsNullOrWhiteSpace(line))
+                            activeRas.Add(line);
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Windows RAS phonebooks (user + system-wide)
+            string[] pbkPaths =
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Microsoft", "Network", "Connections", "Pbk", "rasphone.pbk"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "Microsoft", "Network", "Connections", "Pbk", "rasphone.pbk")
+            };
+            foreach (var pbk in pbkPaths)
+            {
+                try
+                {
+                    if (!File.Exists(pbk)) continue;
+                    foreach (var rawLine in File.ReadAllLines(pbk))
+                    {
+                        string line = rawLine.Trim();
+                        if (line.Length >= 3 && line[0] == '[' && line[^1] == ']')
+                        {
+                            string profile = line[1..^1].Trim();
+                            if (!string.IsNullOrEmpty(profile) && !map.ContainsKey(profile))
+                            {
+                                map[profile] = new IslandVpnConnection(
+                                    profile, "Windows VPN", activeRas.Contains(profile), CanToggle: true);
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 3. WinRT VpnManagementAgent profiles (UWP / plug-in VPNs)
+            try
+            {
+                var agent = new Windows.Networking.Vpn.VpnManagementAgent();
+                var profiles = await agent.GetProfilesAsync();
+                foreach (var p in profiles)
+                {
+                    string pName = p?.ProfileName ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(pName) || map.ContainsKey(pName)) continue;
+                    map[pName] = new IslandVpnConnection(
+                        pName, "VPN Profile", activeRas.Contains(pName), CanToggle: true);
+                }
+            }
+            catch { }
+
+            // 4. Active VPN / WireGuard / TAP / Wintun network adapters
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    string desc = ni.Description.ToLowerInvariant();
+                    string nLower = ni.Name.ToLowerInvariant();
+                    bool isVpnNic = ni.NetworkInterfaceType == NetworkInterfaceType.Ppp
+                        || desc.Contains("vpn") || desc.Contains("wireguard")
+                        || desc.Contains("tap-windows") || desc.Contains("wintun")
+                        || nLower.Contains("vpn") || nLower.Contains("wireguard");
+                    if (!isVpnNic) continue;
+
+                    string display = string.IsNullOrWhiteSpace(ni.Name) ? "VPN" : ni.Name;
+                    if (map.TryGetValue(display, out var existing))
+                    {
+                        map[display] = existing with { IsConnected = true };
+                    }
+                    else
+                    {
+                        bool canRas = activeRas.Contains(display);
+                        map[display] = new IslandVpnConnection(
+                            display,
+                            string.IsNullOrWhiteSpace(ni.Description) ? "Active VPN" : ni.Description,
+                            IsConnected: true,
+                            CanToggle: canRas);
+                    }
+                }
+            }
+            catch { }
+
+            return map.Values
+                .OrderByDescending(v => v.IsConnected)
+                .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }).ConfigureAwait(false);
+    }
+
+    public static async Task<bool> ConnectVpnAsync(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return await Task.Run(() =>
+        {
+            try
+            {
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "rasdial.exe",
+                    Arguments = $"\"{name}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                proc?.WaitForExit(10000);
+                if (proc?.ExitCode == 0) return true;
+
+                // Some VPNs require interactive credentials or a 3rd-party client UI.
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "ms-settings:network-vpn",
+                    UseShellExecute = true
+                });
+                return false;
+            }
+            catch { return false; }
+        }).ConfigureAwait(false);
+    }
+
+    public static async Task<bool> DisconnectVpnAsync(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return await Task.Run(() =>
+        {
+            try
+            {
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "rasdial.exe",
+                    Arguments = $"\"{name}\" /disconnect",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                proc?.WaitForExit(4000);
+                return proc?.ExitCode == 0;
+            }
+            catch { return false; }
+        }).ConfigureAwait(false);
     }
 
     public static async Task ToggleVpnAsync()

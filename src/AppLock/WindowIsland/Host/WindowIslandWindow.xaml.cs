@@ -292,6 +292,7 @@ public sealed partial class WindowIslandWindow : Window
     private System.Management.ManagementEventWatcher? _brightnessWmiWatcher;
     private AppLock.Services.Audio.MicrophoneVolumeService? _controlsMicService;
     private string?                           _selectedMicDeviceId;
+    private string?                           _lastWindowsDefaultMicId;
     private string                            _controlsMicFingerprint = string.Empty;
     private bool                              _controlsMicUpdating;
     private bool                              _controlsMicPointerDown;
@@ -909,6 +910,7 @@ public sealed partial class WindowIslandWindow : Window
             _audio.DefaultRenderDeviceChanged -= OnDefaultRenderDeviceChanged;
             _audio.DefaultCaptureDeviceChanged -= OnDefaultCaptureDeviceChanged;
             _audio.RenderDevicesChanged -= OnRenderDevicesChanged;
+            _audio.CaptureDevicesChanged -= OnCaptureDevicesChanged;
             _audio.Dispose();
             _audio = null;
         }
@@ -4059,7 +4061,19 @@ public sealed partial class WindowIslandWindow : Window
         _audio.DefaultRenderDeviceChanged += OnDefaultRenderDeviceChanged;
         _audio.DefaultCaptureDeviceChanged += OnDefaultCaptureDeviceChanged;
         _audio.RenderDevicesChanged += OnRenderDevicesChanged;
+        _audio.CaptureDevicesChanged += OnCaptureDevicesChanged;
         DispatcherQueue.TryEnqueue(() => _audio?.Refresh());
+    }
+
+    private void OnCaptureDevicesChanged()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_settings.Controls.ShowMicrophone && (_controlsMicService != null || (_compositor?.IsOpen == true && _activeTab == TabIndexControls)))
+            {
+                RefreshControlsMicrophoneUi();
+            }
+        });
     }
 
     private void OnRenderDevicesChanged()
@@ -4116,7 +4130,11 @@ public sealed partial class WindowIslandWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (_compositor?.IsOpen == true && _activeTab == TabIndexControls && _settings.Controls.ShowMicrophone)
+            if (_pendingDefaultMicId == null)
+            {
+                _controlsMicUserSelected = false;
+            }
+            if (_settings.Controls.ShowMicrophone && (_controlsMicService != null || (_compositor?.IsOpen == true && _activeTab == TabIndexControls)))
             {
                 RefreshControlsMicrophoneUi();
             }
@@ -9995,6 +10013,16 @@ public sealed partial class WindowIslandWindow : Window
         _ = PopulateDeviceListAsync(showLoading: true);
     }
 
+    private void ControlsVpnListBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _controlsDeviceMode = "vpn";
+        _lastDeviceListSignature = string.Empty;
+        ControlsDeviceList.Children.Clear();
+        ControlsDeviceOverlayTitle.Text = "VPN connections";
+        ControlsDeviceOverlay.Visibility = Visibility.Visible;
+        _ = PopulateDeviceListAsync(showLoading: true);
+    }
+
     private void ControlsDeviceCloseBtn_Click(object sender, RoutedEventArgs e)
     {
         if (ControlsWifiPasswordOverlay != null) ControlsWifiPasswordOverlay.Visibility = Visibility.Collapsed;
@@ -10080,7 +10108,12 @@ public sealed partial class WindowIslandWindow : Window
     {
         try
         {
-            string uri = _controlsDeviceMode == "wifi" ? "ms-settings:network-wifi" : "ms-settings:bluetooth";
+            string uri = _controlsDeviceMode switch
+            {
+                "wifi" => "ms-settings:network-wifi",
+                "vpn" => "ms-settings:network-vpn",
+                _ => "ms-settings:bluetooth"
+            };
             Process.Start(new ProcessStartInfo { FileName = uri, UseShellExecute = true });
         }
         catch { }
@@ -10184,6 +10217,42 @@ public sealed partial class WindowIslandWindow : Window
                 }
                 ApplySmoothDeviceRows(newRows);
             }
+            else if (mode == "vpn")
+            {
+                var vpns = await WindowIslandControlsService.GetVpnConnectionsAsync();
+                if (_controlsDeviceMode != "vpn") return;
+
+                string signature = "vpn:" + string.Join("|", vpns.Select(v => $"{v.Name}:{(v.IsConnected ? 1 : 0)}:{(v.CanToggle ? 1 : 0)}"));
+                if (signature == _lastDeviceListSignature && ControlsDeviceList.Children.Count > 0 && ControlsDeviceList.Children[0] is Grid)
+                {
+                    return;
+                }
+                _lastDeviceListSignature = signature;
+
+                if (vpns.Count == 0)
+                {
+                    ControlsDeviceList.Children.Clear();
+                    ControlsDeviceList.Children.Add(new TextBlock
+                    {
+                        Text = "No VPN profiles found",
+                        FontSize = 11,
+                        Foreground = new SolidColorBrush(AdaptiveInkColor(140)),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Margin = new Thickness(0, 25, 0, 0)
+                    });
+                    return;
+                }
+
+                var newRows = new System.Collections.Generic.List<(string Key, Grid Row)>(vpns.Count);
+                foreach (var vpn in vpns)
+                {
+                    var row = BuildVpnDeviceRow(vpn);
+                    string rowSig = $"{vpn.Name}:{(nOrZero(vpn.IsConnected))}:{(nOrZero(vpn.CanToggle))}";
+                    row.Tag = rowSig;
+                    newRows.Add((rowSig, row));
+                }
+                ApplySmoothDeviceRows(newRows);
+            }
         }
         catch (Exception ex)
         {
@@ -10227,6 +10296,103 @@ public sealed partial class WindowIslandWindow : Window
         {
             ControlsDeviceList.Children.Add(row);
         }
+    }
+
+    private Grid BuildVpnDeviceRow(WindowIslandControlsService.IslandVpnConnection vpn)
+    {
+        var accentBrush = new SolidColorBrush(GetSystemAccentColor());
+
+        var grid = new Grid
+        {
+            Background = new SolidColorBrush(AdaptiveSurfaceColor(18)),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 6, 10, 6)
+        };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var iconBorder = new Border
+        {
+            Width = 32, Height = 32,
+            CornerRadius = new CornerRadius(16),
+            Background = new SolidColorBrush(AdaptiveSurfaceColor(28)),
+            Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        iconBorder.Child = new FontIcon
+        {
+            Glyph = "\uE705",
+            FontSize = 14,
+            Foreground = vpn.IsConnected ? accentBrush : new SolidColorBrush(AdaptiveInkColor(180))
+        };
+        Grid.SetColumn(iconBorder, 0);
+        grid.Children.Add(iconBorder);
+
+        var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+        textStack.Children.Add(new TextBlock
+        {
+            Text = vpn.Name,
+            FontSize = 11.5,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(AdaptiveInkColor(240)),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        textStack.Children.Add(new TextBlock
+        {
+            Text = vpn.IsConnected ? $"Connected · {vpn.TypeLabel}" : vpn.TypeLabel,
+            FontSize = 9.5,
+            Foreground = vpn.IsConnected ? accentBrush : new SolidColorBrush(AdaptiveInkColor(135)),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        Grid.SetColumn(textStack, 1);
+        grid.Children.Add(textStack);
+
+        var actionBtn = new Button
+        {
+            Content = vpn.IsConnected ? (vpn.CanToggle ? "Disconnect" : "Settings") : "Connect",
+            FontSize = 10,
+            Height = 26,
+            Padding = new Thickness(10, 0, 10, 0),
+            CornerRadius = new CornerRadius(13),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = vpn.IsConnected
+                ? new SolidColorBrush(AdaptiveSurfaceColor(35))
+                : accentBrush,
+            Foreground = vpn.IsConnected
+                ? new SolidColorBrush(AdaptiveInkColor(240))
+                : new SolidColorBrush(GetContrastingForeground(GetSystemAccentColor()))
+        };
+        string vpnName = vpn.Name;
+        bool isConnected = vpn.IsConnected;
+        bool canToggle = vpn.CanToggle;
+        actionBtn.Click += async (_, _) =>
+        {
+            actionBtn.IsEnabled = false;
+            actionBtn.Content = isConnected ? "..." : "Connecting...";
+            try
+            {
+                if (isConnected)
+                {
+                    if (canToggle)
+                        await WindowIslandControlsService.DisconnectVpnAsync(vpnName);
+                    else
+                        Process.Start(new ProcessStartInfo { FileName = "ms-settings:network-vpn", UseShellExecute = true });
+                }
+                else
+                {
+                    await WindowIslandControlsService.ConnectVpnAsync(vpnName);
+                }
+                _lastDeviceListSignature = string.Empty;
+                await PopulateDeviceListAsync(showLoading: false);
+                RefreshControlsUI();
+            }
+            catch { }
+        };
+        Grid.SetColumn(actionBtn, 2);
+        grid.Children.Add(actionBtn);
+
+        return grid;
     }
 
     private Grid BuildWifiLocationWarningRow()
@@ -11048,6 +11214,22 @@ public sealed partial class WindowIslandWindow : Window
             }
 
             var mics = _controlsMicService.GetMicrophones();
+            string? currentDefaultId = mics.FirstOrDefault(m => m.IsDefault)?.DeviceId;
+
+            // If Windows changed the default microphone externally, follow it in real time.
+            if (_pendingDefaultMicId == null &&
+                !string.IsNullOrEmpty(currentDefaultId) &&
+                !string.Equals(currentDefaultId, _lastWindowsDefaultMicId, StringComparison.Ordinal))
+            {
+                _lastWindowsDefaultMicId = currentDefaultId;
+                _controlsMicUserSelected = false;
+                _selectedMicDeviceId = currentDefaultId;
+            }
+            else if (_pendingDefaultMicId == null && _lastWindowsDefaultMicId == null)
+            {
+                _lastWindowsDefaultMicId = currentDefaultId;
+            }
+
             string fingerprint = string.Join(";", mics.Select(m => $"{m.DeviceId}|{m.FriendlyName}|{m.IsDefault}"));
 
             if (!string.Equals(_controlsMicFingerprint, fingerprint, StringComparison.Ordinal))
@@ -11089,6 +11271,23 @@ public sealed partial class WindowIslandWindow : Window
                 finally
                 {
                     _controlsMicUpdating = false;
+                }
+            }
+            else if (!_controlsMicUserSelected && mics.Count > 0)
+            {
+                int defaultIdx = mics.ToList().FindIndex(m => m.IsDefault);
+                if (defaultIdx >= 0 && ControlsMicCombo.SelectedIndex != defaultIdx)
+                {
+                    _controlsMicUpdating = true;
+                    try
+                    {
+                        ControlsMicCombo.SelectedIndex = defaultIdx;
+                        _selectedMicDeviceId = mics[defaultIdx].DeviceId;
+                    }
+                    finally
+                    {
+                        _controlsMicUpdating = false;
+                    }
                 }
             }
 
@@ -11190,6 +11389,7 @@ public sealed partial class WindowIslandWindow : Window
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         _pendingDefaultMicId = null;
+                        _lastWindowsDefaultMicId = id;
                         _controlsMicService?.RefreshDefaultFlags();
                         RefreshControlsMicrophoneUi();
                     });
@@ -11861,16 +12061,20 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         var accentColor = GetSystemAccentColor();
-        const int iconsPerRow = 14;
+        const int iconsPerRow = 16;
         int rowCount = (int)Math.Ceiling(icons.Count / (double)iconsPerRow);
 
         for (int r = 0; r < rowCount; r++)
         {
-            var rowStack = new StackPanel
+            var rowGrid = new Grid
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4
+                ColumnSpacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Stretch
             };
+            for (int c = 0; c < iconsPerRow; c++)
+            {
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
 
             for (int c = 0; c < iconsPerRow; c++)
             {
@@ -11882,7 +12086,8 @@ public sealed partial class WindowIslandWindow : Window
 
                 var iconBtn = new Button
                 {
-                    Width = 28,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    MinWidth = 0,
                     Height = 28,
                     Padding = new Thickness(0),
                     CornerRadius = new CornerRadius(5),
@@ -11907,10 +12112,11 @@ public sealed partial class WindowIslandWindow : Window
                     RenderCuratedIcons(ControlsCardIconSearchBox.Text);
                 };
 
-                rowStack.Children.Add(iconBtn);
+                Grid.SetColumn(iconBtn, c);
+                rowGrid.Children.Add(iconBtn);
             }
 
-            ControlsCardIconsPanel.Children.Add(rowStack);
+            ControlsCardIconsPanel.Children.Add(rowGrid);
         }
     }
 

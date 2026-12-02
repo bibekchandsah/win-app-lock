@@ -58,6 +58,7 @@ public sealed class WindowIslandAudio : IDisposable
     public event Action<string>? DefaultRenderDeviceChanged;
     public event Action<string>? DefaultCaptureDeviceChanged;
     public event Action? RenderDevicesChanged;
+    public event Action? CaptureDevicesChanged;
 
     public IReadOnlyList<IslandAudioDevice> Devices => _devices;
     public bool HasDevices => _devices.Count > 0;
@@ -515,7 +516,7 @@ public sealed class WindowIslandAudio : IDisposable
                     System.Threading.Tasks.Task.Run(ScanAndNotify);
                 }
             }
-            else if (flow == DataFlow.Capture && role == Role.Communications)
+            else if (flow == DataFlow.Capture && role is Role.Communications or Role.Multimedia)
             {
                 if (string.Equals(_lastNotifiedCaptureId, defaultDeviceId, StringComparison.Ordinal)) return;
                 _lastNotifiedCaptureId = defaultDeviceId;
@@ -541,6 +542,7 @@ public sealed class WindowIslandAudio : IDisposable
         {
             try { ScanDevices(); } catch { }
             RenderDevicesChanged?.Invoke();
+            CaptureDevicesChanged?.Invoke();
         }
 
         if (_uiQueue != null)
