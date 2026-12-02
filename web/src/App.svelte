@@ -1945,9 +1945,6 @@
                   <span class="device-body">
                     <span class="device-title">
                       <span class="device-name">{device.name}</span>
-                      {#if device.nameEncrypted}
-                        <span class="pill">name encrypted</span>
-                      {/if}
                     </span>
                     <span class="device-meta">
                       {[device.os, device.app && `AppLock ${device.app}`].filter(Boolean).join(' · ') || 'metadata pending'}
@@ -1955,6 +1952,9 @@
                   </span>
 
                   <span class="device-state">
+                    {#if device.nameEncrypted}
+                      <span class="pill">name encrypted</span>
+                    {/if}
                     <span class:online={device.online} class="device-status">
                       <span class:online={device.online} class="dot" aria-hidden="true"></span>
                       {device.presenceLabel}
@@ -5427,6 +5427,15 @@
     padding: 2px 8px;
   }
 
+  /* Sits beside the presence chip, so it matches that chip's size and surface. */
+  .device-state .pill {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    background: var(--surface);
+    padding: 4px 11px;
+    white-space: nowrap;
+  }
+
   .device-meta {
     font-size: 12px;
     color: var(--text-muted);
@@ -6424,7 +6433,7 @@
     .device-state {
       width: calc(100% - 54px);
       margin-left: 54px;
-      justify-content: space-between;
+      justify-content: flex-end;
     }
 
     .actions button,
