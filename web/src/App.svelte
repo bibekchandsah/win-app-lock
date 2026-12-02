@@ -97,6 +97,7 @@
     exportAccountSnapshot,
     forgetWebSession,
     isSessionRevoked,
+    markOtherSessionsRevoked,
     newWebSessionId,
     revokeOtherBrowsers,
     startWebSession,
@@ -1602,25 +1603,39 @@
   }
 
   /**
-   * Phase 2: revoke the other browsers' refresh tokens. This tab stays signed in until its current
-   * ID token expires. When the function is not deployed the error says so instead of pretending.
+   * Signs out the other browsers. The phase-2 function revokes their refresh tokens; when the
+   * project has no functions deployed the session rows are marked here instead, which makes those
+   * tabs sign themselves out on their next read. This tab stays signed in either way.
    */
   async function signOutOtherBrowsers(): Promise<void> {
     if (busy) return;
+
+    const services = firebase;
+    const account = user;
+    if (!services || !account) return;
 
     busy = true;
     error = '';
     securityNote = '';
 
     try {
-      const revoked = await revokeOtherBrowsers(webSessionId);
-      securityNote =
-        revoked > 0
-          ? `${revoked} other ${revoked === 1 ? 'browser was' : 'browsers were'} signed out. This tab keeps its current token for up to an hour.`
-          : 'No other browser session was recorded.';
+      try {
+        const revoked = await revokeOtherBrowsers(webSessionId);
+        securityNote =
+          revoked > 0
+            ? `${revoked} other ${revoked === 1 ? 'browser was' : 'browsers were'} signed out and their refresh tokens revoked. This tab keeps its current token for up to an hour.`
+            : 'No other browser session was recorded.';
+      } catch {
+        // No Cloud Functions on this project: mark the rows so those tabs still sign out, and be
+        // explicit that a revoked refresh token needs the deployed function.
+        const revoked = await markOtherSessionsRevoked(services.db, account.uid, webSessionId);
+        securityNote =
+          revoked > 0
+            ? `${revoked} other ${revoked === 1 ? 'browser was' : 'browsers were'} signed out. Their refresh tokens are revoked only once the phase-2 function is deployed; change the account password if a browser was not yours.`
+            : 'No other browser session was recorded.';
+      }
     } catch (failure) {
-      error = 'Signing out other browsers needs the phase-2 Cloud Functions deployed for this project.';
-      securityNote = failure instanceof Error ? failure.message : '';
+      error = failure instanceof Error ? failure.message : 'The other browsers could not be signed out.';
     } finally {
       busy = false;
     }

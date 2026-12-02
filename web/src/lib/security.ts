@@ -134,6 +134,34 @@ export async function revokeOtherBrowsers(sessionId: string): Promise<number> {
   return typeof revoked === 'number' && Number.isFinite(revoked) ? Math.max(0, Math.round(revoked)) : 0;
 }
 
+/**
+ * Marks every other browser row as revoked without the Cloud Function.
+ *
+ * Each open tab watches its own row and signs itself out the moment it sees the mark, so this path
+ * gives the same visible result on a project that has no functions deployed. What it cannot do is
+ * invalidate the other browsers' refresh tokens: that needs the Admin SDK, so the caller says so
+ * instead of claiming a full revocation.
+ */
+export async function markOtherSessionsRevoked(
+  db: Database,
+  uid: string,
+  sessionId: string,
+): Promise<number> {
+  const sessions = ref(db, `users/${uid}/sessions`);
+  const snapshot = await get(sessions);
+  const marks: Record<string, number> = {};
+  const stamped = Date.now();
+
+  snapshot.forEach((child) => {
+    if (child.key && child.key !== sessionId) marks[`${child.key}/revokedAt`] = stamped;
+  });
+
+  const revoked = Object.keys(marks).length;
+  if (revoked > 0) await update(sessions, marks);
+
+  return revoked;
+}
+
 export function parseWebSessions(value: unknown): WebSession[] {
   const root = asRecord(value);
   if (!root) return [];

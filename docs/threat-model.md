@@ -115,7 +115,7 @@ Everything else — device name, notes, reminders, clipboard, app names, media t
 - Undocumented Windows behaviour (energy-saver threshold, `IPolicyConfig`, Bluetooth battery, camera brightness, GPU counters) may not work on every build; failures must be reported, never faked.
 - An attacker holding **both** the account and the passphrase can act within their tiers until revoked; the audit log, Island cards, Pause and the tier design limit and expose that, they do not prevent it.
 - Losing both passphrase and recovery key means the encrypted cloud data is unrecoverable. There is no backdoor; the only remedy is a sync reset that discards it.
-- Signing out of the web removes the local session only and leaves the row as history. Revoking other browsers needs the deployed `revokeOtherSessions` function; without it the UI still offers the button but reports that phase 2 is not deployed and points at changing the password.
+- Signing out of the web removes the local session only and leaves the row as history. Revoking other browsers marks their `sessions` rows, which those tabs watch, so they sign themselves out; only the deployed `revokeOtherSessions` function also invalidates their refresh tokens, and the result message says which of the two happened.
 - Push alerts rely on the browser's push service (Google/Mozilla), which sees the endpoint and the encrypted payload envelope. A notification can show the command type/status (and the result message) on a locked screen; sealed secrets are never included, but the metadata is visible to whoever sees the device.
 
 ## 8. Milestone-12 review record

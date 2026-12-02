@@ -18,6 +18,10 @@ The dashboard calls `revokeOtherSessions` from **Account & security → Sign out
 every open tab listens to its own session row: a tab that sees `revokedAt` signs itself out
 immediately (the revoked refresh token is the enforcement; the row is the fast signal).
 
+Without the function deployed the button still works: it stamps `revokedAt` on the other rows
+itself, which the owner's own rules allow, and those tabs sign out. Only the refresh-token
+revocation is missing in that case, and the note under the button says so.
+
 The PC needs no change for sign-out: its next token refresh fails with
 `TOKEN_EXPIRED`/`USER_NOT_FOUND`, and `SyncAuthService` signs out locally.
 
