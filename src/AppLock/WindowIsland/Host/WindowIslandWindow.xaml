@@ -3625,23 +3625,29 @@
                                 <Grid Grid.Row="1">
                                     <!-- Hourly Scroll Strip -->
                                     <ScrollViewer x:Name="WeatherHoursScroll"
+                                                  HorizontalScrollMode="Enabled"
+                                                  VerticalScrollMode="Disabled"
                                                   HorizontalScrollBarVisibility="Hidden"
                                                   VerticalScrollBarVisibility="Disabled">
                                         <StackPanel x:Name="WeatherHoursStack"
                                                     Orientation="Horizontal"
                                                     Spacing="6"
-                                                    Padding="1,2,1,2"/>
+                                                    Padding="1,2,1,2"
+                                                    Background="Transparent"/>
                                     </ScrollViewer>
 
                                     <!-- 7-Day Outlook Strip -->
                                     <ScrollViewer x:Name="WeatherWeekScroll"
+                                                  HorizontalScrollMode="Enabled"
+                                                  VerticalScrollMode="Disabled"
                                                   HorizontalScrollBarVisibility="Hidden"
                                                   VerticalScrollBarVisibility="Disabled"
                                                   Visibility="Collapsed">
                                         <StackPanel x:Name="WeatherWeekStack"
                                                     Orientation="Horizontal"
                                                     Spacing="6"
-                                                    Padding="1,2,1,2"/>
+                                                    Padding="1,2,1,2"
+                                                    Background="Transparent"/>
                                     </ScrollViewer>
                                 </Grid>
 

@@ -407,6 +407,11 @@ public sealed partial class WindowIslandWindow : Window
             TabChatText, TabNoteText, TabCalendarText, TabWeatherText, TabControlsText
         };
 
+        // Wire up weather forecast strips with handledEventsToo=true because WinUI ScrollViewer
+        // marks PointerWheelChanged handled internally before XAML instance handlers run.
+        WeatherHoursScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(WeatherForecastScroll_PointerWheelChanged), true);
+        WeatherWeekScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(WeatherForecastScroll_PointerWheelChanged), true);
+
         // Grab composition visuals for layer fading
         _foldedVisual = null; // set after Show() attaches the compositor
         _cardVisual   = null;
@@ -9070,6 +9075,37 @@ public sealed partial class WindowIslandWindow : Window
         RefreshWeatherUI();
     }
 
+    private ScrollViewer? _lastForecastScrollViewer;
+    private double _weatherForecastTargetOffset;
+    private DateTime _lastForecastWheelTime = DateTime.MinValue;
+
+    private void WeatherForecastScroll_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not ScrollViewer scrollViewer || scrollViewer.ScrollableWidth <= 0) return;
+
+        var props = e.GetCurrentPoint(scrollViewer).Properties;
+        int delta = props.MouseWheelDelta;
+        if (delta == 0) return;
+
+        // Vertical wheel down (delta < 0) scrolls right; horizontal wheel positive scrolls right.
+        double step = props.IsHorizontalMouseWheel
+            ? (delta / 120.0) * 110.0
+            : -(delta / 120.0) * 110.0;
+
+        if (!ReferenceEquals(_lastForecastScrollViewer, scrollViewer) ||
+            (DateTime.UtcNow - _lastForecastWheelTime).TotalMilliseconds > 240)
+        {
+            _weatherForecastTargetOffset = scrollViewer.HorizontalOffset;
+        }
+
+        _lastForecastScrollViewer = scrollViewer;
+        _lastForecastWheelTime = DateTime.UtcNow;
+        _weatherForecastTargetOffset = Math.Clamp(_weatherForecastTargetOffset + step, 0, scrollViewer.ScrollableWidth);
+
+        scrollViewer.ChangeView(_weatherForecastTargetOffset, null, null, false);
+        e.Handled = true;
+    }
+
     private void WeatherChangeCityBtn_Click(object sender, RoutedEventArgs e)
     {
         if (WeatherLocationsHeaderIcon != null)
@@ -9346,6 +9382,7 @@ public sealed partial class WindowIslandWindow : Window
     private void WeatherBtnHours_Click(object sender, RoutedEventArgs e)
     {
         _showingWeeklyWeather = false;
+        _lastForecastScrollViewer = null;
         WeatherHoursScroll.Visibility = Visibility.Visible;
         WeatherWeekScroll.Visibility = Visibility.Collapsed;
         WeatherBtnHours.Background = new SolidColorBrush(AdaptiveSurfaceColor(0x25));
@@ -9357,6 +9394,7 @@ public sealed partial class WindowIslandWindow : Window
     private void WeatherBtnWeek_Click(object sender, RoutedEventArgs e)
     {
         _showingWeeklyWeather = true;
+        _lastForecastScrollViewer = null;
         WeatherHoursScroll.Visibility = Visibility.Collapsed;
         WeatherWeekScroll.Visibility = Visibility.Visible;
         WeatherBtnWeek.Background = new SolidColorBrush(AdaptiveSurfaceColor(0x25));
