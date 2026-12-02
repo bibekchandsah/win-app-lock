@@ -149,7 +149,7 @@
     {
       id: 'apps',
       label: 'Apps & data',
-      hint: 'Running and protected apps, network devices, websites, usage, BitLocker and saved Wi-Fi.',
+      hint: 'Running and protected apps, the web filter, network devices, screen time, BitLocker and saved Wi-Fi.',
     },
   ];
 
@@ -1995,10 +1995,17 @@
               <h1>{activePcSection?.label ?? 'Overview'}</h1>
               <p class="lede">{activePcSection?.hint ?? ''}</p>
             </div>
-            <span class="presence-chip">
-              <span class:online={selected.online} class="dot" aria-hidden="true"></span>
-              {selected.name} · {selected.presenceLabel}
-            </span>
+            <div class="page-head-meta">
+              {#if section === 'apps' && keys}
+                <span class="presence-chip">
+                  {runningApps.length} running · {protectedApps.length} protected
+                </span>
+              {/if}
+              <span class="presence-chip">
+                <span class:online={selected.online} class="dot" aria-hidden="true"></span>
+                {selected.name} · {selected.presenceLabel}
+              </span>
+            </div>
           </div>
 
           {#if section === 'overview'}
@@ -4106,6 +4113,15 @@
   .page-head .lede {
     max-width: 70ch;
     font-size: 13px;
+  }
+
+  /* Chips that close out a page head keep their own row on the right. */
+  .page-head-meta {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .presence-chip {
