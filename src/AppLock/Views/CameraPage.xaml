@@ -285,6 +285,72 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Profile Bar -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="16,12">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <ComboBox x:Name="ProfileSelector"
+                                          ItemsSource="{x:Bind ViewModel.Profiles, Mode=OneWay}"
+                                          SelectedItem="{x:Bind ViewModel.SelectedProfile, Mode=TwoWay}"
+                                          DisplayMemberPath="Name"
+                                          PlaceholderText="Select profile"
+                                          MinWidth="200"
+                                          SelectionChanged="ProfileSelector_SelectionChanged"/>
+
+                                <TextBlock Text="{x:Bind ViewModel.ProfileStatusText, Mode=OneWay}"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                                <Border Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
+                                        BorderBrush="{ThemeResource SystemFillColorAttentionBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Padding="8,4"
+                                        Visibility="{x:Bind ViewModel.ProfileModified, Mode=OneWay}">
+                                    <TextBlock Text="Modified"
+                                               FontSize="11"
+                                               Foreground="{ThemeResource SystemFillColorAttentionBrush}"/>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Button Content="Save"
+                                        Click="SaveProfile_Click"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Padding="12,6"/>
+
+                                <Button Content="Save as..."
+                                        Click="SaveProfileAs_Click"
+                                        Padding="12,6"/>
+
+                                <Button Click="ProfileMenu_Click"
+                                        Padding="8,6"
+                                        ToolTipService.ToolTip="More options">
+                                    <FontIcon Glyph="&#xE712;" FontSize="14"/>
+                                    <Button.Flyout>
+                                        <MenuFlyout x:Name="ProfileMenuFlyout">
+                                            <MenuFlyoutItem Text="Rename" Click="RenameProfile_Click"/>
+                                            <MenuFlyoutItem Text="Delete" Click="DeleteProfile_Click"/>
+                                            <MenuFlyoutSeparator/>
+                                            <MenuFlyoutItem Text="Set as default" Click="SetDefaultProfile_Click"/>
+                                            <MenuFlyoutItem Text="Reset all to defaults" Click="ResetAllProfiles_Click"/>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
                     <!-- Image Section -->
                     <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

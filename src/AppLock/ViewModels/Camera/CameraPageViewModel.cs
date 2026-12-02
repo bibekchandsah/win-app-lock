@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Camera;
+using AppLock.Camera.Profiles;
 using AppLock.Camera.Usage;
 using AppLock.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -20,6 +21,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
     private readonly ICameraService _service;
     private readonly Dictionary<CameraProperty, CancellationTokenSource> _debounces = new();
     private readonly CameraUsageMonitor _usageMonitor;
+    private readonly ProfileManager _profileManager;
     private bool _suppressAccessToggle;
     private bool _suppressSelectionChange;
 
@@ -34,6 +36,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
         _usageMonitor = new CameraUsageMonitor();
         _usageMonitor.CameraStarted += OnCameraStarted;
         _usageMonitor.CameraStopped += OnCameraStopped;
+        _profileManager = new ProfileManager(_service);
     }
 
     [ObservableProperty]
@@ -86,6 +89,19 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _fillLightEnabled;
+
+    // Profile properties
+    [ObservableProperty]
+    private ObservableCollection<CameraProfile> _profiles = new();
+
+    [ObservableProperty]
+    private CameraProfile? _selectedProfile;
+
+    [ObservableProperty]
+    private bool _profileModified;
+
+    [ObservableProperty]
+    private string _profileStatusText = string.Empty;
 
     public bool IsNotBusy => !IsBusy;
 
@@ -141,6 +157,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
             return;
 
         _ = LoadCapabilitiesAsync(value);
+        LoadProfiles(value.Id);
     }
 
     partial void OnCameraAccessEnabledChanged(bool value)
@@ -455,6 +472,120 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
         {
             StatusText = "No camera selected";
         }
+    }
+
+    private void LoadProfiles(string deviceId)
+    {
+        var profiles = _profileManager.GetProfiles(deviceId);
+        Profiles.Clear();
+        foreach (var profile in profiles)
+        {
+            Profiles.Add(profile);
+        }
+
+        var activeProfile = _profileManager.GetActiveProfile(deviceId);
+        SelectedProfile = activeProfile ?? Profiles.FirstOrDefault();
+        ProfileModified = false;
+    }
+
+    public async Task ApplyProfileAsync(CameraProfile profile)
+    {
+        if (SelectedCamera == null)
+            return;
+
+        try
+        {
+            IsBusy = true;
+            ProfileStatusText = "Applying...";
+
+            var result = await _profileManager.ApplyProfileAsync(SelectedCamera.Id, profile.Id);
+            ProfileStatusText = result.GetSummary();
+            ProfileModified = false;
+
+            // Reload properties to reflect applied values
+            await LoadCapabilitiesAsync(SelectedCamera);
+        }
+        catch (Exception ex)
+        {
+            ProfileStatusText = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task SaveCurrentProfileAsync()
+    {
+        if (SelectedCamera == null || SelectedProfile == null)
+            return;
+
+        try
+        {
+            var updated = await _profileManager.CreateFromCurrentAsync(SelectedCamera.Id, SelectedProfile.Name);
+            _profileManager.SaveProfile(SelectedCamera.Id, updated);
+            ProfileModified = false;
+            ProfileStatusText = "Profile saved";
+        }
+        catch (Exception ex)
+        {
+            ProfileStatusText = $"Error: {ex.Message}";
+        }
+    }
+
+    public async Task SaveProfileAsAsync(string newName)
+    {
+        if (SelectedCamera == null)
+            return;
+
+        try
+        {
+            var profile = await _profileManager.CreateFromCurrentAsync(SelectedCamera.Id, newName);
+            Profiles.Add(profile);
+            SelectedProfile = profile;
+            ProfileModified = false;
+            ProfileStatusText = $"Profile '{newName}' created";
+        }
+        catch (Exception ex)
+        {
+            ProfileStatusText = $"Error: {ex.Message}";
+        }
+    }
+
+    public void DeleteProfile(CameraProfile profile)
+    {
+        if (SelectedCamera == null || profile.IsPreset)
+            return;
+
+        var deleted = _profileManager.DeleteProfile(SelectedCamera.Id, profile.Id);
+        if (deleted)
+        {
+            Profiles.Remove(profile);
+            SelectedProfile = Profiles.FirstOrDefault();
+            ProfileStatusText = "Profile deleted";
+        }
+    }
+
+    public void RenameProfile(CameraProfile profile, string newName)
+    {
+        if (SelectedCamera == null || profile.IsPreset)
+            return;
+
+        var renamed = _profileManager.RenameProfile(SelectedCamera.Id, profile.Id, newName);
+        if (renamed)
+        {
+            profile.Name = newName;
+            ProfileStatusText = "Profile renamed";
+        }
+    }
+
+    public void SetDefaultProfile(CameraProfile profile)
+    {
+        if (SelectedCamera == null)
+            return;
+
+        _profileManager.SetDefaultProfile(SelectedCamera.Id, profile.Id);
+        ProfileStatusText = $"'{profile.Name}' set as default";
     }
 
     public void Dispose()

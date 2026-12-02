@@ -275,4 +275,116 @@ public sealed partial class CameraPage : Page
             ViewModel.PreviewStatus = $"Error: {message}";
         });
     }
+
+    // Profile handlers
+    private async void ProfileSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ViewModel.SelectedProfile != null)
+        {
+            await ViewModel.ApplyProfileAsync(ViewModel.SelectedProfile);
+        }
+    }
+
+    private async void SaveProfile_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.SaveCurrentProfileAsync();
+    }
+
+    private async void SaveProfileAs_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = this.XamlRoot,
+            Title = "Save profile as",
+            PrimaryButtonText = "Save",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        var textBox = new TextBox
+        {
+            PlaceholderText = "Profile name",
+            Text = "My Profile"
+        };
+
+        dialog.Content = textBox;
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(textBox.Text))
+        {
+            await ViewModel.SaveProfileAsAsync(textBox.Text);
+        }
+    }
+
+    private void ProfileMenu_Click(object sender, RoutedEventArgs e)
+    {
+        // Flyout will open automatically
+    }
+
+    private async void RenameProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.SelectedProfile == null || ViewModel.SelectedProfile.IsPreset)
+            return;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = this.XamlRoot,
+            Title = "Rename profile",
+            PrimaryButtonText = "Rename",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        var textBox = new TextBox
+        {
+            Text = ViewModel.SelectedProfile.Name
+        };
+
+        dialog.Content = textBox;
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(textBox.Text))
+        {
+            ViewModel.RenameProfile(ViewModel.SelectedProfile, textBox.Text);
+        }
+    }
+
+    private async void DeleteProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.SelectedProfile == null || ViewModel.SelectedProfile.IsPreset)
+            return;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = this.XamlRoot,
+            Title = "Delete profile",
+            Content = $"Are you sure you want to delete '{ViewModel.SelectedProfile.Name}'?",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary)
+        {
+            ViewModel.DeleteProfile(ViewModel.SelectedProfile);
+        }
+    }
+
+    private void SetDefaultProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.SelectedProfile != null)
+        {
+            ViewModel.SetDefaultProfile(ViewModel.SelectedProfile);
+        }
+    }
+
+    private void ResetAllProfiles_Click(object sender, RoutedEventArgs e)
+    {
+        // Reset all properties to defaults
+        ViewModel.ResetImageSection();
+        ViewModel.ResetExposureSection();
+        ViewModel.ResetFocusSection();
+        ViewModel.ResetZoomSection();
+    }
 }
