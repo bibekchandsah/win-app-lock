@@ -3610,7 +3610,43 @@
       <section class="card security">
         {#if securityNote}<p class="notice">{securityNote}</p>{/if}
 
-        <div class="two-col-grid account-grid">
+        <div class="account-grid">
+          <div class="panel account-panel">
+            <div class="account-panel-head">
+              <span class="account-panel-title">
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
+                Alerts in this browser
+              </span>
+              <span class="count">{pushEnabled ? 'on' : 'off'}</span>
+            </div>
+            <p class="hint">
+              One notification per finished command, sent by the <code>notifyCommandResult</code> Cloud
+              Function while no dashboard tab is watching. The subscription signs out with this browser and
+              can be removed here at any time.
+            </p>
+            {#if !pushKey}
+              <p class="hint">
+                This build has no <code>VITE_WEB_PUSH_PUBLIC_KEY</code>. Set it and the matching VAPID
+                secrets for Cloud Functions to turn alerts on.
+              </p>
+            {:else if !pushSupported}
+              <p class="hint">This browser does not support Web Push.</p>
+            {:else}
+              <div class="panel-actions">
+                {#if pushEnabled}
+                  <button type="button" disabled={pushBusy} onclick={() => void turnOffAlerts()}>
+                    Turn off alerts
+                  </button>
+                {:else}
+                  <button type="button" class="primary" disabled={pushBusy} onclick={() => void turnOnAlerts()}>
+                    Enable alerts
+                  </button>
+                {/if}
+              </div>
+              {#if pushNote}<p class="hint">{pushNote}</p>{/if}
+            {/if}
+          </div>
+
           <div class="panel account-panel">
             <div class="account-panel-head">
               <span class="account-panel-title">
@@ -3665,42 +3701,6 @@
           <div class="panel account-panel">
             <div class="account-panel-head">
               <span class="account-panel-title">
-                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>
-                Alerts in this browser
-              </span>
-              <span class="count">{pushEnabled ? 'on' : 'off'}</span>
-            </div>
-            <p class="hint">
-              One notification per finished command, sent by the <code>notifyCommandResult</code> Cloud
-              Function while no dashboard tab is watching. The subscription signs out with this browser and
-              can be removed here at any time.
-            </p>
-            {#if !pushKey}
-              <p class="hint">
-                This build has no <code>VITE_WEB_PUSH_PUBLIC_KEY</code>. Set it and the matching VAPID
-                secrets for Cloud Functions to turn alerts on.
-              </p>
-            {:else if !pushSupported}
-              <p class="hint">This browser does not support Web Push.</p>
-            {:else}
-              <div class="panel-actions">
-                {#if pushEnabled}
-                  <button type="button" disabled={pushBusy} onclick={() => void turnOffAlerts()}>
-                    Turn off alerts
-                  </button>
-                {:else}
-                  <button type="button" class="primary" disabled={pushBusy} onclick={() => void turnOnAlerts()}>
-                    Enable alerts
-                  </button>
-                {/if}
-              </div>
-              {#if pushNote}<p class="hint">{pushNote}</p>{/if}
-            {/if}
-          </div>
-
-          <div class="panel account-panel wide-panel">
-            <div class="account-panel-head">
-              <span class="account-panel-title">
                 <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M9 12h6M9 19h6"/><path d="M5 3h14v18H5z"/></svg>
                 Command audit
               </span>
@@ -3739,7 +3739,7 @@
             {/if}
           </div>
 
-          <div class="panel account-panel wide-panel">
+          <div class="panel account-panel">
             <div class="account-panel-head">
               <span class="account-panel-title">
                 <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
@@ -6647,6 +6647,9 @@
 
   /* Account & security: same panel language as the rest of the dashboard. */
   .account-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
     padding: 0;
   }
 
@@ -6656,10 +6659,6 @@
     flex-direction: column;
     gap: 10px;
     padding: 14px 16px;
-  }
-
-  .account-panel.wide-panel {
-    grid-column: 1 / -1;
   }
 
   .account-panel-head {
