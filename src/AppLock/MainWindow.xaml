@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:local="using:AppLock"
     mc:Ignorable="d"
     Title="AppLock">
 
@@ -15,8 +16,8 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Custom Title Bar with App Icon and Theme Sync -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="40" Background="Transparent">
+        <!-- Custom Title Bar with App Icon and Theme Sync (drag region only) -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="40" Background="Transparent" SizeChanged="AppTitleBar_SizeChanged">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0" Spacing="10">
                 <Image x:Name="AppTitleIcon" 
                        Source="ms-appx:///icons/32x32.png" 
@@ -29,31 +30,53 @@
                            VerticalAlignment="Center" 
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
-
-            <!-- Page search: Ctrl+K to open · ↑↓ navigate · Enter / click to go · Esc to close -->
-            <AutoSuggestBox x:Name="PageSearchBox"
-                            Width="380"
-                            MaxHeight="400"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            PlaceholderText="Search pages  (Ctrl+K)"
-                            QueryIcon="Find"
-                            Background="{ThemeResource ShellCardFillBrush}"
-                            BorderBrush="{ThemeResource ShellCardBorderBrush}"
-                            CornerRadius="8"
-                            FontSize="13"
-                            TextChanged="PageSearchBox_TextChanged"
-                            SuggestionChosen="PageSearchBox_SuggestionChosen"
-                            QuerySubmitted="PageSearchBox_QuerySubmitted"
-                            GotFocus="PageSearchBox_GotFocus"
-                            LostFocus="PageSearchBox_LostFocus"
-                            KeyDown="PageSearchBox_KeyDown"
-                            AutomationProperties.Name="Search pages">
-                <AutoSuggestBox.Resources>
-                    <!-- Make suggestion list items use our template -->
-                </AutoSuggestBox.Resources>
-            </AutoSuggestBox>
         </Grid>
+
+        <!-- Page search: layered above AppTitleBar in Grid.Row="0" + passthrough region so clicks focus it.
+             Ctrl+K to open · ↑↓ navigate · Enter / click to go · Esc to close -->
+        <AutoSuggestBox x:Name="PageSearchBox"
+                        Grid.Row="0"
+                        Width="380"
+                        MaxHeight="400"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        PlaceholderText="Search pages  (Ctrl+K)"
+                        QueryIcon="Find"
+                        TextMemberPath="Title"
+                        UpdateTextOnSelect="True"
+                        IsTabStop="False"
+                        Background="{ThemeResource ShellCardFillBrush}"
+                        BorderBrush="{ThemeResource ShellCardBorderBrush}"
+                        CornerRadius="8"
+                        FontSize="13"
+                        Loaded="PageSearchBox_Loaded"
+                        SizeChanged="PageSearchBox_SizeChanged"
+                        TextChanged="PageSearchBox_TextChanged"
+                        QuerySubmitted="PageSearchBox_QuerySubmitted"
+                        GotFocus="PageSearchBox_GotFocus"
+                        LostFocus="PageSearchBox_LostFocus"
+                        KeyDown="PageSearchBox_KeyDown"
+                        AutomationProperties.Name="Search pages">
+            <AutoSuggestBox.ItemTemplate>
+                <DataTemplate x:DataType="local:PageSearchEntry">
+                    <StackPanel Orientation="Horizontal" Spacing="10" Padding="2,4,8,4" MinHeight="38">
+                        <Border Width="28" Height="28" CornerRadius="6"
+                                Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                VerticalAlignment="Center">
+                            <FontIcon Glyph="{x:Bind Glyph}"
+                                      FontSize="13"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Foreground="White"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold"/>
+                            <TextBlock Text="{x:Bind Group}" FontSize="11" Opacity="0.6"/>
+                        </StackPanel>
+                    </StackPanel>
+                </DataTemplate>
+            </AutoSuggestBox.ItemTemplate>
+        </AutoSuggestBox>
 
         <!-- Main Body (Navigation Rail + Content) -->
         <Grid x:Name="MainBodyGrid" Grid.Row="1" Margin="8,8,8,8">

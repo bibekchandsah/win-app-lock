@@ -542,11 +542,11 @@ fixed - home tab:
      improve the QR scanner, so that it will scan any QR available in screen and also support multiple QR available in screen.
 clipboard tab:
      move the delete icon to the place of "arrow enter" text, show the text "clear history" instead of delete icon and merge "arrow enter" text with "click to paste .Shift+click to copy only"
-note tab:
+fixed - note tab:
      remove up & down margin/padding from 10 min, 1 hour, tomorrow buttons of remainders which is below the remainder input box
 date tab:
      sync the time according to theme 
-weather tab:
+fixed - weather tab:
      scrolling in time row using mouse scroll isn't scrolling in both hours & week 
 fixed - controls tab:
      list of VPN as like wifi and bluetooth
@@ -558,11 +558,11 @@ show live frame-time & FPS overlay on the island is off but still shows on islan
 dashed (lavender)
 minimal (dark bars)
 thin (fine ticks)
-title bar search:
+fixed - title bar search:
      going to every page is showing search dropdown though user hasn't clicked search
      clicking in searchbox isn't focusing in input box, only it gets focused when page is loaded and navigating to other page
      navigating suggestion isn't working correctly, when user is pressing down arrow then it instantly selects the dropdown and user is unable to go more down
-     it's not respecting when the app is locked, thought the app is locked it's opening the pages without showing unlock dialgo
+     it's not respecting when the app is locked, thought the app is locked it's opening the pages without showing unlock dialog
 sync card page:
      in sync card remove the status of signed in as user email .Remote control
      show the "this PC" in single row card

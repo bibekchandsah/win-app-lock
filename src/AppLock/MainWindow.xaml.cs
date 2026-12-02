@@ -13,6 +13,13 @@ using System.Runtime.InteropServices;
 
 namespace AppLock;
 
+public sealed record PageSearchEntry(
+    string Title,
+    string Group,
+    string Glyph,
+    string Keywords,
+    Type   Page);
+
 public sealed partial class MainWindow : Window
 {
     // Win32 subclassing for WM_HOTKEY interception
@@ -723,18 +730,13 @@ public sealed partial class MainWindow : Window
 
     // ── Title-bar page search ─────────────────────────────────────────────────
     // Modelled after Windows Settings search:
-    //   • Ctrl+K  → focus the box from anywhere
-    //   • Type    → instant ranked results with icon + group badge
-    //   • ↑ / ↓   → list navigation (handled natively by AutoSuggestBox)
-    //   • Enter   → navigate to highlighted/first result
-    //   • Esc     → clear & blur
+    //   • Click or Ctrl+K → focus & open results (requires unlocked app)
+    //   • Type            → instant ranked results with icon + group badge
+    //   • ↑ / ↓           → list navigation (handled natively via TextMemberPath + ItemTemplate)
+    //   • Enter / click   → navigate to highlighted/first result (checks _isMainAuthenticated)
+    //   • Esc             → clear & close
 
-    private sealed record PageSearchEntry(
-        string Title,
-        string Group,
-        string Glyph,
-        string Keywords,
-        Type   Page);
+    private bool _searchPointerHooked;
 
     private static readonly PageSearchEntry[] PageSearchEntries =
     {
@@ -797,79 +799,102 @@ public sealed partial class MainWindow : Window
                ?? SearchPages(trimmed).FirstOrDefault();
     }
 
-    private void NavigateToSearchEntry(PageSearchEntry entry)
+    private void UpdateTitleBarPassthrough()
+    {
+        if (_appWindow == null || PageSearchBox == null || PageSearchBox.XamlRoot == null) return;
+        if (PageSearchBox.ActualWidth <= 0 || PageSearchBox.ActualHeight <= 0) return;
+
+        try
+        {
+            var transform = PageSearchBox.TransformToVisual(null);
+            var bounds = transform.TransformBounds(
+                new Windows.Foundation.Rect(0, 0, PageSearchBox.ActualWidth, PageSearchBox.ActualHeight));
+            var scale = PageSearchBox.XamlRoot.RasterizationScale;
+            var rect = new Windows.Graphics.RectInt32(
+                (int)Math.Floor(bounds.X * scale),
+                (int)Math.Floor(bounds.Y * scale),
+                (int)Math.Ceiling(bounds.Width * scale),
+                (int)Math.Ceiling(bounds.Height * scale));
+
+            var nonClient = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(_appWindow.Id);
+            nonClient.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, new[] { rect });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"TitleBar passthrough update failed: {ex.Message}");
+        }
+    }
+
+    private void AppTitleBar_SizeChanged(object sender, SizeChangedEventArgs e)
+        => UpdateTitleBarPassthrough();
+
+    private void PageSearchBox_SizeChanged(object sender, SizeChangedEventArgs e)
+        => UpdateTitleBarPassthrough();
+
+    private void PageSearchBox_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (!_searchPointerHooked)
+        {
+            _searchPointerHooked = true;
+            PageSearchBox.AddHandler(
+                UIElement.PointerPressedEvent,
+                new Microsoft.UI.Xaml.Input.PointerEventHandler(PageSearchBox_PointerPressed),
+                true);
+        }
+        UpdateTitleBarPassthrough();
+    }
+
+    private void OpenSearchDropdown(string? query)
+    {
+        if (!_isMainAuthenticated) return;
+        var results = SearchPages(query ?? string.Empty).ToList();
+        PageSearchBox.ItemsSource = results;
+        PageSearchBox.IsSuggestionListOpen = results.Count > 0;
+    }
+
+    private async Task NavigateToSearchEntryAsync(PageSearchEntry entry)
     {
         PageSearchBox.Text = string.Empty;
         PageSearchBox.ItemsSource = null;
-        ContentFrame.Focus(FocusState.Programmatic);
+        PageSearchBox.IsSuggestionListOpen = false;
+
+        if (!_isMainAuthenticated)
+        {
+            await ShowLogin();
+            if (!_isMainAuthenticated) return;
+        }
+
         if (ContentFrame.CurrentSourcePageType != entry.Page)
             ContentFrame.Navigate(entry.Page);
     }
 
-    private StackPanel BuildSearchResultRow(PageSearchEntry entry)
+    private void PageSearchBox_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
-        var row = new StackPanel
+        if (!_isMainAuthenticated)
         {
-            Orientation = Orientation.Horizontal,
-            Spacing     = 10,
-            Padding     = new Thickness(2, 4, 8, 4),
-            MinHeight   = 38
-        };
+            e.Handled = true;
+            _ = ShowLogin();
+            return;
+        }
 
-        var accentBrush = Application.Current.Resources.TryGetValue(
-            "AccentFillColorDefaultBrush", out var b)
-            ? (Microsoft.UI.Xaml.Media.Brush)b
-            : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.CornflowerBlue);
-
-        var iconBg = new Border
-        {
-            Width             = 28,
-            Height            = 28,
-            CornerRadius      = new CornerRadius(6),
-            Background        = accentBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new FontIcon
-            {
-                Glyph               = entry.Glyph,
-                FontSize            = 13,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment   = VerticalAlignment.Center,
-                Foreground          = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White)
-            }
-        };
-        row.Children.Add(iconBg);
-
-        var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
-        textStack.Children.Add(new TextBlock
-        {
-            Text       = entry.Title,
-            FontSize   = 13,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-        });
-        textStack.Children.Add(new TextBlock
-        {
-            Text    = entry.Group,
-            FontSize = 11,
-            Opacity  = 0.6
-        });
-        row.Children.Add(textStack);
-
-        row.Tag = entry;
-        return row;
+        OpenSearchDropdown(PageSearchBox.Text);
     }
 
     private void PageSearchBox_GotFocus(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(PageSearchBox.Text))
-            PageSearchBox.ItemsSource = SearchPages(string.Empty).Select(BuildSearchResultRow).ToList();
+        // Do NOT open the dropdown on GotFocus: WinUI can focus the first control in the
+        // title bar automatically on page load, navigation, or dialog dismissal.
+        // Dropdown only opens on explicit user click (PointerPressed), Ctrl+K, or typing.
+        if (!_isMainAuthenticated)
+        {
+            PageSearchBox.IsSuggestionListOpen = false;
+        }
     }
 
     private void PageSearchBox_LostFocus(object sender, RoutedEventArgs e)
     {
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            PageSearchBox.ItemsSource = null;
-        });
+        // Let AutoSuggestBox close its popup naturally on LostFocus without clearing ItemsSource
+        // mid-click/mid-navigation.
     }
 
     private void PageSearchBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
@@ -878,7 +903,8 @@ public sealed partial class MainWindow : Window
         {
             PageSearchBox.Text = string.Empty;
             PageSearchBox.ItemsSource = null;
-            ContentFrame.Focus(FocusState.Programmatic);
+            PageSearchBox.IsSuggestionListOpen = false;
+            NavRail?.Focus(FocusState.Programmatic);
             e.Handled = true;
         }
     }
@@ -886,33 +912,36 @@ public sealed partial class MainWindow : Window
     private void PageSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-        var query = sender.Text.Trim();
-        sender.ItemsSource = SearchPages(query).Select(BuildSearchResultRow).ToList();
-    }
 
-    private void PageSearchBox_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
-    {
-        if (args.SelectedItem is StackPanel row && row.Tag is PageSearchEntry entry)
-            sender.Text = entry.Title;
+        if (!_isMainAuthenticated)
+        {
+            sender.ItemsSource = null;
+            sender.IsSuggestionListOpen = false;
+            return;
+        }
+
+        OpenSearchDropdown(sender.Text);
     }
 
     private void PageSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        PageSearchEntry? entry = null;
-        if (args.ChosenSuggestion is StackPanel row && row.Tag is PageSearchEntry e)
-            entry = e;
-        else
-            entry = ResolvePageSearchEntry(args.QueryText);
+        var entry = args.ChosenSuggestion as PageSearchEntry
+            ?? ResolvePageSearchEntry(args.QueryText);
 
-        if (entry is not null) NavigateToSearchEntry(entry);
+        if (entry is not null)
+            _ = NavigateToSearchEntryAsync(entry);
     }
 
     private void FocusPageSearch()
     {
+        if (!_isMainAuthenticated)
+        {
+            _ = ShowLogin();
+            return;
+        }
+
         PageSearchBox.Focus(FocusState.Keyboard);
-        // Show all results immediately when focused via shortcut
-        if (string.IsNullOrWhiteSpace(PageSearchBox.Text))
-            PageSearchBox.ItemsSource = SearchPages(string.Empty).Select(BuildSearchResultRow).ToList();
+        OpenSearchDropdown(PageSearchBox.Text);
     }
 
 
