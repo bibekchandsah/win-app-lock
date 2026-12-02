@@ -204,7 +204,13 @@
   let noteBody = $state('');
   let noteHtml = $state('');
   let noteEditor = $state<HTMLDivElement | null>(null);
-  let noteFormat = $state({ bold: false, italic: false, underline: false, strikeThrough: false });
+  let noteFormat = $state({
+    bold: false,
+    italic: false,
+    underline: false,
+    strikeThrough: false,
+    checklist: false,
+  });
   let volumeDragging = $state(false);
   let micDragging = $state(false);
   let brightnessDragging = $state(false);
@@ -1004,22 +1010,31 @@
     const anchor = window.getSelection()?.anchorNode ?? null;
 
     if (!editor || !anchor || !editor.contains(anchor)) {
-      noteFormat = { bold: false, italic: false, underline: false, strikeThrough: false };
+      noteFormat = {
+        bold: false,
+        italic: false,
+        underline: false,
+        strikeThrough: false,
+        checklist: false,
+      };
       return;
     }
 
+    const block = noteBlockAt(anchor, editor);
     const next = {
       bold: document.queryCommandState('bold'),
       italic: document.queryCommandState('italic'),
       underline: document.queryCommandState('underline'),
       strikeThrough: document.queryCommandState('strikeThrough'),
+      checklist: !!block && isCheckBlock(block),
     };
 
     noteFormat =
       next.bold === noteFormat.bold &&
       next.italic === noteFormat.italic &&
       next.underline === noteFormat.underline &&
-      next.strikeThrough === noteFormat.strikeThrough
+      next.strikeThrough === noteFormat.strikeThrough &&
+      next.checklist === noteFormat.checklist
         ? noteFormat
         : next;
   }
@@ -1172,11 +1187,19 @@
     return block;
   }
 
-  /** Turns a block into a task, or flips the task it already is, without replacing its text. */
-  function toggleCheckBlock(block: HTMLElement): void {
-    let mark = Array.from(block.children).find((child) =>
+  function checkMarkOf(block: HTMLElement): HTMLElement | undefined {
+    return Array.from(block.children).find((child) =>
       child.classList.contains('check-mark'),
     ) as HTMLElement | undefined;
+  }
+
+  function isCheckBlock(block: HTMLElement): boolean {
+    return block.classList.contains('check') || !!checkMarkOf(block);
+  }
+
+  /** Turns a block into an open task without replacing or re-marking its text. */
+  function applyCheckBlock(block: HTMLElement): void {
+    let mark = checkMarkOf(block);
 
     if (!mark) {
       // An older note can hold a plain "○ " prefix; that prefix becomes a real marker.
@@ -1187,18 +1210,27 @@
 
       mark = document.createElement('span');
       mark.className = 'check-mark';
-      mark.textContent = !prefix
-        ? '○'
-        : CHECKED_MARKERS.includes(prefix[1] ?? '')
-          ? '○'
-          : '✔';
+      mark.textContent = prefix && CHECKED_MARKERS.includes(prefix[1] ?? '') ? '✔' : '○';
       block.prepend(mark, document.createTextNode(' '));
-      block.classList.add('check');
-    } else {
-      mark.textContent = mark.textContent === '○' ? '✔' : '○';
     }
 
+    block.classList.add('check');
     block.classList.toggle('done', mark.textContent === '✔');
+  }
+
+  /** Takes the marker and row styling back out, leaving the text as a plain line. */
+  function removeCheckBlock(block: HTMLElement): void {
+    checkMarkOf(block)?.remove();
+    block.classList.remove('check', 'done');
+
+    const first = block.firstChild;
+    if (first && first.nodeType === Node.TEXT_NODE && (first.nodeValue ?? '').startsWith(' ')) {
+      first.nodeValue = (first.nodeValue ?? '').slice(1);
+    }
+
+    if (!(block.textContent ?? '').trim() && !block.querySelector('br')) {
+      block.appendChild(document.createElement('br'));
+    }
   }
 
   /** Ticks or unticks every line the selection touches, or starts a task on an empty line. */
@@ -1242,11 +1274,21 @@
       editor.appendChild(row);
       caretInto(row);
       syncNoteFromEditor();
+      refreshNoteFormats();
       return;
     }
 
-    for (const block of blocks) toggleCheckBlock(block);
+    // Acting like a format toggle: a fully ticked selection loses its tasks,
+    // otherwise only the plain lines gain one.
+    const allTasks = blocks.every(isCheckBlock);
+
+    for (const block of blocks) {
+      if (allTasks) removeCheckBlock(block);
+      else if (!isCheckBlock(block)) applyCheckBlock(block);
+    }
+
     syncNoteFromEditor();
+    refreshNoteFormats();
   }
 
   function keepEditorSelection(event: MouseEvent): void {
@@ -2889,7 +2931,7 @@
                       <button type="button" title="Numbered list" onmousedown={keepEditorSelection} onclick={() => formatNote('insertOrderedList')}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1.5"/></svg>
                       </button>
-                      <button type="button" title="Checklist — insert a task or tick the current line" onmousedown={keepEditorSelection} onclick={toggleChecklist}>
+                      <button type="button" class:active={noteFormat.checklist} aria-pressed={noteFormat.checklist} title="Checklist — apply or remove on the current line" onmousedown={keepEditorSelection} onclick={toggleChecklist}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                       </button>
                     </div>
