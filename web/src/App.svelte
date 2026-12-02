@@ -2220,6 +2220,7 @@
                 <input
                   id="remote-brightness"
                   class="slider"
+                  style="--p:{brightnessInput}%"
                   type="range"
                   min="0"
                   max="100"
@@ -2253,6 +2254,7 @@
                 <input
                   id="remote-volume"
                   class="slider"
+                  style="--p:{volumeInput}%"
                   type="range"
                   min="0"
                   max="100"
@@ -2417,7 +2419,11 @@
                 Wi-Fi
               </h3>
               
-              <div class="actions">
+              <div class="radio-row">
+                <span class="radio-state">
+                  <span class:online={live.radios?.wifi} class="dot" aria-hidden="true"></span>
+                  {live.radios?.wifi ? 'Wi-Fi is on' : 'Wi-Fi is off'}
+                </span>
                 <button
                   type="button"
                   class={live.radios?.wifi ? '' : 'primary'}
@@ -2447,35 +2453,46 @@
                 />
               </div>
 
-              <p class="muted"><strong>Schedule</strong></p>
+              <div class="schedule-block">
+                <div class="schedule-head">
+                  <span class="schedule-title">Schedule</span>
+                  <span class="hint">
+                    The PC turns Wi-Fi off and back on at these times on the ticked days.
+                  </span>
+                </div>
 
-              <div class="remote-row">
-                <label class="field" for="remote-wifi-off">Off at</label>
-                <input id="remote-wifi-off" type="time" bind:value={wifiOffTime} />
-                <label class="field" for="remote-wifi-on">On at</label>
-                <input id="remote-wifi-on" type="time" bind:value={wifiOnTime} />
-              </div>
+                <div class="schedule-times">
+                  <div class="time-field">
+                    <label class="field" for="remote-wifi-off">Off at</label>
+                    <input id="remote-wifi-off" type="time" bind:value={wifiOffTime} />
+                  </div>
+                  <div class="time-field">
+                    <label class="field" for="remote-wifi-on">On at</label>
+                    <input id="remote-wifi-on" type="time" bind:value={wifiOnTime} />
+                  </div>
+                </div>
 
-              <div class="actions days">
-                {#each dayNames as day, index (day)}
-                  <label class="field">
-                    <input type="checkbox" bind:checked={wifiDays[index]} />
-                    {day}
-                  </label>
-                {/each}
-              </div>
+                <div class="day-chips">
+                  {#each dayNames as day, index (day)}
+                    <label class="day-chip">
+                      <input type="checkbox" bind:checked={wifiDays[index]} />
+                      {day}
+                    </label>
+                  {/each}
+                </div>
 
-              <div class="actions">
-                <button type="button" disabled={!selected.online || busy} onclick={sendWifiSchedule}>
-                  Set schedule
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('schedule.wifi.set', { blocks: [] })}
-                >
-                  Clear schedule
-                </button>
+                <div class="schedule-actions">
+                  <button type="button" disabled={!selected.online || busy} onclick={sendWifiSchedule}>
+                    Set schedule
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selected.online || busy}
+                    onclick={() => void send('schedule.wifi.set', { blocks: [] })}
+                  >
+                    Clear schedule
+                  </button>
+                </div>
               </div>
             </section>
 
@@ -2536,6 +2553,7 @@
                 <input
                   id="remote-camera"
                   class="slider"
+                  style="--p:{cameraInput}%"
                   type="range"
                   min="0"
                   max="100"
@@ -2593,6 +2611,7 @@
                   <input
                     id="media-master-volume"
                     class="slider"
+                    style="--p:{volumeInput}%"
                     type="range"
                     min="0"
                     max="100"
@@ -2695,6 +2714,7 @@
                     <input
                       id="remote-mic-volume"
                       class="slider"
+                      style="--p:{micVolumeInput}%"
                       type="range"
                       min="0"
                       max="100"
@@ -2760,6 +2780,7 @@
                       max="100"
                       step="1"
                       value={app.volume}
+                      style="--p:{app.volume}%"
                       aria-label={`${app.name} volume`}
                       oninput={(event) => {
                         const value = Number(event.currentTarget.value);
@@ -4412,10 +4433,63 @@
     font-weight: 600;
   }
 
+  /* Custom track and thumb: the fill has to end where the thumb is, not before it. */
+  .slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .slider::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--accent) 0 var(--p, 0%),
+      var(--border) var(--p, 0%) 100%
+    );
+  }
+
+  .slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    margin-top: -4.5px;
+    border-radius: 50%;
+    border: 2px solid var(--surface-2);
+    background: var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+
+  .slider::-moz-range-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--border);
+  }
+
+  .slider::-moz-range-progress {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  .slider::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--surface-2);
+    background: var(--accent);
+  }
+
   .volume-row .slider {
     flex: 1 1 160px;
     min-width: 120px;
-    accent-color: var(--accent);
   }
 
   .reading {
@@ -5852,10 +5926,124 @@
 
   .remote-row input {
     width: 88px;
+    border-radius: 10px;
   }
 
-  .remote-row input[type='time'] {
-    width: 110px;
+  /* Radio state and its switch sit on one line. */
+  .radio-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .radio-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .radio-state .dot {
+    width: 8px;
+    height: 8px;
+  }
+
+  /* The Wi-Fi schedule reads as its own block instead of loose rows. */
+  .schedule-block {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 4px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+
+  .schedule-head {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .schedule-title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .schedule-block .hint {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .schedule-times {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 28px;
+  }
+
+  .time-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .time-field .field {
+    margin: 0;
+  }
+
+  .time-field input {
+    width: 132px;
+    border-radius: 10px;
+    padding-right: 8px;
+  }
+
+  .day-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .day-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface-2);
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .day-chip:hover {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  }
+
+  .day-chip:has(input:checked) {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  }
+
+  .day-chip input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .schedule-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .results {
@@ -5873,22 +6061,6 @@
     gap: 8px;
     font-size: 12.5px;
     color: var(--text-muted);
-  }
-
-  .control-group .days label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0;
-    text-transform: none;
-    letter-spacing: 0;
-    color: var(--text);
-  }
-
-  .control-group .days input {
-    width: 14px;
-    height: 14px;
-    accent-color: var(--accent);
   }
 
   .media-card {
