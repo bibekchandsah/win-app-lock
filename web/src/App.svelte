@@ -3332,20 +3332,17 @@
             {:else}
               <div class="two-col-grid">
                 <div>
-                  <div class="sub-label-row">
-                    <div class="sub-label">LAN devices</div>
-                    {#if lanDevices.length > 0}
-                      <select class="sort-select-sm" bind:value={lanDevicesSort}>
+                  {#if lanDevices.length > 0}
+                    <div class="panel-tools">
+                      <div class="content-search list-search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="search" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" aria-label="Search LAN devices" />
+                      </div>
+                      <select class="sort-select-sm" bind:value={lanDevicesSort} aria-label="Sort LAN devices">
                         <option value="name">Name</option>
                         <option value="ip">IP</option>
                         <option value="lastSeen">Recent</option>
                       </select>
-                    {/if}
-                  </div>
-                  {#if lanDevices.length > 0}
-                    <div class="content-search list-search">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                      <input type="search" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" aria-label="Search LAN devices" />
                     </div>
                   {/if}
                   <div class="apps-list scrollable-list tall-list">
@@ -3376,11 +3373,12 @@
                   {/if}
                 </div>
                 <div>
-                  <div class="sub-label">Listening ports</div>
                   {#if listeningPorts.length > 0}
-                    <div class="content-search list-search">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                      <input type="search" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" aria-label="Search listening ports" />
+                    <div class="panel-tools">
+                      <div class="content-search list-search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="search" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" aria-label="Search listening ports" />
+                      </div>
                     </div>
                   {/if}
                   <div class="apps-list scrollable-list tall-list">
@@ -6700,12 +6698,33 @@
   .two-col-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 1px;
-    background: var(--border);
+    align-items: start;
+    gap: 16px;
+    padding: 16px;
   }
 
   .two-col-grid > div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
     background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .panel-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-tools .content-search.list-search {
+    flex: 1;
+    width: auto;
+    margin: 0;
   }
 
   .sub-label {
@@ -6822,6 +6841,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+  }
+
+  .sub-label-row .sub-label {
+    flex: 1;
   }
 
   .sort-select-sm {
