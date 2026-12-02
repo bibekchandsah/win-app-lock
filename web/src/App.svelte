@@ -649,6 +649,13 @@
     );
   });
 
+  // Success notes are toasts: they clear themselves, and a new one restarts the clock.
+  $effect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => (message = ''), 5000);
+    return () => clearTimeout(timer);
+  });
+
   // A device that was unlinked while selected simply closes its panel.
   $effect(() => {
     if (selectedId && !summaries.some((device) => device.id === selectedId)) selectedId = null;
@@ -3809,21 +3816,25 @@
         <span>{error}</span>
       </p>
     {/if}
-    {#if message}
-      <p class="banner ok" role="status">
-        <svg class="banner-icon" viewBox="0 0 20 20" aria-hidden="true">
-          <circle cx="10" cy="10" r="8" />
-          <path d="M6.4 10.4l2.4 2.4 4.8-5" />
-        </svg>
-        <span>{message}</span>
-      </p>
-    {/if}
   </main>
 
   <footer class="foot">
     <span>AppLock Sync · no analytics, no third-party scripts</span>
     <span>Owner-only database rules · email verified · AES-256-GCM content</span>
   </footer>
+
+  {#if message}
+    <div class="toast-stack" aria-live="polite">
+      <div class="toast" role="status">
+        <svg class="toast-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="8" />
+          <path d="M6.4 10.4l2.4 2.4 4.8-5" />
+        </svg>
+        <span>{message}</span>
+        <button type="button" class="toast-close" aria-label="Dismiss" onclick={() => (message = '')}>×</button>
+      </div>
+    </div>
+  {/if}
 
   {#if stepUpOpen}
     <div class="modal-backdrop" role="presentation">
@@ -6550,14 +6561,73 @@
     color: color-mix(in srgb, #d64545 55%, var(--text));
   }
 
-  .banner.ok {
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-    border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  /* Success notes float as a toast instead of taking a line of the page. */
+  .toast-stack {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: min(400px, calc(100vw - 32px));
+    pointer-events: none;
+  }
+
+  .toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+    box-shadow: 0 14px 34px rgba(20, 8, 30, 0.28);
+    animation: toastIn 0.25s ease;
+    pointer-events: auto;
+  }
+
+  .toast-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    margin-top: 1px;
+    fill: none;
+    stroke: var(--accent-strong);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .toast-close {
+    flex: none;
+    margin-left: auto;
+    padding: 0 3px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 16px;
+    line-height: 1.1;
+    cursor: pointer;
+  }
+
+  .toast-close:hover {
     color: var(--text);
   }
 
-  .banner.ok .banner-icon {
-    color: var(--accent-strong);
+  @keyframes toastIn {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
   code {
