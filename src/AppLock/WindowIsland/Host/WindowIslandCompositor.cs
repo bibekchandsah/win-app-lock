@@ -390,24 +390,56 @@ public sealed class WindowIslandCompositor : IDisposable
         }
     }
 
+    public void Detach(UIElement? hostElement, UIElement? contentHost)
+    {
+        try
+        {
+            if (hostElement != null)
+                ElementCompositionPreview.SetElementChildVisual(hostElement, null);
+        }
+        catch { }
+        try
+        {
+            if (contentHost != null)
+                ElementCompositionPreview.GetElementVisual(contentHost).Clip = null;
+        }
+        catch { }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _outputVisual.Dispose();
-        _outputMaskBrush.Dispose();
-        _bodyColorBrush.Dispose();
-        _maskSurfaceBrush.Dispose();
-        _maskSurface.Dispose();
-        _notchLeftEarShape.Dispose();
-        _notchRightEarShape.Dispose();
-        _bodyClip.Dispose();
-        _clipGeometry.Dispose();
-        _bodyGeometry.Dispose();
-        _bodyShape.Dispose();
-        _shapeVisual.Dispose();
-        _easeOut.Dispose();
-        _rootVisual.Dispose();
+        try { _bodyGeometry.StopAnimation("Size"); } catch { }
+        try { _bodyGeometry.StopAnimation("CornerRadius"); } catch { }
+        try { _clipGeometry.StopAnimation("Size"); } catch { }
+        try { _clipGeometry.StopAnimation("CornerRadius"); } catch { }
+        try { _clipGeometry.StopAnimation("Offset"); } catch { }
+        try { _bodyShape.StopAnimation("Offset"); } catch { }
+        try { _notchLeftEarShape.StopAnimation("Scale"); } catch { }
+        try { _notchLeftEarShape.StopAnimation("Offset"); } catch { }
+        try { _notchRightEarShape.StopAnimation("Scale"); } catch { }
+        try { _notchRightEarShape.StopAnimation("Offset"); } catch { }
+        try { _outputVisual.StopAnimation("Opacity"); } catch { }
+
+        try { _rootVisual.Children.RemoveAll(); } catch { }
+        try { _shapeVisual.Shapes.Clear(); } catch { }
+        try { _bodyClip.Geometry = null; } catch { }
+
+        try { _outputVisual.Dispose(); } catch { }
+        try { _outputMaskBrush.Dispose(); } catch { }
+        try { _bodyColorBrush.Dispose(); } catch { }
+        try { _maskSurfaceBrush.Dispose(); } catch { }
+        try { _maskSurface.Dispose(); } catch { }
+        try { _notchLeftEarShape.Dispose(); } catch { }
+        try { _notchRightEarShape.Dispose(); } catch { }
+        try { _bodyClip.Dispose(); } catch { }
+        try { _clipGeometry.Dispose(); } catch { }
+        try { _bodyGeometry.Dispose(); } catch { }
+        try { _bodyShape.Dispose(); } catch { }
+        try { _shapeVisual.Dispose(); } catch { }
+        try { _easeOut.Dispose(); } catch { }
+        try { _rootVisual.Dispose(); } catch { }
     }
 
     // ── Internal helpers ───────────────────────────────────────────────────────

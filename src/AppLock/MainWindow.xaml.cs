@@ -1980,17 +1980,7 @@ public sealed partial class MainWindow : Window
 
             if (dialog.IsAuthenticated)
             {
-                _isExplicitExit = true;
-
-                // Clean up and exit on a fresh dispatcher turn instead of inside the awaited
-                // dialog's continuation. Doing it here tore the XAML tree down while the dialog was
-                // still unwinding; that is the state Windows reports as "overrun of a stack-based
-                // buffer" at exit.
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    MainWindow_ActualClose();
-                    Environment.Exit(0);
-                });
+                ExitApplicationCleanly();
             }
             else
             {
@@ -2511,7 +2501,7 @@ public sealed partial class MainWindow : Window
     /// Restarts AppLock from the tray menu: a small hidden PowerShell waits for this process to finish, then
     /// starts it again, so the fresh instance never races the one that is still shutting down.
     /// </summary>
-    private async void RestartApplication()
+    private void RestartApplication()
     {
         try
         {
@@ -2534,16 +2524,7 @@ public sealed partial class MainWindow : Window
                 WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
             });
 
-            _isExplicitExit = true;
-            AppLock.Services.ProcessProtectionService.SignalAuthorizedExit();
-            AppLock.Services.ProcessProtectionService.UnprotectCurrentProcess();
-
-            Microsoft.UI.Xaml.Application.Current.Exit();
-
-            // XAML shutdown can linger on background services; make sure the process really goes away so
-            // the restarted instance is the only one on screen.
-            await Task.Delay(1500);
-            Environment.Exit(0);
+            ExitApplicationCleanly();
         }
         catch (Exception ex)
         {
@@ -2555,7 +2536,7 @@ public sealed partial class MainWindow : Window
     /// Restarts AppLock elevated from the tray menu. If the app is already elevated this is just a restart;
     /// if the UAC prompt is dismissed nothing happens and the app keeps running.
     /// </summary>
-    private async void RestartAsAdministrator()
+    private void RestartAsAdministrator()
     {
         try
         {
@@ -2580,18 +2561,11 @@ public sealed partial class MainWindow : Window
                 WorkingDirectory = System.IO.Path.GetDirectoryName(exe)
             };
 
-            _isExplicitExit = true;
-            AppLock.Services.ProcessProtectionService.SignalAuthorizedExit();
-            AppLock.Services.ProcessProtectionService.UnprotectCurrentProcess();
-
             var process = System.Diagnostics.Process.Start(startInfo);
             if (process == null) return;
 
-            // The elevated instance waits for this process's single-instance mutex, so exiting first is safe.
-            Microsoft.UI.Xaml.Application.Current.Exit();
-
-            await Task.Delay(400);
-            Environment.Exit(0);
+            // The elevated instance waits for this process's single-instance mutex, so exiting cleanly lets it take over.
+            ExitApplicationCleanly();
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -2604,8 +2578,32 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private int _actualCloseDone;
+
+    private void ExitApplicationCleanly()
+    {
+        _isExplicitExit = true;
+
+        // Run native/service teardown on one fresh dispatcher turn (outside any ContentDialog continuation),
+        // then yield to Low priority so secondary WinUI windows (Window Island, Speed Widget, Tray) finish
+        // processing their WM_DESTROY / XAML teardown before closing MainWindow and exiting Application.
+        // Calling Environment.Exit(0) synchronously right after Window.Close() crashes WinUI / DComp during
+        // DLL_PROCESS_DETACH with 0xC0000409 ("overrun of a stack-based buffer").
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            MainWindow_ActualClose();
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                try { this.Close(); } catch { }
+                try { Microsoft.UI.Xaml.Application.Current.Exit(); } catch { }
+            });
+        });
+    }
+
     private void MainWindow_ActualClose()
     {
+        if (Interlocked.Exchange(ref _actualCloseDone, 1) != 0) return;
+
         // Signal authorized exit to watchdog and restore process DACL
         AppLock.Services.ProcessProtectionService.SignalAuthorizedExit();
         AppLock.Services.ProcessProtectionService.UnprotectCurrentProcess();
@@ -2655,7 +2653,7 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            AppLock.WindowIsland.Host.WindowIslandHost.Instance.Stop();
+            AppLock.WindowIsland.Host.WindowIslandHost.Instance.Shutdown();
         }
         catch (Exception ex)
         {

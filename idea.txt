@@ -569,6 +569,7 @@ sync card page:
      improve the UI of sync page
 
 bitlocker in web remote
+if any error or success then show in web too so that user can confirm what had happened in pc
 
 
 

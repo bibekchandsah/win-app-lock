@@ -156,6 +156,8 @@ public sealed partial class WindowIslandWindow : Window
     private static extern bool SetWindowRgn(nint hWnd, nint hRgn, bool redraw);
     [DllImport("comctl32.dll", SetLastError = true)]
     private static extern bool SetWindowSubclass(nint hWnd, SubclassProc proc, nint id, nint data);
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool RemoveWindowSubclass(nint hWnd, SubclassProc proc, nint id);
     [DllImport("comctl32.dll")]
     private static extern nint DefSubclassProc(nint hWnd, uint msg, nint wParam, nint lParam);
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -188,7 +190,7 @@ public sealed partial class WindowIslandWindow : Window
     // ── Fields ─────────────────────────────────────────────────────────────────
     private readonly nint         _hwnd;
     private readonly AppWindow?   _appWindow;
-    private readonly SubclassProc _subclassProc;
+    private SubclassProc? _subclassProc;
     private WindowIslandSettings  _settings = new();
     private WindowIslandCompositor? _compositor;
     private Visual? _foldedVisual;
@@ -382,7 +384,11 @@ public sealed partial class WindowIslandWindow : Window
         _subclassProc = WindowIslandSubclass;
         ConfigureWindowChrome();
 
-        Closed += (s, e) => WindowIslandHost.Log("WindowIslandWindow Closed");
+        Closed += (s, e) =>
+        {
+            CleanupOnClose();
+            WindowIslandHost.Log("WindowIslandWindow Closed");
+        };
 
         // Wire up tab content array for quick indexed access
         _tabContents = new Grid[]
@@ -842,8 +848,19 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
+    private bool _cleanedUp;
+
     public new void Close()
     {
+        CleanupOnClose();
+        try { base.Close(); } catch { }
+    }
+
+    private void CleanupOnClose()
+    {
+        if (_cleanedUp) return;
+        _cleanedUp = true;
+
         try { CompositionTarget.Rendering -= OnCompositionRendering; _renderingHooked = false; } catch { }
         _topmostTimer?.Stop();
         _hoverTimer?.Stop();
@@ -948,9 +965,27 @@ public sealed partial class WindowIslandWindow : Window
         _visibilityService?.Dispose();
         _visibilityService = null;
 
+        // Detach Composition visual & clip from live XAML elements BEFORE disposing Composition objects,
+        // so WinUI visual tree teardown never touches disposed WinRT COM objects.
+        try { _compositor?.Detach(BackdropHost, AnimatedContentHost); } catch { }
         _compositor?.Dispose();
         _compositor = null;
-        base.Close();
+
+        try { _foldedVisual?.StopAnimation("Opacity"); } catch { }
+        try { _cardVisual?.StopAnimation("Opacity"); } catch { }
+        try { _openVisual?.StopAnimation("Opacity"); } catch { }
+        try { _commandVisual?.StopAnimation("Opacity"); } catch { }
+        _foldedVisual = null;
+        _cardVisual = null;
+        _openVisual = null;
+        _commandVisual = null;
+
+        if (_hwnd != nint.Zero && _subclassProc != null)
+        {
+            try { RemoveWindowSubclass(_hwnd, _subclassProc, 1); } catch { }
+            _subclassProc = null;
+        }
+        try { this.SystemBackdrop = null; } catch { }
     }
 
     // ── Tab Switching ──────────────────────────────────────────────────────────
@@ -2056,7 +2091,8 @@ public sealed partial class WindowIslandWindow : Window
         style |= WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
         SetWindowLongPtr(_hwnd, GWL_EXSTYLE, style);
 
-        SetWindowSubclass(_hwnd, _subclassProc, 1, 0);
+        if (_subclassProc != null)
+            SetWindowSubclass(_hwnd, _subclassProc, 1, 0);
 
         uint borderColor = DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(_hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(uint));

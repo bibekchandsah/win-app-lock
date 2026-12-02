@@ -139,6 +139,7 @@ public sealed class WindowIslandHost
         void DoClose()
         {
             try { closingWindow?.Close(); } catch { }
+            try { AppLock.WindowIsland.Modules.Notifications.WindowIslandNotificationService.Instance.Dispose(); } catch { }
             Log("Window closed and stopped");
         }
 
