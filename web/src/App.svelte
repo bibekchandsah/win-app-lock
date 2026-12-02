@@ -3348,22 +3348,32 @@
                       <input type="search" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" aria-label="Search LAN devices" />
                     </div>
                   {/if}
-                  {#if filteredLanDevices.length > 30}
-                    <p class="list-note">Showing 30 of {filteredLanDevices.length} — search to narrow it down.</p>
-                  {/if}
-                  <div class="apps-list scrollable-list">
+                  <div class="apps-list scrollable-list tall-list">
                     {#each filteredLanDevices.slice(0, 30) as device, i (`${device.mac || device.ip}-${i}`)}
                       <div class="apps-row fade-in">
-                        <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg>
+                        <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true">
+                          {#if device.type.toLowerCase().includes('phone')}
+                            <rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/>
+                          {:else if device.type.toLowerCase().includes('router')}
+                            <rect x="2" y="14" width="20" height="8" rx="2"/><line x1="12" y1="14" x2="12" y2="9"/><path d="M8.5 6.5a5 5 0 0 1 7 0"/><path d="M5.5 3.5a9 9 0 0 1 13 0"/>
+                          {:else}
+                            <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+                          {/if}
+                        </svg>
                         <div class="apps-info">
                           <span class="apps-name">{device.name || device.ip}</span>
-                          <span class="apps-detail">{device.ip} · {device.type} · {describeSeen(device.lastSeen)}</span>
+                          <span class="apps-detail">
+                            {device.name ? `${device.ip} · ` : ''}{device.type} · {describeSeen(device.lastSeen)}
+                          </span>
                         </div>
                       </div>
                     {:else}
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/></svg>{lanDevicesSearch ? 'No matching devices.' : 'No scan yet.'}</p>
                     {/each}
                   </div>
+                  {#if filteredLanDevices.length > 30}
+                    <p class="list-note after">Showing 30 of {filteredLanDevices.length} — search to narrow it down.</p>
+                  {/if}
                 </div>
                 <div>
                   <div class="sub-label">Listening ports</div>
@@ -3373,10 +3383,7 @@
                       <input type="search" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" aria-label="Search listening ports" />
                     </div>
                   {/if}
-                  {#if filteredListeningPorts.length > 30}
-                    <p class="list-note">Showing 30 of {filteredListeningPorts.length} — search to narrow it down.</p>
-                  {/if}
-                  <div class="apps-list scrollable-list">
+                  <div class="apps-list scrollable-list tall-list">
                     {#each filteredListeningPorts.slice(0, 30) as row, i (`${row.proto}-${row.port}-${i}`)}
                       <div class="apps-row fade-in">
                         <span class="apps-badge mono">{row.proto} {row.port}</span>
@@ -3389,6 +3396,9 @@
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>{listeningPortsSearch ? 'No matching ports.' : 'No ports reported.'}</p>
                     {/each}
                   </div>
+                  {#if filteredListeningPorts.length > 30}
+                    <p class="list-note after">Showing 30 of {filteredListeningPorts.length} — search to narrow it down.</p>
+                  {/if}
                 </div>
               </div>
             {/if}
@@ -3425,9 +3435,6 @@
                       <input type="search" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" aria-label="Search screen time apps" />
                     </div>
                   {/if}
-                  {#if filteredScreenTime.length > 30}
-                    <p class="list-note">Showing 30 of {filteredScreenTime.length} — search to narrow it down.</p>
-                  {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredScreenTime.slice(0, 30) as row, i (`${row.app}-${i}`)}
                       <div class="apps-row fade-in">
@@ -3439,6 +3446,9 @@
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>{screenTimeSearch ? 'No matching apps.' : 'Nothing recorded in the last week.'}</p>
                     {/each}
                   </div>
+                  {#if filteredScreenTime.length > 30}
+                    <p class="list-note after">Showing 30 of {filteredScreenTime.length} — search to narrow it down.</p>
+                  {/if}
                 </div>
                 <div>
                   <div class="sub-label">Daily usage</div>
@@ -6721,6 +6731,16 @@
     font-size: 11.5px;
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
+  }
+
+  /* A cap note that sits under its list keeps the two columns aligned. */
+  .list-note.after {
+    border-bottom: none;
+    border-top: 1px solid var(--border);
+  }
+
+  .apps-list.scrollable-list.tall-list {
+    max-height: 440px;
   }
 
   /* Drive unlock row */
