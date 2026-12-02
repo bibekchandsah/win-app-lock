@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Camera;
+using AppLock.Camera.Usage;
 using AppLock.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
@@ -14,10 +15,11 @@ namespace AppLock.ViewModels.Camera;
 /// <summary>
 /// Camera page state: camera list, live capability discovery and the Image property rows.
 /// </summary>
-public partial class CameraPageViewModel : ObservableObject
+public partial class CameraPageViewModel : ObservableObject, IDisposable
 {
     private readonly ICameraService _service;
     private readonly Dictionary<CameraProperty, CancellationTokenSource> _debounces = new();
+    private readonly CameraUsageMonitor _usageMonitor;
     private bool _suppressAccessToggle;
     private bool _suppressSelectionChange;
 
@@ -29,6 +31,9 @@ public partial class CameraPageViewModel : ObservableObject
     public CameraPageViewModel(ICameraService service)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
+        _usageMonitor = new CameraUsageMonitor();
+        _usageMonitor.CameraStarted += OnCameraStarted;
+        _usageMonitor.CameraStopped += OnCameraStopped;
     }
 
     [ObservableProperty]
@@ -424,5 +429,36 @@ public partial class CameraPageViewModel : ObservableObject
         {
             AccessReason = ex.Message;
         }
+    }
+
+    private void OnCameraStarted(object? sender, CameraUsageEvent e)
+    {
+        UpdateCameraStatus(e.AppName, true);
+    }
+
+    private void OnCameraStopped(object? sender, CameraUsageEvent e)
+    {
+        UpdateCameraStatus(null, false);
+    }
+
+    private void UpdateCameraStatus(string? appName, bool inUse)
+    {
+        if (inUse && !string.IsNullOrWhiteSpace(appName))
+        {
+            StatusText = $"In use by {appName}";
+        }
+        else if (SelectedCamera != null)
+        {
+            StatusText = "Available";
+        }
+        else
+        {
+            StatusText = "No camera selected";
+        }
+    }
+
+    public void Dispose()
+    {
+        _usageMonitor?.Dispose();
     }
 }

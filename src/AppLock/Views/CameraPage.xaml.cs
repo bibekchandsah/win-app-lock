@@ -40,6 +40,7 @@ public sealed partial class CameraPage : Page
         await StopPreviewInternalAsync();
         _previewService?.Dispose();
         _previewService = null;
+        ViewModel?.Dispose();
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
