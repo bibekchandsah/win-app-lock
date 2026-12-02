@@ -7151,6 +7151,16 @@
     animation: slideDown 0.4s ease;
   }
 
+  /* The other pages enter the same way Content and Apps & data do. */
+  .page-head,
+  .card,
+  .control-group,
+  .remote-head,
+  .device,
+  .media-card {
+    animation: slideDown 0.4s ease;
+  }
+
   .content-search {
     animation: fadeIn 0.3s ease;
   }
