@@ -57,6 +57,7 @@ public sealed class WindowIslandAudio : IDisposable
     public event Action<int, bool>? SystemVolumeChanged;
     public event Action<string>? DefaultRenderDeviceChanged;
     public event Action<string>? DefaultCaptureDeviceChanged;
+    public event Action? RenderDevicesChanged;
 
     public IReadOnlyList<IslandAudioDevice> Devices => _devices;
     public bool HasDevices => _devices.Count > 0;
@@ -484,38 +485,34 @@ public sealed class WindowIslandAudio : IDisposable
         {
             if (flow == DataFlow.Render && role == Role.Multimedia)
             {
-                if (!string.Equals(_lastNotifiedRenderId, defaultDeviceId, StringComparison.Ordinal))
+                bool isNewRenderId = !string.Equals(_lastNotifiedRenderId, defaultDeviceId, StringComparison.Ordinal);
+                _lastNotifiedRenderId = defaultDeviceId;
+
+                string? name = null;
+                try
                 {
-                    _lastNotifiedRenderId = defaultDeviceId;
+                    using var dev = _enumerator?.GetDevice(defaultDeviceId);
+                    name = dev?.FriendlyName;
+                }
+                catch { }
 
-                    string? name = null;
-                    try
-                    {
-                        using var dev = _enumerator?.GetDevice(defaultDeviceId);
-                        name = dev?.FriendlyName;
-                    }
-                    catch { }
-
-                    if (!string.IsNullOrWhiteSpace(name))
+                // Re-scan on the STA UI thread BEFORE notifying listeners, so Devices and
+                // DefaultDeviceName already reflect the new default device in real time.
+                void ScanAndNotify()
+                {
+                    try { ScanDevices(); } catch { }
+                    if (isNewRenderId && !string.IsNullOrWhiteSpace(name))
                         DefaultRenderDeviceChanged?.Invoke(name);
+                    RenderDevicesChanged?.Invoke();
                 }
 
-                // Re-scan on the STA UI thread without overwriting _defaultId beforehand, so
-                // ScanDevices sees defaultChanged == true and rebinds OnVolumeNotification to the
-                // new default device (e.g. back to System Speaker after unplugging earphones).
                 if (_uiQueue != null)
                 {
-                    _uiQueue.TryEnqueue(() =>
-                    {
-                        try { ScanDevices(); } catch { }
-                    });
+                    _uiQueue.TryEnqueue(ScanAndNotify);
                 }
                 else
                 {
-                    System.Threading.Tasks.Task.Run(() =>
-                    {
-                        try { ScanDevices(); } catch { }
-                    });
+                    System.Threading.Tasks.Task.Run(ScanAndNotify);
                 }
             }
             else if (flow == DataFlow.Capture && role == Role.Communications)
@@ -538,12 +535,29 @@ public sealed class WindowIslandAudio : IDisposable
         catch { }
     }
 
+    private void HandleDeviceListChanged()
+    {
+        void ScanAndNotify()
+        {
+            try { ScanDevices(); } catch { }
+            RenderDevicesChanged?.Invoke();
+        }
+
+        if (_uiQueue != null)
+            _uiQueue.TryEnqueue(ScanAndNotify);
+        else
+            System.Threading.Tasks.Task.Run(ScanAndNotify);
+    }
+
     private sealed class EndpointNotificationClient(WindowIslandAudio owner)
         : NAudio.CoreAudioApi.Interfaces.IMMNotificationClient
     {
-        public void OnDeviceStateChanged(string deviceId, DeviceState newState) { }
-        public void OnDeviceAdded(string pwstrDeviceId) { }
-        public void OnDeviceRemoved(string deviceId) { }
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState)
+            => owner.HandleDeviceListChanged();
+        public void OnDeviceAdded(string pwstrDeviceId)
+            => owner.HandleDeviceListChanged();
+        public void OnDeviceRemoved(string deviceId)
+            => owner.HandleDeviceListChanged();
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
             => owner.HandleDefaultEndpointChanged(flow, role, defaultDeviceId);
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }

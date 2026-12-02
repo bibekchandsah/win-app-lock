@@ -282,6 +282,20 @@ public sealed class IslandTileActions
             return new TileOutcome("No QR code found on screen", string.Empty, "\uE9F9", "#FFFFFF", "qr");
         }
 
+        bool copied = false;
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(text);
+            Clipboard.SetContent(package);
+            Clipboard.Flush();
+            copied = true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Write($"tile: qr clipboard copy failed ({ex.GetType().Name})");
+        }
+
         bool isLink = Uri.TryCreate(text, UriKind.Absolute, out Uri? uri)
                       && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
@@ -289,8 +303,9 @@ public sealed class IslandTileActions
         if (isLink) actions.Add(new IslandCardAction("qr.open", "Open", true));
         actions.Add(new IslandCardAction("qr.copy", "Copy"));
 
-        Logger.Write($"tile: qr found ({text.Length} chars)");
-        return new TileOutcome("QR code", Trim(text, 90), "\uE9F9", "#FFFFFF", "qr", text, actions);
+        Logger.Write($"tile: qr found ({text.Length} chars, copied={copied})");
+        string title = copied ? "QR code · Copied" : "QR code";
+        return new TileOutcome(title, Trim(text, 90), "\uE9F9", "#FFFFFF", "qr", text, actions);
     }
 
     private static string Trim(string value, int max)

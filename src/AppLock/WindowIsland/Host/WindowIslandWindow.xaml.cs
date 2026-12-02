@@ -253,6 +253,7 @@ public sealed partial class WindowIslandWindow : Window
     // Milestone 7: Launcher
     private WindowIslandLauncher?             _launcher;
     private string?                          _editingShortcutId;
+    private bool                             _pickingLauncherIcon;
 
     // Milestone 8: Command bar & File index
     private WindowIslandFileIndex?            _fileIndex;
@@ -907,6 +908,7 @@ public sealed partial class WindowIslandWindow : Window
             _audio.SystemVolumeChanged -= OnSystemVolumeChanged;
             _audio.DefaultRenderDeviceChanged -= OnDefaultRenderDeviceChanged;
             _audio.DefaultCaptureDeviceChanged -= OnDefaultCaptureDeviceChanged;
+            _audio.RenderDevicesChanged -= OnRenderDevicesChanged;
             _audio.Dispose();
             _audio = null;
         }
@@ -1652,7 +1654,7 @@ public sealed partial class WindowIslandWindow : Window
             }
             else if (!_hoverInside && _compositor.IsOpen && elapsed >= closeDelay)
             {
-                if (!_isPinned) Collapse();
+                if (!_isPinned && !_pickingLauncherIcon) Collapse();
             }
         }
         catch (Exception ex) { WindowIslandHost.Log("PollHover exception: " + ex); }
@@ -4041,7 +4043,29 @@ public sealed partial class WindowIslandWindow : Window
         _audio.SystemVolumeChanged += OnSystemVolumeChanged;
         _audio.DefaultRenderDeviceChanged += OnDefaultRenderDeviceChanged;
         _audio.DefaultCaptureDeviceChanged += OnDefaultCaptureDeviceChanged;
+        _audio.RenderDevicesChanged += OnRenderDevicesChanged;
         DispatcherQueue.TryEnqueue(() => _audio?.Refresh());
+    }
+
+    private void OnRenderDevicesChanged()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_audio == null) return;
+            if (VolumeDeviceName != null)
+            {
+                VolumeDeviceName.Text = ShortDeviceName(_audio.DefaultDeviceName);
+                ToolTipService.SetToolTip(VolumeDevicePicker, _audio.DefaultDeviceName);
+            }
+            if (_compositor?.IsOpen == true && _activeTab == 0)
+            {
+                RefreshVolumeUi();
+            }
+            else if (VolumeDeviceOverlay?.Visibility == Visibility.Visible)
+            {
+                BuildVolumeDeviceList();
+            }
+        });
     }
 
     private void OnDefaultRenderDeviceChanged(string deviceName)
@@ -4366,6 +4390,9 @@ public sealed partial class WindowIslandWindow : Window
             {
                 Content = content,
                 Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                Background = device.IsDefault
+                    ? new SolidColorBrush(AdaptiveSurfaceColor(28))
+                    : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
                 Height = double.NaN,
                 MinWidth = 0,
                 CornerRadius = new CornerRadius(8),
@@ -5821,6 +5848,8 @@ public sealed partial class WindowIslandWindow : Window
         LauncherAddConfirmBtn.Foreground = new SolidColorBrush(GetContrastingForeground(accent));
         LauncherTargetInput.Text = string.Empty;
         LauncherNameInput.Text = string.Empty;
+        LauncherCustomIconInput.Text = string.Empty;
+        UpdateLauncherCustomIconPreview(null);
         LauncherUseAppIconCheck.IsChecked = true;
         LauncherAddOverlay.Visibility = Visibility.Visible;
         LauncherTargetInput.Focus(FocusState.Programmatic);
@@ -5835,9 +5864,10 @@ public sealed partial class WindowIslandWindow : Window
         var accent = GetSystemAccentColor();
         LauncherAddConfirmBtn.Background = new SolidColorBrush(accent);
         LauncherAddConfirmBtn.Foreground = new SolidColorBrush(GetContrastingForeground(accent));
-        LauncherAddConfirmBtn.Content = "Save";
         LauncherTargetInput.Text = item.Target;
         LauncherNameInput.Text = item.Name;
+        LauncherCustomIconInput.Text = item.CustomIconPath ?? string.Empty;
+        UpdateLauncherCustomIconPreview(item.CustomIconPath ?? item.IconFile);
         LauncherUseAppIconCheck.IsChecked = item.UseAppIcon;
         LauncherAddOverlay.Visibility = Visibility.Visible;
         LauncherTargetInput.Focus(FocusState.Programmatic);
@@ -5853,17 +5883,95 @@ public sealed partial class WindowIslandWindow : Window
     {
         string target = LauncherTargetInput.Text.Trim();
         string name = LauncherNameInput.Text.Trim();
+        string customIcon = LauncherCustomIconInput.Text.Trim();
         bool useAppIcon = LauncherUseAppIconCheck.IsChecked == true;
 
         if (!string.IsNullOrEmpty(target) && _launcher != null)
         {
             if (_editingShortcutId is { } editingId)
-                await _launcher.UpdateAsync(editingId, target, string.IsNullOrEmpty(name) ? null : name, useAppIcon);
+                await _launcher.UpdateAsync(editingId, target, string.IsNullOrEmpty(name) ? null : name, useAppIcon, string.IsNullOrEmpty(customIcon) ? null : customIcon);
             else
-                await _launcher.AddAsync(target, string.IsNullOrEmpty(name) ? null : name, useAppIcon);
+                await _launcher.AddAsync(target, string.IsNullOrEmpty(name) ? null : name, useAppIcon, string.IsNullOrEmpty(customIcon) ? null : customIcon);
         }
         _editingShortcutId = null;
         LauncherAddOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private async void LauncherBrowseIcon_Click(object sender, RoutedEventArgs e)
+    {
+        _pickingLauncherIcon = true;
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            picker.FileTypeFilter.Add(".png");
+            picker.FileTypeFilter.Add(".jpg");
+            picker.FileTypeFilter.Add(".jpeg");
+            picker.FileTypeFilter.Add(".ico");
+            picker.FileTypeFilter.Add(".bmp");
+            picker.FileTypeFilter.Add(".webp");
+            picker.FileTypeFilter.Add(".svg");
+            picker.FileTypeFilter.Add(".exe");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+            var file = await picker.PickSingleFileAsync();
+            if (file != null)
+            {
+                LauncherCustomIconInput.Text = file.Path;
+            }
+        }
+        catch (Exception ex)
+        {
+            WindowIslandHost.Log("LauncherBrowseIcon: " + ex.Message);
+        }
+        finally
+        {
+            _pickingLauncherIcon = false;
+        }
+    }
+
+    private void LauncherClearIcon_Click(object sender, RoutedEventArgs e)
+    {
+        LauncherCustomIconInput.Text = string.Empty;
+        UpdateLauncherCustomIconPreview(null);
+    }
+
+    private void LauncherCustomIconInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateLauncherCustomIconPreview(LauncherCustomIconInput.Text);
+    }
+
+    private void UpdateLauncherCustomIconPreview(string? rawPath)
+    {
+        string path = (rawPath ?? string.Empty).Trim().Trim('"');
+        bool hasCustomText = !string.IsNullOrEmpty(LauncherCustomIconInput?.Text?.Trim());
+        if (LauncherClearIconBtn != null)
+            LauncherClearIconBtn.Visibility = hasCustomText ? Visibility.Visible : Visibility.Collapsed;
+        if (LauncherUseAppIconCheck != null)
+            LauncherUseAppIconCheck.IsEnabled = !hasCustomText;
+
+        if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
+        {
+            try
+            {
+                var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path));
+                if (LauncherCustomIconPreview != null)
+                {
+                    LauncherCustomIconPreview.Source = bmp;
+                    LauncherCustomIconPreview.Visibility = Visibility.Visible;
+                }
+                if (LauncherCustomIconFallback != null)
+                    LauncherCustomIconFallback.Visibility = Visibility.Collapsed;
+                return;
+            }
+            catch { }
+        }
+
+        if (LauncherCustomIconPreview != null)
+        {
+            LauncherCustomIconPreview.Source = null;
+            LauncherCustomIconPreview.Visibility = Visibility.Collapsed;
+        }
+        if (LauncherCustomIconFallback != null)
+            LauncherCustomIconFallback.Visibility = Visibility.Visible;
     }
 
     private void LauncherRow_DragOver(object sender, DragEventArgs e)

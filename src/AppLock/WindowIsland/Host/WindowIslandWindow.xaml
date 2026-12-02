@@ -1693,8 +1693,9 @@
                                     Padding="18,16,18,14"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center">
-                                <Grid RowSpacing="10">
+                                <Grid RowSpacing="8">
                                     <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
@@ -1740,19 +1741,90 @@
                                              BorderBrush="{ThemeResource IslandBorderDefault}"
                                              CornerRadius="8" />
 
+                                    <!-- Custom icon row (optional) -->
+                                    <Grid Grid.Row="3" ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border Grid.Column="0"
+                                                Width="30" Height="30"
+                                                CornerRadius="7"
+                                                Background="{ThemeResource IslandSurfaceSubtle}"
+                                                BorderBrush="{ThemeResource IslandBorderDefault}"
+                                                BorderThickness="1">
+                                            <Grid>
+                                                <FontIcon x:Name="LauncherCustomIconFallback"
+                                                          Glyph="&#xEB9F;"
+                                                          FontSize="13"
+                                                          Foreground="{ThemeResource IslandTextMuted}"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center" />
+                                                <Image x:Name="LauncherCustomIconPreview"
+                                                       Width="20" Height="20"
+                                                       Stretch="Uniform"
+                                                       Visibility="Collapsed"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+
+                                        <TextBox x:Name="LauncherCustomIconInput"
+                                                 Grid.Column="1"
+                                                 PlaceholderText="Custom icon (optional)"
+                                                 FontSize="11.5"
+                                                 MinHeight="0"
+                                                 Padding="9,5,9,5"
+                                                 VerticalContentAlignment="Center"
+                                                 Background="{ThemeResource IslandSurfaceSubtle}"
+                                                 Foreground="{ThemeResource IslandTextPrimary}"
+                                                 BorderBrush="{ThemeResource IslandBorderDefault}"
+                                                 CornerRadius="8"
+                                                 TextChanged="LauncherCustomIconInput_TextChanged" />
+
+                                        <Button x:Name="LauncherBrowseIconBtn"
+                                                Grid.Column="2"
+                                                Content="Browse"
+                                                Height="30"
+                                                Padding="10,0"
+                                                FontSize="11"
+                                                CornerRadius="8"
+                                                Style="{StaticResource TabButtonStyle}"
+                                                Background="{ThemeResource IslandSurfaceSubtle}"
+                                                BorderBrush="{ThemeResource IslandBorderDefault}"
+                                                BorderThickness="1"
+                                                Click="LauncherBrowseIcon_Click" />
+
+                                        <Button x:Name="LauncherClearIconBtn"
+                                                Grid.Column="3"
+                                                Width="30" Height="30"
+                                                MinWidth="30"
+                                                Padding="0"
+                                                CornerRadius="8"
+                                                Style="{StaticResource TabButtonStyle}"
+                                                Visibility="Collapsed"
+                                                ToolTipService.ToolTip="Clear custom icon"
+                                                Click="LauncherClearIcon_Click">
+                                            <FontIcon Glyph="&#xE711;" FontSize="10" />
+                                        </Button>
+                                    </Grid>
+
                                     <CheckBox x:Name="LauncherUseAppIconCheck"
-                                              Grid.Row="3"
+                                              Grid.Row="4"
                                               Content="Use the site's or app's own icon"
                                               IsChecked="True"
                                               FontSize="11"
                                               Foreground="{ThemeResource IslandTextSecondary}"
                                               Margin="0,2,0,0" />
 
-                                    <StackPanel Grid.Row="4"
+                                    <StackPanel Grid.Row="5"
                                                 Orientation="Horizontal"
                                                 HorizontalAlignment="Right"
                                                 Spacing="8"
-                                                Margin="0,6,0,0">
+                                                Margin="0,4,0,0">
                                         <Button Content="Cancel"
                                                 Width="78" Height="32"
                                                 FontSize="11"

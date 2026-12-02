@@ -19,6 +19,7 @@ public sealed class IslandShortcut
     public string Name { get; set; } = string.Empty;
     public string Target { get; set; } = string.Empty;
     public string? IconFile { get; set; }
+    public string? CustomIconPath { get; set; }
     public bool UseAppIcon { get; set; } = true;
     public DateTime AddedUtc { get; set; } = DateTime.UtcNow;
 }
@@ -127,7 +128,7 @@ public sealed class WindowIslandLauncher
         }
     }
 
-    public async Task<bool> AddAsync(string rawTarget, string? rawName = null, bool useAppIcon = true)
+    public async Task<bool> AddAsync(string rawTarget, string? rawName = null, bool useAppIcon = true, string? rawCustomIconPath = null)
     {
         if (string.IsNullOrWhiteSpace(rawTarget)) return false;
         string target = rawTarget.Trim();
@@ -140,16 +141,18 @@ public sealed class WindowIslandLauncher
         }
 
         string name = string.IsNullOrWhiteSpace(rawName) ? InferName(target) : rawName.Trim();
+        string? customIcon = string.IsNullOrWhiteSpace(rawCustomIconPath) ? null : rawCustomIconPath.Trim().Trim('"');
 
         var shortcut = new IslandShortcut
         {
             Target = target,
             Name = name,
-            UseAppIcon = useAppIcon
+            UseAppIcon = useAppIcon,
+            CustomIconPath = customIcon
         };
 
         // Cache icon in background
-        shortcut.IconFile = await Task.Run(() => ExtractOrFetchIcon(target, useAppIcon));
+        shortcut.IconFile = await Task.Run(() => ResolveIcon(target, useAppIcon, customIcon));
 
         lock (_items)
         {
@@ -163,10 +166,10 @@ public sealed class WindowIslandLauncher
     }
 
     /// <summary>
-    /// Applies an edit to an existing shortcut. The icon is re-resolved only when the target or the
-    /// "use the app's icon" choice changed, so renaming an entry stays instant.
+    /// Applies an edit to an existing shortcut. The icon is re-resolved only when the target,
+    /// custom icon path, or the "use the app's icon" choice changed, so renaming an entry stays instant.
     /// </summary>
-    public async Task<bool> UpdateAsync(string id, string rawTarget, string? rawName = null, bool useAppIcon = true)
+    public async Task<bool> UpdateAsync(string id, string rawTarget, string? rawName = null, bool useAppIcon = true, string? rawCustomIconPath = null)
     {
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(rawTarget)) return false;
         string target = rawTarget.Trim();
@@ -180,12 +183,15 @@ public sealed class WindowIslandLauncher
         }
         if (item == null) return false;
 
+        string? customIcon = string.IsNullOrWhiteSpace(rawCustomIconPath) ? null : rawCustomIconPath.Trim().Trim('"');
+
         bool refreshIcon = item.UseAppIcon != useAppIcon
                         || !string.Equals(item.Target, target, StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(item.CustomIconPath, customIcon, StringComparison.OrdinalIgnoreCase)
                         || string.IsNullOrEmpty(item.IconFile);
 
         string? iconPath = refreshIcon
-            ? await Task.Run(() => ExtractOrFetchIcon(target, useAppIcon))
+            ? await Task.Run(() => ResolveIcon(target, useAppIcon, customIcon))
             : item.IconFile;
 
         lock (_items)
@@ -193,6 +199,7 @@ public sealed class WindowIslandLauncher
             item.Target = target;
             item.Name = string.IsNullOrWhiteSpace(rawName) ? InferName(target) : rawName.Trim();
             item.UseAppIcon = useAppIcon;
+            item.CustomIconPath = customIcon;
             item.IconFile = iconPath;
         }
 
@@ -292,6 +299,86 @@ public sealed class WindowIslandLauncher
         catch { }
 
         return target.Length > 20 ? target[..20] : target;
+    }
+
+    private static string? ResolveIcon(string target, bool useAppIcon, string? customIconPath)
+    {
+        if (!string.IsNullOrWhiteSpace(customIconPath))
+        {
+            string? cachedCustom = CacheCustomIcon(customIconPath);
+            if (!string.IsNullOrEmpty(cachedCustom)) return cachedCustom;
+        }
+        return ExtractOrFetchIcon(target, useAppIcon);
+    }
+
+    private static string? CacheCustomIcon(string customIconPath)
+    {
+        try
+        {
+            string clean = customIconPath.Trim().Trim('"');
+            if (!File.Exists(clean)) return null;
+
+            string ext = Path.GetExtension(clean).ToLowerInvariant();
+            long ticks = 0;
+            try { ticks = File.GetLastWriteTimeUtc(clean).Ticks; } catch { }
+            uint hash = Hash($"{clean}|{ticks}");
+
+            // Direct copy for vector / modern formats that BitmapImage decodes natively
+            if (ext is ".svg" or ".webp")
+            {
+                string destPath = Path.Combine(IconFolder, $"custom-{hash:X8}{ext}");
+                if (!File.Exists(destPath)) File.Copy(clean, destPath, overwrite: true);
+                return destPath;
+            }
+
+            string pngPath = Path.Combine(IconFolder, $"custom-{hash:X8}.png");
+            if (File.Exists(pngPath)) return pngPath;
+
+            // Shell / executable / .ico files
+            if (ext is ".exe" or ".dll" or ".lnk" or ".ico")
+            {
+                if (ext == ".ico")
+                {
+                    using var ico = new Icon(clean, 64, 64);
+                    using var bmp = ico.ToBitmap();
+                    using var scaled = new Bitmap(64, 64, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(scaled))
+                    {
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        g.Clear(Color.Transparent);
+                        g.DrawImage(bmp, 0, 0, 64, 64);
+                    }
+                    scaled.Save(pngPath, ImageFormat.Png);
+                    return pngPath;
+                }
+
+                byte[]? shellPng = ExtractShellIconPngBytes(clean);
+                if (shellPng != null)
+                {
+                    File.WriteAllBytes(pngPath, shellPng);
+                    return pngPath;
+                }
+            }
+
+            // Standard raster image (.png, .jpg, .jpeg, .bmp, .gif, .tif, ...)
+            using (var src = new Bitmap(clean))
+            using (var scaled = new Bitmap(64, 64, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(scaled))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.Clear(Color.Transparent);
+                    g.DrawImage(src, 0, 0, 64, 64);
+                }
+                scaled.Save(pngPath, ImageFormat.Png);
+            }
+            return pngPath;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[WindowIslandLauncher] CacheCustomIcon failed: {ex.Message}");
+            return null;
+        }
     }
 
     private static string? ExtractOrFetchIcon(string target, bool useAppIcon)
