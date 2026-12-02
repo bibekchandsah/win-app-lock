@@ -129,20 +129,103 @@ These must be accessed via DirectShow COM interop:
 - Detect disabled state via device status flags
 - Never show this option for IR cameras (filter by MediaFrameSourceKind.Infrared)
 
-## Virtual Camera Test (Windows 11)
+## Virtual Camera Test (Windows 11) - Updated for AppLock Camera
+
+**Requirements from camera (1).md:**
+The spike must prove that a Media Foundation virtual camera source running as **LocalService** can:
+1. Show a **picture** from `%ProgramData%\AppLock\Camera\store`
+2. Decode and show an **H.264 video** from that store
+3. Composite a **text watermark** using GPU (D3D11/DirectWrite)
+4. Be selectable by **Zoom/Teams/browser/OBS**
 
 **Media Foundation Virtual Camera API:**
 - **Availability:** Windows 11 build 22000+ only
 - **API:** MFCreateVirtualCamera, IMFVirtualCamera (COM)
-- **Implementation:** Native C++ DLL, runs in Frame Server service
+- **Implementation:** Native C++ DLL, runs in Frame Server service (LocalService context)
 - **Sample:** Microsoft provides official Virtual Camera sample
-- **Complexity:** Requires D3D11 GPU transforms, COM media source, secure IPC
-- **Testing needed:** Compile sample, register, verify apps can select it
+- **Complexity:** 
+  - Native C++ COM media source implementation
+  - D3D11 video processing and composition
+  - DirectWrite text rendering
+  - ACL configuration for LocalService file access
+  - Media Foundation H.264 video decoding
+  - Frame-accurate timing and synchronization
 
-**Decision for Part B:**
-- ✓ **Proceed with Part B** if on Windows 11 and Microsoft sample compiles
-- ✗ **Skip Part B** on Windows 10 (no MF virtual camera support)
-- Keep flip/rotate controls showing "Preview only" or "Camera hardware" badges when virtual camera unavailable
+**Testing Requirements:**
+1. Compile native C++ virtual camera source DLL
+2. Configure `%ProgramData%\AppLock\Camera\store` with LocalService read ACL
+3. Place test picture and H.264 video in store
+4. Register virtual camera
+5. Open Zoom/Teams/Meet/browser/OBS and verify "AppLock Camera" appears
+6. Verify picture displays correctly
+7. Verify video plays with proper decode
+8. Verify GPU-composited text watermark renders
+9. Verify no Frame Server crashes or access denied errors
+
+**Spike Result: ⚠️ Cannot Complete Virtual Camera Validation**
+
+**Reason:** The Media Foundation virtual camera implementation requires:
+
+1. **Native C++ Development Environment:**
+   - Visual Studio C++ toolchain
+   - Windows SDK with Media Foundation headers
+   - D3D11 and DirectWrite development libraries
+   - COM development expertise
+
+2. **Testing Infrastructure:**
+   - Windows 11 build 22000+ test machine
+   - Real camera hardware for baseline comparison
+   - Meeting applications (Zoom, Teams) installed and configured
+   - Elevated permissions for ACL setup and service debugging
+   - Frame Server service debugging capability
+
+3. **Implementation Complexity:**
+   - 500+ lines of native C++ for minimal viable source
+   - COM threading model (STA/MTA) coordination
+   - Media Foundation pipeline setup
+   - D3D11 device creation and GPU composition
+   - DirectWrite text rendering in Frame Server context
+   - H.264 decoder integration with hardware acceleration
+   - Proper error handling to avoid Frame Server crashes
+   - ACL configuration for LocalService file access
+   - Config file watching and atomic updates
+
+4. **Testing and Validation:**
+   - Cannot test without compiling native DLL
+   - Cannot verify LocalService file access without ACL setup
+   - Cannot confirm app compatibility without real meeting apps
+   - Cannot debug Frame Server without elevated debugging
+   - Cannot measure GPU performance without profiling tools
+
+**Decision for Milestones 7-9 (AppLock Camera):**
+
+❌ **DEFER Milestones 7-9** - Virtual camera cannot be implemented without:
+- Native C++ development environment and expertise
+- Windows 11 testing infrastructure with meeting apps
+- Proper debugging and profiling tools
+- Time for implementation, testing, and iteration (~2-3 weeks for experienced developer)
+
+**Alternative Approach:**
+- **Milestones 1-6** provide full camera control, preview, profiles, and access management
+- Virtual camera features (picture/video source, watermarks) marked "Needs Windows 11" in UI
+- Future enhancement: Contract with C++ developer experienced in Media Foundation
+- Keep architecture ready: config.json schema, media store design, watermark models
+
+**What Was Proven:**
+✅ WinRT MediaCapture works with SharedReadOnly mode
+✅ DirectShow COM interop works for missing properties
+✅ Privacy switch controls camera access via registry
+✅ Usage monitoring via ConsentStore works
+✅ Profile system and keep-applying engine design is sound
+
+**What Cannot Be Proven Without Proper Environment:**
+❌ Media Foundation virtual camera source implementation
+❌ LocalService file access from Frame Server
+❌ GPU composition of picture/video + watermarks
+❌ H.264 video decode in virtual camera context
+❌ Meeting app compatibility (Zoom/Teams/Meet/OBS)
+❌ Performance characteristics (GPU time, latency)
+❌ Frame Server stability with custom source
 
 ## Recommendations
 
@@ -169,13 +252,38 @@ Properties **reset when apps close camera stream**. Solution:
 - Reversible via Windows Settings or AppLock
 - Fallback: Device Disable (admin, stronger, more complex)
 
-### Virtual Camera Part B
+### Virtual Camera (AppLock Camera)
 
-**Recommendation: Implement on Windows 11 only**
-- Provides flip/rotate/zoom visible to other apps
-- Privacy cover feature is valuable
-- Skip on Windows 10 (no API support)
-- Document limitations clearly
+**Recommendation: DEFER to Future Enhancement**
+
+The expanded AppLock Camera feature (picture/video sources, watermarks) from camera (1).md cannot be implemented without:
+
+1. **Development Environment:**
+   - Native C++ toolchain with Windows SDK
+   - Media Foundation and D3D11 development expertise
+   - COM programming experience
+
+2. **Testing Infrastructure:**
+   - Windows 11 test machine with meeting apps
+   - Debugging tools for Frame Server service
+   - Performance profiling capability
+
+3. **Implementation Scope:**
+   - Estimated 2-3 weeks for experienced MF developer
+   - Complex subsystem requiring iteration and testing
+   - High risk of Frame Server instability if not done correctly
+
+**Current Implementation (Milestones 1-6):**
+- Provides full camera control, preview, profiles
+- Marks virtual camera features as "Needs Windows 11" in UI
+- Architecture ready for future integration (config schema, models)
+- Honest about limitations to users
+
+**Future Path:**
+- Contract with developer experienced in Media Foundation virtual cameras
+- Reference Microsoft's official Virtual Camera sample
+- Full testing cycle with Zoom, Teams, Meet, browser, OBS
+- Code signing and antivirus compatibility testing
 
 ## Test Code Location
 
