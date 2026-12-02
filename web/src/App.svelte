@@ -995,12 +995,6 @@
     syncNoteFromEditor();
   }
 
-  function insertChecklist(): void {
-    noteEditor?.focus();
-    document.execCommand('insertText', false, '○ ');
-    syncNoteFromEditor();
-  }
-
   /** Clicking a task's marker ticks it, the way Ctrl+click does on the PC. */
   function toggleChecklistAt(event: MouseEvent): void {
     const mark = (event.target as HTMLElement | null)?.closest?.('.check-mark');
@@ -1083,38 +1077,130 @@
     syncNoteFromEditor();
   }
 
-  /** Flips the ○/✔ marker at the start of the current block, the way Ctrl+click does on the PC. */
+  const NOTE_BLOCK_TAGS = /^(P|DIV|LI|H1|H2|H3|H4|H5|H6|BLOCKQUOTE|PRE)$/;
+  const CHECK_MARKERS = '○✔●☑☐';
+  const CHECKED_MARKERS = '✔●☑';
+
+  /** The nearest paragraph-like block around a node, inside the note editor. */
+  function noteBlockAt(node: Node | null, editor: HTMLElement): HTMLElement | null {
+    let current: Node | null = node;
+    while (current && current !== editor) {
+      if (current.nodeType === 1 && NOTE_BLOCK_TAGS.test((current as HTMLElement).tagName)) {
+        return current as HTMLElement;
+      }
+      current = current.parentNode;
+    }
+    return null;
+  }
+
+  function isLineEnd(node: Node): boolean {
+    return node.nodeType === 1 && (node as HTMLElement).tagName === 'BR';
+  }
+
+  /** Wraps loose editor content (a line typed before the first Enter) in a paragraph. */
+  function ensureNoteBlock(editor: HTMLElement, node: Node | null): HTMLElement | null {
+    const existing = noteBlockAt(node, editor);
+    if (existing || !node) return existing;
+
+    let top: Node = node;
+    while (top.parentNode && top.parentNode !== editor) top = top.parentNode;
+    if (top.parentNode !== editor) return null;
+    if (top.nodeType === 1 && (isLineEnd(top) || NOTE_BLOCK_TAGS.test((top as HTMLElement).tagName))) {
+      return null;
+    }
+
+    let first: Node = top;
+    while (first.previousSibling && !isLineEnd(first.previousSibling)) first = first.previousSibling;
+    let last: Node = top;
+    while (last.nextSibling && !isLineEnd(last.nextSibling)) last = last.nextSibling;
+
+    const block = document.createElement('p');
+    editor.insertBefore(block, first);
+
+    let current: Node | null = first;
+    while (current) {
+      const next: Node | null = current === last ? null : current.nextSibling;
+      block.appendChild(current);
+      current = next;
+    }
+
+    return block;
+  }
+
+  /** Turns a block into a task, or flips the task it already is, without replacing its text. */
+  function toggleCheckBlock(block: HTMLElement): void {
+    let mark = Array.from(block.children).find((child) =>
+      child.classList.contains('check-mark'),
+    ) as HTMLElement | undefined;
+
+    if (!mark) {
+      // An older note can hold a plain "○ " prefix; that prefix becomes a real marker.
+      const first = document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
+      const prefix = first ? new RegExp(`^\\s*([${CHECK_MARKERS}])\\s?`).exec(first.nodeValue ?? '') : null;
+
+      if (first && prefix) first.nodeValue = (first.nodeValue ?? '').slice(prefix[0].length);
+
+      mark = document.createElement('span');
+      mark.className = 'check-mark';
+      mark.textContent = !prefix
+        ? '○'
+        : CHECKED_MARKERS.includes(prefix[1] ?? '')
+          ? '○'
+          : '✔';
+      block.prepend(mark, document.createTextNode(' '));
+      block.classList.add('check');
+    } else {
+      mark.textContent = mark.textContent === '○' ? '✔' : '○';
+    }
+
+    block.classList.toggle('done', mark.textContent === '✔');
+  }
+
+  /** Ticks or unticks every line the selection touches, or starts a task on an empty line. */
   function toggleChecklist(): void {
     const editor = noteEditor;
+    if (!editor) return;
+
+    editor.focus();
+
     const selection = window.getSelection();
-    if (!editor || !selection || selection.rangeCount === 0) return;
+    if (!selection || selection.rangeCount === 0) return;
 
-    let block: Node | null = selection.anchorNode;
-    while (
-      block &&
-      block !== editor &&
-      (block.nodeType !== 1 || !/^(P|DIV|LI)$/i.test((block as HTMLElement).tagName))
-    ) {
-      block = block.parentNode;
+    const range = selection.getRangeAt(0);
+    let blocks: HTMLElement[];
+
+    if (range.collapsed) {
+      const block = ensureNoteBlock(editor, range.startContainer);
+      blocks = block ? [block] : [];
+    } else {
+      const candidates = Array.from(
+        editor.querySelectorAll<HTMLElement>('p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre'),
+      ).filter((element) => range.intersectsNode(element));
+
+      blocks = candidates.filter(
+        (element) => !candidates.some((other) => other !== element && element.contains(other)),
+      );
+
+      if (blocks.length === 0) {
+        const block = ensureNoteBlock(editor, range.startContainer);
+        if (block) blocks = [block];
+      }
     }
 
-    if (!block || block === editor) {
-      insertChecklist();
+    if (blocks.length === 0) {
+      const row = document.createElement('div');
+      row.className = 'check';
+      const mark = document.createElement('span');
+      mark.className = 'check-mark';
+      mark.textContent = '○';
+      row.append(mark, document.createTextNode(' '));
+      editor.appendChild(row);
+      caretInto(row);
+      syncNoteFromEditor();
       return;
     }
 
-    const first = document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
-    const text = first?.nodeValue ?? '';
-    const match = /^(\s*)([○✔])(\s+)/.exec(text);
-
-    if (!first || !match) {
-      insertChecklist();
-      return;
-    }
-
-    const checked = match[2] === '○';
-    first.nodeValue = `${match[1] ?? ''}${checked ? '✔' : '○'}${match[3] ?? ''}${text.slice(match[0].length)}`;
-    (block as HTMLElement).classList.toggle('done', checked);
+    for (const block of blocks) toggleCheckBlock(block);
     syncNoteFromEditor();
   }
 
@@ -4210,8 +4296,18 @@
 
   .note-editor :global(.check) {
     display: flex;
+    align-items: flex-start;
     gap: 7px;
     margin: 0 0 4px;
+  }
+
+  .note-editor :global(.check-mark) {
+    flex: none;
+    font-family: inherit;
+    font-size: 1em;
+    line-height: inherit;
+    cursor: pointer;
+    user-select: none;
   }
 
   .note-editor :global(.check.done) {
