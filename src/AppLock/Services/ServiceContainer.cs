@@ -1056,6 +1056,10 @@ public static class ServiceContainer
                 filter.AlwaysBlock.RemoveAll(entry => entry.Domain.Equals(value, StringComparison.OrdinalIgnoreCase));
                 filter.AlwaysAllow.Add(new Models.DomainEntry { Domain = value });
                 break;
+
+            case WebListEdit.AllowRemove:
+                filter.AlwaysAllow.RemoveAll(entry => entry.Domain.Equals(value, StringComparison.OrdinalIgnoreCase));
+                break;
         }
 
         SettingsStore.Save(settings);
@@ -1067,6 +1071,7 @@ public static class ServiceContainer
         {
             WebListEdit.BlockAdd => "blocked",
             WebListEdit.BlockRemove => "no longer blocked",
+            WebListEdit.AllowRemove => "no longer always allowed",
             _ => "always allowed",
         };
 

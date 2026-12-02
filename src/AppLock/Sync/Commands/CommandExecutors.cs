@@ -567,6 +567,7 @@ public enum WebListEdit
     BlockAdd,
     BlockRemove,
     AllowAdd,
+    AllowRemove,
 }
 
 /// <summary>Edits the website allow and block lists (spec feature 29).</summary>
@@ -610,6 +611,7 @@ public sealed class WebFilterCommandExecutor : ICommandExecutor
             "web.block.add" => WebListEdit.BlockAdd,
             "web.block.remove" => WebListEdit.BlockRemove,
             "web.allow.add" => WebListEdit.AllowAdd,
+            "web.allow.remove" => WebListEdit.AllowRemove,
             _ => (WebListEdit?)null,
         };
 

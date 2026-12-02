@@ -45,6 +45,7 @@ const COMMAND_TYPES = {
   'web.block.add': 'Block website',
   'web.block.remove': 'Unblock website',
   'web.allow.add': 'Always allow website',
+  'web.allow.remove': 'Remove allowed website',
   'web.category.set': 'Website category',
   'bitlocker.lock': 'Lock drive',
   'bitlocker.unlock': 'Unlock drive',
@@ -263,6 +264,7 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'protected.lock' ||
     type === 'protected.add' ||
     type === 'web.block.add' ||
+    type === 'web.allow.remove' ||
     type === 'bitlocker.lock'
   ) {
     return 2;

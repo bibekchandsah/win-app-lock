@@ -200,6 +200,8 @@ public static class SyncCommandCatalog
             DomainPayload),
         new SyncCommandDefinition("web.allow.add", WebFilterClass, SyncCommandTier.StepUp, "Always allow website",
             DomainPayload),
+        new SyncCommandDefinition("web.allow.remove", WebFilterClass, SyncCommandTier.Proof, "Stop allowing website",
+            DomainPayload),
         new SyncCommandDefinition("web.category.set", WebFilterClass, SyncCommandTier.StepUp,
             "Website category", WebCategoryPayload),
         new SyncCommandDefinition("bitlocker.lock", BitLockerClass, SyncCommandTier.Proof, "Lock drive",

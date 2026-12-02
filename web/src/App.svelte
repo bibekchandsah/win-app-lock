@@ -3210,7 +3210,7 @@
                     <svg class="apps-icon accent" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     <div class="apps-info">
                       <span class="apps-name">{app.name}</span>
-                      <span class="apps-badge">{app.mode === 'limit' ? 'limit' : 'locked'}</span>
+                      <span class="apps-badge mode">{app.mode === 'limit' ? 'Limit' : 'Locked'}</span>
                     </div>
                     <div class="apps-actions">
                       <button type="button" class="footer-btn" disabled={!selected.online || busy || app.mode !== 'limit'} onclick={() => void send('protected.lock', { id: app.id })}>Lock</button>
@@ -3287,6 +3287,9 @@
                     {#each filteredWebAllow.slice(0, 50) as domain, i (`allow-${domain}-${i}`)}
                       <div class="domain-row fade-in">
                         <span class="domain-name">{domain}</span>
+                        <button type="button" class="icon-btn" title="Stop allowing" disabled={!selected.online || busy} onclick={() => void send('web.allow.remove', { domain })}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
                       </div>
                     {:else}
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/></svg>{webAllowSearch ? 'No matching domains.' : 'Nothing allowed.'}</p>
@@ -3416,8 +3419,9 @@
             {#if !keys}
               <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read screen time.</p>
             {:else}
-              <div class="two-col-grid">
+              <div class="two-col-grid screen-time-cols">
                 <div>
+                  <div class="sub-label">Apps</div>
                   {#if screenTime.apps.length > 0}
                     <div class="panel-tools">
                       <div class="content-search list-search">
@@ -3445,9 +3449,9 @@
                     <p class="list-note after">Showing 30 of {filteredScreenTime.length} — search to narrow it down.</p>
                   {/if}
                 </div>
-                <div class="usage-column">
+                <div>
                   <div class="sub-label">Daily usage</div>
-                  <div class="apps-list scrollable-list usage-list">
+                  <div class="apps-list scrollable-list">
                     {#each usage.days.slice(-10) as row, i (`${row.day}-${i}`)}
                       <div class="apps-row">
                         <span class="apps-name">{row.day}</span>
@@ -6492,6 +6496,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 3px;
     min-width: 0;
   }
@@ -6518,6 +6523,15 @@
     white-space: nowrap;
   }
 
+  .apps-badge.mode {
+    align-self: flex-start;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
   .apps-badge.mono {
     font-family: var(--mono);
     background: var(--surface-2);
@@ -6540,6 +6554,7 @@
   .apps-add-input {
     flex: 1;
     min-width: 120px;
+    border-radius: 10px;
   }
 
   .footer-btn.danger-text {
@@ -6729,14 +6744,21 @@
     margin: 0;
   }
 
-  /* Daily usage has a fixed set of days, so it matches the app list's height. */
-  .usage-column {
-    align-self: stretch;
+  /* Screen time: both panels share a height and scroll their own list inside it. */
+  .screen-time-cols > div {
+    height: 420px;
   }
 
-  .usage-list {
+  .screen-time-cols .apps-list {
     flex: 1;
+    min-height: 0;
     max-height: none;
+  }
+
+  @media (max-width: 800px) {
+    .screen-time-cols > div {
+      height: auto;
+    }
   }
 
   .sub-label {
