@@ -5029,16 +5029,15 @@
   }
 
   .scrollable-list::-webkit-scrollbar {
-    width: 8px;
+    width: 6px;
   }
 
   .scrollable-list::-webkit-scrollbar-track {
-    background: color-mix(in srgb, var(--border) 55%, transparent);
-    border-radius: 999px;
+    background: transparent;
   }
 
   .scrollable-list::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+    background: color-mix(in srgb, var(--accent) 55%, var(--text-muted));
     border-radius: 999px;
   }
 
@@ -5097,8 +5096,8 @@
 
   /* A search field that fills its column above a list. */
   .content-search.list-search {
-    width: 100%;
-    margin-bottom: 8px;
+    width: auto;
+    margin: 12px 20px;
   }
 
   /* Note edit footer — close + save side by side */
@@ -6457,8 +6456,8 @@
   .apps-row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 14px;
+    gap: 12px;
+    padding: 14px 20px;
     background: var(--surface);
     transition: background 0.15s ease;
   }
@@ -6480,8 +6479,8 @@
   }
 
   .apps-icon {
-    width: 16px;
-    height: 16px;
+    width: 17px;
+    height: 17px;
     flex: none;
     fill: none;
     stroke: var(--text-muted);
@@ -6498,25 +6497,26 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
 
   .apps-name {
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 13.5px;
+    font-weight: 600;
     color: var(--text);
   }
 
   .apps-detail {
-    font-size: 11.5px;
+    font-size: 12px;
+    line-height: 1.4;
     color: var(--text-muted);
   }
 
   .apps-badge {
     font-size: 11px;
     font-weight: 600;
-    padding: 2px 7px;
+    padding: 3px 8px;
     border-radius: 8px;
     background: var(--accent-soft);
     color: var(--accent-strong);
@@ -6537,8 +6537,8 @@
 
   .apps-add-row {
     display: flex;
-    gap: 6px;
-    padding: 12px 16px;
+    gap: 8px;
+    padding: 14px 20px;
     border-bottom: 1px solid var(--border);
   }
 
@@ -6575,7 +6575,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 16px;
+    padding: 12px 20px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
@@ -6607,7 +6607,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 14px;
+    padding: 11px 20px;
     background: var(--surface);
     transition: background 0.15s ease;
   }
@@ -6636,7 +6636,7 @@
   }
 
   .webfilter-categories {
-    padding: 12px 16px;
+    padding: 14px 20px;
     border-top: 1px solid var(--border);
   }
 
@@ -6709,7 +6709,7 @@
   }
 
   .sub-label {
-    padding: 10px 16px;
+    padding: 12px 20px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
@@ -6721,13 +6721,13 @@
   }
 
   .content-empty.compact {
-    padding: 16px;
+    padding: 20px;
     font-size: 12px;
   }
 
   .list-note {
     margin: 0;
-    padding: 8px 16px;
+    padding: 10px 20px;
     font-size: 11.5px;
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
@@ -6740,7 +6740,7 @@
   }
 
   .apps-list.scrollable-list.tall-list {
-    max-height: 440px;
+    max-height: 460px;
   }
 
   /* Drive unlock row */
@@ -6822,7 +6822,6 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 8px;
   }
 
   .sort-select-sm {
@@ -6901,8 +6900,6 @@
     transition: all 0.2s ease;
   }
 
-  .apps-row:hover,
-  .domain-row:hover,
   .note-row:hover,
   .reminder-row:hover,
   .clipboard-row:hover {
