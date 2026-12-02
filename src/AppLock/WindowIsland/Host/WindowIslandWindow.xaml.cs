@@ -4979,9 +4979,9 @@ public sealed partial class WindowIslandWindow : Window
     {
         _clipboardClearConfirming = false;
         _clipboardClearConfirmTimer?.Stop();
-        if (ClipboardClearBtn != null)
+        if (ClipboardClearFooterBtn != null)
         {
-            ClipboardClearBtn.Content = new FontIcon { Glyph = "\uE74D", FontSize = 12 };
+            ClipboardClearFooterBtn.Content = new FontIcon { Glyph = "\uE74D", FontSize = 11 };
         }
     }
 
@@ -5057,14 +5057,18 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         _clipboardClearConfirming = true;
-        ClipboardClearBtn.Content = new TextBlock
+        var targetBtn = (sender as Button) ?? ClipboardClearFooterBtn;
+        if (targetBtn != null)
         {
-            Text = "Clear all?",
-            FontSize = 10,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 99, 71)),
-            VerticalAlignment = VerticalAlignment.Center
-        };
+            targetBtn.Content = new TextBlock
+            {
+                Text = "Clear all?",
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 99, 71)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
 
         _clipboardClearConfirmTimer?.Stop();
         _clipboardClearConfirmTimer = DispatcherQueue.CreateTimer();

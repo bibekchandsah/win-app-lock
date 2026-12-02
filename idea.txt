@@ -540,7 +540,7 @@ fixed - home tab:
      auto select speaker output (default) in real time 
      let user add custom icon for web urls and files shortcuts
      improve the QR scanner, so that it will scan any QR available in screen and also support multiple QR available in screen.
-clipboard tab:
+fixed - clipboard tab:
      move the delete icon to the place of "arrow enter" text, show the text "clear history" instead of delete icon and merge "arrow enter" text with "click to paste .Shift+click to copy only"
 fixed - note tab:
      remove up & down margin/padding from 10 min, 1 hour, tomorrow buttons of remainders which is below the remainder input box
@@ -558,6 +558,7 @@ fixed - controls tab:
      show the error during connecting vpn too so that user can know what error they get during connection
 fixed - when island starts it shows blank event card shaped island and when pressing "alt + space" to toggle command search and after that it shows the normal island 
 show live frame-time & FPS overlay on the island is off but still shows on island
+window allow don't show on top everytime 
 fixed - title bar search:
      going to every page is showing search dropdown though user hasn't clicked search
      clicking in searchbox isn't focusing in input box, only it gets focused when page is loaded and navigating to other page
