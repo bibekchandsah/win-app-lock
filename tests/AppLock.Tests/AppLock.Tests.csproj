@@ -68,6 +68,7 @@
     <Compile Include="..\..\src\AppLock\Models\EyeCareSettings.cs" Link="Models\EyeCareSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\ClipboardSettings.cs" Link="Models\ClipboardSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\ClipboardItem.cs" Link="Models\ClipboardItem.cs" />
+    <Compile Include="..\..\src\AppLock\Models\CameraSettings.cs" Link="Models\CameraSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\RingLightSettings.cs" Link="Models\RingLightSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\VolumeMixerSettings.cs" Link="Models\VolumeMixerSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\NotificationCustomSettings.cs" Link="Models\NotificationCustomSettings.cs" />
