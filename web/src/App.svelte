@@ -3114,6 +3114,20 @@
           {/if}
 
           {#if section === 'apps'}
+        <div class="page-head">
+          <div>
+            <h1>Apps &amp; data</h1>
+            <p class="lede">
+              Running and protected apps, the web filter, network devices, screen time, BitLocker
+              and saved Wi-Fi. The PC enforces its own policy.
+            </p>
+          </div>
+          {#if keys}
+            <span class="presence-chip">
+              {runningApps.length} running · {protectedApps.length} protected
+            </span>
+          {/if}
+        </div>
         <section class="card content-grid">
 
           <!-- Running apps -->
@@ -3126,7 +3140,10 @@
               </div>
               {#if keys && runningApps.length > 0}
                 <div class="content-section-controls">
-                  <input class="content-search" type="text" placeholder="Search apps…" bind:value={runningAppsSearch} maxlength="100" />
+                  <div class="content-search">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="search" placeholder="Search apps…" bind:value={runningAppsSearch} maxlength="100" aria-label="Search running apps" />
+                  </div>
                   <select class="sort-select" bind:value={runningAppsSort}>
                     <option value="name">Sort by name</option>
                     <option value="exe">Sort by exe</option>
@@ -3137,6 +3154,9 @@
             {#if !keys}
               <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock above to read mirrors.</p>
             {:else}
+              {#if filteredRunningApps.length > 50}
+                <p class="list-note">Showing 50 of {filteredRunningApps.length} — search to narrow it down.</p>
+              {/if}
               <div class="apps-list scrollable-list">
                 {#each filteredRunningApps.slice(0, 50) as app, i (`${app.exe}-${i}`)}
                   <div class="apps-row fade-in">
@@ -3163,7 +3183,10 @@
               </div>
               {#if keys && protectedApps.length > 0}
                 <div class="content-section-controls">
-                  <input class="content-search" type="text" placeholder="Search protected apps…" bind:value={protectedAppsSearch} maxlength="100" />
+                  <div class="content-search">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="search" placeholder="Search protected apps…" bind:value={protectedAppsSearch} maxlength="100" aria-label="Search protected apps" />
+                  </div>
                   <select class="sort-select" bind:value={protectedAppsSort}>
                     <option value="name">Sort by name</option>
                     <option value="mode">Sort by mode</option>
@@ -3178,6 +3201,9 @@
                 <input class="apps-add-input" placeholder="App name to protect…" bind:value={protectedNameInput} maxlength="120" />
                 <button type="button" class="footer-btn primary" disabled={!selected.online || busy} onclick={() => void addProtectedApp()}>Protect</button>
               </div>
+              {#if filteredProtectedApps.length > 50}
+                <p class="list-note">Showing 50 of {filteredProtectedApps.length} — search to narrow it down.</p>
+              {/if}
               <div class="apps-list scrollable-list">
                 {#each filteredProtectedApps.slice(0, 50) as app, i (`${app.id}-${i}`)}
                   <div class="apps-row fade-in">
@@ -3221,7 +3247,13 @@
                     <button type="button" class="footer-btn danger-text" disabled={!selected.online || busy} onclick={() => void blockDomain()}>Block</button>
                   </div>
                   {#if webLists.block.length > 0}
-                    <input class="content-search" type="text" placeholder="Search blocked…" bind:value={webBlockSearch} maxlength="100" style="margin-bottom: 8px;" />
+                    <div class="content-search list-search">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="search" placeholder="Search blocked…" bind:value={webBlockSearch} maxlength="100" aria-label="Search blocked domains" />
+                    </div>
+                  {/if}
+                  {#if filteredWebBlock.length > 50}
+                    <p class="list-note">Showing 50 of {filteredWebBlock.length} — search to narrow it down.</p>
                   {/if}
                   <div class="domain-list scrollable-list">
                     {#each filteredWebBlock.slice(0, 50) as domain, i (`block-${domain}-${i}`)}
@@ -3246,7 +3278,13 @@
                     <button type="button" class="footer-btn primary" disabled={!selected.online || busy} onclick={() => void allowDomain()}>Allow</button>
                   </div>
                   {#if webLists.allow.length > 0}
-                    <input class="content-search" type="text" placeholder="Search allowed…" bind:value={webAllowSearch} maxlength="100" style="margin-bottom: 8px;" />
+                    <div class="content-search list-search">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="search" placeholder="Search allowed…" bind:value={webAllowSearch} maxlength="100" aria-label="Search allowed domains" />
+                    </div>
+                  {/if}
+                  {#if filteredWebAllow.length > 50}
+                    <p class="list-note">Showing 50 of {filteredWebAllow.length} — search to narrow it down.</p>
                   {/if}
                   <div class="domain-list scrollable-list">
                     {#each filteredWebAllow.slice(0, 50) as domain, i (`allow-${domain}-${i}`)}
@@ -3305,7 +3343,13 @@
                     {/if}
                   </div>
                   {#if lanDevices.length > 0}
-                    <input class="content-search" type="text" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" style="margin-bottom: 8px;" />
+                    <div class="content-search list-search">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="search" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" aria-label="Search LAN devices" />
+                    </div>
+                  {/if}
+                  {#if filteredLanDevices.length > 30}
+                    <p class="list-note">Showing 30 of {filteredLanDevices.length} — search to narrow it down.</p>
                   {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredLanDevices.slice(0, 30) as device, i (`${device.mac || device.ip}-${i}`)}
@@ -3324,7 +3368,13 @@
                 <div>
                   <div class="sub-label">Listening ports</div>
                   {#if listeningPorts.length > 0}
-                    <input class="content-search" type="text" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" style="margin-bottom: 8px;" />
+                    <div class="content-search list-search">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="search" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" aria-label="Search listening ports" />
+                    </div>
+                  {/if}
+                  {#if filteredListeningPorts.length > 30}
+                    <p class="list-note">Showing 30 of {filteredListeningPorts.length} — search to narrow it down.</p>
                   {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredListeningPorts.slice(0, 30) as row, i (`${row.proto}-${row.port}-${i}`)}
@@ -3370,7 +3420,13 @@
                     {/if}
                   </div>
                   {#if screenTime.apps.length > 0}
-                    <input class="content-search" type="text" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" style="margin-bottom: 8px;" />
+                    <div class="content-search list-search">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="search" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" aria-label="Search screen time apps" />
+                    </div>
+                  {/if}
+                  {#if filteredScreenTime.length > 30}
+                    <p class="list-note">Showing 30 of {filteredScreenTime.length} — search to narrow it down.</p>
                   {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredScreenTime.slice(0, 30) as row, i (`${row.app}-${i}`)}
@@ -3417,7 +3473,10 @@
                 <div>
                   <div class="sub-label">BitLocker drives</div>
                   {#if drives.length > 0}
-                    <input class="content-search" type="text" placeholder="Search drives…" bind:value={drivesSearch} maxlength="100" style="margin-bottom: 8px;" />
+                    <div class="content-search list-search">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="search" placeholder="Search drives…" bind:value={drivesSearch} maxlength="100" aria-label="Search drives" />
+                    </div>
                   {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredDrives as drive, i (`${drive.letter}-${i}`)}
@@ -3449,7 +3508,10 @@
                 <div>
                   <div class="sub-label">Saved Wi-Fi</div>
                   {#if savedWifi.length > 0}
-                    <input class="content-search" type="text" placeholder="Search networks…" bind:value={savedWifiSearch} maxlength="100" style="margin-bottom: 8px;" />
+                    <div class="content-search list-search">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="search" placeholder="Search networks…" bind:value={savedWifiSearch} maxlength="100" aria-label="Search saved Wi-Fi networks" />
+                    </div>
                   {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredSavedWifi as network, i (`${network.ssid}-${i}`)}
@@ -4279,7 +4341,7 @@
     font: inherit;
     font-size: 14px;
     padding: 10px 12px;
-    border-radius: 10px;
+    /* border-radius: 10px; */
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text);
@@ -5021,6 +5083,12 @@
 
   .content-search input::placeholder {
     color: var(--text-muted);
+  }
+
+  /* A search field that fills its column above a list. */
+  .content-search.list-search {
+    width: 100%;
+    margin-bottom: 8px;
   }
 
   /* Note edit footer — close + save side by side */
@@ -6645,6 +6713,14 @@
   .content-empty.compact {
     padding: 16px;
     font-size: 12px;
+  }
+
+  .list-note {
+    margin: 0;
+    padding: 8px 16px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
   }
 
   /* Drive unlock row */
