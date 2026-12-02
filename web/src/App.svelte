@@ -493,6 +493,43 @@
       .slice(0, 5),
   );
 
+  // The PC's answer to a command this tab sent, shown wherever the user is: sending a command is a
+  // request, and only this closes the loop with what the PC actually did.
+  interface Acknowledgement {
+    id: string;
+    kind: 'ok' | 'error';
+    title: string;
+    text: string;
+  }
+
+  let acknowledgements = $state<Acknowledgement[]>([]);
+  const announcedResults = new Set<string>();
+
+  function announceResult(cmdId: string, result: CommandResult): void {
+    const type = sentTypes[cmdId];
+    if (!type) return;
+
+    const ack: Acknowledgement = {
+      id: cmdId,
+      kind: result.status === 'ok' ? 'ok' : 'error',
+      title: `${selected?.name ?? 'PC'} · ${commandLabel(type)}`,
+      text: describeResult(result),
+    };
+
+    acknowledgements = [ack, ...acknowledgements].slice(0, 3);
+    setTimeout(() => {
+      acknowledgements = acknowledgements.filter((item) => item.id !== cmdId);
+    }, 10_000);
+  }
+
+  $effect(() => {
+    for (const [cmdId, result] of Object.entries(results)) {
+      if (announcedResults.has(cmdId)) continue;
+      announcedResults.add(cmdId);
+      announceResult(cmdId, result);
+    }
+  });
+
   $effect(() => {
     applyTheme(mode);
     storeTheme(mode);
@@ -876,7 +913,7 @@
     if (!done) return null;
 
     afterSend?.(created);
-    message = `${commandLabel(type)} sent. The PC decides whether to run it.`;
+    message = `${commandLabel(type)} sent. The PC's answer appears here when it replies.`;
     return created;
   }
 
@@ -3885,16 +3922,38 @@
     <span>Owner-only database rules · email verified · AES-256-GCM content</span>
   </footer>
 
-  {#if message}
+  {#if message || acknowledgements.length > 0}
     <div class="toast-stack" aria-live="polite">
-      <div class="toast" role="status">
-        <svg class="toast-icon" viewBox="0 0 20 20" aria-hidden="true">
-          <circle cx="10" cy="10" r="8" />
-          <path d="M6.4 10.4l2.4 2.4 4.8-5" />
-        </svg>
-        <span>{message}</span>
-        <button type="button" class="toast-close" aria-label="Dismiss" onclick={() => (message = '')}>×</button>
-      </div>
+      {#each acknowledgements as ack (ack.id)}
+        <div class="toast" class:toast-error={ack.kind === 'error'} role="status">
+          <svg class="toast-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" />
+            {#if ack.kind === 'error'}
+              <path d="M10 5.8v4.6" />
+              <path d="M10 13.6v.1" />
+            {:else}
+              <path d="M6.4 10.4l2.4 2.4 4.8-5" />
+            {/if}
+          </svg>
+          <span><strong>{ack.title}</strong> — {ack.text}</span>
+          <button
+            type="button"
+            class="toast-close"
+            aria-label="Dismiss"
+            onclick={() => (acknowledgements = acknowledgements.filter((item) => item.id !== ack.id))}
+          >×</button>
+        </div>
+      {/each}
+      {#if message}
+        <div class="toast" role="status">
+          <svg class="toast-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" />
+            <path d="M6.4 10.4l2.4 2.4 4.8-5" />
+          </svg>
+          <span>{message}</span>
+          <button type="button" class="toast-close" aria-label="Dismiss" onclick={() => (message = '')}>×</button>
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -6671,6 +6730,20 @@
     stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+
+  .toast strong {
+    font-weight: 600;
+  }
+
+  /* The PC refused or failed the command: say so in the same place, in red. */
+  .toast.toast-error {
+    border-color: color-mix(in srgb, #d64545 42%, var(--border));
+    background: color-mix(in srgb, #d64545 9%, var(--surface));
+  }
+
+  .toast.toast-error .toast-icon {
+    stroke: #d64545;
   }
 
   .toast-close {
