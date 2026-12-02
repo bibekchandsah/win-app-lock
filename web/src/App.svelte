@@ -204,6 +204,7 @@
   let noteBody = $state('');
   let noteHtml = $state('');
   let noteEditor = $state<HTMLDivElement | null>(null);
+  let noteFormat = $state({ bold: false, italic: false, underline: false, strikeThrough: false });
   let volumeDragging = $state(false);
   let micDragging = $state(false);
   let brightnessDragging = $state(false);
@@ -454,6 +455,13 @@
       document.removeEventListener('pointerdown', closeOnOutside);
       document.removeEventListener('keydown', closeOnEscape);
     };
+  });
+
+  onMount(() => {
+    const onSelectionChange = () => refreshNoteFormats();
+    document.addEventListener('selectionchange', onSelectionChange);
+
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
   });
 
   onMount(() => {
@@ -982,10 +990,37 @@
     if (noteEditor) noteBody = htmlToMarkdown(noteEditor);
   }
 
+  /** Mirrors the formatting at the caret or selection onto the toolbar buttons. */
+  function refreshNoteFormats(): void {
+    const editor = noteEditor;
+    const anchor = window.getSelection()?.anchorNode ?? null;
+
+    if (!editor || !anchor || !editor.contains(anchor)) {
+      noteFormat = { bold: false, italic: false, underline: false, strikeThrough: false };
+      return;
+    }
+
+    const next = {
+      bold: document.queryCommandState('bold'),
+      italic: document.queryCommandState('italic'),
+      underline: document.queryCommandState('underline'),
+      strikeThrough: document.queryCommandState('strikeThrough'),
+    };
+
+    noteFormat =
+      next.bold === noteFormat.bold &&
+      next.italic === noteFormat.italic &&
+      next.underline === noteFormat.underline &&
+      next.strikeThrough === noteFormat.strikeThrough
+        ? noteFormat
+        : next;
+  }
+
   function formatNote(command: 'bold' | 'italic' | 'underline' | 'strikeThrough' | 'insertUnorderedList' | 'insertOrderedList'): void {
     noteEditor?.focus();
     document.execCommand(command, false);
     syncNoteFromEditor();
+    refreshNoteFormats();
   }
 
   function highlightNote(color: string): void {
@@ -993,6 +1028,7 @@
     const applied = document.execCommand('hiliteColor', false, color);
     if (!applied) document.execCommand('backColor', false, color);
     syncNoteFromEditor();
+    refreshNoteFormats();
   }
 
   /** Clicking a task's marker ticks it, the way Ctrl+click does on the PC. */
@@ -1075,6 +1111,7 @@
     }
 
     syncNoteFromEditor();
+    refreshNoteFormats();
   }
 
   const NOTE_BLOCK_TAGS = /^(P|DIV|LI|H1|H2|H3|H4|H5|H6|BLOCKQUOTE|PRE)$/;
@@ -2814,10 +2851,10 @@
                   />
                   <div class="note-toolbar" role="toolbar" aria-label="Note formatting">
                     <div class="toolbar-group">
-                      <button type="button" title="Bold" onmousedown={keepEditorSelection} onclick={() => formatNote('bold')}><strong>B</strong></button>
-                      <button type="button" title="Italic" onmousedown={keepEditorSelection} onclick={() => formatNote('italic')}><em>I</em></button>
-                      <button type="button" title="Underline" onmousedown={keepEditorSelection} onclick={() => formatNote('underline')}><u>U</u></button>
-                      <button type="button" title="Strike-through" onmousedown={keepEditorSelection} onclick={() => formatNote('strikeThrough')}><s>S</s></button>
+                      <button type="button" class:active={noteFormat.bold} aria-pressed={noteFormat.bold} title="Bold" onmousedown={keepEditorSelection} onclick={() => formatNote('bold')}><strong>B</strong></button>
+                      <button type="button" class:active={noteFormat.italic} aria-pressed={noteFormat.italic} title="Italic" onmousedown={keepEditorSelection} onclick={() => formatNote('italic')}><em>I</em></button>
+                      <button type="button" class:active={noteFormat.underline} aria-pressed={noteFormat.underline} title="Underline" onmousedown={keepEditorSelection} onclick={() => formatNote('underline')}><u>U</u></button>
+                      <button type="button" class:active={noteFormat.strikeThrough} aria-pressed={noteFormat.strikeThrough} title="Strike-through" onmousedown={keepEditorSelection} onclick={() => formatNote('strikeThrough')}><s>S</s></button>
                     </div>
                     <div class="toolbar-group">
                       {#each HIGHLIGHT_COLORS as color (color.hex)}
@@ -4611,6 +4648,12 @@
     background: var(--surface-hover);
     border-color: var(--border);
     color: var(--text);
+  }
+
+  .note-toolbar button.active {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    color: var(--accent-strong);
   }
 
   .note-toolbar button svg {
