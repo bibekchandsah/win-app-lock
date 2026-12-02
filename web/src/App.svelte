@@ -304,6 +304,10 @@
     afterSend?: ((cmdId: string) => void) | undefined;
   } | null>(null);
   let webSessions = $state<WebSession[]>([]);
+
+  // Revoked rows are kept as history for a week (the cleanup function removes them); they are not
+  // browsers that are still signed in, so the list shows only the live ones.
+  const activeWebSessions = $derived(webSessions.filter((session) => !isSessionRevoked(session)));
   let auditRows = $state<AuditRow[]>([]);
   let securityNote = $state('');
   let confirmDeleteData = $state('');
@@ -3702,7 +3706,7 @@
         </div>
         <div class="page-head-meta">
           <span class="presence-chip">
-            {webSessions.length} browsers · {auditRows.length} audit rows
+            {activeWebSessions.length} browsers · {auditRows.length} audit rows
           </span>
         </div>
       </div>
@@ -3752,15 +3756,15 @@
                 <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg>
                 Browsers
               </span>
-              <span class="count">{webSessions.length}</span>
+              <span class="count">{activeWebSessions.length}</span>
             </div>
             <p class="hint">
-              Each tab adds itself once and refreshes while it stays open. Signing out other browsers revokes
-              their refresh tokens; removing a row only tidies the list, so change the account password if a
-              browser is not yours.
+              Each tab adds itself once and refreshes while it stays open. Signing out other browsers marks
+              their rows, hides them from this list and revokes their refresh tokens; removing a row only
+              tidies the list, so change the account password if a browser is not yours.
             </p>
             <div class="apps-list scrollable-list">
-              {#each webSessions as session (session.id)}
+              {#each activeWebSessions as session (session.id)}
                 <div class="apps-row fade-in">
                   <div class="apps-info">
                     <span class="apps-name">
@@ -3768,9 +3772,7 @@
                       {#if session.id === webSessionId}<span class="pill">this browser</span>{/if}
                     </span>
                     <span class="apps-detail">
-                      {session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}{isSessionRevoked(session)
-                        ? ' · revoked'
-                        : ''}
+                      {session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}
                     </span>
                   </div>
                   <button
@@ -3786,10 +3788,17 @@
                 <p class="content-empty compact">No browser has recorded itself yet.</p>
               {/each}
             </div>
+            {#if webSessions.length > activeWebSessions.length}
+              <p class="hint">
+                {webSessions.length - activeWebSessions.length} signed-out
+                {webSessions.length - activeWebSessions.length === 1 ? 'browser is' : 'browsers are'} kept as
+                history and cleaned up after a week.
+              </p>
+            {/if}
             <div class="panel-actions">
               <button
                 type="button"
-                disabled={busy || webSessions.filter((session) => session.id !== webSessionId).length === 0}
+                disabled={busy || activeWebSessions.filter((session) => session.id !== webSessionId).length === 0}
                 onclick={() => void signOutOtherBrowsers()}
               >
                 Sign out other browsers
