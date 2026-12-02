@@ -13,6 +13,21 @@ using System.Runtime.InteropServices;
 
 namespace AppLock;
 
+/// <summary>
+/// Optional metadata for title-bar page search. Any <see cref="Page"/> in <c>AppLock.Views</c>
+/// is discovered automatically; attach this attribute to customize its title, group, icon,
+/// keywords, or hide internal pages with <see cref="Hidden"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class PageSearchAttribute : Attribute
+{
+    public string? Title { get; set; }
+    public string Group { get; set; } = "Tools";
+    public string Glyph { get; set; } = "\uE71D";
+    public string Keywords { get; set; } = string.Empty;
+    public bool Hidden { get; set; }
+}
+
 public sealed record PageSearchEntry(
     string Title,
     string Group,
@@ -738,33 +753,118 @@ public sealed partial class MainWindow : Window
 
     private bool _searchPointerHooked;
 
-    private static readonly PageSearchEntry[] PageSearchEntries =
+    // Pages that are internal/setup/debug or require navigation arguments and should not appear in search.
+    private static readonly HashSet<Type> ExcludedSearchPages = new()
     {
-        // ── Main nav ──────────────────────────────────────────────────────────
-        new("Protection",        "Security",  "\uE72E", "protect apps block self discipline screen lock", typeof(ProtectionPage)),
-        new("Vault",             "Security",  "\uF540", "passwords secrets notes storage vault", typeof(VaultPage)),
-        new("BitLocker",         "Security",  "\uEDA2", "encryption drives lock unlock disk", typeof(BitLockerPage)),
-        new("Internet Access",   "Network",   "\uEB5E", "network firewall block apps online", typeof(InternetAccessPage)),
-        new("Web Filter",        "Network",   "\uE774", "websites domains categories allow block url filter", typeof(WebFilterPage)),
-        // ── Other pages ───────────────────────────────────────────────────────
-        new("Keyboard",          "Input",     "\uE765", "keyboard keys disable enable remap shortcuts", typeof(KeyboardPage)),
-        new("Wi-Fi Passwords",   "Network",   "\uE701", "wifi wireless network saved password wlan", typeof(WifiPasswordsPage)),
-        new("Brightness",        "Display",   "\uE706", "screen display monitors brightness dim", typeof(BrightnessPage)),
-        new("Eye Care",          "Display",   "\uE7C8", "eye care screen warm filter blue light", typeof(EyeCarePage)),
-        new("Window Island",     "Island",    "\uE78B", "island notch floating bar widget overlay", typeof(WindowIslandSettingsPage)),
-        new("Clipboard Settings","Clipboard", "\uE77F", "clipboard history copy paste settings", typeof(ClipboardSettingsPage)),
-        new("Clipboard History", "Clipboard", "\uE8C8", "clipboard items list copies history", typeof(ClipboardHistoryPage)),
-        new("Volume Mixer",      "Audio",     "\uE767", "audio volume per app mixer sound", typeof(VolumeMixerSettingsPage)),
-        new("Notifications",     "System",    "\uEA8F", "notifications toasts alerts banners", typeof(NotificationsPage)),
-        new("Ring Light",        "Camera",    "\uE714", "camera ring light recording webcam", typeof(RingLightPage)),
-        new("Speed Meter",       "System",    "\uEC4A", "network speed cpu usage meter widget", typeof(SpeedMeterPage)),
-        new("PC Checker",        "System",    "\uE9D9", "system health check diagnostics pc info hardware", typeof(PcCheckerPage)),
-        new("Sync",              "Cloud",     "\uE895", "firebase dashboard remote control devices sync", typeof(SyncSettingsPage)),
-        // ── App-level ─────────────────────────────────────────────────────────
-        new("Settings",          "App",       "\uE713", "general options preferences app settings", typeof(SettingsPage)),
-        new("Feedback",          "App",       "\uED15", "message report support community", typeof(FeedbackPage)),
-        new("Others",            "App",       "\uE712", "more tools list categories", typeof(OthersPage)),
+        typeof(FirstRunPage),
+        typeof(CameraSpikeDebugPage),
+        typeof(Views.Vault.VaultBrowserPage),
     };
+
+    // Curated icons, groups, and keywords for built-in pages.
+    // Any NEW Page added under AppLock.Views is automatically discovered without editing this map.
+    private static readonly Dictionary<Type, (string Title, string Group, string Glyph, string Keywords)> CuratedPageMetadata = new()
+    {
+        [typeof(ProtectionPage)]           = ("Protection",         "Security",  "\uE72E", "protect apps block self discipline screen lock"),
+        [typeof(VaultPage)]                = ("Vault",              "Security",  "\uF540", "passwords secrets notes storage vault"),
+        [typeof(BitLockerPage)]            = ("BitLocker",          "Security",  "\uEDA2", "encryption drives lock unlock disk"),
+        [typeof(InternetAccessPage)]       = ("Internet Access",    "Network",   "\uEB5E", "network firewall block apps online"),
+        [typeof(WebFilterPage)]            = ("Web Filter",         "Network",   "\uE774", "websites domains categories allow block url filter"),
+        [typeof(KeyboardPage)]             = ("Keyboard",           "Input",     "\uE765", "keyboard keys disable enable remap shortcuts"),
+        [typeof(WifiPasswordsPage)]        = ("Wi-Fi Passwords",    "Network",   "\uE701", "wifi wireless network saved password wlan"),
+        [typeof(BrightnessPage)]           = ("Brightness",         "Display",   "\uE706", "screen display monitors brightness dim"),
+        [typeof(EyeCarePage)]              = ("Eye Care",           "Display",   "\uE7C8", "eye care screen warm filter blue light"),
+        [typeof(WindowIslandSettingsPage)] = ("Window Island",      "Island",    "\uE78B", "island notch floating bar widget overlay"),
+        [typeof(ClipboardSettingsPage)]    = ("Clipboard Settings", "Clipboard", "\uE77F", "clipboard history copy paste settings"),
+        [typeof(ClipboardHistoryPage)]     = ("Clipboard History",  "Clipboard", "\uE8C8", "clipboard items list copies history"),
+        [typeof(VolumeMixerSettingsPage)]  = ("Volume Mixer",       "Audio",     "\uE767", "audio volume per app mixer sound"),
+        [typeof(NotificationsPage)]        = ("Notifications",      "System",    "\uEA8F", "notifications toasts alerts banners"),
+        [typeof(RingLightPage)]            = ("Ring Light",         "Camera",    "\uE714", "camera ring light recording webcam"),
+        [typeof(CameraPage)]               = ("Camera",             "Camera",    "\uE722", "camera webcam preview settings"),
+        [typeof(SpeedMeterPage)]           = ("Speed Meter",        "System",    "\uEC4A", "network speed cpu usage meter widget"),
+        [typeof(PcCheckerPage)]            = ("PC Checker",         "System",    "\uE9D9", "system health check diagnostics pc info hardware"),
+        [typeof(HardwareTestsPage)]        = ("Hardware Tests",     "System",    "\uE950", "hardware diagnostics keyboard display audio speaker test"),
+        [typeof(SyncSettingsPage)]         = ("Sync",               "Cloud",     "\uE895", "firebase dashboard remote control devices sync"),
+        [typeof(SettingsPage)]             = ("Settings",           "App",       "\uE713", "general options preferences app settings"),
+        [typeof(FeedbackPage)]             = ("Feedback",           "App",       "\uED15", "message report support community"),
+        [typeof(OthersPage)]               = ("Others",             "App",       "\uE712", "more tools list categories"),
+    };
+
+    private static readonly Lazy<PageSearchEntry[]> _discoveredPages = new(DiscoverPageSearchEntries);
+    private static PageSearchEntry[] PageSearchEntries => _discoveredPages.Value;
+
+    private static string FormatPageTitle(string typeName)
+    {
+        var raw = typeName.EndsWith("Page", StringComparison.Ordinal)
+            ? typeName[..^4]
+            : typeName;
+        if (string.IsNullOrEmpty(raw)) return typeName;
+
+        // Split PascalCase into words (e.g., "SmartFocusPage" -> "Smart Focus")
+        var sb = new System.Text.StringBuilder(raw.Length + 4);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char c = raw[i];
+            if (i > 0 && char.IsUpper(c) &&
+                (char.IsLower(raw[i - 1]) || (i + 1 < raw.Length && char.IsLower(raw[i + 1]))))
+            {
+                sb.Append(' ');
+            }
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    private static PageSearchEntry[] DiscoverPageSearchEntries()
+    {
+        var pageBase = typeof(Page);
+        var entries = new List<PageSearchEntry>();
+
+        foreach (var type in typeof(MainWindow).Assembly.GetTypes())
+        {
+            if (type.IsAbstract || !type.IsClass || !pageBase.IsAssignableFrom(type))
+                continue;
+
+            var attr = (PageSearchAttribute?)Attribute.GetCustomAttribute(type, typeof(PageSearchAttribute));
+            if (attr?.Hidden == true || ExcludedSearchPages.Contains(type))
+                continue;
+
+            // Only include pages under AppLock.Views* that end with "Page" (or explicitly opt in via [PageSearch])
+            bool inViews = type.Namespace?.StartsWith("AppLock.Views", StringComparison.Ordinal) == true;
+            if (attr == null && (!inViews || !type.Name.EndsWith("Page", StringComparison.Ordinal)))
+                continue;
+
+            // Frame.Navigate(Type) requires a public parameterless constructor
+            if (type.GetConstructor(Type.EmptyTypes) == null)
+                continue;
+
+            if (attr != null)
+            {
+                var title = string.IsNullOrWhiteSpace(attr.Title) ? FormatPageTitle(type.Name) : attr.Title;
+                var keywords = string.IsNullOrWhiteSpace(attr.Keywords) ? title.ToLowerInvariant() : attr.Keywords;
+                entries.Add(new PageSearchEntry(title, attr.Group, attr.Glyph, keywords, type));
+            }
+            else if (CuratedPageMetadata.TryGetValue(type, out var meta))
+            {
+                entries.Add(new PageSearchEntry(meta.Title, meta.Group, meta.Glyph, meta.Keywords, type));
+            }
+            else
+            {
+                var title = FormatPageTitle(type.Name);
+                entries.Add(new PageSearchEntry(title, "Tools", "\uE71D", title.ToLowerInvariant(), type));
+            }
+        }
+
+        // Keep curated order first, then any newly discovered pages alphabetically
+        var curatedOrder = CuratedPageMetadata.Keys
+            .Select((t, idx) => (t, idx))
+            .ToDictionary(x => x.t, x => x.idx);
+
+        return entries
+            .OrderBy(e => curatedOrder.TryGetValue(e.Page, out var idx) ? idx : int.MaxValue)
+            .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
 
     private static int PageSearchScore(PageSearchEntry e, string q)
     {
