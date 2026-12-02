@@ -2800,15 +2800,17 @@
                       disabled={!selected.online || busy}
                       onclick={() => void send('audio.app.mute', { id: app.id, muted: !app.muted })}
                     >
-                      {#if app.muted}
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
-                        </svg>
-                      {:else}
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                        </svg>
-                      {/if}
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                        {#if app.muted}
+                          <path d="M16 9l6 6M22 9l-6 6" />
+                        {:else if app.volume > 0}
+                          <path d="M15.5 9a4.5 4.5 0 0 1 0 6" />
+                          {#if app.volume > 50}
+                            <path d="M18.5 6.5a8.5 8.5 0 0 1 0 11" />
+                          {/if}
+                        {/if}
+                      </svg>
                     </button>
                   </div>
                 </div>
