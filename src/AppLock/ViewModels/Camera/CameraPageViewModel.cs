@@ -61,14 +61,26 @@ public partial class CameraPageViewModel : ObservableObject
     private string _backendText = string.Empty;
 
     public ObservableCollection<CameraPropertyViewModel> ImageProperties { get; } = new();
+    public ObservableCollection<CameraPropertyViewModel> ExposureProperties { get; } = new();
+    public ObservableCollection<CameraPropertyViewModel> FocusProperties { get; } = new();
+    public ObservableCollection<CameraPropertyViewModel> ZoomProperties { get; } = new();
 
     public bool HasNoCamera => Cameras.Count == 0;
 
     public bool HasCamera => SelectedCamera != null;
 
     public bool HasImageProperties => ImageProperties.Count > 0;
+    public bool HasExposureProperties => ExposureProperties.Count > 0;
+    public bool HasFocusProperties => FocusProperties.Count > 0;
+    public bool HasZoomProperties => ZoomProperties.Count > 0;
 
     public Visibility EmptyImageVisibility => HasImageProperties ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EmptyExposureVisibility => HasExposureProperties ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EmptyFocusVisibility => HasFocusProperties ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EmptyZoomVisibility => HasZoomProperties ? Visibility.Collapsed : Visibility.Visible;
+
+    [ObservableProperty]
+    private bool _fillLightEnabled;
 
     public bool IsNotBusy => !IsBusy;
 
@@ -235,6 +247,55 @@ public partial class CameraPageViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasImageProperties));
         OnPropertyChanged(nameof(EmptyImageVisibility));
+
+        RebuildExposureProperties(capabilities);
+        RebuildFocusProperties(capabilities);
+        RebuildZoomProperties(capabilities);
+    }
+
+    private void RebuildExposureProperties(CameraCapabilitySet capabilities)
+    {
+        ExposureProperties.Clear();
+
+        foreach (var property in CapabilityMatrix.ExposureProperties)
+        {
+            var row = new CameraPropertyViewModel(property, ApplyDebounced);
+            row.Load(capabilities.Get(property));
+            ExposureProperties.Add(row);
+        }
+
+        OnPropertyChanged(nameof(HasExposureProperties));
+        OnPropertyChanged(nameof(EmptyExposureVisibility));
+    }
+
+    private void RebuildFocusProperties(CameraCapabilitySet capabilities)
+    {
+        FocusProperties.Clear();
+
+        foreach (var property in CapabilityMatrix.FocusProperties)
+        {
+            var row = new CameraPropertyViewModel(property, ApplyDebounced);
+            row.Load(capabilities.Get(property));
+            FocusProperties.Add(row);
+        }
+
+        OnPropertyChanged(nameof(HasFocusProperties));
+        OnPropertyChanged(nameof(EmptyFocusVisibility));
+    }
+
+    private void RebuildZoomProperties(CameraCapabilitySet capabilities)
+    {
+        ZoomProperties.Clear();
+
+        foreach (var property in CapabilityMatrix.ZoomProperties)
+        {
+            var row = new CameraPropertyViewModel(property, ApplyDebounced);
+            row.Load(capabilities.Get(property));
+            ZoomProperties.Add(row);
+        }
+
+        OnPropertyChanged(nameof(HasZoomProperties));
+        OnPropertyChanged(nameof(EmptyZoomVisibility));
     }
 
     private void ApplyDebounced(CameraPropertyViewModel row)
@@ -291,6 +352,24 @@ public partial class CameraPageViewModel : ObservableObject
     public void ResetImageSection()
     {
         foreach (var row in ImageProperties)
+            row.ResetToDefault();
+    }
+
+    public void ResetExposureSection()
+    {
+        foreach (var row in ExposureProperties)
+            row.ResetToDefault();
+    }
+
+    public void ResetFocusSection()
+    {
+        foreach (var row in FocusProperties)
+            row.ResetToDefault();
+    }
+
+    public void ResetZoomSection()
+    {
+        foreach (var row in ZoomProperties)
             row.ResetToDefault();
     }
 

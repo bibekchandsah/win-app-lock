@@ -60,6 +60,44 @@ public sealed partial class CameraPage : Page
         ViewModel.ResetImageSection();
     }
 
+    private void ResetExposureSection_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ResetExposureSection();
+    }
+
+    private void ResetFocusSection_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ResetFocusSection();
+    }
+
+    private void ResetZoomSection_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ResetZoomSection();
+    }
+
+    private void FillLightToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle)
+        {
+            if (toggle.IsOn)
+            {
+                // Start Ring Light with camera fill light preset
+                Services.ServiceContainer.SetRingLightEnabled(true);
+            }
+            else
+            {
+                // Stop Ring Light
+                Services.ServiceContainer.SetRingLightEnabled(false);
+            }
+        }
+    }
+
+    private void ConfigureRingLight_Click(object sender, RoutedEventArgs e)
+    {
+        // Navigate to Ring Light settings page
+        Frame.Navigate(typeof(RingLightPage));
+    }
+
     // Preview methods
     private async void StartPreview_Click(object sender, RoutedEventArgs e)
     {

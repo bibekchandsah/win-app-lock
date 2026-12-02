@@ -65,6 +65,30 @@ public static class CapabilityMatrix
         CameraProperty.WhiteBalance
     };
 
+    /// <summary>Properties shown in the Exposure section of the Camera page.</summary>
+    public static readonly CameraProperty[] ExposureProperties =
+    {
+        CameraProperty.Exposure,
+        CameraProperty.ExposureCompensation,
+        CameraProperty.PowerLineFrequency
+    };
+
+    /// <summary>Properties shown in the Focus section of the Camera page.</summary>
+    public static readonly CameraProperty[] FocusProperties =
+    {
+        CameraProperty.Focus,
+        CameraProperty.FocusDistance
+    };
+
+    /// <summary>Properties shown in the Zoom section of the Camera page.</summary>
+    public static readonly CameraProperty[] ZoomProperties =
+    {
+        CameraProperty.Zoom,
+        CameraProperty.Pan,
+        CameraProperty.Tilt,
+        CameraProperty.Roll
+    };
+
     public static string DisplayName(CameraProperty property) => property switch
     {
         CameraProperty.Brightness => "Brightness",

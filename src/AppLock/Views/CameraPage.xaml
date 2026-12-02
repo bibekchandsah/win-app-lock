@@ -328,6 +328,191 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Exposure Section -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE706;" FontSize="18"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <TextBlock Text="Exposure"
+                                               Style="{StaticResource SubtitleTextBlockStyle}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <Button Content="Reset section"
+                                        HorizontalAlignment="Right"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Padding="8,4"
+                                        Click="ResetExposureSection_Click"/>
+                            </Grid>
+
+                            <TextBlock Text="Control how much light the camera sensor captures."
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.ExposureProperties, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="camera:CameraPropertyViewModel">
+                                        <controls:CameraPropertyControl/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="This camera did not report any adjustable exposure controls."
+                                       FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind ViewModel.EmptyExposureVisibility, Mode=OneWay}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Focus Section -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE7B3;" FontSize="18"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <TextBlock Text="Focus"
+                                               Style="{StaticResource SubtitleTextBlockStyle}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <Button Content="Reset section"
+                                        HorizontalAlignment="Right"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Padding="8,4"
+                                        Click="ResetFocusSection_Click"/>
+                            </Grid>
+
+                            <TextBlock Text="Choose how the camera focuses."
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.FocusProperties, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="camera:CameraPropertyViewModel">
+                                        <controls:CameraPropertyControl/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="This camera did not report any adjustable focus controls."
+                                       FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind ViewModel.EmptyFocusVisibility, Mode=OneWay}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Zoom and Framing Section -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE71E;" FontSize="18"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <TextBlock Text="Zoom and Framing"
+                                               Style="{StaticResource SubtitleTextBlockStyle}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <Button Content="Reset section"
+                                        HorizontalAlignment="Right"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Padding="8,4"
+                                        Click="ResetZoomSection_Click"/>
+                            </Grid>
+
+                            <TextBlock Text="Adjust the field of view and camera position."
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.ZoomProperties, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="camera:CameraPropertyViewModel">
+                                        <controls:CameraPropertyControl/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="This camera did not report any zoom or framing controls."
+                                       FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind ViewModel.EmptyZoomVisibility, Mode=OneWay}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Light Section -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="20">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE793;" FontSize="18"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <TextBlock Text="Light"
+                                               Style="{StaticResource SubtitleTextBlockStyle}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="Use the screen as a fill light for better visibility. The Ring Light overlay provides adjustable brightness and color temperature."
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Fill light (screen)"
+                                               FontSize="13"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Turn your screen into a camera fill light"
+                                               FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+
+                                <ToggleSwitch Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.FillLightEnabled, Mode=TwoWay}"
+                                              Toggled="FillLightToggle_Toggled"
+                                              MinWidth="0"
+                                              OffContent=""
+                                              OnContent=""/>
+                            </Grid>
+
+                            <Button Click="ConfigureRingLight_Click"
+                                    HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE115;" FontSize="14"/>
+                                    <TextBlock Text="Configure brightness and color" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
                 </StackPanel>
 
             </StackPanel>
