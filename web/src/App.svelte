@@ -3114,20 +3114,6 @@
           {/if}
 
           {#if section === 'apps'}
-        <div class="page-head">
-          <div>
-            <h1>Apps &amp; data</h1>
-            <p class="lede">
-              Running and protected apps, the web filter, network devices, screen time, BitLocker
-              and saved Wi-Fi. The PC enforces its own policy.
-            </p>
-          </div>
-          {#if keys}
-            <span class="presence-chip">
-              {runningApps.length} running · {protectedApps.length} protected
-            </span>
-          {/if}
-        </div>
         <section class="card content-grid">
 
           <!-- Running apps -->
