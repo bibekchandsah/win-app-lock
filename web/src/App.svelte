@@ -3910,9 +3910,8 @@
 
   .sidenav {
     grid-area: nav;
-    align-self: start;
-    position: sticky;
-    top: 16px;
+    /* Runs the full height of the page column so it lines up with the cards. */
+    align-self: stretch;
     display: flex;
     flex-direction: column;
     gap: 16px;
