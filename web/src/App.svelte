@@ -3335,6 +3335,7 @@
             {:else}
               <div class="two-col-grid">
                 <div>
+                  <div class="sub-label">Devices</div>
                   {#if lanDevices.length > 0}
                     <div class="panel-tools">
                       <div class="content-search list-search">
@@ -3376,6 +3377,7 @@
                   {/if}
                 </div>
                 <div>
+                  <div class="sub-label">Ports</div>
                   {#if listeningPorts.length > 0}
                     <div class="panel-tools">
                       <div class="content-search list-search">
@@ -6554,6 +6556,13 @@
   .apps-add-input {
     flex: 1;
     min-width: 120px;
+    border-radius: 10px;
+  }
+
+  /* The add button lines up with the field beside it instead of sitting short. */
+  .apps-add-row .footer-btn {
+    height: auto;
+    align-self: stretch;
     border-radius: 10px;
   }
 
