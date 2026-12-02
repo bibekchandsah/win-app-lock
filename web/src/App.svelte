@@ -3252,9 +3252,6 @@
                       <input type="search" placeholder="Search blocked…" bind:value={webBlockSearch} maxlength="100" aria-label="Search blocked domains" />
                     </div>
                   {/if}
-                  {#if filteredWebBlock.length > 50}
-                    <p class="list-note">Showing 50 of {filteredWebBlock.length} — search to narrow it down.</p>
-                  {/if}
                   <div class="domain-list scrollable-list">
                     {#each filteredWebBlock.slice(0, 50) as domain, i (`block-${domain}-${i}`)}
                       <div class="domain-row fade-in">
@@ -3267,6 +3264,9 @@
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>{webBlockSearch ? 'No matching domains.' : 'Nothing blocked.'}</p>
                     {/each}
                   </div>
+                  {#if filteredWebBlock.length > 50}
+                    <p class="list-note after">Showing 50 of {filteredWebBlock.length} — search to narrow it down.</p>
+                  {/if}
                 </div>
                 <div class="webfilter-col">
                   <div class="webfilter-col-header">
@@ -3283,9 +3283,6 @@
                       <input type="search" placeholder="Search allowed…" bind:value={webAllowSearch} maxlength="100" aria-label="Search allowed domains" />
                     </div>
                   {/if}
-                  {#if filteredWebAllow.length > 50}
-                    <p class="list-note">Showing 50 of {filteredWebAllow.length} — search to narrow it down.</p>
-                  {/if}
                   <div class="domain-list scrollable-list">
                     {#each filteredWebAllow.slice(0, 50) as domain, i (`allow-${domain}-${i}`)}
                       <div class="domain-row fade-in">
@@ -3295,6 +3292,9 @@
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/></svg>{webAllowSearch ? 'No matching domains.' : 'Nothing allowed.'}</p>
                     {/each}
                   </div>
+                  {#if filteredWebAllow.length > 50}
+                    <p class="list-note after">Showing 50 of {filteredWebAllow.length} — search to narrow it down.</p>
+                  {/if}
                 </div>
               </div>
               {#if webLists.categories.length > 0}
@@ -6559,14 +6559,19 @@
   .webfilter-cols {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 1px;
-    background: var(--border);
+    align-items: start;
+    gap: 16px;
+    padding: 16px;
   }
 
   .webfilter-col {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
   }
 
   .webfilter-col-header {
