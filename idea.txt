@@ -535,10 +535,11 @@ fixed - optimize microphone detection
 icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
 camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
 music search
-home tab:
+fixed - home tab:
      copy the content automatically of scanned qr code
      auto select speaker output (default) in real time 
      let user add custom icon for web urls and files shortcuts
+     improve the QR scanner, so that it will scan any QR available in screen and also support multiple QR available in screen.
 clipboard tab:
      move the delete icon to the place of "arrow enter" text, show the text "clear history" instead of delete icon and merge "arrow enter" text with "click to paste .Shift+click to copy only"
 note tab:

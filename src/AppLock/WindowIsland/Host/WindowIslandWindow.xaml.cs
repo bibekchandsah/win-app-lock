@@ -750,7 +750,7 @@ public sealed partial class WindowIslandWindow : Window
         _compositor?.ApplySettings(settings);
         ApplyThemeColors(settings);
         WindowIslandNotificationService.Instance.SetLowBatteryThresholds(settings.GetEffectiveLowBatteryThresholds());
-        UpdateHitRegion(_compositor?.IsOpen ?? false);
+        UpdateHitRegion(_compositor?.IsOpen ?? false, _compositor?.IsCard ?? false, _compositor?.IsCommand ?? false);
         UpdateShapeContentOffset();
         SyncWatchedKeys();
         ApplyContentVisibility();
@@ -824,7 +824,7 @@ public sealed partial class WindowIslandWindow : Window
         if (visible)
         {
             PositionAndSize();
-            UpdateHitRegion(open: _compositor?.IsOpen ?? false);
+            UpdateHitRegion(_compositor?.IsOpen ?? false, _compositor?.IsCard ?? false, _compositor?.IsCommand ?? false);
             SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             if (_chatWebView != null)
             {
@@ -2552,10 +2552,10 @@ public sealed partial class WindowIslandWindow : Window
         bool hasActions = !string.IsNullOrEmpty(card.PrimaryActionLabel);
         CardLayer.IsHitTestVisible = hasActions;
 
-        // A remote command's result is a whole sentence, so it gets the two-line layout with a wrapped
-        // body and a height that fits every line, instead of one trimmed row.
+        // A remote command's result or scanned QR text can be long, so it gets the two-line layout
+        // with a wrapped body and a height that fits, instead of one trimmed row.
         bool isRemoteCard = card.Kind is "remote-command" or "remote-security";
-        bool wrapDetail = isRemoteCard;
+        bool wrapDetail = isRemoteCard || card.Kind == "qr";
 
         if (card.IsStacked || isRemoteCard)
         {
@@ -2695,7 +2695,7 @@ public sealed partial class WindowIslandWindow : Window
                 CardIconBadge.Width = 34;
                 CardIconBadge.Height = 34;
                 CardIconBadge.CornerRadius = new CornerRadius(17);
-                CardIconBadge.Background = (hasActions || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done")
+                CardIconBadge.Background = (hasActions || card.Kind == "qr" || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done")
                     ? new SolidColorBrush(Windows.UI.Color.FromArgb(42, accentColor.R, accentColor.G, accentColor.B))
                     : new SolidColorBrush(AdaptiveSurfaceColor(34));
                 CardIcon.FontSize = card.Kind == "download-progress" ? 12 : 15;
@@ -2829,6 +2829,21 @@ public sealed partial class WindowIslandWindow : Window
         else if (_activeCardKind == "keyboard-disabled")
         {
             ServiceContainer.SetKeyboardEnabled(true);
+        }
+        else if (_activeCardKind == "qr" && !string.IsNullOrEmpty(_activeCardTagId))
+        {
+            if (Uri.TryCreate(_activeCardTagId, UriKind.Absolute, out var qrUri) &&
+                (qrUri.Scheme == Uri.UriSchemeHttp || qrUri.Scheme == Uri.UriSchemeHttps))
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_activeCardTagId)
+                    {
+                        UseShellExecute = true
+                    });
+                }
+                catch (Exception ex) { WindowIslandHost.Log("OpenQrUrl: " + ex.Message); }
+            }
         }
         else if (_activeCardKind == "download-done" && !string.IsNullOrEmpty(_lastDownloadPath))
         {
@@ -4861,15 +4876,36 @@ public sealed partial class WindowIslandWindow : Window
                 if (isScreenshotTile && _settings.CardScreenshotEnabled && outcome.Title == "Screenshot saved")
                     return;
 
-                // Show result as a card
-                _eventQueue?.Push(new WindowIslandCard(
-                    Kind: "tile",
-                    Icon: outcome.Icon,
-                    Title: outcome.Title,
-                    Detail: outcome.Detail,
-                    AccentHex: outcome.Accent,
-                    Priority: WindowIslandCardPriority.Screenshot,
-                    StayMs: _settings.GetCardStayMs()));
+                if (outcome.Kind == "qr")
+                {
+                    bool hasLink = !string.IsNullOrWhiteSpace(outcome.QrText) &&
+                        Uri.TryCreate(outcome.QrText, UriKind.Absolute, out var qrUri) &&
+                        (qrUri.Scheme == Uri.UriSchemeHttp || qrUri.Scheme == Uri.UriSchemeHttps);
+
+                    _eventQueue?.Push(new WindowIslandCard(
+                        Kind: "qr",
+                        Icon: outcome.Icon,
+                        Title: outcome.Title,
+                        Detail: outcome.Detail,
+                        AccentHex: outcome.Accent,
+                        Priority: WindowIslandCardPriority.Screenshot,
+                        StayMs: Math.Max(_settings.GetCardStayMs(), 5000),
+                        IsStacked: true,
+                        PrimaryActionLabel: hasLink ? "Open" : null,
+                        TagId: outcome.QrText));
+                }
+                else
+                {
+                    // Show result as a card
+                    _eventQueue?.Push(new WindowIslandCard(
+                        Kind: "tile",
+                        Icon: outcome.Icon,
+                        Title: outcome.Title,
+                        Detail: outcome.Detail,
+                        AccentHex: outcome.Accent,
+                        Priority: WindowIslandCardPriority.Screenshot,
+                        StayMs: _settings.GetCardStayMs()));
+                }
             }
         }
         catch (Exception ex) { WindowIslandHost.Log("RunTileAsync: " + ex); }

@@ -279,7 +279,7 @@ public sealed class IslandTileActions
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            return new TileOutcome("No QR code found on screen", string.Empty, "\uE9F9", "#FFFFFF", "qr");
+            return new TileOutcome("No QR code found", "Nothing readable on screen", "\uE9F9", "#9E9E9E", "qr");
         }
 
         bool copied = false;
@@ -305,7 +305,7 @@ public sealed class IslandTileActions
 
         Logger.Write($"tile: qr found ({text.Length} chars, copied={copied})");
         string title = copied ? "QR code · Copied" : "QR code";
-        return new TileOutcome(title, Trim(text, 90), "\uE9F9", "#FFFFFF", "qr", text, actions);
+        return new TileOutcome(title, Trim(text, 140), "\uE9F9", "#60CDFF", "qr", text, actions);
     }
 
     private static string Trim(string value, int max)
