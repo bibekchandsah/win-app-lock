@@ -3418,19 +3418,16 @@
             {:else}
               <div class="two-col-grid">
                 <div>
-                  <div class="sub-label-row">
-                    <div class="sub-label">By app</div>
-                    {#if screenTime.apps.length > 0}
-                      <select class="sort-select-sm" bind:value={screenTimeSort}>
+                  {#if screenTime.apps.length > 0}
+                    <div class="panel-tools">
+                      <div class="content-search list-search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="search" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" aria-label="Search screen time apps" />
+                      </div>
+                      <select class="sort-select-sm" bind:value={screenTimeSort} aria-label="Sort by app or duration">
                         <option value="duration">Duration</option>
                         <option value="app">Name</option>
                       </select>
-                    {/if}
-                  </div>
-                  {#if screenTime.apps.length > 0}
-                    <div class="content-search list-search">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                      <input type="search" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" aria-label="Search screen time apps" />
                     </div>
                   {/if}
                   <div class="apps-list scrollable-list">
@@ -3448,9 +3445,9 @@
                     <p class="list-note after">Showing 30 of {filteredScreenTime.length} — search to narrow it down.</p>
                   {/if}
                 </div>
-                <div>
+                <div class="usage-column">
                   <div class="sub-label">Daily usage</div>
-                  <div class="apps-list scrollable-list">
+                  <div class="apps-list scrollable-list usage-list">
                     {#each usage.days.slice(-10) as row, i (`${row.day}-${i}`)}
                       <div class="apps-row">
                         <span class="apps-name">{row.day}</span>
@@ -6732,6 +6729,16 @@
     margin: 0;
   }
 
+  /* Daily usage has a fixed set of days, so it matches the app list's height. */
+  .usage-column {
+    align-self: stretch;
+  }
+
+  .usage-list {
+    flex: 1;
+    max-height: none;
+  }
+
   .sub-label {
     padding: 12px 20px;
     font-size: 12px;
@@ -6840,16 +6847,6 @@
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
-  }
-
-  .sub-label-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .sub-label-row .sub-label {
-    flex: 1;
   }
 
   .sort-select-sm {
