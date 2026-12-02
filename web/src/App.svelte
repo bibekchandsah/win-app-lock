@@ -5013,6 +5013,17 @@
     flex: 0 1 auto;
   }
 
+  /* Fields and their button share the rounded edge and the same height. */
+  .reminder-add-row input,
+  .reminder-add-row button {
+    border-radius: 10px;
+  }
+
+  .reminder-add-row button {
+    align-self: stretch;
+    height: auto;
+  }
+
   .reminder-list {
     display: flex;
     flex-direction: column;
