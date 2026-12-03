@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   describeDuration,
   describeSeen,
+  parseControls,
   parseLanDevices,
   parseBitLockerDrives,
   parseNetRules,
@@ -171,6 +172,20 @@ describe('screen time, usage and internet rule decoders', () => {
     const rules = parseNetRules(JSON.stringify([{ id, app: 'Steam', blocked: true }]));
     expect(rules).toEqual([{ id, app: 'Steam', blocked: true }]);
     expect(parseNetRules('not json')).toEqual([]);
+  });
+});
+
+describe('control state decoder', () => {
+  it('reads the keyboard and microphone lock switches', () => {
+    expect(parseControls(JSON.stringify({ keyboardEnabled: false, micLocked: true }))).toEqual({
+      keyboardEnabled: false,
+      micLocked: true,
+    });
+    expect(parseControls(JSON.stringify({ keyboardEnabled: true }))).toEqual({
+      keyboardEnabled: true,
+      micLocked: null,
+    });
+    expect(parseControls('nope')).toEqual({ keyboardEnabled: null, micLocked: null });
   });
 });
 

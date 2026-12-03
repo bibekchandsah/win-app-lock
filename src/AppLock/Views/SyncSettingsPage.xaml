@@ -724,6 +724,25 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Keyboard &amp; microphone state" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Two switches: whether the keyboard is enabled and whether the microphone lock is on. The dashboard needs them to show the action that applies."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="ControlsMirrorSwitch" Grid.Column="1" Tag="controls"
+                                                  Toggled="EncryptedList_Toggled"
+                                                  VerticalAlignment="Center"
+                                                  AutomationProperties.Name="Sync the keyboard and microphone state"/>
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="Allow Wi-Fi password requests" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                         <TextBlock Text="Highest risk: on request the PC reads one saved key, seals it for your dashboard and deletes it a minute later. Nothing is stored in the cloud. Turning this on asks for your AppLock password, and every request stays in the audit log."
                                                    FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>

@@ -48,6 +48,7 @@
   import {
     describeDuration,
     describeSeen,
+    parseControls,
     parseBitLockerDrives,
     parseSavedWifi,
     parseLanDevices,
@@ -59,6 +60,7 @@
     parseRunningApps,
     parseWebLists,
     type BitLockerDrive,
+    type ControlsMirror,
     type LanDevicesMirror,
     type NetRule,
     type SavedWifi,
@@ -294,6 +296,21 @@
   let lanDevicesSort = $state<'name' | 'ip' | 'lastSeen'>('name');
   let screenTimeSort = $state<'app' | 'duration'>('duration');
   let screenTime = $state<ScreenTimeMirror>({ enabled: null, from: '', to: '', unlocks: 0, apps: [] });
+  let controls = $state<ControlsMirror>({ keyboardEnabled: null, micLocked: null });
+  // A command's own answer wins for a moment, so a single button never flips back to the old state
+  // while the PC's next control-state mirror is still on its way.
+  const CONTROL_ECHO_GRACE_MS = 20_000;
+  let controlEcho = $state<{ keyboardEnabled?: boolean; micLocked?: boolean; at: number } | null>(null);
+  const keyboardEnabled = $derived(
+    controlEcho?.keyboardEnabled !== undefined && now - controlEcho.at < CONTROL_ECHO_GRACE_MS
+      ? controlEcho.keyboardEnabled
+      : (controls.keyboardEnabled ?? true),
+  );
+  const micLocked = $derived(
+    controlEcho?.micLocked !== undefined && now - controlEcho.at < CONTROL_ECHO_GRACE_MS
+      ? controlEcho.micLocked
+      : (controls.micLocked ?? false),
+  );
   let usage = $state<UsageMirror>({ days: [] });
   // @ts-expect-error - netRules loaded but not yet displayed in UI
   let netRules = $state<NetRule[]>([]);
@@ -808,6 +825,7 @@
       listeningPorts = [];
       webLists = { enabled: null, allow: [], block: [], categories: [] };
       screenTime = { enabled: null, from: '', to: '', unlocks: 0, apps: [] };
+      controls = { keyboardEnabled: null, micLocked: null };
       usage = { days: [] };
       netRules = [];
       drives = [];
@@ -836,6 +854,7 @@
     listen('data/ports', (json) => (listeningPorts = parsePorts(json)));
     listen('data/webfilter', (json) => (webLists = parseWebLists(json)));
     listen('data/screentime', (json) => (screenTime = parseScreenTime(json)));
+    listen('data/controls', (json) => (controls = parseControls(json)));
     listen('data/usage', (json) => (usage = parseUsage(json)));
     listen('data/netrules', (json) => (netRules = parseNetRules(json)));
     listen('data/bitlocker', (json) => (drives = parseBitLockerDrives(json)));
@@ -964,6 +983,24 @@
   /** Locks one drive; the PC refuses the OS drive itself. */
   async function lockDrive(letter: string): Promise<void> {
     await send('bitlocker.lock', { letter });
+  }
+
+  /** Locks or releases the microphone; the one button reads this state to pick its label. */
+  async function setMicLock(locked: boolean): Promise<void> {
+    const cmdId = await send('audio.capture.lock', { locked });
+    if (cmdId) controlEcho = { ...controlEcho, micLocked: locked, at: Date.now() };
+  }
+
+  /** Disables or enables the keyboard; the auto re-enable minutes only matter when disabling. */
+  async function setKeyboardEnabled(enabled: boolean): Promise<void> {
+    const cmdId = enabled
+      ? await send('input.keyboard.set', { enabled: true })
+      : await send('input.keyboard.set', {
+          enabled: false,
+          autoEnableMinutes: whole(keyboardMinutesInput, 0, 1440),
+        });
+
+    if (cmdId) controlEcho = { ...controlEcho, keyboardEnabled: enabled, at: Date.now() };
   }
 
   /** Seals the drive password in this browser, so the PC is the only place it is opened. */
@@ -1598,6 +1635,7 @@
     lockKeys(keys);
     keys = null;
     audioLists = { speakers: [], microphones: [] };
+    controls = { keyboardEnabled: null, micLocked: null };
     appVolumes = [];
     mediaSessions = [];
     message = 'Locked. The keys are gone from this tab.';
@@ -2504,16 +2542,9 @@
                 <button
                   type="button"
                   disabled={!selected.online || busy}
-                  onclick={() => void send('audio.capture.lock', { locked: true })}
+                  onclick={() => void setMicLock(!micLocked)}
                 >
-                  Lock mic
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('audio.capture.lock', { locked: false })}
-                >
-                  Unlock mic
+                  {micLocked ? 'Unlock mic' : 'Lock mic'}
                 </button>
               </div>
             </section>
@@ -2672,20 +2703,9 @@
                   type="button"
                   class="primary"
                   disabled={!selected.online || busy}
-                  onclick={() =>
-                    void send('input.keyboard.set', {
-                      enabled: false,
-                      autoEnableMinutes: whole(keyboardMinutesInput, 0, 1440),
-                    })}
+                  onclick={() => void setKeyboardEnabled(!keyboardEnabled)}
                 >
-                  Disable
-                </button>
-                <button
-                  type="button"
-                  disabled={!selected.online || busy}
-                  onclick={() => void send('input.keyboard.set', { enabled: true })}
-                >
-                  Enable
+                  {keyboardEnabled ? 'Disable' : 'Enable'}
                 </button>
               </div>
 
@@ -3743,8 +3763,11 @@
                             <span class="apps-detail">{drive.status} · {drive.protection} · {drive.percent}%</span>
                           </div>
                           <div class="apps-actions">
-                            <button type="button" class="footer-btn" disabled={!selected.online || busy} onclick={() => void lockDrive(drive.letter)}>Lock</button>
-                            <button type="button" class="footer-btn" disabled={!selected.online || busy} onclick={() => (unlockDriveLetter = drive.letter)}>Unlock…</button>
+                            {#if drive.status.toLowerCase() === 'locked'}
+                              <button type="button" class="footer-btn" disabled={!selected.online || busy} onclick={() => (unlockDriveLetter = drive.letter)}>Unlock…</button>
+                            {:else}
+                              <button type="button" class="footer-btn" disabled={!selected.online || busy} onclick={() => void lockDrive(drive.letter)}>Lock</button>
+                            {/if}
                           </div>
                         </div>
                         {#if unlockDriveLetter === drive.letter}

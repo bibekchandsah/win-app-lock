@@ -235,6 +235,22 @@ export function parseWebLists(json: string | null): WebLists {
   };
 }
 
+/** The control switches whose state decides which single action a button offers. */
+export interface ControlsMirror {
+  /** null when the PC did not report it (an older build or the mirror is off). */
+  keyboardEnabled: boolean | null;
+  micLocked: boolean | null;
+}
+
+export function parseControls(json: string | null): ControlsMirror {
+  const root = asObject(parseJson(json));
+
+  return {
+    keyboardEnabled: state(root?.['keyboardEnabled']),
+    micLocked: state(root?.['micLocked']),
+  };
+}
+
 export function parseBitLockerDrives(json: string | null): BitLockerDrive[] {
   return unique(
     rows(parseJson(json))

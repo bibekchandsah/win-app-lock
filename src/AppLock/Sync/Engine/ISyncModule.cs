@@ -85,6 +85,7 @@ public static class SyncCategories
     public const string NetRules = "netrules";
     public const string BitLocker = "bitlocker";
     public const string WifiPasswords = "wifipasswords";
+    public const string Controls = "controls";
 
     /// <summary>Every plain category this milestone can sync.</summary>
     public static readonly IReadOnlyList<string> Plain = new[] { Battery, Perf, Radios, Display, Audio };
@@ -94,12 +95,14 @@ public static class SyncCategories
 
     /// <summary>
     /// Defaults from spec 12.2: after Sync is turned on only battery and perf send, everything else
-    /// is opt-in. A missing key means the default, so old settings files keep working.
+    /// is opt-in. The control-state mirror joins them: it carries two booleans and nothing personal,
+    /// and a dashboard button points the wrong way while its state is unknown.
+    /// A missing key means the default, so old settings files keep working.
     /// </summary>
     public static bool IsEnabled(Models.SyncSettings settings, string id)
     {
         if (settings.Categories.TryGetValue(id, out var enabled)) return enabled;
-        return id is Battery or Perf;
+        return id is Battery or Perf or Controls;
     }
 
     public static void SetEnabled(Models.SyncSettings settings, string id, bool enabled)

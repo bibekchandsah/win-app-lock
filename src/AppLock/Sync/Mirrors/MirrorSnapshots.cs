@@ -174,6 +174,19 @@ public static class MirrorSnapshots
             .ToList();
     }
 
+    /// <summary>
+    /// Whether the keyboard is enabled and whether the microphone lock is on, so one dashboard button
+    /// can offer the action that applies instead of two that do the same thing in either direction.
+    /// </summary>
+    public static IReadOnlyDictionary<string, object> Controls(bool keyboardEnabled, bool micLocked)
+    {
+        return new Dictionary<string, object>
+        {
+            ["keyboardEnabled"] = keyboardEnabled,
+            ["micLocked"] = micLocked,
+        };
+    }
+
     /// <summary>BitLocker drives (spec feature 25): letter, label, status, protection and percent.</summary>
     public static IReadOnlyList<object> BitLockerDrives(IEnumerable<BitLockerDrive> drives)
     {

@@ -1186,6 +1186,12 @@ public static class ServiceContainer
             "data/wifipasswords",
             CollectWifiSsidsAsync,
             TimeSpan.FromSeconds(300)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Controls,
+            "data/controls",
+            _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.Controls(
+                Settings.Keyboard.Enabled, Settings.Sync.MicLocked)),
+            TimeSpan.FromSeconds(15)),
     };
 
     /// <summary>The BitLocker drive list (feature 25); a machine without BitLocker reports nothing.</summary>

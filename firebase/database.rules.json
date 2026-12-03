@@ -132,7 +132,7 @@
             },
             "data": {
               "$category": {
-                ".validate": "$category.matches(/^(apps|devices|media|audio|protected|screentime|usage|bitlocker|netrules|lan|ports|webfilter|wifischedule|wifipasswords|notes|reminders|clipboard)$/) && newData.hasChildren(['v','n','c']) && newData.child('v').val() == 1 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('c').isString() && newData.child('c').val().length > 0 && newData.child('c').val().length <= 200000"
+                ".validate": "$category.matches(/^(apps|devices|media|audio|controls|protected|screentime|usage|bitlocker|netrules|lan|ports|webfilter|wifischedule|wifipasswords|notes|reminders|clipboard)$/) && newData.hasChildren(['v','n','c']) && newData.child('v').val() == 1 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('c').isString() && newData.child('c').val().length > 0 && newData.child('c').val().length <= 200000"
               }
             },
             "history": {
