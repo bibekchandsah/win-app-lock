@@ -668,6 +668,7 @@ public sealed partial class SpeedWidgetControl : UserControl
         if (settings.TopAppsRam && _topApps.Ram is { } ram) lines.Add(("RAM", ram.Text));
         if (settings.TopAppsDisk && _topApps.Disk is { } disk) lines.Add(("Disk", disk.Text));
         if (settings.TopAppsGpu && _topApps.Gpu is { } gpu) lines.Add(("GPU", gpu.Text));
+        if (settings.TopAppsNetwork && _topApps.Network is { } net) lines.Add(("Network", net.Text));
 
         foreach (var line in lines)
         {
@@ -700,6 +701,7 @@ public sealed partial class SpeedWidgetControl : UserControl
         if (settings.TopAppsRam) list.Add("RAM");
         if (settings.TopAppsDisk) list.Add("Disk");
         if (settings.TopAppsGpu) list.Add("GPU");
+        if (settings.TopAppsNetwork) list.Add("Network");
         return list;
     }
 
@@ -836,6 +838,7 @@ public sealed partial class SpeedWidgetControl : UserControl
             "RAM" => _topApps?.RamList ?? Array.Empty<TopAppStat>(),
             "Disk" => _topApps?.DiskList ?? Array.Empty<TopAppStat>(),
             "GPU" => _topApps?.GpuList ?? Array.Empty<TopAppStat>(),
+            "Network" => _topApps?.NetworkList ?? Array.Empty<TopAppStat>(),
             _ => Array.Empty<TopAppStat>()
         };
 

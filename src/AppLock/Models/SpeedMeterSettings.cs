@@ -89,6 +89,7 @@ public class SpeedMeterSettings
     public bool TopAppsRam { get; set; } = true;
     public bool TopAppsDisk { get; set; } = true;
     public bool TopAppsGpu { get; set; }
+    public bool TopAppsNetwork { get; set; }
 
     public List<string> RowOrder { get; set; } = new();
 

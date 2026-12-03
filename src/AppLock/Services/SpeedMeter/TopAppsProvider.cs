@@ -22,6 +22,7 @@ public sealed class TopAppsStats
     public TopAppStat? Ram { get; init; }
     public TopAppStat? Disk { get; init; }
     public TopAppStat? Gpu { get; init; }
+    public TopAppStat? Network { get; init; }
 
     /// <summary>Top-15 CPU consumers (descending), for the carousel view.</summary>
     public IReadOnlyList<TopAppStat> CpuList { get; init; } = Array.Empty<TopAppStat>();
@@ -31,8 +32,24 @@ public sealed class TopAppsStats
     public IReadOnlyList<TopAppStat> DiskList { get; init; } = Array.Empty<TopAppStat>();
     /// <summary>Top-15 GPU consumers (descending), for the carousel view.</summary>
     public IReadOnlyList<TopAppStat> GpuList { get; init; } = Array.Empty<TopAppStat>();
+    /// <summary>Top-15 network consumers (descending), for the carousel view.</summary>
+    public IReadOnlyList<TopAppStat> NetworkList { get; init; } = Array.Empty<TopAppStat>();
 
     public static TopAppsStats Empty { get; } = new();
+
+    public TopAppsStats WithNetwork(TopAppStat? network, IReadOnlyList<TopAppStat> networkList) => new()
+    {
+        Cpu = Cpu,
+        Ram = Ram,
+        Disk = Disk,
+        Gpu = Gpu,
+        Network = network,
+        CpuList = CpuList,
+        RamList = RamList,
+        DiskList = DiskList,
+        GpuList = GpuList,
+        NetworkList = networkList
+    };
 }
 
 /// <summary>

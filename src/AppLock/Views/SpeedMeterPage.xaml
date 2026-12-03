@@ -1080,6 +1080,7 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
                                     <Grid Grid.Row="0" Grid.Column="0" ColumnSpacing="16">
@@ -1123,6 +1124,17 @@
                                         <TextBlock Text="Top GPU app" FontSize="13" VerticalAlignment="Center"
                                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                                         <ToggleSwitch x:Name="TopGpuToggle" Grid.Column="1" HorizontalAlignment="Right"
+                                                      MinWidth="0" OffContent="" OnContent=""
+                                                      Toggled="TopAppsMetric_Toggled"/>
+                                    </Grid>
+                                    <Grid Grid.Row="2" Grid.Column="0" ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Top network app" FontSize="13" VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                        <ToggleSwitch x:Name="TopNetworkToggle" Grid.Column="1" HorizontalAlignment="Right"
                                                       MinWidth="0" OffContent="" OnContent=""
                                                       Toggled="TopAppsMetric_Toggled"/>
                                     </Grid>

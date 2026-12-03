@@ -29,6 +29,7 @@ public sealed class SpeedMeterService : IDisposable
     private int _meterTick;
     private int _topTick;
     private TopAppsStats _lastTopApps = TopAppsStats.Empty;
+    private readonly PerAppNetworkProvider _perAppNetwork = new();
     private int? _lastBatteryPercent;
     private bool? _lastBatteryOnAc;
 
@@ -550,6 +551,16 @@ public sealed class SpeedMeterService : IDisposable
                 if (needTopApps && ++_topTick % 2 == 0)
                 {
                     topApps = _topApps.Sample();
+                    if (ServiceContainer.Settings.SpeedMeter.ShowTopApps &&
+                        ServiceContainer.Settings.SpeedMeter.TopAppsNetwork)
+                    {
+                        var speedSettings = ServiceContainer.Settings.SpeedMeter;
+                        var (netTop, netList) = _perAppNetwork.Sample(
+                            sample.BytesDownPerSec + sample.BytesUpPerSec,
+                            speedSettings.Units,
+                            speedSettings.Decimals);
+                        topApps = topApps.WithNetwork(netTop, netList);
+                    }
                     _lastTopApps = topApps;
                 }
                 else if (needTopApps)

@@ -247,6 +247,7 @@ public sealed partial class SpeedMeterPage : Page
         TopRamToggle.IsOn = Settings.TopAppsRam;
         TopDiskToggle.IsOn = Settings.TopAppsDisk;
         TopGpuToggle.IsOn = Settings.TopAppsGpu;
+        TopNetworkToggle.IsOn = Settings.TopAppsNetwork;
         BuildRowOrderPanel();
 
         var alerts = Settings.Alerts;
@@ -995,6 +996,7 @@ public sealed partial class SpeedMeterPage : Page
         Settings.TopAppsRam = TopRamToggle.IsOn;
         Settings.TopAppsDisk = TopDiskToggle.IsOn;
         Settings.TopAppsGpu = TopGpuToggle.IsOn;
+        Settings.TopAppsNetwork = TopNetworkToggle.IsOn;
 
         SaveExtraStats();
     }
