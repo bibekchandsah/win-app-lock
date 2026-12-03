@@ -1194,42 +1194,106 @@
 
                         <TextBlock Text="What to sync" FontSize="13" FontWeight="SemiBold"/>
 
-                        <StackPanel Spacing="2">
-                            <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Header="Battery"
-                                          IsOn="{x:Bind ViewModel.BatterySyncEnabled, Mode=TwoWay}"
-                                          IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          AutomationProperties.Name="Sync battery state"/>
-                            <TextBlock Text="Percentage, charging, plugged in and the Windows estimate. Plain fields; changes are sent immediately."
-                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
-
-                            <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Header="Performance"
-                                          IsOn="{x:Bind ViewModel.PerfSyncEnabled, Mode=TwoWay}"
-                                          IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          AutomationProperties.Name="Sync performance"/>
-                            <TextBlock Text="CPU, RAM, disk and GPU. Sent every 2 seconds only while the web dashboard is open, never in the background."
-                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
-
-                            <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Header="Wi-Fi and Bluetooth"
-                                          IsOn="{x:Bind ViewModel.RadiosSyncEnabled, Mode=TwoWay}"
-                                          IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          AutomationProperties.Name="Sync radios"/>
-                            <TextBlock Text="Whether each radio is on. Plain fields, checked every 15 seconds and sent when they change."
-                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
-
-                            <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Header="Display brightness"
-                                          IsOn="{x:Bind ViewModel.DisplaySyncEnabled, Mode=TwoWay}"
-                                          IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          AutomationProperties.Name="Sync brightness"/>
-                            <TextBlock Text="Brightness of the primary display. Hidden when no display on this PC supports it."
-                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
-
-                            <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Header="Speaker volume"
-                                          IsOn="{x:Bind ViewModel.AudioSyncEnabled, Mode=TwoWay}"
-                                          IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          AutomationProperties.Name="Sync speaker volume"/>
-                            <TextBlock Text="Volume percentage and mute for the default speakers. Plain numbers; no audio is ever captured."
-                                       FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"/>
-                        </StackPanel>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,3">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Battery" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Percentage, charging, plugged in and the Windows estimate. Plain fields; changes are sent immediately."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.BatterySyncEnabled, Mode=TwoWay}"
+                                              IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync battery state"/>
+                            </Grid>
+                        </Border>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,3">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Performance" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="CPU, RAM, disk and GPU. Sent every 2 seconds only while the web dashboard is open, never in the background."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.PerfSyncEnabled, Mode=TwoWay}"
+                                              IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync performance"/>
+                            </Grid>
+                        </Border>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,3">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Wi-Fi and Bluetooth" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Whether each radio is on. Plain fields, checked every 15 seconds and sent when they change."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.RadiosSyncEnabled, Mode=TwoWay}"
+                                              IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync radios"/>
+                            </Grid>
+                        </Border>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,3">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Display brightness" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Brightness of the primary display. Hidden when no display on this PC supports it."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.DisplaySyncEnabled, Mode=TwoWay}"
+                                              IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync brightness"/>
+                            </Grid>
+                        </Border>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,3">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Speaker volume" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Volume percentage and mute for the default speakers. Plain numbers; no audio is ever captured."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Grid.Column="1"
+                                              IsOn="{x:Bind ViewModel.AudioSyncEnabled, Mode=TwoWay}"
+                                              IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync speaker volume"/>
+                            </Grid>
+                        </Border>
 
                         <TextBlock Text="Perf stays off without a dashboard viewer, and nothing uploads while you are signed out or this PC is unlinked."
                                    FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}"
