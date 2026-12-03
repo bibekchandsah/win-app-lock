@@ -153,7 +153,11 @@
       hint: 'Power, display, radios, keyboard, microphone and the Wi-Fi schedule. The PC enforces its own policy.',
     },
     { id: 'media', label: 'Audio & media', hint: 'Speakers, microphones, the app mixer and the current media sessions.' },
-    { id: 'content', label: 'Content', hint: 'Encrypted notes, reminders and clipboard history.' },
+    {
+      id: 'content',
+      label: 'Content',
+      hint: 'Encrypted notes, reminders, clipboard history and the saved Wi-Fi keys, read on request.',
+    },
     {
       id: 'apps',
       label: 'Apps & data',
@@ -296,6 +300,7 @@
   let drivePassword = $state('');
   let revealed = $state<{ ssid: string; password: string; until: number } | null>(null);
   let wifiPending = $state<Record<string, string>>({});
+  let wifiReadError = $state<{ ssid: string; message: string } | null>(null);
   let stepUpOpen = $state(false);
   let stepUpPassphrase = $state('');
   let stepUpError = $state('');
@@ -982,19 +987,40 @@
   }
 
   async function requestWifiPassword(ssid: string): Promise<void> {
+    wifiReadError = null;
+
     await send('wifi.password.get', { ssid }, (cmdId) => {
       wifiPending = { ...wifiPending, [cmdId]: ssid };
     });
   }
 
-  // A Wi-Fi password arrives sealed in the result; it is opened here and shown for 30 s.
+  /** True while this network's request is still waiting for the PC's answer. */
+  function isWifiReading(ssid: string): boolean {
+    return Object.values(wifiPending).includes(ssid);
+  }
+
+  // A Wi-Fi password arrives sealed in the result; it is opened here and shown for 30 s. A refusal
+  // ends the wait and leaves the PC's own reason under the list instead of a password.
   $effect(() => {
     const key = keys?.dataKey;
-    if (!key) return;
 
     for (const [cmdId, ssid] of Object.entries(wifiPending)) {
-      const secret = results[cmdId]?.secret;
-      if (!secret) continue;
+      const result = results[cmdId];
+      if (!result) continue;
+
+      const secret = result.secret;
+      if (!secret) {
+        untrack(() => {
+          wifiReadError = { ssid, message: describeResult(result) };
+
+          const next = { ...wifiPending };
+          delete next[cmdId];
+          wifiPending = next;
+        });
+        continue;
+      }
+
+      if (!key) continue;
 
       untrack(() => {
         void (async () => {
@@ -3707,27 +3733,31 @@
                       <input type="search" placeholder="Search networks…" bind:value={savedWifiSearch} maxlength="100" aria-label="Search saved Wi-Fi networks" />
                     </div>
                   {/if}
+                  {#if wifiReadError}
+                    <p class="wifi-read-note">{wifiReadError.ssid}: {wifiReadError.message}</p>
+                  {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredSavedWifi as network, i (`${network.ssid}-${i}`)}
                       <div class="apps-row fade-in">
                         <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
                         <span class="apps-name">{network.ssid}</span>
-                        <button type="button" class="footer-btn wifi-password-btn" disabled={!selected.online || busy || !keys} onclick={() => void requestWifiPassword(network.ssid)}>Password</button>
+                        {#if revealed && revealed.ssid === network.ssid && revealed.until > now}
+                          <div class="wifi-reveal">
+                            <span class="apps-badge mono">{revealed.password}</span>
+                            <button type="button" class="footer-btn" onclick={() => void navigator.clipboard.writeText(revealed?.password ?? '')}>Copy</button>
+                            <span class="apps-detail">hides in {Math.max(0, Math.ceil((revealed.until - now) / 1000))}s</span>
+                          </div>
+                        {:else}
+                          <button type="button" class="footer-btn wifi-password-btn" disabled={!selected.online || busy || !keys || isWifiReading(network.ssid)} onclick={() => void requestWifiPassword(network.ssid)}>
+                            {isWifiReading(network.ssid) ? 'Reading…' : 'Password'}
+                          </button>
+                        {/if}
                       </div>
                     {:else}
-                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/></svg>{savedWifiSearch ? 'No matching networks.' : 'No saved Wi-Fi.'}</p>
+                      <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/></svg>{savedWifiSearch
+                        ? 'No matching networks.'
+                        : 'No saved Wi-Fi. Turn on Wi-Fi password requests and the Wi-Fi mirror in Sync settings on the PC.'}</p>
                     {/each}
-                    {#if revealed && revealed.until > now}
-                      <div class="revealed-password-row">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        <div class="apps-info">
-                          <span class="apps-name">{revealed.ssid}</span>
-                          <span class="apps-badge mono">{revealed.password}</span>
-                        </div>
-                        <button type="button" class="footer-btn" onclick={() => void navigator.clipboard.writeText(revealed?.password ?? '')}>Copy</button>
-                        <span class="apps-detail">hides in {Math.max(0, Math.ceil((revealed.until - now) / 1000))}s</span>
-                      </div>
-                    {/if}
                   </div>
                 </div>
               </div>
@@ -7203,6 +7233,21 @@
     flex: none;
   }
 
+  /* The opened password takes the same far end of the row, with copy and the countdown beside it. */
+  .wifi-reveal {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    min-width: 0;
+  }
+
+  .wifi-reveal .apps-badge.mono {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   /* The add button lines up with the field beside it instead of sitting short. */
   .apps-add-row .footer-btn {
     height: auto;
@@ -7464,26 +7509,12 @@
     min-width: 100px;
   }
 
-  /* Revealed Wi-Fi password */
+  /* A Wi-Fi password the PC would not hand over; the reason stays under the list. */
 
-  .revealed-password-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 14px;
-    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
-  }
-
-  .revealed-password-row svg {
-    width: 14px;
-    height: 14px;
-    flex: none;
-    fill: none;
-    stroke: var(--accent-strong);
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+  .wifi-read-note {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: #d1435b;
   }
 
   @media (max-width: 800px) {
