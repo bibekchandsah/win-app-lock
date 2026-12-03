@@ -778,216 +778,286 @@
                         <TextBlock Text="A class can be turned off, or raised so the web must prove it knows the Sync passphrase (tier 2) or entered it again within five minutes (tier 3). It can never be lowered below what AppLock ships."
                                    FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
 
-                        <StackPanel x:Name="RemoteClassesPanel" Spacing="6">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="PowerClassSwitch" Grid.Column="0" Header="Power" Tag="power"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote power commands"/>
-                                <TextBlock Grid.Column="1" Text="Lock and sleep. Each one appears as a Remote: Lock card on the Island."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="PowerTierBox" Grid.Column="2" Tag="power" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Power command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                        <StackPanel x:Name="RemoteClassesPanel" Spacing="2">
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Power" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Lock and sleep. Each one appears as a Remote: Lock card on the Island."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="PowerClassSwitch" Tag="power" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote power commands"/>
+                                        <ComboBox x:Name="PowerTierBox" Grid.Column="2" Tag="power" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Power command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="DisplayClassSwitch" Grid.Column="0" Header="Display" Tag="display"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote display commands"/>
-                                <TextBlock Grid.Column="1" Text="Brightness of the monitor you selected here. Hidden when no display supports it."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="DisplayTierBox" Grid.Column="2" Tag="display" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Display command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Display" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Brightness of the monitor you selected here. Hidden when no display supports it."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="DisplayClassSwitch" Tag="display" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote display commands"/>
+                                        <ComboBox x:Name="DisplayTierBox" Grid.Column="2" Tag="display" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Display command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="AudioClassSwitch" Grid.Column="0" Header="Speaker volume" Tag="audio"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote volume commands"/>
-                                <TextBlock Grid.Column="1" Text="Volume of the default speakers. No audio is ever sent to the cloud."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="AudioTierBox" Grid.Column="2" Tag="audio" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Audio command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Speaker volume" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Volume of the default speakers. No audio is ever sent to the cloud."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="AudioClassSwitch" Tag="audio" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote volume commands"/>
+                                        <ComboBox x:Name="AudioTierBox" Grid.Column="2" Tag="audio" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Audio command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="RadiosClassSwitch" Grid.Column="0" Header="Wi-Fi and Bluetooth" Tag="radios"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote radio commands"/>
-                                <TextBlock Grid.Column="1" Text="Turning Wi-Fi off always carries a restore time, so a PC with no Ethernet can always be reached again."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="RadiosTierBox" Grid.Column="2" Tag="radios" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Radio command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Wi-Fi and Bluetooth" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Turning Wi-Fi off always carries a restore time, so a PC with no Ethernet can always be reached again."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="RadiosClassSwitch" Tag="radios" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote radio commands"/>
+                                        <ComboBox x:Name="RadiosTierBox" Grid.Column="2" Tag="radios" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Radio command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="ScheduleClassSwitch" Grid.Column="0" Header="Wi-Fi schedule" Tag="schedule"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote Wi-Fi schedule changes"/>
-                                <TextBlock Grid.Column="1" Text="Off/on windows the dashboard can change. They run on this PC, so they also work offline."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="ScheduleTierBox" Grid.Column="2" Tag="schedule" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Wi-Fi schedule command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Wi-Fi schedule" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Off/on windows the dashboard can change. They run on this PC, so they also work offline."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="ScheduleClassSwitch" Tag="schedule" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote Wi-Fi schedule changes"/>
+                                        <ComboBox x:Name="ScheduleTierBox" Grid.Column="2" Tag="schedule" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Wi-Fi schedule command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="KeyboardClassSwitch" Grid.Column="0" Header="Keyboard" Tag="keyboard"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote keyboard commands"/>
-                                <TextBlock Grid.Column="1" Text="Disabling the keyboard leaves the mouse, the on-screen keyboard and Ctrl+Alt+Shift+Esc working."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="KeyboardTierBox" Grid.Column="2" Tag="keyboard" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Keyboard command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Keyboard" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Disabling the keyboard leaves the mouse, the on-screen keyboard and Ctrl+Alt+Shift+Esc working."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="KeyboardClassSwitch" Tag="keyboard" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote keyboard commands"/>
+                                        <ComboBox x:Name="KeyboardTierBox" Grid.Column="2" Tag="keyboard" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Keyboard command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MicrophoneClassSwitch" Grid.Column="0" Header="Microphone" Tag="microphone"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote microphone commands"/>
-                                <TextBlock Grid.Column="1" Text="Mute, lock and the default microphone. Unmuting or unlocking always costs a passphrase proof."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="MicrophoneTierBox" Grid.Column="2" Tag="microphone" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Microphone command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Microphone" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Mute, lock and the default microphone. Unmuting or unlocking always costs a passphrase proof."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MicrophoneClassSwitch" Tag="microphone" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote microphone commands"/>
+                                        <ComboBox x:Name="MicrophoneTierBox" Grid.Column="2" Tag="microphone" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Microphone command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="CameraClassSwitch" Grid.Column="0" Header="Camera brightness" Tag="camera"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote camera brightness commands"/>
-                                <TextBlock Grid.Column="1" Text="Image brightness only, on cameras that expose it. Nothing is captured and no frame leaves this PC."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="CameraTierBox" Grid.Column="2" Tag="camera" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Camera command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Camera brightness" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Image brightness only, on cameras that expose it. Nothing is captured and no frame leaves this PC."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="CameraClassSwitch" Tag="camera" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote camera brightness commands"/>
+                                        <ComboBox x:Name="CameraTierBox" Grid.Column="2" Tag="camera" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Camera command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MixerClassSwitch" Grid.Column="0" Header="App volume" Tag="mixer"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote app volume commands"/>
-                                <TextBlock Grid.Column="1" Text="Volume and mute for one app that is playing audio, chosen from the encrypted list."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="MixerTierBox" Grid.Column="2" Tag="mixer" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Mixer command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="App volume" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Volume and mute for one app that is playing audio, chosen from the encrypted list."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MixerClassSwitch" Tag="mixer" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote app volume commands"/>
+                                        <ComboBox x:Name="MixerTierBox" Grid.Column="2" Tag="mixer" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Mixer command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MediaClassSwitch" Grid.Column="0" Header="Media transport" Tag="media"
-                                              Toggled="CommandClass_Toggled"
-                                              AutomationProperties.Name="Allow remote media commands"/>
-                                <TextBlock Grid.Column="1" Text="Play, pause, next and previous for a session you can see on the dashboard. Nothing is captured."
-                                           FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                <ComboBox x:Name="MediaTierBox" Grid.Column="2" Tag="media" MinWidth="230"
-                                          SelectionChanged="CommandTier_SelectionChanged"
-                                          AutomationProperties.Name="Media command proof">
-                                    <ComboBoxItem Content="Tier 1 · signed-in"/>
-                                    <ComboBoxItem Content="Tier 2 · passphrase proof"/>
-                                    <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
-                                </ComboBox>
-                            </Grid>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Media transport" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Play, pause, next and previous for a session you can see on the dashboard. Nothing is captured."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MediaClassSwitch" Tag="media" HorizontalAlignment="Right"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote media commands"/>
+                                        <ComboBox x:Name="MediaTierBox" Grid.Column="2" Tag="media" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Media command proof">
+                                        <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                        <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                        <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </StackPanel>
 
                         <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}"/>
