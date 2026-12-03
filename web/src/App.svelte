@@ -74,6 +74,7 @@
     parseAudioLists,
     parseMediaSessions,
     type AppVolume,
+    type AudioDevice,
     type AudioLists,
     type MediaSession,
   } from './lib/lists';
@@ -142,6 +143,7 @@
   const modes: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
   type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'account';
+  type AudioKind = 'speakers' | 'microphones';
 
   const pcNav: readonly { id: Section; label: string; hint: string }[] = [
     { id: 'overview', label: 'Overview', hint: 'Battery, radios, display and live performance.' },
@@ -1058,8 +1060,29 @@
     }
   }
 
+  // The PC refreshes its device snapshot every few seconds, so a default picked just now has to win
+  // until the next list arrives carrying the PC's own answer.
+  const DEFAULT_ECHO_GRACE_MS = 20_000;
+  let defaultChoice = $state<Partial<Record<AudioKind, { id: string; at: number }>>>({});
+
+  function isDefaultDevice(kind: AudioKind, device: AudioDevice): boolean {
+    const choice = defaultChoice[kind];
+    if (choice && now - choice.at < DEFAULT_ECHO_GRACE_MS) return choice.id === device.id;
+    return device.isDefault;
+  }
+
+  /** Makes this device the Windows default for its kind on the PC; the new lists come back live. */
+  async function setDefaultDevice(kind: AudioKind, device: AudioDevice): Promise<void> {
+    const type = kind === 'speakers' ? 'audio.render.setDefault' : 'audio.capture.setDefault';
+    const cmdId = await send(type, { deviceId: device.id });
+
+    if (cmdId) defaultChoice = { ...defaultChoice, [kind]: { id: device.id, at: Date.now() } };
+  }
+
   const defaultMic = $derived(
-    audioLists.microphones.find((device) => device.isDefault) ?? audioLists.microphones[0] ?? null,
+    audioLists.microphones.find((device) => isDefaultDevice('microphones', device)) ??
+      audioLists.microphones[0] ??
+      null,
   );
 
   // Follow the PC's live volume unless the owner is holding the slider or just moved it: the echo
@@ -2778,8 +2801,17 @@
                         <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07" />
                       </svg>
                       <span class="device-name">{device.name}</span>
-                      {#if device.isDefault}
+                      {#if isDefaultDevice('speakers', device)}
                         <span class="default-badge">default</span>
+                      {:else if audioLists.speakers.length > 1}
+                        <button
+                          type="button"
+                          class="device-default"
+                          disabled={!selected.online || busy}
+                          onclick={() => void setDefaultDevice('speakers', device)}
+                        >
+                          Use as default
+                        </button>
                       {/if}
                       <span class="device-status">{device.muted ? 'muted' : `${device.volume}%`}</span>
                     </div>
@@ -2799,8 +2831,17 @@
                         <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v4M8 23h8" />
                       </svg>
                       <span class="device-name">{device.name}</span>
-                      {#if device.isDefault}
+                      {#if isDefaultDevice('microphones', device)}
                         <span class="default-badge">default</span>
+                      {:else if audioLists.microphones.length > 1}
+                        <button
+                          type="button"
+                          class="device-default"
+                          disabled={!selected.online || busy}
+                          onclick={() => void setDefaultDevice('microphones', device)}
+                        >
+                          Use as default
+                        </button>
                       {/if}
                       <span class="device-status">{device.muted ? 'muted' : `${device.volume}%`}</span>
                     </div>
@@ -6582,6 +6623,27 @@
     color: var(--accent-strong);
     text-transform: uppercase;
     letter-spacing: 0.03em;
+  }
+
+  .device-default {
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    background: transparent;
+    color: var(--accent-strong);
+    white-space: nowrap;
+  }
+
+  .device-default:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+
+  .device-default:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .device-item .device-status {
