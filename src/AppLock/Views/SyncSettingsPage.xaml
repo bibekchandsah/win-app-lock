@@ -364,9 +364,8 @@
                                     <TextBlock Text="The speaker and microphone names, so each volume row on the dashboard has a label."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="AudioDevicesSwitch" Grid.Column="1" Tag="audioDevices"
+                                <ToggleSwitch MinWidth="0" x:Name="AudioDevicesSwitch" Grid.Column="1" Tag="audioDevices"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync the speaker and microphone lists"/>
                             </Grid>
@@ -380,9 +379,8 @@
                                     <TextBlock Text="Per-app volumes and mute states from the mixer."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="AudioAppsSwitch" Grid.Column="1" Tag="audioApps"
+                                <ToggleSwitch MinWidth="0" x:Name="AudioAppsSwitch" Grid.Column="1" Tag="audioApps"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync the app volume list"/>
                             </Grid>
@@ -396,9 +394,8 @@
                                     <TextBlock Text="What is playing right now: the track title and the app playing it."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="MediaSwitch" Grid.Column="1" Tag="media"
+                                <ToggleSwitch MinWidth="0" x:Name="MediaSwitch" Grid.Column="1" Tag="media"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync the media session list"/>
                             </Grid>
@@ -417,9 +414,8 @@
                                     <TextBlock Text="Notes you write on this PC, so they open on the dashboard too."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="NotesSwitch" Grid.Column="1" Tag="notes"
+                                <ToggleSwitch MinWidth="0" x:Name="NotesSwitch" Grid.Column="1" Tag="notes"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync notes"/>
                             </Grid>
@@ -433,9 +429,8 @@
                                     <TextBlock Text="Reminders and their due times, listed on the dashboard as well."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="RemindersSwitch" Grid.Column="1" Tag="reminders"
+                                <ToggleSwitch MinWidth="0" x:Name="RemindersSwitch" Grid.Column="1" Tag="reminders"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync reminders"/>
                             </Grid>
@@ -449,9 +444,8 @@
                                     <TextBlock Text="Text you copy on this PC, kept for the clipboard page."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="ClipboardSwitch" Grid.Column="1" Tag="clipboard"
+                                <ToggleSwitch MinWidth="0" x:Name="ClipboardSwitch" Grid.Column="1" Tag="clipboard"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync clipboard history"/>
                             </Grid>
@@ -487,9 +481,8 @@
                                     <TextBlock Text="Stops uploads without turning clipboard history off on this PC."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="ClipboardPauseSwitch" Grid.Column="1"
+                                <ToggleSwitch MinWidth="0" x:Name="ClipboardPauseSwitch" Grid.Column="1"
                                               Toggled="ClipboardPause_Toggled"
-                                              OnContent="Paused" OffContent="On"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Pause clipboard sync"/>
                             </Grid>
@@ -506,9 +499,8 @@
                                     <TextBlock Text="App names and paths only — never window titles."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="AppsMirrorSwitch" Grid.Column="1" Tag="apps"
+                                <ToggleSwitch MinWidth="0" x:Name="AppsMirrorSwitch" Grid.Column="1" Tag="apps"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync the running app list"/>
                             </Grid>
@@ -522,9 +514,8 @@
                                     <TextBlock Text="Which apps AppLock has locked here."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="ProtectedMirrorSwitch" Grid.Column="1" Tag="protected"
+                                <ToggleSwitch MinWidth="0" x:Name="ProtectedMirrorSwitch" Grid.Column="1" Tag="protected"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync protected apps"/>
                             </Grid>
@@ -538,9 +529,8 @@
                                     <TextBlock Text="Other devices AppLock sees on your local network."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="LanMirrorSwitch" Grid.Column="1" Tag="lan"
+                                <ToggleSwitch MinWidth="0" x:Name="LanMirrorSwitch" Grid.Column="1" Tag="lan"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync the LAN device list"/>
                             </Grid>
@@ -554,9 +544,8 @@
                                     <TextBlock Text="Open listening ports and the apps behind them."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="PortsMirrorSwitch" Grid.Column="1" Tag="ports"
+                                <ToggleSwitch MinWidth="0" x:Name="PortsMirrorSwitch" Grid.Column="1" Tag="ports"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync listening ports"/>
                             </Grid>
@@ -570,9 +559,8 @@
                                     <TextBlock Text="The web filter's allow and block lists."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="WebFilterMirrorSwitch" Grid.Column="1" Tag="webfilter"
+                                <ToggleSwitch MinWidth="0" x:Name="WebFilterMirrorSwitch" Grid.Column="1" Tag="webfilter"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync the website lists"/>
                             </Grid>
@@ -586,9 +574,8 @@
                                     <TextBlock Text="Foreground minutes per app — no window titles."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="ScreenTimeMirrorSwitch" Grid.Column="1" Tag="screentime"
+                                <ToggleSwitch MinWidth="0" x:Name="ScreenTimeMirrorSwitch" Grid.Column="1" Tag="screentime"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync screen time"/>
                             </Grid>
@@ -602,9 +589,8 @@
                                     <TextBlock Text="How long this PC was in use each day."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="UsageMirrorSwitch" Grid.Column="1" Tag="usage"
+                                <ToggleSwitch MinWidth="0" x:Name="UsageMirrorSwitch" Grid.Column="1" Tag="usage"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync daily usage totals"/>
                             </Grid>
@@ -618,9 +604,8 @@
                                     <TextBlock Text="Domains the internet blocker is blocking."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="NetRulesMirrorSwitch" Grid.Column="1" Tag="netrules"
+                                <ToggleSwitch MinWidth="0" x:Name="NetRulesMirrorSwitch" Grid.Column="1" Tag="netrules"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync the internet block list"/>
                             </Grid>
@@ -634,9 +619,8 @@
                                     <TextBlock Text="Drive letters and whether BitLocker protects them."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="BitLockerMirrorSwitch" Grid.Column="1" Tag="bitlocker"
+                                <ToggleSwitch MinWidth="0" x:Name="BitLockerMirrorSwitch" Grid.Column="1" Tag="bitlocker"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync BitLocker drives"/>
                             </Grid>
@@ -650,9 +634,8 @@
                                     <TextBlock Text="Network names only — never their keys."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="WifiMirrorSwitch" Grid.Column="1" Tag="wifipasswords"
+                                <ToggleSwitch MinWidth="0" x:Name="WifiMirrorSwitch" Grid.Column="1" Tag="wifipasswords"
                                               Toggled="EncryptedList_Toggled"
-                                              OnContent="Synced" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Sync saved Wi-Fi names"/>
                             </Grid>
@@ -666,9 +649,8 @@
                                     <TextBlock Text="Highest risk: on request the PC reads one saved key, seals it for your dashboard and deletes it a minute later. Nothing is stored in the cloud. Turning this on asks for your AppLock password, and every request stays in the audit log."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
-                                <ToggleSwitch x:Name="WifiPasswordSwitch" Grid.Column="1"
+                                <ToggleSwitch MinWidth="0" x:Name="WifiPasswordSwitch" Grid.Column="1"
                                               Toggled="WifiPassword_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Allow Wi-Fi password requests"/>
                             </Grid>
@@ -697,9 +679,8 @@
                                 <TextBlock Text="Let the dashboard send the commands above to this PC."
                                            FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
-                            <ToggleSwitch x:Name="RemoteControlSwitch" Grid.Column="1"
+                            <ToggleSwitch MinWidth="0" x:Name="RemoteControlSwitch" Grid.Column="1"
                                           Toggled="RemoteControl_Toggled"
-                                          OnContent="On" OffContent="Off"
                                           VerticalAlignment="Center"
                                           AutomationProperties.Name="Allow remote control"/>
                         </Grid>
@@ -728,9 +709,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="PowerClassSwitch" Grid.Column="0" Header="Power" Tag="power"
+                                <ToggleSwitch MinWidth="0" x:Name="PowerClassSwitch" Grid.Column="0" Header="Power" Tag="power"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote power commands"/>
                                 <TextBlock Grid.Column="1" Text="Lock and sleep. Each one appears as a Remote: Lock card on the Island."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -750,9 +730,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="DisplayClassSwitch" Grid.Column="0" Header="Display" Tag="display"
+                                <ToggleSwitch MinWidth="0" x:Name="DisplayClassSwitch" Grid.Column="0" Header="Display" Tag="display"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote display commands"/>
                                 <TextBlock Grid.Column="1" Text="Brightness of the monitor you selected here. Hidden when no display supports it."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -772,9 +751,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="AudioClassSwitch" Grid.Column="0" Header="Speaker volume" Tag="audio"
+                                <ToggleSwitch MinWidth="0" x:Name="AudioClassSwitch" Grid.Column="0" Header="Speaker volume" Tag="audio"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote volume commands"/>
                                 <TextBlock Grid.Column="1" Text="Volume of the default speakers. No audio is ever sent to the cloud."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -794,9 +772,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="RadiosClassSwitch" Grid.Column="0" Header="Wi-Fi and Bluetooth" Tag="radios"
+                                <ToggleSwitch MinWidth="0" x:Name="RadiosClassSwitch" Grid.Column="0" Header="Wi-Fi and Bluetooth" Tag="radios"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote radio commands"/>
                                 <TextBlock Grid.Column="1" Text="Turning Wi-Fi off always carries a restore time, so a PC with no Ethernet can always be reached again."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -816,9 +793,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="ScheduleClassSwitch" Grid.Column="0" Header="Wi-Fi schedule" Tag="schedule"
+                                <ToggleSwitch MinWidth="0" x:Name="ScheduleClassSwitch" Grid.Column="0" Header="Wi-Fi schedule" Tag="schedule"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote Wi-Fi schedule changes"/>
                                 <TextBlock Grid.Column="1" Text="Off/on windows the dashboard can change. They run on this PC, so they also work offline."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -838,9 +814,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="KeyboardClassSwitch" Grid.Column="0" Header="Keyboard" Tag="keyboard"
+                                <ToggleSwitch MinWidth="0" x:Name="KeyboardClassSwitch" Grid.Column="0" Header="Keyboard" Tag="keyboard"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote keyboard commands"/>
                                 <TextBlock Grid.Column="1" Text="Disabling the keyboard leaves the mouse, the on-screen keyboard and Ctrl+Alt+Shift+Esc working."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -860,9 +835,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="MicrophoneClassSwitch" Grid.Column="0" Header="Microphone" Tag="microphone"
+                                <ToggleSwitch MinWidth="0" x:Name="MicrophoneClassSwitch" Grid.Column="0" Header="Microphone" Tag="microphone"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote microphone commands"/>
                                 <TextBlock Grid.Column="1" Text="Mute, lock and the default microphone. Unmuting or unlocking always costs a passphrase proof."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -882,9 +856,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="CameraClassSwitch" Grid.Column="0" Header="Camera brightness" Tag="camera"
+                                <ToggleSwitch MinWidth="0" x:Name="CameraClassSwitch" Grid.Column="0" Header="Camera brightness" Tag="camera"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote camera brightness commands"/>
                                 <TextBlock Grid.Column="1" Text="Image brightness only, on cameras that expose it. Nothing is captured and no frame leaves this PC."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -904,9 +877,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="MixerClassSwitch" Grid.Column="0" Header="App volume" Tag="mixer"
+                                <ToggleSwitch MinWidth="0" x:Name="MixerClassSwitch" Grid.Column="0" Header="App volume" Tag="mixer"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote app volume commands"/>
                                 <TextBlock Grid.Column="1" Text="Volume and mute for one app that is playing audio, chosen from the encrypted list."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -926,9 +898,8 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch x:Name="MediaClassSwitch" Grid.Column="0" Header="Media transport" Tag="media"
+                                <ToggleSwitch MinWidth="0" x:Name="MediaClassSwitch" Grid.Column="0" Header="Media transport" Tag="media"
                                               Toggled="CommandClass_Toggled"
-                                              OnContent="Allowed" OffContent="Off"
                                               AutomationProperties.Name="Allow remote media commands"/>
                                 <TextBlock Grid.Column="1" Text="Play, pause, next and previous for a session you can see on the dashboard. Nothing is captured."
                                            FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -977,9 +948,8 @@
                                 <TextBlock Text="While locked every microphone is muted again whenever anything unmutes it. Turning the lock off asks for your AppLock password. A local administrator can still bypass a muted microphone."
                                            FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
-                            <ToggleSwitch x:Name="MicLockSwitch" Grid.Column="1"
+                            <ToggleSwitch MinWidth="0" x:Name="MicLockSwitch" Grid.Column="1"
                                           Toggled="MicLock_Toggled"
-                                          OnContent="Locked" OffContent="Off"
                                           VerticalAlignment="Center"
                                           AutomationProperties.Name="Lock the microphones"/>
                         </Grid>
@@ -994,7 +964,7 @@
                                 <TextBlock Text="A card appears on the Island for every command the dashboard sends, so it is visible on the PC."
                                            FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1"
+                            <ToggleSwitch MinWidth="0" Grid.Column="1"
                                           IsOn="{x:Bind ViewModel.ShowRemoteCards, Mode=TwoWay}"
                                           VerticalAlignment="Center"
                                           AutomationProperties.Name="Show remote command cards"/>
@@ -1071,42 +1041,37 @@
                         <TextBlock Text="What to sync" FontSize="13" FontWeight="SemiBold"/>
 
                         <StackPanel Spacing="2">
-                            <ToggleSwitch Header="Battery"
+                            <ToggleSwitch MinWidth="0" Header="Battery"
                                           IsOn="{x:Bind ViewModel.BatterySyncEnabled, Mode=TwoWay}"
                                           IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          OnContent="Shown" OffContent="Hidden"
                                           AutomationProperties.Name="Sync battery state"/>
                             <TextBlock Text="Percentage, charging, plugged in and the Windows estimate. Plain fields; changes are sent immediately."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
 
-                            <ToggleSwitch Header="Performance"
+                            <ToggleSwitch MinWidth="0" Header="Performance"
                                           IsOn="{x:Bind ViewModel.PerfSyncEnabled, Mode=TwoWay}"
                                           IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          OnContent="Shown" OffContent="Hidden"
                                           AutomationProperties.Name="Sync performance"/>
                             <TextBlock Text="CPU, RAM, disk and GPU. Sent every 2 seconds only while the web dashboard is open, never in the background."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
 
-                            <ToggleSwitch Header="Wi-Fi and Bluetooth"
+                            <ToggleSwitch MinWidth="0" Header="Wi-Fi and Bluetooth"
                                           IsOn="{x:Bind ViewModel.RadiosSyncEnabled, Mode=TwoWay}"
                                           IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          OnContent="Shown" OffContent="Hidden"
                                           AutomationProperties.Name="Sync radios"/>
                             <TextBlock Text="Whether each radio is on. Plain fields, checked every 15 seconds and sent when they change."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
 
-                            <ToggleSwitch Header="Display brightness"
+                            <ToggleSwitch MinWidth="0" Header="Display brightness"
                                           IsOn="{x:Bind ViewModel.DisplaySyncEnabled, Mode=TwoWay}"
                                           IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          OnContent="Shown" OffContent="Hidden"
                                           AutomationProperties.Name="Sync brightness"/>
                             <TextBlock Text="Brightness of the primary display. Hidden when no display on this PC supports it."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,0,6"/>
 
-                            <ToggleSwitch Header="Speaker volume"
+                            <ToggleSwitch MinWidth="0" Header="Speaker volume"
                                           IsOn="{x:Bind ViewModel.AudioSyncEnabled, Mode=TwoWay}"
                                           IsEnabled="{x:Bind ViewModel.IsDeviceLinked, Mode=OneWay}"
-                                          OnContent="Shown" OffContent="Hidden"
                                           AutomationProperties.Name="Sync speaker volume"/>
                             <TextBlock Text="Volume percentage and mute for the default speakers. Plain numbers; no audio is ever captured."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"/>
