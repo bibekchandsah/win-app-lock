@@ -538,6 +538,12 @@ public sealed partial class WindowIslandWindow : Window
         ServiceContainer.KeyboardService.Recovered += OnKeyboardRecovered;
         ServiceContainer.MicLockGuard.Remuted += OnMicRemuted;
 
+        if (FrameStatsRow != null)
+        {
+            FrameStatsRow.Visibility = _settings.ShowFrameStats ? Visibility.Visible : Visibility.Collapsed;
+        }
+        UpdateRenderingSubscription();
+
         // ── Timers ──────────────────────────────────────────────────────────────
 
         _topmostTimer = DispatcherQueue.CreateTimer();
@@ -2073,6 +2079,7 @@ public sealed partial class WindowIslandWindow : Window
 
     private void UpdateStatsDisplay()
     {
+        if (!_settings.ShowFrameStats && !_benchmarkActive) return;
         var (p50, p95, _, max) = ComputePercentiles();
         FrameStatsText.Text = $"p50 {p50:F1} · p95 {p95:F1} · max {max:F1} ms";
     }

@@ -567,13 +567,15 @@ fixed - sync card page:
 
 fixed - bitlocker in web remote
 fixed - if any error or success then show in web too so that user can confirm what had happened in pc
+fixed - show live frame-time & FPS overlay on the island is off but still shows on island
 in some pc when user is clicking in task bar then only island is shown and when user has minimized all apps Window
-show live frame-time & FPS overlay on the island is off but still shows on island
 icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
 camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
 music search
 in audio and media page when there is multiple speakers and microphones then let user select the default devices through remote
 wifi password isn't shown in web 
+
+when there is no password set then during app exit don't show model to enter password, let user exit without confirmation 
 
 
 
