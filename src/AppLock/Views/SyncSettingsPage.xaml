@@ -354,41 +354,107 @@
 
                             <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,12,0,0"/>
                             <TextBlock Text="Encrypted lists" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
-                            <ToggleSwitch x:Name="AudioDevicesSwitch" Tag="audioDevices"
-                                          Header="Speakers &amp; microphones"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync the speaker and microphone lists"/>
-                            <ToggleSwitch x:Name="AudioAppsSwitch" Tag="audioApps"
-                                          Header="App volume (mixer)"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync the app volume list"/>
-                            <ToggleSwitch x:Name="MediaSwitch" Tag="media"
-                                          Header="Media sessions"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync the media session list"/>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Speakers &amp; microphones" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="The speaker and microphone names, so each volume row on the dashboard has a label."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="AudioDevicesSwitch" Grid.Column="1" Tag="audioDevices"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync the speaker and microphone lists"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="App volume (mixer)" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Per-app volumes and mute states from the mixer."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="AudioAppsSwitch" Grid.Column="1" Tag="audioApps"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync the app volume list"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Media sessions" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="What is playing right now: the track title and the app playing it."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="MediaSwitch" Grid.Column="1" Tag="media"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync the media session list"/>
+                            </Grid>
                             <TextBlock Text="These three only upload while a dashboard is open, and only as encrypted envelopes: device names, app names and track titles never travel in clear."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
 
                             <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,12,0,0"/>
                             <TextBlock Text="Notes, reminders and clipboard" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
-                            <ToggleSwitch x:Name="NotesSwitch" Tag="notes"
-                                          Header="Notes"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync notes"/>
-                            <ToggleSwitch x:Name="RemindersSwitch" Tag="reminders"
-                                          Header="Reminders"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync reminders"/>
-                            <ToggleSwitch x:Name="ClipboardSwitch" Tag="clipboard"
-                                          Header="Clipboard history"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync clipboard history"/>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Notes" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Notes you write on this PC, so they open on the dashboard too."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="NotesSwitch" Grid.Column="1" Tag="notes"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync notes"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Reminders" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Reminders and their due times, listed on the dashboard as well."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="RemindersSwitch" Grid.Column="1" Tag="reminders"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync reminders"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Clipboard history" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Text you copy on this PC, kept for the clipboard page."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="ClipboardSwitch" Grid.Column="1" Tag="clipboard"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync clipboard history"/>
+                            </Grid>
                             <TextBlock Text="Two devices editing the same note or reminder within a minute keep both: the loser becomes a conflict copy. Deletes are tombstones for 30 days; clipboard rows expire on their own."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
 
@@ -411,71 +477,201 @@
                                            AutomationProperties.Name="Clipboard retention in days"/>
                             </Grid>
 
-                            <ToggleSwitch x:Name="ClipboardPauseSwitch"
-                                          Header="Pause clipboard sync"
-                                          Toggled="ClipboardPause_Toggled"
-                                          OnContent="Paused" OffContent="On"
-                                          AutomationProperties.Name="Pause clipboard sync"/>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Pause clipboard sync" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Stops uploads without turning clipboard history off on this PC."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="ClipboardPauseSwitch" Grid.Column="1"
+                                              Toggled="ClipboardPause_Toggled"
+                                              OnContent="Paused" OffContent="On"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Pause clipboard sync"/>
+                            </Grid>
 
                             <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}" Margin="0,12,0,0"/>
                             <TextBlock Text="Read-only mirrors" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"/>
-                            <ToggleSwitch x:Name="AppsMirrorSwitch" Tag="apps"
-                                          Header="Running apps (names and paths, never window titles)"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync the running app list"/>
-                            <ToggleSwitch x:Name="ProtectedMirrorSwitch" Tag="protected"
-                                          Header="Protected apps"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync protected apps"/>
-                            <ToggleSwitch x:Name="LanMirrorSwitch" Tag="lan"
-                                          Header="Devices on the network"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync the LAN device list"/>
-                            <ToggleSwitch x:Name="PortsMirrorSwitch" Tag="ports"
-                                          Header="Listening ports"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync listening ports"/>
-                            <ToggleSwitch x:Name="WebFilterMirrorSwitch" Tag="webfilter"
-                                          Header="Website allow and block lists"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync the website lists"/>
-                            <ToggleSwitch x:Name="ScreenTimeMirrorSwitch" Tag="screentime"
-                                          Header="Screen time (per-app foreground minutes, no window titles)"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync screen time"/>
-                            <ToggleSwitch x:Name="UsageMirrorSwitch" Tag="usage"
-                                          Header="Daily usage totals"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync daily usage totals"/>
-                            <ToggleSwitch x:Name="NetRulesMirrorSwitch" Tag="netrules"
-                                          Header="Internet block list"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync the internet block list"/>
-                            <ToggleSwitch x:Name="BitLockerMirrorSwitch" Tag="bitlocker"
-                                          Header="BitLocker drives"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync BitLocker drives"/>
-                            <ToggleSwitch x:Name="WifiMirrorSwitch" Tag="wifipasswords"
-                                          Header="Saved Wi-Fi network names (never their keys)"
-                                          Toggled="EncryptedList_Toggled"
-                                          OnContent="Synced" OffContent="Off"
-                                          AutomationProperties.Name="Sync saved Wi-Fi names"/>
-                            <ToggleSwitch x:Name="WifiPasswordSwitch"
-                                          Header="Allow Wi-Fi password requests"
-                                          Toggled="WifiPassword_Toggled"
-                                          OnContent="Allowed" OffContent="Off"
-                                          AutomationProperties.Name="Allow Wi-Fi password requests"/>
-                            <TextBlock Text="Highest risk: on request the PC reads one saved key, seals it for your dashboard and deletes it a minute later. Nothing is stored in the cloud. Turning this on asks for your AppLock password, and every request stays in the audit log."
-                                       FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Running apps" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="App names and paths only — never window titles."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="AppsMirrorSwitch" Grid.Column="1" Tag="apps"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync the running app list"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Protected apps" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Which apps AppLock has locked here."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="ProtectedMirrorSwitch" Grid.Column="1" Tag="protected"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync protected apps"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Devices on the network" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Other devices AppLock sees on your local network."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="LanMirrorSwitch" Grid.Column="1" Tag="lan"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync the LAN device list"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Listening ports" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Open listening ports and the apps behind them."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="PortsMirrorSwitch" Grid.Column="1" Tag="ports"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync listening ports"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Website allow and block lists" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="The web filter's allow and block lists."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="WebFilterMirrorSwitch" Grid.Column="1" Tag="webfilter"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync the website lists"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Screen time" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Foreground minutes per app — no window titles."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="ScreenTimeMirrorSwitch" Grid.Column="1" Tag="screentime"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync screen time"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Daily usage totals" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="How long this PC was in use each day."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="UsageMirrorSwitch" Grid.Column="1" Tag="usage"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync daily usage totals"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Internet block list" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Domains the internet blocker is blocking."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="NetRulesMirrorSwitch" Grid.Column="1" Tag="netrules"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync the internet block list"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="BitLocker drives" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Drive letters and whether BitLocker protects them."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="BitLockerMirrorSwitch" Grid.Column="1" Tag="bitlocker"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync BitLocker drives"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Saved Wi-Fi network names" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Network names only — never their keys."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="WifiMirrorSwitch" Grid.Column="1" Tag="wifipasswords"
+                                              Toggled="EncryptedList_Toggled"
+                                              OnContent="Synced" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Sync saved Wi-Fi names"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12" Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Allow Wi-Fi password requests" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Highest risk: on request the PC reads one saved key, seals it for your dashboard and deletes it a minute later. Nothing is stored in the cloud. Turning this on asks for your AppLock password, and every request stays in the audit log."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="WifiPasswordSwitch" Grid.Column="1"
+                                              Toggled="WifiPassword_Toggled"
+                                              OnContent="Allowed" OffContent="Off"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Allow Wi-Fi password requests"/>
+                            </Grid>
                             <TextBlock Text="These mirrors only upload while a dashboard is open."
                                        FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -491,11 +687,22 @@
                         <TextBlock Text="The web dashboard can lock this PC, put it to sleep, and change brightness or volume. Permissions are enforced here, never trusted from the cloud."
                                    FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
 
-                        <ToggleSwitch x:Name="RemoteControlSwitch"
-                                      Header="Remote control"
-                                      Toggled="RemoteControl_Toggled"
-                                      OnContent="On" OffContent="Off"
-                                      AutomationProperties.Name="Allow remote control"/>
+                        <Grid ColumnSpacing="12" Margin="0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Remote control" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="Let the dashboard send the commands above to this PC."
+                                           FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="RemoteControlSwitch" Grid.Column="1"
+                                          Toggled="RemoteControl_Toggled"
+                                          OnContent="On" OffContent="Off"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="Allow remote control"/>
+                        </Grid>
 
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                             <Button x:Name="PauseRemoteButton"
@@ -760,18 +967,38 @@
                         <TextBlock Text="The cancel window is local: a card on the Island and a Cancel command from the dashboard both stop it before Windows is touched."
                                    FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
 
-                        <ToggleSwitch x:Name="MicLockSwitch"
-                                      Header="Microphone lock on this PC"
-                                      Toggled="MicLock_Toggled"
-                                      OnContent="Locked" OffContent="Off"
-                                      AutomationProperties.Name="Lock the microphones"/>
-                        <TextBlock Text="While locked every microphone is muted again whenever anything unmutes it. Turning the lock off asks for your AppLock password. A local administrator can still bypass a muted microphone."
-                                   FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
+                        <Grid ColumnSpacing="12" Margin="0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Microphone lock on this PC" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="While locked every microphone is muted again whenever anything unmutes it. Turning the lock off asks for your AppLock password. A local administrator can still bypass a muted microphone."
+                                           FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MicLockSwitch" Grid.Column="1"
+                                          Toggled="MicLock_Toggled"
+                                          OnContent="Locked" OffContent="Off"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="Lock the microphones"/>
+                        </Grid>
 
-
-                        <ToggleSwitch Header="Show Island cards for remote commands"
-                                      IsOn="{x:Bind ViewModel.ShowRemoteCards, Mode=TwoWay}"
-                                      AutomationProperties.Name="Show remote command cards"/>
+                        <Grid ColumnSpacing="12" Margin="0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Show Island cards for remote commands" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="A card appears on the Island for every command the dashboard sends, so it is visible on the PC."
+                                           FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1"
+                                          IsOn="{x:Bind ViewModel.ShowRemoteCards, Mode=TwoWay}"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="Show remote command cards"/>
+                        </Grid>
 
                         <TextBlock x:Name="LastRemoteCommandText"
                                    FontSize="11"
