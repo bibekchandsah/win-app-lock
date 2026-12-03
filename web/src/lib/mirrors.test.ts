@@ -50,7 +50,7 @@ describe('mirror decoders', () => {
         { ip: '192.168.1.5', mac: 'aa:bb:cc:dd:ee:ff' },
       ]),
     );
-    expect(lan).toHaveLength(1);
+    expect(lan.devices).toHaveLength(1);
 
     expect(parseWebLists(JSON.stringify({ block: ['a.com', 'A.COM', 'b.com'] })).block).toEqual([
       'a.com',
@@ -81,14 +81,25 @@ describe('mirror decoders', () => {
   });
 
   it('reads LAN devices and falls back to the IP as a name', () => {
-    const devices = parseLanDevices(
+    const mirror = parseLanDevices(
       JSON.stringify([
         { ip: '192.168.1.5', mac: 'AA:BB:CC:DD:EE:FF', type: 'Phone', lastSeen: 1000, trusted: true },
       ]),
     );
 
-    expect(devices[0]?.name).toBe('192.168.1.5');
-    expect(devices[0]?.trusted).toBe(true);
+    expect(mirror.devices[0]?.name).toBe('192.168.1.5');
+    expect(mirror.devices[0]?.trusted).toBe(true);
+  });
+
+  it('reads the scanner switch alongside the devices and keeps older payloads quiet', () => {
+    const mirror = parseLanDevices(
+      JSON.stringify({ enabled: false, devices: [{ ip: '192.168.1.9', mac: 'AA:BB:CC:DD:EE:01' }] }),
+    );
+
+    expect(mirror.enabled).toBe(false);
+    expect(mirror.devices).toHaveLength(1);
+    expect(parseLanDevices(JSON.stringify([{ ip: '192.168.1.9' }])).enabled).toBeNull();
+    expect(parseLanDevices('nope')).toEqual({ enabled: null, devices: [] });
   });
 
   it('reads ports sorted by number and skips bad rows', () => {
@@ -131,6 +142,7 @@ describe('screen time, usage and internet rule decoders', () => {
   it('summarises per-app time, drops empty rows and formats durations', () => {
     const time = parseScreenTime(
       JSON.stringify({
+        enabled: false,
         from: '2026-11-24',
         to: '2026-11-30',
         unlocks: 7,
@@ -141,12 +153,14 @@ describe('screen time, usage and internet rule decoders', () => {
       }),
     );
 
+    expect(time.enabled).toBe(false);
     expect(time.unlocks).toBe(7);
     expect(time.apps).toHaveLength(1);
     expect(time.apps[0]?.app).toBe('Chrome');
     expect(describeDuration(5400)).toBe('1 h 30 min');
     expect(describeDuration(45)).toBe('<1 min');
     expect(describeDuration(0)).toBe('0 min');
+    expect(parseScreenTime(null)).toEqual({ enabled: null, from: '', to: '', unlocks: 0, apps: [] });
   });
 
   it('reads the daily usage totals and the internet block list', () => {

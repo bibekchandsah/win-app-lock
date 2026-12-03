@@ -54,9 +54,11 @@ public static class MirrorSnapshots
         };
     }
 
-    public static IReadOnlyList<object> LanDevices(IEnumerable<NetworkDeviceEntry> devices)
+    /// <summary>The scanned device list plus whether the background scanner is running.</summary>
+    public static IReadOnlyDictionary<string, object> LanDevices(
+        IEnumerable<NetworkDeviceEntry> devices, bool scannerEnabled)
     {
-        return devices
+        var list = devices
             .OrderByDescending(device => device.LastSeen)
             .Take(MaxRows)
             .Select(device => (object)new Dictionary<string, object>
@@ -71,6 +73,8 @@ public static class MirrorSnapshots
                 ["trusted"] = device.IsTrusted,
             })
             .ToList();
+
+        return new Dictionary<string, object> { ["enabled"] = scannerEnabled, ["devices"] = list };
     }
 
     public static IReadOnlyList<object> Ports(IEnumerable<ListeningPort> ports)
@@ -116,7 +120,7 @@ public static class MirrorSnapshots
 
     /// <summary>Per-app totals for the last week (spec feature 24), plus how often the PC was unlocked.</summary>
     public static IReadOnlyDictionary<string, object> ScreenTime(
-        IEnumerable<AppUsageRow> rows, DateOnly from, DateOnly to, int unlocks)
+        IEnumerable<AppUsageRow> rows, DateOnly from, DateOnly to, int unlocks, bool trackingEnabled)
     {
         var apps = rows
             .Where(row => row.Seconds > 0)
@@ -131,6 +135,7 @@ public static class MirrorSnapshots
 
         return new Dictionary<string, object>
         {
+            ["enabled"] = trackingEnabled,
             ["from"] = Day(from),
             ["to"] = Day(to),
             ["unlocks"] = unlocks,

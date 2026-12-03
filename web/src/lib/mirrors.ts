@@ -32,6 +32,13 @@ export interface LanDevice {
   trusted: boolean;
 }
 
+/** The scanned devices plus whether the PC's background scanner is running. */
+export interface LanDevicesMirror {
+  /** null when the PC did not report it (an older build). */
+  enabled: boolean | null;
+  devices: LanDevice[];
+}
+
 export interface PortRow {
   proto: string;
   port: number;
@@ -45,6 +52,8 @@ export interface AppTime {
 }
 
 export interface ScreenTimeMirror {
+  /** null when the PC did not report it (an older build). */
+  enabled: boolean | null;
   from: string;
   to: string;
   unlocks: number;
@@ -164,20 +173,29 @@ export function parseProtectedApps(json: string | null): ProtectedAppsMirror {
   };
 }
 
-export function parseLanDevices(json: string | null): LanDevice[] {
-  return unique(
-    rows(parseJson(json))
-      .map((row) => ({
-        name: text(row['name'], 80) || text(row['ip'], 45) || 'Device',
-        ip: text(row['ip'], 45),
-        mac: text(row['mac'], 17),
-        type: text(row['type'], 24) || 'Unknown',
-        lastSeen: typeof row['lastSeen'] === 'number' ? row['lastSeen'] : 0,
-        trusted: row['trusted'] === true,
-      }))
-      .filter((row) => row.ip.length > 0 || row.mac.length > 0),
-    (row) => row.mac || row.ip,
-  );
+export function parseLanDevices(json: string | null): LanDevicesMirror {
+  const parsed = parseJson(json);
+  const root = asObject(parsed);
+
+  // A bare array is the older payload, which carried the devices and no scanner state.
+  const list = Array.isArray(parsed) ? parsed : root?.['devices'];
+
+  return {
+    enabled: state(root?.['enabled']),
+    devices: unique(
+      rows(list)
+        .map((row) => ({
+          name: text(row['name'], 80) || text(row['ip'], 45) || 'Device',
+          ip: text(row['ip'], 45),
+          mac: text(row['mac'], 17),
+          type: text(row['type'], 24) || 'Unknown',
+          lastSeen: typeof row['lastSeen'] === 'number' ? row['lastSeen'] : 0,
+          trusted: row['trusted'] === true,
+        }))
+        .filter((row) => row.ip.length > 0 || row.mac.length > 0),
+      (row) => row.mac || row.ip,
+    ),
+  };
 }
 
 export function parsePorts(json: string | null): PortRow[] {
@@ -248,9 +266,10 @@ function count(value: unknown): number {
 export function parseScreenTime(json: string | null): ScreenTimeMirror {
   const root = asObject(parseJson(json));
 
-  if (!root) return { from: '', to: '', unlocks: 0, apps: [] };
+  if (!root) return { enabled: null, from: '', to: '', unlocks: 0, apps: [] };
 
   return {
+    enabled: state(root['enabled']),
     from: text(root['from'], 10),
     to: text(root['to'], 10),
     unlocks: count(root['unlocks']),

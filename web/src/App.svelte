@@ -59,7 +59,7 @@
     parseRunningApps,
     parseWebLists,
     type BitLockerDrive,
-    type LanDevice,
+    type LanDevicesMirror,
     type NetRule,
     type SavedWifi,
     type PortRow,
@@ -269,7 +269,8 @@
   // The rules and the PC's protection switch travel together, so the page can say if a new rule acts.
   let protectedMirror = $state<ProtectedAppsMirror>({ enabled: null, apps: [] });
   const protectedApps = $derived(protectedMirror.apps);
-  let lanDevices = $state<LanDevice[]>([]);
+  let lanMirror = $state<LanDevicesMirror>({ enabled: null, devices: [] });
+  const lanDevices = $derived(lanMirror.devices);
   let listeningPorts = $state<PortRow[]>([]);
   let webLists = $state<WebLists>({ enabled: null, allow: [], block: [], categories: [] });
   let blockDomainInput = $state('');
@@ -292,7 +293,7 @@
   let protectedAppsSort = $state<'name' | 'mode'>('name');
   let lanDevicesSort = $state<'name' | 'ip' | 'lastSeen'>('name');
   let screenTimeSort = $state<'app' | 'duration'>('duration');
-  let screenTime = $state<ScreenTimeMirror>({ from: '', to: '', unlocks: 0, apps: [] });
+  let screenTime = $state<ScreenTimeMirror>({ enabled: null, from: '', to: '', unlocks: 0, apps: [] });
   let usage = $state<UsageMirror>({ days: [] });
   // @ts-expect-error - netRules loaded but not yet displayed in UI
   let netRules = $state<NetRule[]>([]);
@@ -803,10 +804,10 @@
       mediaSessions = [];
       runningApps = [];
       protectedMirror = { enabled: null, apps: [] };
-      lanDevices = [];
+      lanMirror = { enabled: null, devices: [] };
       listeningPorts = [];
       webLists = { enabled: null, allow: [], block: [], categories: [] };
-      screenTime = { from: '', to: '', unlocks: 0, apps: [] };
+      screenTime = { enabled: null, from: '', to: '', unlocks: 0, apps: [] };
       usage = { days: [] };
       netRules = [];
       drives = [];
@@ -831,7 +832,7 @@
     listen('live/media', (json) => (mediaSessions = parseMediaSessions(json)));
     listen('data/apps', (json) => (runningApps = parseRunningApps(json)));
     listen('data/protected', (json) => (protectedMirror = parseProtectedApps(json)));
-    listen('data/lan', (json) => (lanDevices = parseLanDevices(json)));
+    listen('data/lan', (json) => (lanMirror = parseLanDevices(json)));
     listen('data/ports', (json) => (listeningPorts = parsePorts(json)));
     listen('data/webfilter', (json) => (webLists = parseWebLists(json)));
     listen('data/screentime', (json) => (screenTime = parseScreenTime(json)));
@@ -3555,11 +3556,19 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
                 <h3>Network</h3>
                 <span class="content-count">{lanDevices.length} devices · {listeningPorts.length} ports</span>
+                {#if lanMirror.enabled !== null}
+                  <span class="state-chip" class:on={lanMirror.enabled}>
+                    {lanMirror.enabled ? 'scanner on' : 'scanner off'}
+                  </span>
+                {/if}
               </div>
             </div>
             {#if !keys}
               <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read network data.</p>
             {:else}
+              {#if lanMirror.enabled === false}
+                <p class="list-note">The device scanner is off on this PC, so the list only shows devices found earlier. Turn it on there to keep it current.</p>
+              {/if}
               <div class="two-col-grid">
                 <div>
                   <div class="sub-label">Devices</div>
@@ -3640,6 +3649,11 @@
               <div class="content-section-title">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 <h3>Screen time</h3>
+                {#if screenTime.enabled !== null}
+                  <span class="state-chip" class:on={screenTime.enabled}>
+                    {screenTime.enabled ? 'tracking on' : 'tracking off'}
+                  </span>
+                {/if}
                 {#if screenTime.apps.length > 0}
                   <span class="content-count">{screenTime.from} – {screenTime.to} · {screenTime.unlocks} unlocks</span>
                 {/if}
@@ -3648,6 +3662,9 @@
             {#if !keys}
               <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read screen time.</p>
             {:else}
+              {#if screenTime.enabled === false}
+                <p class="list-note">Screen time tracking is off on this PC, so nothing new is recorded. The list shows what was measured before it was turned off.</p>
+              {/if}
               <div class="two-col-grid screen-time-cols">
                 <div>
                   <div class="sub-label">Apps</div>

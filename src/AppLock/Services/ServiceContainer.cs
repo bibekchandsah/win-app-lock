@@ -1239,7 +1239,8 @@ public static class ServiceContainer
                 var from = today.AddDays(-6);
 
                 return AppLock.Sync.Mirrors.MirrorSnapshots.ScreenTime(
-                    store.GetAppUsage(from, today), from, today, store.GetUnlocks(from, today));
+                    store.GetAppUsage(from, today), from, today, store.GetUnlocks(from, today),
+                    Settings.ScreenTime.TrackingEnabled);
             }
             catch
             {
@@ -1316,7 +1317,8 @@ public static class ServiceContainer
         try
         {
             var devices = await NetworkScannerService.ScanOnceAsync(ct).ConfigureAwait(false);
-            return AppLock.Sync.Mirrors.MirrorSnapshots.LanDevices(devices);
+            return AppLock.Sync.Mirrors.MirrorSnapshots.LanDevices(
+                devices, Settings.NetworkDeviceScanner.ScannerEnabled);
         }
         catch (OperationCanceledException)
         {
