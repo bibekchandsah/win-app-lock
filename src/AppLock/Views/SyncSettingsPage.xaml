@@ -202,6 +202,7 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
 
                                 <Border Grid.Column="0"
@@ -231,6 +232,20 @@
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                     </StackPanel>
                                 </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button Content="Sign out"
+                                            Command="{x:Bind ViewModel.SignOutCommand}"
+                                            AutomationProperties.Name="Sign out"/>
+                                    <Button Click="DeleteAccount_Click"
+                                            AutomationProperties.Name="Delete account and cloud data">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE74D;" FontSize="12"
+                                                      Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+                                            <TextBlock Text="Delete account"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
                             </Grid>
 
                             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.UnverifiedVisibility, Mode=OneWay}">
@@ -246,20 +261,6 @@
                                     <Button Content="Check again"
                                             Command="{x:Bind ViewModel.CheckVerificationCommand}"/>
                                 </StackPanel>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="Sign out"
-                                        Command="{x:Bind ViewModel.SignOutCommand}"
-                                        AutomationProperties.Name="Sign out"/>
-                                <Button Click="DeleteAccount_Click"
-                                        AutomationProperties.Name="Delete account and cloud data">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <FontIcon Glyph="&#xE74D;" FontSize="12"
-                                                  Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
-                                        <TextBlock Text="Delete account"/>
-                                    </StackPanel>
-                                </Button>
                             </StackPanel>
                         </StackPanel>
                     </StackPanel>
@@ -287,15 +288,16 @@
                                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
 
-                        <TextBox Grid.Column="1"
-                                 Header="Device name"
-                                 MinWidth="220"
-                                 MaxWidth="320"
-                                 MaxLength="64"
-                                 VerticalAlignment="Center"
-                                 Text="{x:Bind ViewModel.DeviceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 Visibility="{x:Bind ViewModel.DeviceSignedInVisibility, Mode=OneWay}"
-                                 AutomationProperties.Name="Device name"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                    Visibility="{x:Bind ViewModel.DeviceSignedInVisibility, Mode=OneWay}">
+                            <TextBlock Text="Device name" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBox MinWidth="200"
+                                     MaxWidth="320"
+                                     MaxLength="64"
+                                     Text="{x:Bind ViewModel.DeviceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Device name"/>
+                        </StackPanel>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <Button Content="Link this PC"
@@ -326,15 +328,21 @@
                             <TextBlock Text="The dashboard needs this passphrase to read anything AppLock keeps encrypted: notes, clipboard, the speaker and microphone lists, app names and media titles. The passphrase itself never leaves this PC."
                                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
 
-                            <PasswordBox x:Name="SyncPassphraseBox"
-                                         Header="Sync passphrase"
-                                         PlaceholderText="At least 10 characters"
-                                         PasswordRevealMode="Peek"
-                                         AutomationProperties.Name="Sync passphrase"/>
-                            <PasswordBox x:Name="SyncPassphraseConfirmBox"
-                                         Header="Repeat the passphrase"
-                                         PasswordRevealMode="Peek"
-                                         AutomationProperties.Name="Repeat the Sync passphrase"/>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <PasswordBox x:Name="SyncPassphraseBox" Grid.Column="0"
+                                             Header="Sync passphrase"
+                                             PlaceholderText="At least 10 characters"
+                                             PasswordRevealMode="Peek"
+                                             AutomationProperties.Name="Sync passphrase"/>
+                                <PasswordBox x:Name="SyncPassphraseConfirmBox" Grid.Column="1"
+                                             Header="Repeat the passphrase"
+                                             PasswordRevealMode="Peek"
+                                             AutomationProperties.Name="Repeat the Sync passphrase"/>
+                            </Grid>
 
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button x:Name="SetUpPassphraseButton"
