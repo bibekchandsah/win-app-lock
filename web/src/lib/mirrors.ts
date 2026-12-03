@@ -16,6 +16,13 @@ export interface ProtectedApp {
   process: string;
 }
 
+/** The protected rules plus whether app protection is on, so the page can say if a new rule will act. */
+export interface ProtectedAppsMirror {
+  /** null when the PC did not report it (an older build), so the page stays quiet instead of guessing. */
+  enabled: boolean | null;
+  apps: ProtectedApp[];
+}
+
 export interface LanDevice {
   name: string;
   ip: string;
@@ -67,6 +74,8 @@ export interface SavedWifi {
 }
 
 export interface WebLists {
+  /** null when the PC did not report it (an older build). */
+  enabled: boolean | null;
   allow: string[];
   block: string[];
   categories: string[];
@@ -82,6 +91,11 @@ function asObject(value: unknown): Record<string, unknown> | null {
 
 function text(value: unknown, max = 200): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
+}
+
+/** A reported on/off switch: absent or malformed stays unknown rather than claiming "off". */
+function state(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
 }
 
 function rows(value: unknown): Record<string, unknown>[] {
@@ -127,18 +141,27 @@ export function parseRunningApps(json: string | null): RunningApp[] {
   );
 }
 
-export function parseProtectedApps(json: string | null): ProtectedApp[] {
-  return unique(
-    rows(parseJson(json))
-      .map((row) => ({
-        id: text(row['id'], 64),
-        name: text(row['name'], 120) || 'Protected app',
-        mode: text(row['mode'], 16) || 'locked',
-        process: text(row['process'], 120),
-      }))
-      .filter((row) => row.id.length > 0),
-    (row) => row.id,
-  );
+export function parseProtectedApps(json: string | null): ProtectedAppsMirror {
+  const parsed = parseJson(json);
+  const root = asObject(parsed);
+
+  // A bare array is the older payload, which carried the rules and no protection state.
+  const list = Array.isArray(parsed) ? parsed : root?.['apps'];
+
+  return {
+    enabled: state(root?.['enabled']),
+    apps: unique(
+      rows(list)
+        .map((row) => ({
+          id: text(row['id'], 64),
+          name: text(row['name'], 120) || 'Protected app',
+          mode: text(row['mode'], 16) || 'locked',
+          process: text(row['process'], 120),
+        }))
+        .filter((row) => row.id.length > 0),
+      (row) => row.id,
+    ),
+  };
 }
 
 export function parseLanDevices(json: string | null): LanDevice[] {
@@ -184,9 +207,10 @@ function domains(value: unknown): string[] {
 export function parseWebLists(json: string | null): WebLists {
   const root = asObject(parseJson(json));
 
-  if (!root) return { allow: [], block: [], categories: [] };
+  if (!root) return { enabled: null, allow: [], block: [], categories: [] };
 
   return {
+    enabled: state(root['enabled']),
     allow: domains(root['allow']),
     block: domains(root['block']),
     categories: domains(root['categories']),

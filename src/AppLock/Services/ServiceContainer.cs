@@ -986,7 +986,10 @@ public static class ServiceContainer
         // LockManager rejects duplicates and saves the settings file itself.
         LockManager.AddRule(rule);
 
-        return new SyncPowerOutcome(true, $"{display} is protected now.");
+        return Settings.IsProtectionEnabled
+            ? new SyncPowerOutcome(true, $"{display} is protected now.")
+            : new SyncPowerOutcome(true,
+                $"{display} is in the protected list. Protection is off on this PC, so it locks only after protection is turned on there.");
     }
 
     /// <summary>Removes protection (feature 23, tier 3). Weakening needs a step-up proof.</summary>
@@ -1140,7 +1143,8 @@ public static class ServiceContainer
         new AppLock.Sync.Modules.MirrorSyncModule(
             AppLock.Sync.Engine.SyncCategories.Protected,
             "data/protected",
-            _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.ProtectedApps(Settings.LockRules)),
+            _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.ProtectedApps(
+                Settings.LockRules, Settings.IsProtectionEnabled)),
             TimeSpan.FromSeconds(30)),
         new AppLock.Sync.Modules.MirrorSyncModule(
             AppLock.Sync.Engine.SyncCategories.Lan,

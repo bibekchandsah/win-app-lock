@@ -65,7 +65,7 @@
     type PortRow,
     type ScreenTimeMirror,
     type UsageMirror,
-    type ProtectedApp,
+    type ProtectedAppsMirror,
     type RunningApp,
     type WebLists,
   } from './lib/mirrors';
@@ -266,10 +266,12 @@
       : clipboardItems
   );
   let runningApps = $state<RunningApp[]>([]);
-  let protectedApps = $state<ProtectedApp[]>([]);
+  // The rules and the PC's protection switch travel together, so the page can say if a new rule acts.
+  let protectedMirror = $state<ProtectedAppsMirror>({ enabled: null, apps: [] });
+  const protectedApps = $derived(protectedMirror.apps);
   let lanDevices = $state<LanDevice[]>([]);
   let listeningPorts = $state<PortRow[]>([]);
-  let webLists = $state<WebLists>({ allow: [], block: [], categories: [] });
+  let webLists = $state<WebLists>({ enabled: null, allow: [], block: [], categories: [] });
   let blockDomainInput = $state('');
   let allowDomainInput = $state('');
   let protectedNameInput = $state('');
@@ -800,10 +802,10 @@
       appVolumes = [];
       mediaSessions = [];
       runningApps = [];
-      protectedApps = [];
+      protectedMirror = { enabled: null, apps: [] };
       lanDevices = [];
       listeningPorts = [];
-      webLists = { allow: [], block: [], categories: [] };
+      webLists = { enabled: null, allow: [], block: [], categories: [] };
       screenTime = { from: '', to: '', unlocks: 0, apps: [] };
       usage = { days: [] };
       netRules = [];
@@ -828,7 +830,7 @@
     listen('live/audioApps', (json) => (appVolumes = parseAudioApps(json)));
     listen('live/media', (json) => (mediaSessions = parseMediaSessions(json)));
     listen('data/apps', (json) => (runningApps = parseRunningApps(json)));
-    listen('data/protected', (json) => (protectedApps = parseProtectedApps(json)));
+    listen('data/protected', (json) => (protectedMirror = parseProtectedApps(json)));
     listen('data/lan', (json) => (lanDevices = parseLanDevices(json)));
     listen('data/ports', (json) => (listeningPorts = parsePorts(json)));
     listen('data/webfilter', (json) => (webLists = parseWebLists(json)));
@@ -3389,6 +3391,11 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 <h3>Protected apps</h3>
                 <span class="content-count">{protectedApps.length}</span>
+                {#if protectedMirror.enabled !== null}
+                  <span class="state-chip" class:on={protectedMirror.enabled}>
+                    {protectedMirror.enabled ? 'protection on' : 'protection off'}
+                  </span>
+                {/if}
               </div>
               {#if keys && protectedApps.length > 0}
                 <div class="content-section-controls">
@@ -3410,6 +3417,9 @@
                 <input class="apps-add-input" placeholder="App name to protect…" bind:value={protectedNameInput} maxlength="120" />
                 <button type="button" class="footer-btn primary" disabled={!selected.online || busy} onclick={() => void addProtectedApp()}>Protect</button>
               </div>
+              {#if protectedMirror.enabled === false}
+                <p class="list-note">Protection is off on this PC. An app added here is saved on it, but it locks only once protection is turned on there.</p>
+              {/if}
               {#if filteredProtectedApps.length > 50}
                 <p class="list-note">Showing 50 of {filteredProtectedApps.length} — search to narrow it down.</p>
               {/if}
@@ -3440,11 +3450,19 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                 <h3>Web filter</h3>
                 <span class="content-count">{webLists.block.length} blocked · {webLists.allow.length} allowed</span>
+                {#if webLists.enabled !== null}
+                  <span class="state-chip" class:on={webLists.enabled}>
+                    {webLists.enabled ? 'filter on' : 'filter off'}
+                  </span>
+                {/if}
               </div>
             </div>
             {#if !keys}
               <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to manage web filter.</p>
             {:else}
+              {#if webLists.enabled === false}
+                <p class="list-note">The web filter is off on this PC. Domains added here are saved on it, but nothing is blocked until the filter is turned on there.</p>
+              {/if}
               <div class="webfilter-cols">
                 <div class="webfilter-col">
                   <div class="webfilter-col-header">
@@ -4882,6 +4900,25 @@
     padding: 2px 8px;
     border-radius: 10px;
     background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  /* The on/off switch the PC reports, so a list is never mistaken for an enforced setting. */
+  .state-chip {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+
+  .state-chip.on {
+    background: var(--accent-soft);
+    border-color: transparent;
     color: var(--accent-strong);
   }
 

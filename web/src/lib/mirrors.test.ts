@@ -58,14 +58,26 @@ describe('mirror decoders', () => {
     ]);
   });
 
-  it('reads protected apps with their mode', () => {
-    const apps = parseProtectedApps(
-      JSON.stringify([{ id: 'abc', name: 'Steam', mode: 'limit', process: 'steam.exe' }, { name: 'no id' }]),
+  it('reads protected apps with their mode and the protection switch', () => {
+    const mirror = parseProtectedApps(
+      JSON.stringify({
+        enabled: false,
+        apps: [{ id: 'abc', name: 'Steam', mode: 'limit', process: 'steam.exe' }, { name: 'no id' }],
+      }),
     );
 
-    expect(apps).toEqual([
+    expect(mirror.enabled).toBe(false);
+    expect(mirror.apps).toEqual([
       { id: 'abc', name: 'Steam', mode: 'limit', process: 'steam.exe' },
     ]);
+  });
+
+  it('keeps an older protected payload readable but claims no protection state', () => {
+    const mirror = parseProtectedApps(JSON.stringify([{ id: 'abc', name: 'Steam', mode: 'locked' }]));
+
+    expect(mirror.enabled).toBeNull();
+    expect(mirror.apps).toHaveLength(1);
+    expect(parseProtectedApps('nope')).toEqual({ enabled: null, apps: [] });
   });
 
   it('reads LAN devices and falls back to the IP as a name', () => {
@@ -100,7 +112,9 @@ describe('mirror decoders', () => {
     expect(lists.allow).toEqual(['example.com']);
     expect(lists.block).toEqual(['ads.test']);
     expect(lists.categories).toEqual(['adult']);
-    expect(parseWebLists('{}')).toEqual({ allow: [], block: [], categories: [] });
+    expect(lists.enabled).toBeNull();
+    expect(parseWebLists(JSON.stringify({ enabled: true })).enabled).toBe(true);
+    expect(parseWebLists('{}')).toEqual({ enabled: null, allow: [], block: [], categories: [] });
   });
 
   it('describes how long ago a device was seen', () => {

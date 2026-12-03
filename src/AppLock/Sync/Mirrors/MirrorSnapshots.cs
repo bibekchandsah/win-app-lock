@@ -31,19 +31,27 @@ public static class MirrorSnapshots
             .ToList();
     }
 
-    public static IReadOnlyList<object> ProtectedApps(IEnumerable<LockRule> rules)
+    /// <summary>
+    /// The protected rules and whether app protection is switched on, so the dashboard can say whether a
+    /// rule added from the web will actually lock anything yet (feature 23).
+    /// </summary>
+    public static IReadOnlyDictionary<string, object> ProtectedApps(IEnumerable<LockRule> rules, bool enabled)
     {
-        return rules
-            .OrderBy(rule => Display(rule), StringComparer.OrdinalIgnoreCase)
-            .Take(MaxRows)
-            .Select(rule => (object)new Dictionary<string, object>
-            {
-                ["id"] = rule.Id.ToString("N"),
-                ["name"] = Truncate(Display(rule), 120),
-                ["mode"] = rule.Mode == LockRuleMode.LimitOnly ? "limit" : "locked",
-                ["process"] = Truncate(rule.ProcessName, 120),
-            })
-            .ToList();
+        return new Dictionary<string, object>
+        {
+            ["enabled"] = enabled,
+            ["apps"] = rules
+                .OrderBy(rule => Display(rule), StringComparer.OrdinalIgnoreCase)
+                .Take(MaxRows)
+                .Select(rule => (object)new Dictionary<string, object>
+                {
+                    ["id"] = rule.Id.ToString("N"),
+                    ["name"] = Truncate(Display(rule), 120),
+                    ["mode"] = rule.Mode == LockRuleMode.LimitOnly ? "limit" : "locked",
+                    ["process"] = Truncate(rule.ProcessName, 120),
+                })
+                .ToList(),
+        };
     }
 
     public static IReadOnlyList<object> LanDevices(IEnumerable<NetworkDeviceEntry> devices)
@@ -85,6 +93,7 @@ public static class MirrorSnapshots
     {
         return new Dictionary<string, object>
         {
+            ["enabled"] = settings.Enabled,
             ["allow"] = settings.AlwaysAllow
                 .Where(entry => !string.IsNullOrWhiteSpace(entry.Domain))
                 .Select(entry => entry.Domain.Trim().ToLowerInvariant())
