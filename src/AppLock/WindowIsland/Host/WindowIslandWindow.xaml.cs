@@ -533,6 +533,8 @@ public sealed partial class WindowIslandWindow : Window
         // Milestone 6 (Sync): the delayed shutdown cancel window, the keyboard recovery card, the microphone lock.
         ServiceContainer.PendingPower.Changed += OnPendingPowerChanged;
         ServiceContainer.KeyboardEnabledChanged += OnKeyboardEnabledChanged;
+        ServiceContainer.ClipboardEnabledChanged += OnServiceClipboardEnabledChanged;
+        SyncClipboardEnabledUi(ServiceContainer.Settings.Clipboard.Enabled);
         ServiceContainer.KeyboardService.Recovered += OnKeyboardRecovered;
         ServiceContainer.MicLockGuard.Remuted += OnMicRemuted;
 
@@ -906,6 +908,7 @@ public sealed partial class WindowIslandWindow : Window
         }
         _clipboardSource?.Dispose();
         _clipboardSource = null;
+        ServiceContainer.ClipboardEnabledChanged -= OnServiceClipboardEnabledChanged;
         _screenshotSource?.Dispose();
         _screenshotSource = null;
         _downloadSource?.Dispose();
@@ -4974,6 +4977,43 @@ public sealed partial class WindowIslandWindow : Window
 
     private bool _clipboardClearConfirming;
     private DQTimer? _clipboardClearConfirmTimer;
+    private bool _isSyncingClipboardToggle;
+
+    private void OnServiceClipboardEnabledChanged(object? sender, bool enabled)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            SyncClipboardEnabledUi(enabled);
+            if (enabled)
+            {
+                _clipboardState?.Refresh(ClipboardSearch?.Text?.Trim());
+            }
+        });
+    }
+
+    private void SyncClipboardEnabledUi(bool enabled)
+    {
+        _isSyncingClipboardToggle = true;
+        try
+        {
+            if (HomeClipboardEnableToggle != null) HomeClipboardEnableToggle.IsOn = enabled;
+            if (ClipboardTabEnableToggle != null) ClipboardTabEnableToggle.IsOn = enabled;
+
+            var vis = enabled ? Visibility.Collapsed : Visibility.Visible;
+            if (HomeClipboardEnablePanel != null) HomeClipboardEnablePanel.Visibility = vis;
+            if (ClipboardTabEnablePanel != null) ClipboardTabEnablePanel.Visibility = vis;
+        }
+        finally
+        {
+            _isSyncingClipboardToggle = false;
+        }
+    }
+
+    private void ClipboardEnableToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isSyncingClipboardToggle || sender is not ToggleSwitch toggle) return;
+        ServiceContainer.SetClipboardEnabled(toggle.IsOn);
+    }
 
     private void ResetClipboardClearButton()
     {

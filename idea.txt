@@ -532,9 +532,6 @@ fixed - auto lock pc in scheduled time
 fixed - speed meter exclusion app list 
 fixed - optimize microphone detection
 
-icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
-camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
-music search
 fixed - home tab:
      copy the content automatically of scanned qr code
      auto select speaker output (default) in real time 
@@ -557,21 +554,27 @@ fixed - controls tab:
      in custom quick cards show icons in full width, currenlty in right side there is blank space
      show the error during connecting vpn too so that user can know what error they get during connection
 fixed - when island starts it shows blank event card shaped island and when pressing "alt + space" to toggle command search and after that it shows the normal island 
-show live frame-time & FPS overlay on the island is off but still shows on island
-window allow don't show on top everytime 
+window hello don't show on top everytime 
 fixed - title bar search:
      going to every page is showing search dropdown though user hasn't clicked search
      clicking in searchbox isn't focusing in input box, only it gets focused when page is loaded and navigating to other page
      navigating suggestion isn't working correctly, when user is pressing down arrow then it instantly selects the dropdown and user is unable to go more down
      it's not respecting when the app is locked, thought the app is locked it's opening the pages without showing unlock dialog
-sync card page:
+fixed - sync card page:
      in sync card remove the status of signed in as user email .Remote control
      show the "this PC" in single row card
      improve the UI of sync page
 
-bitlocker in web remote
-if any error or success then show in web too so that user can confirm what had happened in pc
+fixed - bitlocker in web remote
+fixed - if any error or success then show in web too so that user can confirm what had happened in pc
 in some pc when user is clicking in task bar then only island is shown and when user has minimized all apps Window
+show live frame-time & FPS overlay on the island is off but still shows on island
+icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
+camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
+music search
+in audio and media page when there is multiple speakers and microphones then let user select the default devices through remote
+wifi password isn't shown in web 
+
 
 
 
