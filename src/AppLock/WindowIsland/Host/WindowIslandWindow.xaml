@@ -308,12 +308,12 @@
 
                 <!-- Provider buttons under the music search field (YouTube Music / Spotify) -->
                 <Style x:Key="MusicProviderButtonStyle" TargetType="Button" BasedOn="{StaticResource TabButtonStyle}">
-                    <Setter Property="Height" Value="30" />
+                    <Setter Property="Height" Value="32" />
                     <Setter Property="MinWidth" Value="0" />
-                    <Setter Property="Padding" Value="10,0" />
-                    <Setter Property="CornerRadius" Value="15" />
+                    <Setter Property="Padding" Value="12,0" />
+                    <Setter Property="CornerRadius" Value="16" />
                     <Setter Property="BorderThickness" Value="1" />
-                    <Setter Property="FontSize" Value="11.5" />
+                    <Setter Property="FontSize" Value="12" />
                     <Setter Property="FontWeight" Value="SemiBold" />
                     <Setter Property="HorizontalContentAlignment" Value="Center" />
                 </Style>
@@ -4862,16 +4862,16 @@
                         Grid.RowSpan="2"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Top"
-                        Margin="0,44,0,0"
+                        Margin="0,44,16,0"
                         Width="300"
-                        Padding="12,11,12,12"
-                        CornerRadius="12"
+                        Padding="14,12,14,13"
+                        CornerRadius="14"
                         Visibility="Collapsed"
                         IsHitTestVisible="False"
                         Background="{ThemeResource IslandPanelBg}"
                         BorderBrush="{ThemeResource IslandBorderDefault}"
                         BorderThickness="1">
-                    <StackPanel Spacing="10">
+                    <StackPanel Spacing="11">
 
                         <!-- Title -->
                         <Grid ColumnSpacing="7">
@@ -4881,8 +4881,8 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Border Grid.Column="0"
-                                    Width="20" Height="20"
-                                    CornerRadius="6"
+                                    Width="22" Height="22"
+                                    CornerRadius="7"
                                     Background="{ThemeResource IslandCyanSoft}"
                                     VerticalAlignment="Center">
                                 <FontIcon Glyph="&#xE8D6;"
@@ -4893,36 +4893,35 @@
                             </Border>
                             <TextBlock Grid.Column="1"
                                        Text="Search music"
-                                       FontSize="12"
+                                       FontSize="12.5"
                                        FontWeight="SemiBold"
                                        Foreground="{ThemeResource IslandTextPrimary}"
                                        VerticalAlignment="Center" />
                             <Button Grid.Column="2"
                                     Style="{StaticResource TabButtonStyle}"
-                                    Width="22" Height="22" MinWidth="22"
-                                    CornerRadius="11"
+                                    Width="24" Height="24" MinWidth="24"
+                                    CornerRadius="12"
                                     Click="MusicSearchClose_Click"
                                     ToolTipService.ToolTip="Close (Esc)">
-                                <FontIcon Glyph="&#xE711;" FontSize="9" />
+                                <FontIcon Glyph="&#xE711;" FontSize="10" />
                             </Button>
                         </Grid>
 
                         <!-- One pill holds the field and the voice button; the ring on top marks listening -->
                         <Grid>
+                            <!-- The mic floats over the field's right edge instead of sharing a column,
+                                 so no measurement can push it outside the rounded pill. -->
                             <Border x:Name="MusicSearchFieldShell"
-                                    CornerRadius="9"
-                                    Padding="10,0,5,0"
+                                    CornerRadius="10"
+                                    Padding="0"
                                     Background="{ThemeResource TextControlBackground}"
                                     BorderBrush="{ThemeResource IslandBorderSubtle}"
                                     BorderThickness="1">
-                                <Grid ColumnSpacing="4">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"    />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
+                                <Grid MinHeight="40">
                                     <TextBox x:Name="MusicSearchBox"
-                                             Grid.Column="0"
                                              Style="{StaticResource MusicSearchTextBoxStyle}"
+                                             MinWidth="0"
+                                             Padding="12,9,48,9"
                                              PlaceholderText="Song, artist or album…"
                                              AutomationProperties.Name="Search music for a song, artist or album"
                                              TextChanged="MusicSearchBox_TextChanged"
@@ -4937,26 +4936,28 @@
                                     </TextBox>
                                     <!-- Voice search: hands the box to Windows voice typing and searches what was said. -->
                                     <Button x:Name="MusicSearchMicBtn"
-                                            Grid.Column="1"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,7,0"
                                             Style="{StaticResource TabButtonStyle}"
-                                            Width="26" Height="26" MinWidth="26"
-                                            CornerRadius="13"
+                                            Width="28" Height="28" MinWidth="28"
+                                            CornerRadius="14"
                                             BorderThickness="1"
                                             BorderBrush="Transparent"
                                             Background="Transparent"
                                             Click="MusicSearchMic_Click"
                                             AutomationProperties.Name="Search music by voice"
                                             ToolTipService.ToolTip="Search by voice">
-                                        <FontIcon x:Name="MusicSearchMicIcon" Glyph="&#xE720;" FontSize="12" />
+                                        <FontIcon x:Name="MusicSearchMicIcon" Glyph="&#xE720;" FontSize="13" />
                                     </Button>
                                 </Grid>
                             </Border>
-                                <Border x:Name="MusicSearchListeningRing"
-                                        CornerRadius="9"
-                                        BorderThickness="1"
-                                        BorderBrush="{ThemeResource IslandCyanAccent}"
-                                        Visibility="Collapsed"
-                                        IsHitTestVisible="False" />
+                                                        <Border x:Name="MusicSearchListeningRing"
+                                    CornerRadius="10"
+                                    BorderThickness="1"
+                                    BorderBrush="{ThemeResource IslandCyanAccent}"
+                                    Visibility="Collapsed"
+                                    IsHitTestVisible="False" />
                         </Grid>
 
                         <!-- Where the song is sent -->
@@ -4983,8 +4984,8 @@
 
                         <TextBlock x:Name="MusicSearchHelpText"
                                    Text="Enter searches YouTube Music · Spotify opens its app. Tap the mic and say a song."
-                                   FontSize="10"
-                                   LineHeight="14"
+                                   FontSize="10.5"
+                                   LineHeight="15"
                                    TextWrapping="Wrap"
                                    MaxLines="2"
                                    TextTrimming="CharacterEllipsis"
