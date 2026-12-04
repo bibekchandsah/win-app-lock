@@ -265,6 +265,8 @@ public sealed partial class WindowIslandWindow : Window
     private nint                              _previousForegroundWindow = nint.Zero;
     private nint                              _pasteTargetWindow = nint.Zero;  // app the user was in when the island opened
     private nint                              _musicSearchReturnWindow = nint.Zero; // app to hand focus back to when the music search is dismissed
+    private bool                              _musicVoiceListening;
+    private DQTimer?                          _musicVoiceSettleTimer;
 
     // Milestone 9: Note & Timer & Reminders
     private WindowIslandNotesStore?           _notesStore;
@@ -1016,6 +1018,7 @@ public sealed partial class WindowIslandWindow : Window
             MusicSearchPanel.Visibility = Visibility.Collapsed;
             MusicSearchPanel.IsHitTestVisible = false;
             _musicSearchReturnWindow = nint.Zero;
+            StopMusicVoiceSearch();
         }
 
         _previousTab = _activeTab;
@@ -1483,6 +1486,7 @@ public sealed partial class WindowIslandWindow : Window
 
     private void CloseMusicSearch()
     {
+        StopMusicVoiceSearch();
         if (MusicSearchPanel == null) return;
         MusicSearchPanel.Visibility = Visibility.Collapsed;
         MusicSearchPanel.IsHitTestVisible = false;
@@ -1514,9 +1518,92 @@ public sealed partial class WindowIslandWindow : Window
 
     private void MusicSearchSpotify_Click(object sender, RoutedEventArgs e) => LaunchMusicSearch(spotify: true);
 
+    // ── Music search by voice ─────────────────────────────────────────────────
+
+    private async void MusicSearchMic_Click(object sender, RoutedEventArgs e)
+    {
+        if (_musicVoiceListening)
+        {
+            SetMusicVoiceListening(false);
+            // Win+H toggles Windows voice typing, so the same hotkey ends the session.
+            await WindowIslandTextManager.TriggerDictationAsync(_hwnd);
+            return;
+        }
+
+        SetMusicVoiceListening(true);
+        // Voice typing types into whatever holds keyboard focus: put it into the box first.
+        SetForegroundWindow(_hwnd);
+        MusicSearchBox.Focus(FocusState.Programmatic);
+        await WindowIslandTextManager.TriggerDictationAsync(_hwnd);
+    }
+
+    private void MusicSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_musicVoiceListening) return;
+        if (string.IsNullOrWhiteSpace(MusicSearchBox?.Text)) return;
+
+        // Voice typing rewrites the tail while it refines the sentence, so wait for it to settle
+        // before searching. Enter on the box skips the wait and searches immediately.
+        _musicVoiceSettleTimer ??= CreateMusicVoiceSettleTimer();
+        _musicVoiceSettleTimer.Stop();
+        _musicVoiceSettleTimer.Start();
+    }
+
+    private DQTimer CreateMusicVoiceSettleTimer()
+    {
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval   = TimeSpan.FromMilliseconds(1700);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            if (!_musicVoiceListening) return;
+            if (MusicSearchPanel == null || MusicSearchPanel.Visibility != Visibility.Visible) return;
+
+            // Dictation often ends with a full stop, which is no use in a search query.
+            string spoken = (MusicSearchBox?.Text ?? string.Empty).Trim().TrimEnd('.', ',', '!', '?');
+            if (spoken.Length == 0) return;
+
+            SetMusicVoiceListening(false);  // before the assignment below, which raises TextChanged again
+            var box = MusicSearchBox;
+            if (box != null) box.Text = spoken;
+            LaunchMusicSearch(spotify: false);
+        };
+        return timer;
+    }
+
+    private void StopMusicVoiceSearch()
+    {
+        _musicVoiceSettleTimer?.Stop();
+        SetMusicVoiceListening(false);
+    }
+
+    private void SetMusicVoiceListening(bool listening)
+    {
+        _musicVoiceListening = listening;
+
+        if (MusicSearchMicIcon != null)
+        {
+            if (listening) MusicSearchMicIcon.Foreground = new SolidColorBrush(GetSystemAccentColor());
+            else MusicSearchMicIcon.ClearValue(IconElement.ForegroundProperty);
+        }
+
+        if (MusicSearchMicBtn != null)
+        {
+            ToolTipService.SetToolTip(MusicSearchMicBtn, listening ? "Listening — tap to stop" : "Search by voice");
+        }
+
+        if (MusicSearchHelpText != null)
+        {
+            MusicSearchHelpText.Text = listening
+                ? "Listening — say the song name; it searches as soon as you stop talking."
+                : "Enter opens YouTube Music; Spotify opens its app when installed. Tap the mic and say a song name.";
+        }
+    }
+
     /// <summary>Hands the typed song to YouTube Music in the browser, or to the Spotify app when it is installed.</summary>
     private void LaunchMusicSearch(bool spotify)
     {
+        StopMusicVoiceSearch();
         string query = MusicSearchBox?.Text?.Trim() ?? string.Empty;
         string escaped = Uri.EscapeDataString(query);
 
@@ -1882,6 +1969,7 @@ public sealed partial class WindowIslandWindow : Window
             MusicSearchPanel.IsHitTestVisible = false;
             if (MusicSearchBox != null) MusicSearchBox.Text = string.Empty;
             _musicSearchReturnWindow = nint.Zero;
+            StopMusicVoiceSearch();
         }
 
         if (_activeTab == 4)

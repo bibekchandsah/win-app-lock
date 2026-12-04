@@ -4874,17 +4874,34 @@
                                 <FontIcon Glyph="&#xE711;" FontSize="10" />
                             </Button>
                         </Grid>
-                        <TextBox x:Name="MusicSearchBox"
-                                 PlaceholderText="Song, artist or album…"
-                                 FontSize="12"
-                                 Background="{ThemeResource TextControlBackground}"
-                                 BorderBrush="{ThemeResource IslandBorderSubtle}"
-                                 BorderThickness="1"
-                                 Foreground="{ThemeResource IslandTextPrimary}"
-                                 Padding="7,5"
-                                 CornerRadius="6"
-                                 AutomationProperties.Name="Search music for a song, artist or album"
-                                 KeyDown="MusicSearchBox_KeyDown" />
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"    />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="MusicSearchBox"
+                                     Grid.Column="0"
+                                     PlaceholderText="Song, artist or album…"
+                                     FontSize="12"
+                                     Background="{ThemeResource TextControlBackground}"
+                                     BorderBrush="{ThemeResource IslandBorderSubtle}"
+                                     BorderThickness="1"
+                                     Foreground="{ThemeResource IslandTextPrimary}"
+                                     Padding="7,5"
+                                     CornerRadius="6"
+                                     AutomationProperties.Name="Search music for a song, artist or album"
+                                     TextChanged="MusicSearchBox_TextChanged"
+                                     KeyDown="MusicSearchBox_KeyDown" />
+                            <!-- Voice search: hands the box to Windows voice typing and searches what was said. -->
+                            <Button x:Name="MusicSearchMicBtn"
+                                    Grid.Column="1"
+                                    Style="{StaticResource TabButtonStyle}"
+                                    Click="MusicSearchMic_Click"
+                                    AutomationProperties.Name="Search music by voice"
+                                    ToolTipService.ToolTip="Search by voice">
+                                <FontIcon x:Name="MusicSearchMicIcon" Glyph="&#xE720;" FontSize="13" />
+                            </Button>
+                        </Grid>
                         <Grid ColumnSpacing="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -4899,7 +4916,8 @@
                                     Style="{StaticResource CardActionButtonStyle}"
                                     Click="MusicSearchSpotify_Click" />
                         </Grid>
-                        <TextBlock Text="Enter opens YouTube Music; Spotify opens its app when installed."
+                        <TextBlock x:Name="MusicSearchHelpText"
+                                   Text="Enter opens YouTube Music; Spotify opens its app when installed. Tap the mic and say a song name."
                                    FontSize="9.5"
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource IslandTextMuted}" />
