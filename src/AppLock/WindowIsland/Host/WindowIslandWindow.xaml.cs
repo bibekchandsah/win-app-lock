@@ -1269,6 +1269,8 @@ public sealed partial class WindowIslandWindow : Window
     {
         bool isLight = !WindowIslandColorHelper.IsDarkColor(WindowIslandColorHelper.ResolveBaseColor(settings));
         _isLightSurfaceActive = isLight;
+        // The music popup's tint follows the accent, so it is repainted with the theme too.
+        try { ApplyMusicSearchAccent(); } catch { }
         if (_lastAppliedLightTheme == isLight) return;
         _lastAppliedLightTheme = isLight;
 
@@ -1478,6 +1480,7 @@ public sealed partial class WindowIslandWindow : Window
         SetForegroundWindow(_hwnd);
 
         MusicSearchBox.Text = string.Empty;
+        ApplyMusicSearchAccent();
         MusicSearchPanel.Visibility  = Visibility.Visible;
         MusicSearchPanel.IsHitTestVisible = true;
         DispatcherQueue.TryEnqueue(() => MusicSearchBox.Focus(FocusState.Programmatic));
@@ -1614,6 +1617,34 @@ public sealed partial class WindowIslandWindow : Window
             MusicSearchHelpText.Text = listening
                 ? "Listening — say the song name; it searches as soon as you stop talking."
                 : "Enter searches YouTube Music · Spotify opens its app. Tap the mic and say a song.";
+        }
+    }
+
+    /// <summary>
+    /// Paints the popup's highlight from the window accent at a tint that suits the island's theme, so the
+    /// music search reads as part of the shell instead of its own blue.
+    /// </summary>
+    private void ApplyMusicSearchAccent()
+    {
+        if (MusicSearchPanel == null) return;
+
+        var accent = GetSystemAccentColor();
+        bool light = _isLightSurfaceActive;
+
+        var soft = new SolidColorBrush(Windows.UI.Color.FromArgb(
+            light ? (byte)0x1C : (byte)0x26, accent.R, accent.G, accent.B));
+        var border = new SolidColorBrush(Windows.UI.Color.FromArgb(
+            light ? (byte)0x50 : (byte)0x66, accent.R, accent.G, accent.B));
+        var solid = new SolidColorBrush(accent);
+
+        if (MusicSearchIconChip != null) MusicSearchIconChip.Background = soft;
+        if (MusicSearchIconGlyph != null) MusicSearchIconGlyph.Foreground = solid;
+
+        if (MusicSearchYouTubeBtn != null)
+        {
+            MusicSearchYouTubeBtn.Background  = soft;
+            MusicSearchYouTubeBtn.BorderBrush = border;
+            MusicSearchYouTubeBtn.Foreground  = solid;
         }
     }
 

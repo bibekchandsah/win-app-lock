@@ -58,6 +58,10 @@ public sealed partial class SyncSettingsPage : Page
         ServiceContainer.SyncCommands.StateChanged -= OnSyncCommandsStateChanged;
         ServiceContainer.SyncCommands.StateChanged += OnSyncCommandsStateChanged;
 
+        // The microphone lock is one switch shared with the Volume Mixer page, the Island and the dashboard.
+        ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
+        ServiceContainer.MicrophoneVolumeLockChanged += OnMicrophoneVolumeLockChanged;
+
         // First visit with a verified account links this PC; later visits only refresh the heartbeat.
         await ViewModel.LinkDeviceIfNeededAsync();
         RefreshRemoteUi();
@@ -69,6 +73,7 @@ public sealed partial class SyncSettingsPage : Page
         ServiceContainer.SyncDevice.StateChanged -= OnDeviceStateChanged;
         ServiceContainer.SyncEngine.StateChanged -= OnSyncEngineStateChanged;
         ServiceContainer.SyncCommands.StateChanged -= OnSyncCommandsStateChanged;
+        ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         StopVerificationPolling();
     }
@@ -516,6 +521,17 @@ public sealed partial class SyncSettingsPage : Page
         settings.Sync.WifiOffAutoRestoreMinutes = minutes;
         ServiceContainer.SettingsStore.Save(settings);
     }
+
+    private void OnMicrophoneVolumeLockChanged(object? sender, bool locked)
+        => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (MicLockSwitch == null || MicLockSwitch.IsOn == locked) return;
+
+            // Guarded like the other mirrored switches, so this is not mistaken for the user flipping it.
+            _refreshingRemote = true;
+            try { MicLockSwitch.IsOn = locked; }
+            finally { _refreshingRemote = false; }
+        });
 
     private async void MicLock_Toggled(object sender, RoutedEventArgs e)
     {

@@ -4880,12 +4880,15 @@
                                 <ColumnDefinition Width="*"    />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0"
+                            <!-- The tint is repainted from the window accent, so it matches the island's theme -->
+                            <Border x:Name="MusicSearchIconChip"
+                                    Grid.Column="0"
                                     Width="22" Height="22"
                                     CornerRadius="7"
                                     Background="{ThemeResource IslandCyanSoft}"
                                     VerticalAlignment="Center">
-                                <FontIcon Glyph="&#xE8D6;"
+                                <FontIcon x:Name="MusicSearchIconGlyph"
+                                          Glyph="&#xE8D6;"
                                           FontSize="11"
                                           Foreground="{ThemeResource IslandCyanAccent}"
                                           HorizontalAlignment="Center"
@@ -4966,7 +4969,8 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0"
+                            <Button x:Name="MusicSearchYouTubeBtn"
+                                    Grid.Column="0"
                                     Content="YouTube Music"
                                     Style="{StaticResource MusicProviderButtonStyle}"
                                     Background="{ThemeResource IslandCyanSoft}"

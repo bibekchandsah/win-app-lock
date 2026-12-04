@@ -59,6 +59,10 @@ public sealed partial class VolumeMixerSettingsPage : Page, INotifyPropertyChang
             muteSchedule.StateChanged += OnMuteScheduleStateChanged;
         }
 
+        // The lock is one switch shared with the Island's Controls tab, Sync settings and the dashboard.
+        ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
+        ServiceContainer.MicrophoneVolumeLockChanged += OnMicrophoneVolumeLockChanged;
+
         UpdateMuteScheduleStatus();
     }
 
@@ -67,11 +71,27 @@ public sealed partial class VolumeMixerSettingsPage : Page, INotifyPropertyChang
         // Unsubscribe from events
         ServiceContainer.VolumeMixerEnabledChanged -= OnVolumeMixerEnabledChanged;
         ServiceContainer.VolumeMixerPositionChanged -= OnVolumeMixerPositionChanged;
+        ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
 
         if (ServiceContainer.MuteScheduleService is { } muteSchedule)
         {
             muteSchedule.StateChanged -= OnMuteScheduleStateChanged;
         }
+    }
+
+    private void OnMicrophoneVolumeLockChanged(object? sender, bool locked)
+    {
+        // Switched from the Island or the dashboard: the toggle follows without leaving the page.
+        DispatcherQueue?.TryEnqueue(() =>
+        {
+            if (LockMicrophoneVolumeToggle == null) return;
+            if (LockMicrophoneVolumeToggle.IsOn == locked) return;
+
+            // Guard against the change handler writing the setting back while the UI catches up.
+            _isLoading = true;
+            try { LockMicrophoneVolumeToggle.IsOn = locked; }
+            finally { _isLoading = false; }
+        });
     }
 
     private void OnMuteScheduleStateChanged(object? sender, string? activeWindow)

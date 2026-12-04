@@ -2134,6 +2134,13 @@ public static class ServiceContainer
 
     public static AppLock.Services.VolumeMixer.MicrophoneVolumeLockService? MicrophoneVolumeLockService => _microphoneVolumeLockService;
 
+    /// <summary>
+    /// Raised (on the UI thread) after the microphone lock is switched, whatever switched it: the Island's
+    /// Controls tab, the Volume Mixer page, Sync settings or the dashboard. Pages that show the switch listen
+    /// instead of waiting for the next visit.
+    /// </summary>
+    public static event EventHandler<bool>? MicrophoneVolumeLockChanged;
+
     /// <summary>Re-reads settings and re-checks the held microphone levels.</summary>
     public static void RefreshMicrophoneVolumeLock() => _microphoneVolumeLockService?.Refresh();
 
@@ -2152,6 +2159,9 @@ public static class ServiceContainer
 
         SettingsStore.Save(settings);
         RefreshMicrophoneVolumeLock();
+
+        // Every page that shows the switch updates now rather than on its next visit.
+        try { MicrophoneVolumeLockChanged?.Invoke(null, locked); } catch { }
 
         // The dashboard offers the same switch; it should not wait out the mirror's 15 s interval.
         _syncEngine?.RequestCollect(AppLock.Sync.Engine.SyncCategories.Controls);
