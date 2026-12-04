@@ -192,13 +192,11 @@ public sealed partial class VolumeMixerSettingsPage : Page, INotifyPropertyChang
         if (_isLoading) return;
 
         bool enabled = LockMicrophoneVolumeToggle.IsOn;
-        ServiceContainer.Settings.VolumeMixer.LockMicrophoneVolume = enabled;
 
-        // Whatever the microphones sit at right now is the level that should stick.
-        if (enabled) ServiceContainer.MicrophoneVolumeLockService?.CaptureCurrentVolumes();
+        // The same switch as the microphone lock in Sync settings and the Island's Controls tab, so all of
+        // them follow one another; it captures the current levels and tells the dashboard.
+        ServiceContainer.SetMicrophoneVolumeLock(enabled);
 
-        SaveSettings();
-        ServiceContainer.RefreshMicrophoneVolumeLock();
         System.Diagnostics.Debug.WriteLine($"[Settings] Microphone volume lock {(enabled ? "enabled" : "disabled")}");
     }
 

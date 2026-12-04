@@ -11600,16 +11600,9 @@ public sealed partial class WindowIslandWindow : Window
 
     private void ControlsMicMuteBtn_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        var vmSettings = ServiceContainer.Settings.VolumeMixer;
-        vmSettings.LockMicrophoneVolume = !vmSettings.LockMicrophoneVolume;
-        if (vmSettings.LockMicrophoneVolume)
-        {
-            ServiceContainer.MicrophoneVolumeLockService?.CaptureCurrentVolumes();
-        }
-        else
-        {
-            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-        }
+        // One lock with the Volume Mixer page, Sync settings and the dashboard: hold the level, never mute.
+        bool locked = !ServiceContainer.Settings.VolumeMixer.LockMicrophoneVolume;
+        ServiceContainer.SetMicrophoneVolumeLock(locked);
 
         if (!string.IsNullOrEmpty(_selectedMicDeviceId))
         {

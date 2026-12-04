@@ -34,6 +34,10 @@ public sealed class SyncEngine : IAsyncDisposable
 
     private readonly Dictionary<string, ModuleState> _states = new(StringComparer.Ordinal);
 
+    // Categories the UI asked for right now. Touched from the UI thread while the loop reads it, hence the gate.
+    private readonly HashSet<string> _dueNow = new(StringComparer.Ordinal);
+    private readonly object _dueGate = new();
+
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private Task? _viewerWatch;
@@ -140,6 +144,17 @@ public sealed class SyncEngine : IAsyncDisposable
         RaiseStateChanged();
     }
 
+    /// <summary>
+    /// Marks one category as due, so the next tick collects and uploads it instead of waiting out its interval.
+    /// A switch the user just moved should reach the other screens right away.
+    /// </summary>
+    public void RequestCollect(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+
+        lock (_dueGate) _dueNow.Add(id);
+    }
+
     public async ValueTask DisposeAsync()
     {
         var loop = _loop;
@@ -209,7 +224,10 @@ public sealed class SyncEngine : IAsyncDisposable
                 _states[module.Id] = state;
             }
 
-            if (!force && state.LastCollected != default && now - state.LastCollected < interval) continue;
+            bool dueNow;
+            lock (_dueGate) dueNow = _dueNow.Remove(module.Id);
+
+            if (!force && !dueNow && state.LastCollected != default && now - state.LastCollected < interval) continue;
 
             state.LastCollected = now;
 

@@ -184,7 +184,7 @@ public sealed partial class SyncSettingsPage : Page
             var sync = ServiceContainer.Settings.Sync;
             ShutdownDelayBox.Value = Math.Clamp(sync.ShutdownDelaySeconds, 10, 600);
             WifiRestoreBox.Value = Math.Clamp(sync.WifiOffAutoRestoreMinutes, 1, 720);
-            MicLockSwitch.IsOn = sync.MicLocked;
+            MicLockSwitch.IsOn = ServiceContainer.Settings.VolumeMixer.LockMicrophoneVolume;
         }
         finally
         {
@@ -521,8 +521,6 @@ public sealed partial class SyncSettingsPage : Page
     {
         if (_refreshingRemote) return;
 
-        var settings = ServiceContainer.Settings;
-
         if (!MicLockSwitch.IsOn)
         {
             // Turning the lock off weakens protection, so it asks for the AppLock password (spec feature 11).
@@ -535,15 +533,8 @@ public sealed partial class SyncSettingsPage : Page
             }
         }
 
-        settings.Sync.MicLocked = MicLockSwitch.IsOn;
-        ServiceContainer.SettingsStore.Save(settings);
-
-        if (settings.Sync.MicLocked)
-        {
-            ServiceContainer.MicLockGuard.ResetCounters();
-            ServiceContainer.MicLockGuard.Start();
-        }
-
+        // One switch with the Volume Mixer page, the Island's Controls tab and the dashboard.
+        ServiceContainer.SetMicrophoneVolumeLock(MicLockSwitch.IsOn);
         RefreshRemoteUi();
     }
 

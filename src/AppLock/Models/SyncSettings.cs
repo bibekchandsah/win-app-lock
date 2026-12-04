@@ -76,7 +76,11 @@ public sealed class SyncSettings
     /// <summary>Unix milliseconds when a remote Wi-Fi off must be undone; 0 means nothing is pending.</summary>
     public long WifiRestoreAtUnixMs { get; set; }
 
-    /// <summary>Mic lock: every microphone is muted again whenever it is unmuted.</summary>
+    /// <summary>
+    /// The old mute-on-unmute microphone lock. Startup folds it into
+    /// <see cref="VolumeMixerSettings.LockMicrophoneVolume"/>, so every screen shows the one switch that holds
+    /// the microphone level.
+    /// </summary>
     public bool MicLocked { get; set; }
 
 

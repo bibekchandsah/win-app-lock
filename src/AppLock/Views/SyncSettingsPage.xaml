@@ -1121,13 +1121,13 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                     <TextBlock Text="Microphone lock on this PC" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock Text="While locked every microphone is muted again whenever anything unmutes it. Turning the lock off asks for your AppLock password. A local administrator can still bypass a muted microphone."
+                                    <TextBlock Text="Keep every microphone at the level you set: when Windows, the driver or an app changes it, it is put back. This is the same switch as the Volume Mixer's &quot;Keep Microphone Volume Fixed&quot;. Turning the lock off asks for your AppLock password."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
                                 <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MicLockSwitch" Grid.Column="1"
                                               Toggled="MicLock_Toggled"
                                               VerticalAlignment="Center"
-                                              AutomationProperties.Name="Lock the microphones"/>
+                                              AutomationProperties.Name="Hold the microphone volume"/>
                             </Grid>
                         </Border>
 

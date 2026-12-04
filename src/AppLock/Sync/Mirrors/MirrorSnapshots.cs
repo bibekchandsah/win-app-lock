@@ -175,8 +175,9 @@ public static class MirrorSnapshots
     }
 
     /// <summary>
-    /// Whether the keyboard is enabled and whether the microphone lock is on, so one dashboard button
-    /// can offer the action that applies instead of two that do the same thing in either direction.
+    /// Whether the keyboard is enabled and whether the microphone lock (the held level) is on, so one
+    /// dashboard button can offer the action that applies instead of two that do the same thing in either
+    /// direction. The key stays <c>micLocked</c> so an older dashboard keeps reading it.
     /// </summary>
     public static IReadOnlyDictionary<string, object> Controls(bool keyboardEnabled, bool micLocked)
     {

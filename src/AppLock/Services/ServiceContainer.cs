@@ -493,16 +493,24 @@ public static class ServiceContainer
         => _syncSpeakers ??= new AppLock.Services.Audio.SpeakerVolumeService();
 
     /// <summary>
-    /// Starts the three device guards that must run whether or not anyone is signed in: the Wi-Fi restore
-    /// timer, the offline Wi-Fi schedule and the microphone lock. Called once from app startup.
+    /// Starts the device guards that must run whether or not anyone is signed in: the Wi-Fi restore timer and
+    /// the offline Wi-Fi schedule. The microphone lock needs nothing here, because it lives in the volume
+    /// mixer's watcher, which runs from startup on its own. Called once from app startup.
     /// </summary>
     public static void InitializeDeviceGuards()
     {
         RadioPower.Start();
         WifiSchedule.Start();
 
-        // A locked microphone must be muted from the first moment after a restart, not only after the next command.
-        MicLockGuard.Start();
+        // An older build's microphone lock muted every microphone again instead of holding its level. Carry
+        // that choice over to the switch the app now has, rather than leaving microphones muted behind the
+        // user's back with nothing on screen showing it.
+        if (Settings.Sync.MicLocked)
+        {
+            Settings.Sync.MicLocked = false;
+            Settings.VolumeMixer.LockMicrophoneVolume = true;
+            SettingsStore.Save(Settings);
+        }
     }
 
     private static async Task<SyncPowerOutcome> SetRemoteDefaultSpeakerAsync(string deviceId,
@@ -601,23 +609,16 @@ public static class ServiceContainer
 
     private static async Task<SyncPowerOutcome> SetRemoteMicLockAsync(bool locked)
     {
-        var settings = Settings;
-        settings.Sync.MicLocked = locked;
-        SettingsStore.Save(settings);
-
-        if (locked)
+        // The audio endpoints were opened on the UI thread, so the capture of the held levels happens there too.
+        await RunOnUiThreadAsync(() =>
         {
-            MicLockGuard.ResetCounters();
-            MicLockGuard.Start();
+            SetMicrophoneVolumeLock(locked);
+            return true;
+        }).ConfigureAwait(false);
 
-            // Lock it immediately rather than on the next poll.
-            var mute = await SetRemoteMicMutedAsync(true).ConfigureAwait(false);
-            return new SyncPowerOutcome(true, mute.Ok
-                ? "The microphone is locked. It is muted again whenever it is unmuted."
-                : "The microphone lock is on; no microphone was found to mute right now.");
-        }
-
-        return new SyncPowerOutcome(true, "The microphone lock is off. Microphones stay as they are now.");
+        return new SyncPowerOutcome(true, locked
+            ? "The microphone is locked. It stays at the volume AppLock set, and a change made anywhere else is put back."
+            : "The microphone lock is off. The microphone volume can be changed anywhere again.");
     }
 
     private static async Task<SyncPowerOutcome> SetRemoteDefaultMicrophoneAsync(string deviceId)
@@ -1190,7 +1191,7 @@ public static class ServiceContainer
             AppLock.Sync.Engine.SyncCategories.Controls,
             "data/controls",
             _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.Controls(
-                Settings.Keyboard.Enabled, Settings.Sync.MicLocked)),
+                Settings.Keyboard.Enabled, Settings.VolumeMixer.LockMicrophoneVolume)),
             TimeSpan.FromSeconds(15)),
     };
 
@@ -2135,6 +2136,26 @@ public static class ServiceContainer
 
     /// <summary>Re-reads settings and re-checks the held microphone levels.</summary>
     public static void RefreshMicrophoneVolumeLock() => _microphoneVolumeLockService?.Refresh();
+
+    /// <summary>
+    /// The microphone lock: hold every microphone at the level AppLock set, so a change made by Windows, a
+    /// driver or a chat app is put back. The Island's Controls tab, the Volume Mixer page, Sync settings and
+    /// the dashboard all flip this one switch, so each of them shows what the others did.
+    /// </summary>
+    public static void SetMicrophoneVolumeLock(bool locked)
+    {
+        var settings = Settings;
+        settings.VolumeMixer.LockMicrophoneVolume = locked;
+
+        // Whatever the microphones sit at right now is the level that should stick.
+        if (locked) MicrophoneVolumeLockService?.CaptureCurrentVolumes();
+
+        SettingsStore.Save(settings);
+        RefreshMicrophoneVolumeLock();
+
+        // The dashboard offers the same switch; it should not wait out the mirror's 15 s interval.
+        _syncEngine?.RequestCollect(AppLock.Sync.Engine.SyncCategories.Controls);
+    }
 
     public static void InitializeVolumeMixer(Microsoft.UI.Dispatching.DispatcherQueue dispatcherQueue)
     {
