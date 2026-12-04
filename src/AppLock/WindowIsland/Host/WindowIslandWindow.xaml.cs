@@ -1580,23 +1580,40 @@ public sealed partial class WindowIslandWindow : Window
     private void SetMusicVoiceListening(bool listening)
     {
         _musicVoiceListening = listening;
+        var accent = GetSystemAccentColor();
 
         if (MusicSearchMicIcon != null)
         {
-            if (listening) MusicSearchMicIcon.Foreground = new SolidColorBrush(GetSystemAccentColor());
+            if (listening) MusicSearchMicIcon.Foreground = new SolidColorBrush(accent);
             else MusicSearchMicIcon.ClearValue(IconElement.ForegroundProperty);
         }
 
         if (MusicSearchMicBtn != null)
         {
+            if (listening)
+            {
+                MusicSearchMicBtn.Background  = new SolidColorBrush(ColorHelper.FromArgb(0x38, accent.R, accent.G, accent.B));
+                MusicSearchMicBtn.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(0xA0, accent.R, accent.G, accent.B));
+            }
+            else
+            {
+                MusicSearchMicBtn.ClearValue(Control.BackgroundProperty);
+                MusicSearchMicBtn.ClearValue(Control.BorderBrushProperty);
+            }
             ToolTipService.SetToolTip(MusicSearchMicBtn, listening ? "Listening — tap to stop" : "Search by voice");
+        }
+
+        // Ring the whole field while it is listening, so the state reads at a glance.
+        if (MusicSearchListeningRing != null)
+        {
+            MusicSearchListeningRing.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         }
 
         if (MusicSearchHelpText != null)
         {
             MusicSearchHelpText.Text = listening
                 ? "Listening — say the song name; it searches as soon as you stop talking."
-                : "Enter opens YouTube Music; Spotify opens its app when installed. Tap the mic and say a song name.";
+                : "Enter searches YouTube Music · Spotify opens its app. Tap the mic and say a song.";
         }
     }
 
