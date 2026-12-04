@@ -264,6 +264,7 @@ public sealed partial class WindowIslandWindow : Window
     private int                               _selectedCommandIndex;
     private nint                              _previousForegroundWindow = nint.Zero;
     private nint                              _pasteTargetWindow = nint.Zero;  // app the user was in when the island opened
+    private nint                              _musicSearchReturnWindow = nint.Zero; // app to hand focus back to when the music search is dismissed
 
     // Milestone 9: Note & Timer & Reminders
     private WindowIslandNotesStore?           _notesStore;
@@ -1009,6 +1010,14 @@ public sealed partial class WindowIslandWindow : Window
         if (tabIndex < 0 || tabIndex >= TabCount) return;
         if (tabIndex == _activeTab) return;
 
+        // The music search popup belongs to the header, not to a tab: drop it on any switch.
+        if (MusicSearchPanel != null && MusicSearchPanel.Visibility == Visibility.Visible)
+        {
+            MusicSearchPanel.Visibility = Visibility.Collapsed;
+            MusicSearchPanel.IsHitTestVisible = false;
+            _musicSearchReturnWindow = nint.Zero;
+        }
+
         _previousTab = _activeTab;
         _activeTab   = tabIndex;
 
@@ -1447,6 +1456,112 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
+    // ── Music search (header chip) ─────────────────────────────────────────────
+
+    private void HeaderMusicBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (MusicSearchPanel == null) return;
+
+        if (MusicSearchPanel.Visibility == Visibility.Visible)
+        {
+            CloseMusicSearch();
+            return;
+        }
+
+        // The island never activates on mouse-over, so the box could not take typing on its own:
+        // take the foreground here (as the command bar does) and give it back on Esc.
+        nint target = _pasteTargetWindow != nint.Zero ? _pasteTargetWindow : GetForegroundWindow();
+        _musicSearchReturnWindow = target == _hwnd ? nint.Zero : target;
+        SetForegroundWindow(_hwnd);
+
+        MusicSearchBox.Text = string.Empty;
+        MusicSearchPanel.Visibility  = Visibility.Visible;
+        MusicSearchPanel.IsHitTestVisible = true;
+        DispatcherQueue.TryEnqueue(() => MusicSearchBox.Focus(FocusState.Programmatic));
+        WindowIslandHost.Log("Music search opened");
+    }
+
+    private void CloseMusicSearch()
+    {
+        if (MusicSearchPanel == null) return;
+        MusicSearchPanel.Visibility = Visibility.Collapsed;
+        MusicSearchPanel.IsHitTestVisible = false;
+        if (MusicSearchBox != null) MusicSearchBox.Text = string.Empty;
+        if (_musicSearchReturnWindow != nint.Zero)
+        {
+            SetForegroundWindow(_musicSearchReturnWindow);
+            _musicSearchReturnWindow = nint.Zero;
+        }
+    }
+
+    private void MusicSearchClose_Click(object sender, RoutedEventArgs e) => CloseMusicSearch();
+
+    private void MusicSearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            LaunchMusicSearch(spotify: false);
+        }
+        else if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            CloseMusicSearch();
+        }
+    }
+
+    private void MusicSearchYouTube_Click(object sender, RoutedEventArgs e) => LaunchMusicSearch(spotify: false);
+
+    private void MusicSearchSpotify_Click(object sender, RoutedEventArgs e) => LaunchMusicSearch(spotify: true);
+
+    /// <summary>Hands the typed song to YouTube Music in the browser, or to the Spotify app when it is installed.</summary>
+    private void LaunchMusicSearch(bool spotify)
+    {
+        string query = MusicSearchBox?.Text?.Trim() ?? string.Empty;
+        string escaped = Uri.EscapeDataString(query);
+
+        try
+        {
+            if (spotify)
+            {
+                string appUri = string.IsNullOrEmpty(query) ? "spotify:" : $"spotify:search:{escaped}";
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = appUri, UseShellExecute = true });
+                }
+                catch
+                {
+                    // No Spotify app registered for the protocol — search its web player instead.
+                    string web = string.IsNullOrEmpty(query)
+                        ? "https://open.spotify.com/"
+                        : $"https://open.spotify.com/search/{escaped}";
+                    Process.Start(new ProcessStartInfo { FileName = web, UseShellExecute = true });
+                }
+            }
+            else
+            {
+                string url = string.IsNullOrEmpty(query)
+                    ? "https://music.youtube.com/"
+                    : $"https://music.youtube.com/search?q={escaped}";
+                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            }
+
+            WindowIslandHost.Log($"Music search ({(spotify ? "Spotify" : "YouTube Music")}): \"{query}\"");
+            // The browser/app is taking over: hide the panel without pulling focus back.
+            if (MusicSearchPanel != null)
+            {
+                MusicSearchPanel.Visibility = Visibility.Collapsed;
+                MusicSearchPanel.IsHitTestVisible = false;
+                if (MusicSearchBox != null) MusicSearchBox.Text = string.Empty;
+            }
+            _musicSearchReturnWindow = nint.Zero;
+        }
+        catch (Exception ex)
+        {
+            WindowIslandHost.Log("Music search failed: " + ex.Message);
+        }
+    }
+
     private void OnIslandSettingsClick(object sender, RoutedEventArgs e)
     {
         // Open the Window Island settings page in the main app
@@ -1760,6 +1875,14 @@ public sealed partial class WindowIslandWindow : Window
     public void Collapse()
     {
         if (_compositor == null || !_compositor.IsOpen) return;
+
+        if (MusicSearchPanel != null && MusicSearchPanel.Visibility == Visibility.Visible)
+        {
+            MusicSearchPanel.Visibility = Visibility.Collapsed;
+            MusicSearchPanel.IsHitTestVisible = false;
+            if (MusicSearchBox != null) MusicSearchBox.Text = string.Empty;
+            _musicSearchReturnWindow = nint.Zero;
+        }
 
         if (_activeTab == 4)
         {

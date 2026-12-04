@@ -129,7 +129,7 @@ Cards to implement (each has its own on/off toggle):
 
 ## 6. Open island: layout and tab sizes
 
-The top of the open island has a **tab strip** (icon + label for the active tab, icon only for others) on the left, and on the right: a **Quiet chip** (pauses all live cards except reminders; `NP`-style chip in the reference is replaced by this clear label/tooltip), a **VPN chip** (only when a VPN is on, shows country if lookup is enabled), a **Pin** button, and a **Settings** button (opens the Island settings page in AppLock). Keyboard: `Ctrl+Tab` next tab, `Esc` closes (or leaves a text field first), arrow keys move between tab icons.
+The top of the open island has a **tab strip** (icon + label for the active tab, icon only for others) on the left, and on the right: a **Music chip** (opens a one-line search that hands the typed song to YouTube Music in the browser, or to the Spotify app when it is installed), a **Quiet chip** (pauses all live cards except reminders; `NP`-style chip in the reference is replaced by this clear label/tooltip), a **VPN chip** (only when a VPN is on, shows country if lookup is enabled), a **Pin** button, and a **Settings** button (opens the Island settings page in AppLock). Keyboard: `Ctrl+Tab` next tab, `Esc` closes (or leaves a text field first), arrow keys move between tab icons.
 
 Fixed design sizes in DIPs at 100% scale (scaled by the Island size setting; tune during the spike, keep in one table in code):
 
