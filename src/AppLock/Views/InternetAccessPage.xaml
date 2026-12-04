@@ -1294,33 +1294,66 @@
                                                 <TextBlock Text="Position on screen"
                                                            Style="{ThemeResource CaptionTextBlockStyle}"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <!-- Inline radios instead of a ComboBox: a dropdown popup inside a
-                                                     Flyout light-dismisses the flyout, so the pick was never applied. -->
-                                                <RadioButtons x:Name="ToastAnchorRadios"
-                                                              MaxColumns="2"
-                                                              SelectionChanged="ToastAnchorRadios_SelectionChanged">
-                                                    <x:String>Top left</x:String>
-                                                    <x:String>Top center</x:String>
-                                                    <x:String>Top right</x:String>
-                                                    <x:String>Middle left</x:String>
-                                                    <x:String>Center</x:String>
-                                                    <x:String>Middle right</x:String>
-                                                    <x:String>Bottom left</x:String>
-                                                    <x:String>Bottom center</x:String>
-                                                    <x:String>Bottom right</x:String>
-                                                </RadioButtons>
+                                                <!-- Plain radio buttons instead of a ComboBox: a dropdown popup inside a
+                                                     Flyout light-dismisses the flyout, so the pick was never applied. They are
+                                                     explicit controls (not RadioButtons) so the checked state can be restored
+                                                     reliably when the flyout reopens. -->
+                                                <Grid x:Name="ToastAnchorPanel" ColumnSpacing="2" RowSpacing="2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                    <RadioButton Grid.Row="0" Grid.Column="0" Content="Top left" Tag="TopLeft"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="0" Grid.Column="1" Content="Top center" Tag="TopCenter"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="1" Grid.Column="0" Content="Top right" Tag="TopRight"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="1" Grid.Column="1" Content="Middle left" Tag="MiddleLeft"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="2" Grid.Column="0" Content="Center" Tag="Center"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="2" Grid.Column="1" Content="Middle right" Tag="MiddleRight"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="3" Grid.Column="0" Content="Bottom left" Tag="BottomLeft"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="3" Grid.Column="1" Content="Bottom center" Tag="BottomCenter"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                    <RadioButton Grid.Row="4" Grid.Column="0" Content="Bottom right" Tag="BottomRight"
+                                                                 GroupName="PortWatchToastAnchor" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastAnchorRadio_Checked"/>
+                                                </Grid>
                                             </StackPanel>
                                             <StackPanel Spacing="4">
                                                 <TextBlock Text="Theme"
                                                            Style="{ThemeResource CaptionTextBlockStyle}"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <RadioButtons x:Name="ToastThemeRadios"
-                                                              MaxColumns="1"
-                                                              SelectionChanged="ToastThemeRadios_SelectionChanged">
-                                                    <x:String>Follow system</x:String>
-                                                    <x:String>Light</x:String>
-                                                    <x:String>Dark</x:String>
-                                                </RadioButtons>
+                                                <StackPanel x:Name="ToastThemePanel">
+                                                    <RadioButton Content="Follow system" Tag="FollowSystem"
+                                                                 GroupName="PortWatchToastTheme" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastThemeRadio_Checked"/>
+                                                    <RadioButton Content="Light" Tag="Light"
+                                                                 GroupName="PortWatchToastTheme" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastThemeRadio_Checked"/>
+                                                    <RadioButton Content="Dark" Tag="Dark"
+                                                                 GroupName="PortWatchToastTheme" MinWidth="0" Margin="0,2"
+                                                                 Checked="ToastThemeRadio_Checked"/>
+                                                </StackPanel>
                                             </StackPanel>
                                             <Button Content="Preview test toast"
                                                     HorizontalAlignment="Stretch"

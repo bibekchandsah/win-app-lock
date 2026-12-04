@@ -36,15 +36,6 @@ public sealed partial class InternetAccessPage : Page
     private Microsoft.UI.Xaml.DispatcherTimer? _networkDeviceActionTimer;
     private bool _syncingToastSettings;
 
-    // Radio order in the Toast settings flyout, index for index.
-    private static readonly string[] ToastAnchorOrder =
-    {
-        "TopLeft", "TopCenter", "TopRight",
-        "MiddleLeft", "Center", "MiddleRight",
-        "BottomLeft", "BottomCenter", "BottomRight"
-    };
-    private static readonly string[] ToastThemeOrder = { "FollowSystem", "Light", "Dark" };
-
     public InternetAccessViewModel ViewModel => _viewModel;
     public ActiveConnectionViewModel ActiveConnectionsViewModel => _activeConnectionsViewModel;
     public NetworkScannerViewModel NetworkScannerViewModel => _networkScannerViewModel;
@@ -1387,20 +1378,13 @@ public sealed partial class InternetAccessPage : Page
 
     private void InitializeToastSettingsControls()
     {
-        if (ToastAnchorRadios == null || ToastThemeRadios == null) return;
-
-        // SelectionChanged also fires for these programmatic updates; without the guard the
-        // flyout would save its own fallback selection back over the stored setting.
+        // Checked also fires for these programmatic updates; without the guard the flyout
+        // would save its own fallback selection back over the stored setting.
         _syncingToastSettings = true;
         try
         {
-            var anchorIndex = Array.FindIndex(ToastAnchorOrder,
-                a => string.Equals(a, _listeningPortsViewModel.ToastAnchor, StringComparison.OrdinalIgnoreCase));
-            ToastAnchorRadios.SelectedIndex = anchorIndex >= 0 ? anchorIndex : 8; // BottomRight
-
-            var themeIndex = Array.FindIndex(ToastThemeOrder,
-                t => string.Equals(t, _listeningPortsViewModel.ToastTheme, StringComparison.OrdinalIgnoreCase));
-            ToastThemeRadios.SelectedIndex = themeIndex >= 0 ? themeIndex : 0; // FollowSystem
+            SelectToastRadio(ToastAnchorPanel, _listeningPortsViewModel.ToastAnchor, "BottomRight");
+            SelectToastRadio(ToastThemePanel, _listeningPortsViewModel.ToastTheme, "FollowSystem");
 
             if (ToastSoundCheckBox != null)
                 ToastSoundCheckBox.IsChecked = _listeningPortsViewModel.ToastSound;
@@ -1411,23 +1395,44 @@ public sealed partial class InternetAccessPage : Page
         }
     }
 
-    private void ToastAnchorRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>
+    /// Checks the radio button in <paramref name="panel"/> whose Tag matches <paramref name="tag"/>,
+    /// falling back to <paramref name="fallbackTag"/> when the stored value is unknown.
+    /// </summary>
+    private static void SelectToastRadio(Panel? panel, string? tag, string fallbackTag)
+    {
+        if (panel == null) return;
+
+        if (string.IsNullOrWhiteSpace(tag)) tag = fallbackTag;
+
+        foreach (var radio in panel.Children.OfType<RadioButton>())
+        {
+            if (string.Equals(radio.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                if (radio.IsChecked != true) radio.IsChecked = true;
+                return;
+            }
+        }
+
+        if (!string.Equals(tag, fallbackTag, StringComparison.OrdinalIgnoreCase))
+            SelectToastRadio(panel, fallbackTag, fallbackTag);
+    }
+
+    private void ToastAnchorRadio_Checked(object sender, RoutedEventArgs e)
     {
         if (_syncingToastSettings) return;
-        var index = ToastAnchorRadios?.SelectedIndex ?? -1;
-        if (index >= 0 && index < ToastAnchorOrder.Length)
+        if (sender is RadioButton { Tag: string tag } && !string.IsNullOrEmpty(tag))
         {
-            _listeningPortsViewModel.ToastAnchor = ToastAnchorOrder[index];
+            _listeningPortsViewModel.ToastAnchor = tag;
         }
     }
 
-    private void ToastThemeRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ToastThemeRadio_Checked(object sender, RoutedEventArgs e)
     {
         if (_syncingToastSettings) return;
-        var index = ToastThemeRadios?.SelectedIndex ?? -1;
-        if (index >= 0 && index < ToastThemeOrder.Length)
+        if (sender is RadioButton { Tag: string tag } && !string.IsNullOrEmpty(tag))
         {
-            _listeningPortsViewModel.ToastTheme = ToastThemeOrder[index];
+            _listeningPortsViewModel.ToastTheme = tag;
         }
     }
 
