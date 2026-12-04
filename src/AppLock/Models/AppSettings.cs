@@ -55,6 +55,9 @@ public class AppSettings
 
     // Listening Ports
     public ListeningPortsSettings ListeningPorts { get; set; } = new();
+
+    // User-configurable desktop notification (Others → Custom Notification)
+    public CustomNotificationSettings CustomNotification { get; set; } = new();
     
     // Firewall settings
     public bool RequirePasswordForFirewallUnblock { get; set; } = true;

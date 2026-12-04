@@ -18,6 +18,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
     public DataTemplate? RingLightTemplate { get; set; }
     public DataTemplate? VolumeMixerTemplate { get; set; }
     public DataTemplate? NotificationsTemplate { get; set; }
+    public DataTemplate? CustomNotificationTemplate { get; set; }
     public DataTemplate? KeyboardTemplate { get; set; }
     public DataTemplate? WifiTemplate { get; set; }
     public DataTemplate? SpeedMeterTemplate { get; set; }
@@ -37,6 +38,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
                 "ringlight" => RingLightTemplate,
                 "volumemixer" => VolumeMixerTemplate,
                 "notifications" => NotificationsTemplate,
+                "customnotification" => CustomNotificationTemplate,
                 "keyboard" => KeyboardTemplate,
                 "wifi" => WifiTemplate,
                 "speedmeter" => SpeedMeterTemplate,
@@ -406,6 +408,16 @@ public sealed partial class OthersPage : Page
                 RingLightEnabled = false,
                 VolumeMixerEnabled = false,
                 NotificationsEnabled = ServiceContainer.Settings.NotificationCustom.Enabled
+            },
+            new UtilityCard
+            {
+                Id = "customnotification",
+                Order = 72,
+                Icon = "\uE946", // Info banner
+                Title = "Custom Notification",
+                Description = "Your own desktop banner with position, theme, opacity, duration and Do Not Disturb",
+                Status = "",
+                StatusVisibility = Visibility.Collapsed
             },
             new UtilityCard
             {

@@ -2341,6 +2341,14 @@ public sealed partial class MainWindow : Window
         if (ServiceContainer.Settings.MuteNotifications)
             return;
 
+        // When the user turned on the custom notification window (Others → Custom Notification),
+        // it replaces the in-app toast. The service applies its own Do Not Disturb check.
+        if (ServiceContainer.Settings.CustomNotification.Enabled)
+        {
+            CustomNotificationService.Show(notification.Title, notification.Message, notification.Severity);
+            return;
+        }
+
         // If MainWindow is not visible or minimized, show tray notification so user never misses it
         bool isWindowShowing = _appWindow != null && _appWindow.IsVisible && !PInvoke.IsIconic(_hwnd);
         if (!isWindowShowing)

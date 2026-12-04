@@ -178,6 +178,11 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Custom Notification Card Template -->
+        <DataTemplate x:Key="CustomNotificationTemplate" x:DataType="local:UtilityCard">
+            <controls:CustomNotificationCard/>
+        </DataTemplate>
+
         <!-- Keyboard Card Template -->
         <DataTemplate x:Key="KeyboardTemplate" x:DataType="local:UtilityCard">
             <StackPanel Spacing="12" Margin="0,8,0,0">
@@ -315,6 +320,7 @@
                                            RingLightTemplate="{StaticResource RingLightTemplate}"
                                            VolumeMixerTemplate="{StaticResource VolumeMixerTemplate}"
                                            NotificationsTemplate="{StaticResource NotificationsTemplate}"
+                                           CustomNotificationTemplate="{StaticResource CustomNotificationTemplate}"
                                            KeyboardTemplate="{StaticResource KeyboardTemplate}"
                                            WifiTemplate="{StaticResource WifiTemplate}"
                                            SpeedMeterTemplate="{StaticResource SpeedMeterTemplate}"
