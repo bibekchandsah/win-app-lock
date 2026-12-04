@@ -1294,31 +1294,33 @@
                                                 <TextBlock Text="Position on screen"
                                                            Style="{ThemeResource CaptionTextBlockStyle}"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <ComboBox x:Name="ToastAnchorComboBox"
-                                                          HorizontalAlignment="Stretch"
-                                                          SelectionChanged="ToastAnchorComboBox_SelectionChanged">
-                                                    <ComboBoxItem Content="Top Left" Tag="TopLeft"/>
-                                                    <ComboBoxItem Content="Top Center" Tag="TopCenter"/>
-                                                    <ComboBoxItem Content="Top Right" Tag="TopRight"/>
-                                                    <ComboBoxItem Content="Middle Left" Tag="MiddleLeft"/>
-                                                    <ComboBoxItem Content="Center" Tag="Center"/>
-                                                    <ComboBoxItem Content="Middle Right" Tag="MiddleRight"/>
-                                                    <ComboBoxItem Content="Bottom Left" Tag="BottomLeft"/>
-                                                    <ComboBoxItem Content="Bottom Center" Tag="BottomCenter"/>
-                                                    <ComboBoxItem Content="Bottom Right" Tag="BottomRight"/>
-                                                </ComboBox>
+                                                <!-- Inline radios instead of a ComboBox: a dropdown popup inside a
+                                                     Flyout light-dismisses the flyout, so the pick was never applied. -->
+                                                <RadioButtons x:Name="ToastAnchorRadios"
+                                                              MaxColumns="2"
+                                                              SelectionChanged="ToastAnchorRadios_SelectionChanged">
+                                                    <x:String>Top left</x:String>
+                                                    <x:String>Top center</x:String>
+                                                    <x:String>Top right</x:String>
+                                                    <x:String>Middle left</x:String>
+                                                    <x:String>Center</x:String>
+                                                    <x:String>Middle right</x:String>
+                                                    <x:String>Bottom left</x:String>
+                                                    <x:String>Bottom center</x:String>
+                                                    <x:String>Bottom right</x:String>
+                                                </RadioButtons>
                                             </StackPanel>
                                             <StackPanel Spacing="4">
                                                 <TextBlock Text="Theme"
                                                            Style="{ThemeResource CaptionTextBlockStyle}"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                <ComboBox x:Name="ToastThemeComboBox"
-                                                          HorizontalAlignment="Stretch"
-                                                          SelectionChanged="ToastThemeComboBox_SelectionChanged">
-                                                    <ComboBoxItem Content="Follow system" Tag="FollowSystem"/>
-                                                    <ComboBoxItem Content="Light" Tag="Light"/>
-                                                    <ComboBoxItem Content="Dark" Tag="Dark"/>
-                                                </ComboBox>
+                                                <RadioButtons x:Name="ToastThemeRadios"
+                                                              MaxColumns="1"
+                                                              SelectionChanged="ToastThemeRadios_SelectionChanged">
+                                                    <x:String>Follow system</x:String>
+                                                    <x:String>Light</x:String>
+                                                    <x:String>Dark</x:String>
+                                                </RadioButtons>
                                             </StackPanel>
                                             <Button Content="Preview test toast"
                                                     HorizontalAlignment="Stretch"

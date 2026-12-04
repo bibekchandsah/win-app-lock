@@ -34,6 +34,16 @@ public sealed partial class InternetAccessPage : Page
     private ScrollViewer? _appsScrollViewer;
     private bool _isLoadingAppIcons = false;
     private Microsoft.UI.Xaml.DispatcherTimer? _networkDeviceActionTimer;
+    private bool _syncingToastSettings;
+
+    // Radio order in the Toast settings flyout, index for index.
+    private static readonly string[] ToastAnchorOrder =
+    {
+        "TopLeft", "TopCenter", "TopRight",
+        "MiddleLeft", "Center", "MiddleRight",
+        "BottomLeft", "BottomCenter", "BottomRight"
+    };
+    private static readonly string[] ToastThemeOrder = { "FollowSystem", "Light", "Dark" };
 
     public InternetAccessViewModel ViewModel => _viewModel;
     public ActiveConnectionViewModel ActiveConnectionsViewModel => _activeConnectionsViewModel;
@@ -1377,52 +1387,53 @@ public sealed partial class InternetAccessPage : Page
 
     private void InitializeToastSettingsControls()
     {
-        if (ToastAnchorComboBox == null || ToastThemeComboBox == null) return;
+        if (ToastAnchorRadios == null || ToastThemeRadios == null) return;
 
-        var anchor = _listeningPortsViewModel.ToastAnchor;
-        foreach (var item in ToastAnchorComboBox.Items.OfType<ComboBoxItem>())
+        // SelectionChanged also fires for these programmatic updates; without the guard the
+        // flyout would save its own fallback selection back over the stored setting.
+        _syncingToastSettings = true;
+        try
         {
-            if (string.Equals(item.Tag?.ToString(), anchor, StringComparison.OrdinalIgnoreCase))
-            {
-                ToastAnchorComboBox.SelectedItem = item;
-                break;
-            }
+            var anchorIndex = Array.FindIndex(ToastAnchorOrder,
+                a => string.Equals(a, _listeningPortsViewModel.ToastAnchor, StringComparison.OrdinalIgnoreCase));
+            ToastAnchorRadios.SelectedIndex = anchorIndex >= 0 ? anchorIndex : 8; // BottomRight
+
+            var themeIndex = Array.FindIndex(ToastThemeOrder,
+                t => string.Equals(t, _listeningPortsViewModel.ToastTheme, StringComparison.OrdinalIgnoreCase));
+            ToastThemeRadios.SelectedIndex = themeIndex >= 0 ? themeIndex : 0; // FollowSystem
+
+            if (ToastSoundCheckBox != null)
+                ToastSoundCheckBox.IsChecked = _listeningPortsViewModel.ToastSound;
         }
-        if (ToastAnchorComboBox.SelectedIndex < 0) ToastAnchorComboBox.SelectedIndex = 8; // BottomRight
-
-        var theme = _listeningPortsViewModel.ToastTheme;
-        foreach (var item in ToastThemeComboBox.Items.OfType<ComboBoxItem>())
+        finally
         {
-            if (string.Equals(item.Tag?.ToString(), theme, StringComparison.OrdinalIgnoreCase))
-            {
-                ToastThemeComboBox.SelectedItem = item;
-                break;
-            }
-        }
-        if (ToastThemeComboBox.SelectedIndex < 0) ToastThemeComboBox.SelectedIndex = 0; // FollowSystem
-
-        if (ToastSoundCheckBox != null)
-            ToastSoundCheckBox.IsChecked = _listeningPortsViewModel.ToastSound;
-    }
-
-    private void ToastAnchorComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ToastAnchorComboBox?.SelectedItem is ComboBoxItem item && item.Tag is string tag)
-        {
-            _listeningPortsViewModel.ToastAnchor = tag;
+            _syncingToastSettings = false;
         }
     }
 
-    private void ToastThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ToastAnchorRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ToastThemeComboBox?.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+        if (_syncingToastSettings) return;
+        var index = ToastAnchorRadios?.SelectedIndex ?? -1;
+        if (index >= 0 && index < ToastAnchorOrder.Length)
         {
-            _listeningPortsViewModel.ToastTheme = tag;
+            _listeningPortsViewModel.ToastAnchor = ToastAnchorOrder[index];
+        }
+    }
+
+    private void ToastThemeRadios_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingToastSettings) return;
+        var index = ToastThemeRadios?.SelectedIndex ?? -1;
+        if (index >= 0 && index < ToastThemeOrder.Length)
+        {
+            _listeningPortsViewModel.ToastTheme = ToastThemeOrder[index];
         }
     }
 
     private void ToastSoundCheckBox_Changed(object sender, RoutedEventArgs e)
     {
+        if (_syncingToastSettings) return;
         _listeningPortsViewModel.ToastSound = ToastSoundCheckBox?.IsChecked == true;
     }
 
