@@ -34,7 +34,7 @@
                 Padding="16,14"
                 MaxWidth="420">
             <StackPanel Spacing="12">
-                <!-- Header: icon, title and message, close -->
+                <!-- Header: icon tile with badge, title, description, close -->
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -42,16 +42,36 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Icon slot: the severity glyph (or a caller supplied glyph) or an image. -->
-                    <Grid Grid.Column="0" VerticalAlignment="Center" MinWidth="20">
-                        <FontIcon x:Name="StatusIcon"
-                                  Glyph="&#xE946;"
-                                  FontSize="20"/>
-                        <Image x:Name="StatusImage"
-                               Width="24"
-                               Height="24"
-                               Stretch="Uniform"
-                               Visibility="Collapsed"/>
+                    <!-- Icon tile: a rounded square holding either the severity glyph or an image
+                         (AppLock's own icon or a chosen file), with an optional corner badge. -->
+                    <Grid Grid.Column="0" VerticalAlignment="Top" Margin="0,2,0,0">
+                        <Border x:Name="IconTile"
+                                Width="36"
+                                Height="36"
+                                CornerRadius="9">
+                            <Grid>
+                                <FontIcon x:Name="StatusIcon"
+                                          Glyph="&#xE946;"
+                                          FontSize="20"/>
+                                <Image x:Name="StatusImage"
+                                       Stretch="Uniform"
+                                       Visibility="Collapsed"/>
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="IconBadge"
+                                Width="16"
+                                Height="16"
+                                CornerRadius="8"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                Margin="0,0,-4,-4"
+                                Visibility="Collapsed">
+                            <FontIcon x:Name="BadgeIcon"
+                                      Glyph="&#xE7BA;"
+                                      FontSize="9"
+                                      Foreground="White"/>
+                        </Border>
                     </Grid>
 
                     <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
@@ -66,6 +86,13 @@
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                        <!-- Descriptor chips, added in code (for example "Disk", "TCP 8080"). -->
+                        <StackPanel x:Name="BadgesPanel"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    Margin="0,3,0,0"
+                                    Visibility="Collapsed"/>
                     </StackPanel>
 
                     <Button Grid.Column="2"

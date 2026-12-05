@@ -58,8 +58,10 @@ public static class CustomNotificationService
     /// Shows the notification unless it is disabled or Do Not Disturb suppresses it. Pass
     /// <paramref name="force"/> for explicit previews from the settings page.
     /// <paramref name="iconGlyph"/> (a Segoe Fluent glyph) or <paramref name="iconImagePath"/>
-    /// override the icon chosen in the settings; <paramref name="actions"/> adds buttons (Block /
-    /// Allow / Details and so on), and such a banner stays until the user picks one or closes it.
+    /// override the icon chosen in the settings, and <paramref name="iconBadgeGlyph"/> puts a small
+    /// badge on its corner. <paramref name="badges"/> adds labelled chips under the description and
+    /// <paramref name="actions"/> adds buttons (Block / Allow / Details and so on); such a banner
+    /// stays until the user picks a button or closes it.
     /// </summary>
     public static void Show(
         string title,
@@ -68,6 +70,8 @@ public static class CustomNotificationService
         bool force = false,
         string? iconGlyph = null,
         string? iconImagePath = null,
+        string? iconBadgeGlyph = null,
+        IReadOnlyList<CustomNotificationBadge>? badges = null,
         IReadOnlyList<CustomNotificationAction>? actions = null)
     {
         var settings = Settings;
@@ -94,7 +98,8 @@ public static class CustomNotificationService
 
             try
             {
-                new CustomNotificationWindow(title, message, severity, iconGlyph, iconImagePath, actions)
+                new CustomNotificationWindow(
+                        title, message, severity, iconGlyph, iconImagePath, iconBadgeGlyph, badges, actions)
                     .ShowWithoutActivating();
             }
             catch (Exception ex)

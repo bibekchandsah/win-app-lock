@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using AppLock.Models;
 using AppLock.Services;
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -17,7 +18,8 @@ namespace AppLock.Views;
 
 /// <summary>
 /// AppLock's user-configurable desktop notification: themed, rounded, topmost, never activated,
-/// sized to its content, with an optional icon and optional action buttons.
+/// sized to its content, with an optional icon (and corner badge), optional descriptor chips and
+/// optional action buttons.
 /// </summary>
 public sealed partial class CustomNotificationWindow : Window
 {
@@ -27,8 +29,9 @@ public sealed partial class CustomNotificationWindow : Window
     private const uint DWMWA_NCRENDERING_POLICY = 2;
     private const uint DWMNCRP_DISABLED = 1;
 
-    private const int MinWidth = 300;
-    private const int MaxWidth = 420;
+    // Sizes are in DIPs; the window itself is sized in physical pixels from the rasterization scale.
+    private const int MinWidthDip = 300;
+    private const int MaxWidthDip = 420;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MARGINS
@@ -80,6 +83,8 @@ public sealed partial class CustomNotificationWindow : Window
         NotificationSeverity severity,
         string? iconGlyph = null,
         string? iconImagePath = null,
+        string? iconBadgeGlyph = null,
+        IReadOnlyList<CustomNotificationBadge>? badges = null,
         IReadOnlyList<CustomNotificationAction>? actions = null)
     {
         InitializeComponent();
@@ -88,7 +93,9 @@ public sealed partial class CustomNotificationWindow : Window
         _hasActions = actions is { Count: > 0 };
 
         ApplySeverity(severity);
-        ApplyIcon(severity, iconGlyph, iconImagePath);
+        ApplyIcon(iconGlyph, iconImagePath);
+        ApplyIconBadge(iconBadgeGlyph);
+        BuildBadges(badges);
         BuildActions(actions);
 
         TitleText.Text = title;
@@ -121,13 +128,17 @@ public sealed partial class CustomNotificationWindow : Window
 
         StatusIcon.Glyph = glyph;
         StatusIcon.Foreground = new SolidColorBrush(color);
+
+        // A tinted tile behind the glyph; cleared again when an image fills the tile instead.
+        IconTile.Background = new SolidColorBrush(color) { Opacity = 0.16 };
+        IconBadge.Background = new SolidColorBrush(color);
     }
 
     /// <summary>
     /// Picks the icon: a caller supplied image or glyph first, then the user's choice from the
     /// settings page (message glyph, AppLock's own icon, or a custom image file).
     /// </summary>
-    private void ApplyIcon(NotificationSeverity severity, string? iconGlyph, string? iconImagePath)
+    private void ApplyIcon(string? iconGlyph, string? iconImagePath)
     {
         if (!string.IsNullOrWhiteSpace(iconImagePath) && ShowImageIcon(iconImagePath)) return;
 
@@ -160,6 +171,7 @@ public sealed partial class CustomNotificationWindow : Window
             StatusImage.Source = new BitmapImage(new Uri(path));
             StatusImage.Visibility = Visibility.Visible;
             StatusIcon.Visibility = Visibility.Collapsed;
+            IconTile.Background = new SolidColorBrush(Colors.Transparent);
             return true;
         }
         catch (Exception ex)
@@ -167,6 +179,68 @@ public sealed partial class CustomNotificationWindow : Window
             System.Diagnostics.Debug.WriteLine($"[CustomNotification] Icon load failed: {ex.Message}");
             return false;
         }
+    }
+
+    private void ApplyIconBadge(string? badgeGlyph)
+    {
+        if (string.IsNullOrWhiteSpace(badgeGlyph))
+        {
+            IconBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        BadgeIcon.Glyph = badgeGlyph;
+        IconBadge.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Small chips under the description (for example "Disk", "TCP 8080").</summary>
+    private void BuildBadges(IReadOnlyList<CustomNotificationBadge>? badges)
+    {
+        if (badges is not { Count: > 0 }) return;
+
+        // Tinted with the window accent, like the chip in the notification this mirrors.
+        var accent = MainWindow.GetWindowAccentColor();
+        var accentBrush = new SolidColorBrush(accent);
+        var chipFill = new SolidColorBrush(accent) { Opacity = 0.18 };
+
+        foreach (var badge in badges)
+        {
+            if (string.IsNullOrWhiteSpace(badge.Text)) continue;
+
+            var content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            if (!string.IsNullOrWhiteSpace(badge.Glyph))
+            {
+                content.Children.Add(new FontIcon
+                {
+                    Glyph = badge.Glyph,
+                    FontSize = 10,
+                    Foreground = accentBrush
+                });
+            }
+
+            content.Children.Add(new TextBlock
+            {
+                Text = badge.Text,
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            BadgesPanel.Children.Add(new Border
+            {
+                Background = chipFill,
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(7, 2, 7, 2),
+                Child = content
+            });
+        }
+
+        BadgesPanel.Visibility = BadgesPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>BitmapImage cannot load .ico files, so they are converted to a temp PNG first.</summary>
@@ -237,11 +311,29 @@ public sealed partial class CustomNotificationWindow : Window
             var action = actions[i];
             var button = new Button
             {
-                Content = action.Text,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 Padding = new Thickness(10, 5, 10, 5)
             };
+
+            if (string.IsNullOrWhiteSpace(action.Glyph))
+            {
+                button.Content = action.Text;
+            }
+            else
+            {
+                var content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+
+                content.Children.Add(new FontIcon { Glyph = action.Glyph, FontSize = 12 });
+                content.Children.Add(new TextBlock { Text = action.Text, TextTrimming = TextTrimming.CharacterEllipsis });
+
+                button.Content = content;
+            }
 
             button.Click += (_, _) =>
             {
@@ -310,8 +402,9 @@ public sealed partial class CustomNotificationWindow : Window
     {
         try
         {
-            var estimatedWidth = MaxWidth;
-            var estimatedHeight = _hasActions ? 148 : 96;
+            var scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
+            var estimatedWidth = (int)Math.Ceiling(MaxWidthDip * scale);
+            var estimatedHeight = (int)Math.Ceiling((_hasActions ? 148 : 96) * scale);
 
             if (AppWindow is not { } appWindow) return;
 
@@ -329,11 +422,11 @@ public sealed partial class CustomNotificationWindow : Window
     {
         try
         {
-            Card.Measure(new Windows.Foundation.Size(MaxWidth, double.PositiveInfinity));
+            Card.Measure(new Windows.Foundation.Size(MaxWidthDip, double.PositiveInfinity));
             var scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
 
-            var width = Math.Clamp(
-                (int)Math.Ceiling(Card.DesiredSize.Width * scale), MinWidth, MaxWidth);
+            var widthDip = Math.Clamp(Card.DesiredSize.Width, MinWidthDip, MaxWidthDip);
+            var width = Math.Max(1, (int)Math.Ceiling(widthDip * scale));
             var height = Math.Max(1, (int)Math.Ceiling(Card.DesiredSize.Height * scale));
 
             if (AppWindow is not { } appWindow) return;

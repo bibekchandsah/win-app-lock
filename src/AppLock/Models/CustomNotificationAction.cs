@@ -8,13 +8,17 @@ using System;
 /// </summary>
 public sealed class CustomNotificationAction
 {
-    public CustomNotificationAction(string text, Action? invoke = null)
+    public CustomNotificationAction(string text, Action? invoke = null, string? glyph = null)
     {
         Text = text;
         Invoke = invoke;
+        Glyph = glyph;
     }
 
     public string Text { get; }
 
     public Action? Invoke { get; }
+
+    /// <summary>Optional Segoe Fluent glyph shown in front of the text (for example a check).</summary>
+    public string? Glyph { get; }
 }

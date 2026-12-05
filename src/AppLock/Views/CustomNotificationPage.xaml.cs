@@ -207,18 +207,25 @@ public sealed partial class CustomNotificationPage : Page
     private void Preview_Click(object sender, RoutedEventArgs e)
     {
         // An explicit preview is shown even while the feature is off (or DND is on), so the look
-        // can be judged before committing to it. The sample alert shows the icon slot and how a
-        // notification with choices looks; its buttons are placeholders that just close it.
+        // can be judged before committing to it. The sample alert shows the icon with its corner
+        // badge, the description chips and the action buttons; its buttons are placeholders that
+        // just close it.
         CustomNotificationService.Show(
             "Sample Port Alert",
             "App · TCP Port 8080 (All interfaces)",
             NotificationSeverity.Warning,
             force: true,
+            iconBadgeGlyph: "\uE7BA",
+            badges: new[]
+            {
+                new CustomNotificationBadge("TCP 8080", "\uE968"),
+                new CustomNotificationBadge("All interfaces", "\uE774")
+            },
             actions: new[]
             {
-                new CustomNotificationAction("Block"),
-                new CustomNotificationAction("Allow"),
-                new CustomNotificationAction("Details")
+                new CustomNotificationAction("Block", glyph: "\uE711"),
+                new CustomNotificationAction("Allow", glyph: "\uE73E"),
+                new CustomNotificationAction("Details", glyph: "\uE946")
             });
     }
 }
