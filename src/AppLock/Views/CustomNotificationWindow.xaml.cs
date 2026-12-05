@@ -598,9 +598,8 @@ public sealed partial class CustomNotificationWindow : Window
     {
         _dismissTimer?.Stop();
 
-        // A notification with buttons waits for the user, so it never disappears mid-click.
-        if (_hasActions) return;
-
+        // Every banner obeys the configured "Show for" time, buttons or not; hovering it holds
+        // it open (Card.PointerEntered) and leaving restarts the countdown.
         _dismissTimer = DispatcherQueue.CreateTimer();
         _dismissTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(_settings.DurationSeconds, 2, 30));
         _dismissTimer.Tick += (_, _) => Close();
