@@ -737,18 +737,32 @@ public class ToastAnimator : IDisposable
         }
     }
 
+    private const uint WS_EX_TRANSPARENT = 0x00000020;
+
     private void RestoreExStyle(HWND hwnd)
     {
         try
         {
             if (!PInvoke.IsWindow(hwnd)) return;
-            if (!_styleModified || _originalExStyle == 0) return;
+            if (!_styleModified) return;
 
-            SetWindowLong(hwnd.Value, GWL_EXSTYLE, _originalExStyle);
-            PInvoke.SetWindowPos(hwnd, HWND.Null, 0, 0, 0, 0,
-                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
-                SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
-                SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+            var currentExStyle = GetWindowLong(hwnd.Value, GWL_EXSTYLE);
+            if ((currentExStyle & WS_EX_TRANSPARENT) != 0)
+            {
+                // Click-through requires WS_EX_LAYERED to stay set; just ensure full opacity.
+                SetLayeredWindowAttributes(hwnd.Value, 0, 255, LWA_ALPHA);
+                _styleModified = false;
+                return;
+            }
+
+            if ((currentExStyle & WS_EX_LAYERED) != 0)
+            {
+                SetWindowLong(hwnd.Value, GWL_EXSTYLE, currentExStyle & ~WS_EX_LAYERED);
+                PInvoke.SetWindowPos(hwnd, HWND.Null, 0, 0, 0, 0,
+                    SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
+                    SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
+                    SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+            }
             _styleModified = false;
         }
         catch { }

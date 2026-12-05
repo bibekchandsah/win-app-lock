@@ -16,6 +16,8 @@ namespace AppLock.Services.Notifications;
 public class ToastClickThroughManager : IDisposable
 {
     private const uint WS_EX_TRANSPARENT = 0x00000020;
+    private const uint WS_EX_LAYERED     = 0x00080000;
+    private const uint LWA_ALPHA         = 0x00000002;
     private const int GWL_EXSTYLE = -20;
     private const int VK_MENU = 0x12; // Alt key
 
@@ -25,11 +27,42 @@ public class ToastClickThroughManager : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint GetWindowLong(nint hWnd, int nIndex);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetLayeredWindowAttributes(nint hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
     private CancellationTokenSource? _monitorCts;
     private bool _disposed;
+
+    private static void ApplyStyleChange(HWND hwnd)
+    {
+        PInvoke.SetWindowPos(hwnd, HWND.Null, 0, 0, 0, 0,
+            SET_WINDOW_POS_FLAGS.SWP_NOMOVE |
+            SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
+            SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
+            SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
+    }
+
+    private static void EnableClickThroughStyle(HWND hwnd)
+    {
+        var exStyle = GetWindowLong(hwnd.Value, GWL_EXSTYLE);
+        bool hadLayered = (exStyle & WS_EX_LAYERED) != 0;
+        uint updated = exStyle | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+
+        if (updated != exStyle)
+        {
+            SetWindowLong(hwnd.Value, GWL_EXSTYLE, updated);
+            ApplyStyleChange(hwnd);
+        }
+
+        if (!hadLayered)
+        {
+            SetLayeredWindowAttributes(hwnd.Value, 0, 255, LWA_ALPHA);
+        }
+    }
 
     /// <summary>
     /// Apply click-through to a toast window and monitor Alt key if needed.
@@ -44,13 +77,8 @@ public class ToastClickThroughManager : IDisposable
                 return;
             }
 
-            // Get current extended style
-            var exStyle = GetWindowLong(hwnd.Value, GWL_EXSTYLE);
-            var originalStyle = exStyle;
-
-            // Add WS_EX_TRANSPARENT for click-through
-            exStyle |= WS_EX_TRANSPARENT;
-            SetWindowLong(hwnd.Value, GWL_EXSTYLE, exStyle);
+            var originalStyle = GetWindowLong(hwnd.Value, GWL_EXSTYLE);
+            EnableClickThroughStyle(hwnd);
 
             LogService.LogAction("notifications", 
                 $"Applied click-through to 0x{hwnd.Value:X}, AltToInteract={settings.AltToInteract}");
@@ -84,6 +112,7 @@ public class ToastClickThroughManager : IDisposable
             {
                 exStyle &= ~WS_EX_TRANSPARENT;
                 SetWindowLong(hwnd.Value, GWL_EXSTYLE, exStyle);
+                ApplyStyleChange(hwnd);
                 
                 LogService.LogAction("notifications", 
                     $"Removed click-through from 0x{hwnd.Value:X}");
@@ -122,22 +151,20 @@ public class ToastClickThroughManager : IDisposable
                     {
                         wasAltPressed = isAltPressed;
 
-                        var exStyle = GetWindowLong(hwnd.Value, GWL_EXSTYLE);
-
                         if (isAltPressed)
                         {
                             // Alt pressed: remove transparent flag to allow interaction
-                            exStyle &= ~WS_EX_TRANSPARENT;
+                            var exStyle = GetWindowLong(hwnd.Value, GWL_EXSTYLE);
+                            SetWindowLong(hwnd.Value, GWL_EXSTYLE, exStyle & ~WS_EX_TRANSPARENT);
+                            ApplyStyleChange(hwnd);
                             LogService.LogAction("notifications", "Alt pressed, enabling interaction");
                         }
                         else
                         {
-                            // Alt released: restore transparent flag
-                            exStyle |= WS_EX_TRANSPARENT;
+                            // Alt released: restore click-through (requires WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                            EnableClickThroughStyle(hwnd);
                             LogService.LogAction("notifications", "Alt released, restoring click-through");
                         }
-
-                        SetWindowLong(hwnd.Value, GWL_EXSTYLE, exStyle);
                     }
 
                     // Poll every 50ms
