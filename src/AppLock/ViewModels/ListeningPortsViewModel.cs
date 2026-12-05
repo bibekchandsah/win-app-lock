@@ -38,6 +38,7 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
     private System.Threading.Timer? _autoRefreshTimer;
     private bool _isFirstSnapshot = true;
     private bool _disposed;
+    private bool _isLoadingSettings;
 
     public Func<AppSettings?>? SettingsProvider { get; set; }
     public Action<AppSettings>? SettingsSaver { get; set; }
@@ -74,22 +75,31 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
 
     public void LoadSettings()
     {
-        var s = SettingsProvider?.Invoke()?.ListeningPorts;
-        if (s != null)
+        _isLoadingSettings = true;
+        try
         {
-            GroupByApp = s.GroupByApp;
-            ShowSystemServices = s.ShowSystemServices;
-            HideUdp = s.HideUdp;
-            WatchNewPorts = s.WatchNewPorts;
-            ToastAnchor = s.ToastAnchor ?? "BottomRight";
-            ToastTheme = s.ToastTheme ?? "FollowSystem";
-            ToastSound = s.ToastSound;
-            KnownPortsCount = s.KnownPorts?.Count ?? 0;
+            var s = SettingsProvider?.Invoke()?.ListeningPorts;
+            if (s != null)
+            {
+                GroupByApp = s.GroupByApp;
+                ShowSystemServices = s.ShowSystemServices;
+                HideUdp = s.HideUdp;
+                WatchNewPorts = s.WatchNewPorts;
+                ToastAnchor = s.ToastAnchor ?? "BottomRight";
+                ToastTheme = s.ToastTheme ?? "FollowSystem";
+                ToastSound = s.ToastSound;
+                KnownPortsCount = s.KnownPorts?.Count ?? 0;
+            }
+        }
+        finally
+        {
+            _isLoadingSettings = false;
         }
     }
 
     private void SaveSettings()
     {
+        if (_isLoadingSettings) return;
         var s = SettingsProvider?.Invoke();
         if (s != null)
         {
@@ -110,6 +120,7 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
 
     partial void OnWatchNewPortsChanged(bool value)
     {
+        if (_isLoadingSettings) return;
         SaveSettings();
 #if !APPLOCK_TESTS
         try
