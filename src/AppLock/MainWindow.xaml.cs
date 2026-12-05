@@ -2091,6 +2091,14 @@ public sealed partial class MainWindow : Window
 
     private async Task HandleCloseRequestAsync()
     {
+        var settings = ServiceContainer.Settings;
+        bool hasPassword = settings.PasswordHash is { Length: > 0 };
+        if (!hasPassword && !settings.WindowsHelloEnabled)
+        {
+            ExitApplicationCleanly();
+            return;
+        }
+
         if (_isAuthDialogOpen) return;
         _isAuthDialogOpen = true;
 

@@ -605,9 +605,9 @@ volume mixture in separate thread
 let user add custom api keys for login and in web too 
 let user should get default api credentinals form api through vercel
 in wifi network show the device and it's name with online/offline status with last active 
-in command search add @focus window title name or app name to get focused inspire from protection page > running applications list click 
-on right click add option to (maximize, minimize, close) add @maximize, @minimize, @close in command search 
-show the music icon in home tab when no album is there 
+fixed - in command search add @focus window title name or app name to get focused inspire from protection page > running applications list click 
+fixed - on right click add option to (maximize, minimize, close) add @maximize, @minimize, @close in command search 
+fixed - show the music icon in home tab when no album is there 
 
 
 
@@ -661,6 +661,7 @@ dotnet build "src\AppLock\AppLock.csproj" -c Release -p:Platform=x64
 dotnet build -c Release
 .\src\AppLock\bin\x64\Release\net8.0-windows10.0.19041.0\AppLock.exe
 
+publish: ./publish.ps1
 
 
 ### fix long build duration issue:
