@@ -900,26 +900,26 @@ public sealed partial class ProtectionPage : Page
         if (e.ClickedItem is not RunningWindow window || window.Handle == nint.Zero)
             return;
 
-        try
-        {
-            var hwnd = new HWND(window.Handle);
+        WindowEnumerator.PerformWindowAction(window.Handle, WindowControlAction.Focus);
+    }
 
-            // Only un-minimise. SW_RESTORE also drops a maximised window back to its restored size,
-            // which made the click look like it was resizing the app instead of just focusing it.
-            if (PInvoke.IsIconic(hwnd))
-            {
-                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
-            }
-            else if (!PInvoke.IsWindowVisible(hwnd))
-            {
-                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOW);
-            }
+    private void RunningWindowMenu_Focus_Click(object sender, RoutedEventArgs e)
+        => PerformContextWindowAction(sender, WindowControlAction.Focus);
 
-            PInvoke.SetForegroundWindow(hwnd);
-        }
-        catch (Exception ex)
+    private void RunningWindowMenu_Maximize_Click(object sender, RoutedEventArgs e)
+        => PerformContextWindowAction(sender, WindowControlAction.Maximize);
+
+    private void RunningWindowMenu_Minimize_Click(object sender, RoutedEventArgs e)
+        => PerformContextWindowAction(sender, WindowControlAction.Minimize);
+
+    private void RunningWindowMenu_Close_Click(object sender, RoutedEventArgs e)
+        => PerformContextWindowAction(sender, WindowControlAction.Close);
+
+    private static void PerformContextWindowAction(object sender, WindowControlAction action)
+    {
+        if ((sender as FrameworkElement)?.Tag is RunningWindow window && window.Handle != nint.Zero)
         {
-            System.Diagnostics.Debug.WriteLine($"[Protection] Could not focus window: {ex.Message}");
+            WindowEnumerator.PerformWindowAction(window.Handle, action);
         }
     }
 

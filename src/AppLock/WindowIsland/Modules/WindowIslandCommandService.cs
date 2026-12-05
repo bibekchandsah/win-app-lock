@@ -106,6 +106,12 @@ public sealed class WindowIslandCommandService
             string cmdTag = (spaceIndex > 0 ? query[..spaceIndex] : query).Trim();
             string searchTerm = (spaceIndex > 0 ? query[(spaceIndex + 1)..].Trim() : string.Empty);
 
+            if (TryBuildWindowControlResults(cmdTag, searchTerm, results))
+            {
+                if (results.Count > 0) results[0].IsSelected = true;
+                return results;
+            }
+
             var exactMatch = searches.FirstOrDefault(s => MatchesCommand(s, cmdTag));
 
             if (exactMatch != null)
@@ -168,8 +174,13 @@ public sealed class WindowIslandCommandService
                 return results;
             }
 
-            // No exact match — list all matching search commands
+            // No exact match — list matching window commands + search commands
             string filter = cmdTag.TrimStart('@');
+            if (string.IsNullOrEmpty(searchTerm))
+            {
+                AddMatchingWindowCommandSuggestions(filter, results);
+            }
+
             var matchingEngines = searches.Where(s =>
                 string.IsNullOrEmpty(filter) ||
                 s.Command.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
@@ -551,6 +562,25 @@ public sealed class WindowIslandCommandService
                 SearchCommandAdded?.Invoke(search);
             }
         }
+        else if (cmd.StartsWith("win:"))
+        {
+            var parts = cmd.Split(':');
+            if (parts.Length == 3 && nint.TryParse(parts[2], out nint hwnd))
+            {
+                AppLock.Services.WindowControlAction? action = parts[1] switch
+                {
+                    "focus"    => AppLock.Services.WindowControlAction.Focus,
+                    "maximize" => AppLock.Services.WindowControlAction.Maximize,
+                    "minimize" => AppLock.Services.WindowControlAction.Minimize,
+                    "close"    => AppLock.Services.WindowControlAction.Close,
+                    _          => null
+                };
+                if (action.HasValue)
+                {
+                    AppLock.Services.WindowEnumerator.PerformWindowAction(hwnd, action.Value);
+                }
+            }
+        }
         else if (cmd.StartsWith("tab:"))
         {
             string tab = cmd[4..];
@@ -569,6 +599,102 @@ public sealed class WindowIslandCommandService
             };
             switchTabAction?.Invoke(idx);
         }
+    }
+
+    private static readonly (string Command, string Verb, string Key, string Glyph, string Accent)[] WindowControlCommands =
+    {
+        ("@focus",    "Focus",    "focus",    "\uE8A7", "#60CDFF"),
+        ("@maximize", "Maximize", "maximize", "\uE922", "#6CCB5F"),
+        ("@minimize", "Minimize", "minimize", "\uE921", "#FFB900"),
+        ("@close",    "Close",    "close",    "\uE711", "#FF6B6B")
+    };
+
+    private static void AddMatchingWindowCommandSuggestions(string filter, List<CommandBarItem> results)
+    {
+        foreach (var wc in WindowControlCommands)
+        {
+            if (!string.IsNullOrEmpty(filter) &&
+                !wc.Command.TrimStart('@').Contains(filter, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            results.Add(new CommandBarItem
+            {
+                Title = $"{wc.Command}  ·  {wc.Verb} window",
+                Subtitle = $"Type \"{wc.Command} <app or title>\" (e.g. {wc.Command} chrome)",
+                IconGlyph = wc.Glyph,
+                AccentHex = wc.Accent,
+                Kind = CommandItemKind.SystemCommand,
+                ActionData = string.Empty
+            });
+        }
+    }
+
+    private static bool TryBuildWindowControlResults(string cmdTag, string searchTerm, List<CommandBarItem> results)
+    {
+        var match = Array.Find(WindowControlCommands,
+            c => c.Command.Equals(cmdTag, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(match.Command)) return false;
+
+        var windows = AppLock.Services.ServiceContainer.WindowEnumerator
+            .EnumerateWindows(includeSelf: true, loadIcons: false);
+
+        string compactQuery = searchTerm.Replace(" ", string.Empty);
+
+        var filtered = windows
+            .Where(w =>
+            {
+                if (string.IsNullOrEmpty(searchTerm)) return true;
+                if (w.WindowTitle.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                    w.ProcessName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                if (!string.IsNullOrEmpty(compactQuery))
+                {
+                    if (w.WindowTitle.Replace(" ", string.Empty).Contains(compactQuery, StringComparison.OrdinalIgnoreCase) ||
+                        w.ProcessName.Replace(" ", string.Empty).Contains(compactQuery, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+
+                return false;
+            })
+            .OrderByDescending(w => !string.IsNullOrEmpty(searchTerm) && w.ProcessName.Equals(searchTerm, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(w => !string.IsNullOrEmpty(searchTerm) && w.ProcessName.StartsWith(searchTerm, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(w => !string.IsNullOrEmpty(searchTerm) && w.WindowTitle.StartsWith(searchTerm, StringComparison.OrdinalIgnoreCase))
+            .Take(10)
+            .ToList();
+
+        if (filtered.Count == 0)
+        {
+            results.Add(new CommandBarItem
+            {
+                Title = string.IsNullOrEmpty(searchTerm)
+                    ? "No open windows found"
+                    : $"No open window matching \"{searchTerm}\"",
+                Subtitle = $"Try a window title or app name (e.g. {match.Command} chrome)",
+                IconGlyph = match.Glyph,
+                AccentHex = match.Accent,
+                Kind = CommandItemKind.SystemCommand,
+                ActionData = string.Empty
+            });
+            return true;
+        }
+
+        foreach (var w in filtered)
+        {
+            results.Add(new CommandBarItem
+            {
+                Title = $"{match.Verb}: {w.WindowTitle}",
+                Subtitle = $"{w.ProcessName}  ·  Enter to {match.Verb.ToLowerInvariant()}",
+                IconGlyph = match.Glyph,
+                AccentHex = match.Accent,
+                Kind = CommandItemKind.SystemCommand,
+                ActionData = $"win:{match.Key}:{w.Handle}"
+            });
+        }
+
+        return true;
     }
 
     public static void ExecuteWebSearch(string actionData)

@@ -11,12 +11,69 @@ using Windows.Win32.UI.Shell;
 
 namespace AppLock.Services;
 
+public enum WindowControlAction
+{
+    Focus,
+    Maximize,
+    Minimize,
+    Close
+}
+
 public class WindowEnumerator
 {
     private const int DWMWA_CLOAKED = 14;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const uint WM_CLOSE = 0x0010;
 
-    public List<RunningWindow> EnumerateWindows()
+    /// <summary>
+    /// Performs Focus, Maximize, Minimize, or Close on a top-level window handle.
+    /// </summary>
+    public static bool PerformWindowAction(nint handle, WindowControlAction action)
+    {
+        if (handle == nint.Zero) return false;
+
+        try
+        {
+            var hwnd = new HWND(handle);
+            switch (action)
+            {
+                case WindowControlAction.Focus:
+                    if (PInvoke.IsIconic(hwnd))
+                    {
+                        PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
+                    }
+                    else if (!PInvoke.IsWindowVisible(hwnd))
+                    {
+                        PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOW);
+                    }
+                    PInvoke.SetForegroundWindow(hwnd);
+                    return true;
+
+                case WindowControlAction.Maximize:
+                    PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_MAXIMIZE);
+                    PInvoke.SetForegroundWindow(hwnd);
+                    return true;
+
+                case WindowControlAction.Minimize:
+                    PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_MINIMIZE);
+                    return true;
+
+                case WindowControlAction.Close:
+                    PInvoke.PostMessage(hwnd, WM_CLOSE, default, default);
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[WindowEnumerator] Action {action} failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    public List<RunningWindow> EnumerateWindows(bool includeSelf = false, bool loadIcons = true)
     {
         var windows = new List<RunningWindow>();
         var currentProcessId = PInvoke.GetCurrentProcessId();
@@ -76,8 +133,8 @@ public class WindowEnumerator
                     uint processId = 0;
                     PInvoke.GetWindowThreadProcessId(hwnd, &processId);
 
-                    // Skip our own process
-                    if (processId == currentProcessId)
+                    // Skip our own process unless requested (e.g. command bar @maximize applock)
+                    if (!includeSelf && processId == currentProcessId)
                         return true;
 
                     var hProcess = PInvoke.OpenProcess_SafeHandle(
@@ -101,8 +158,8 @@ public class WindowEnumerator
                                 string processPath = new string(pathBuffer, 0, (int)size);
                                 string processName = Path.GetFileNameWithoutExtension(processPath);
 
-                                // Skip AppLock itself
-                                if (processName.Equals("AppLock", StringComparison.OrdinalIgnoreCase))
+                                // Skip AppLock itself unless requested
+                                if (!includeSelf && processName.Equals("AppLock", StringComparison.OrdinalIgnoreCase))
                                     return true;
 
                                 // For explorer.exe specifically: ONLY enumerate actual File Explorer folder windows (CabinetWClass)
@@ -164,7 +221,7 @@ public class WindowEnumerator
                                     ProcessName = processName,
                                     ProcessPath = processPath,
                                     ProcessId = (int)processId,
-                                    Icon = ExtractIcon(processPath)
+                                    Icon = loadIcons ? ExtractIcon(processPath) : null
                                 };
 
                                 windows.Add(window);
