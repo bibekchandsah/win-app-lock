@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AppLock.Models;
 using AppLock.Views;
@@ -55,13 +56,19 @@ public static class CustomNotificationService
 
     /// <summary>
     /// Shows the notification unless it is disabled or Do Not Disturb suppresses it. Pass
-    /// <paramref name="force"/> for explicit previews from the settings card.
+    /// <paramref name="force"/> for explicit previews from the settings page.
+    /// <paramref name="iconGlyph"/> (a Segoe Fluent glyph) or <paramref name="iconImagePath"/>
+    /// override the icon chosen in the settings; <paramref name="actions"/> adds buttons (Block /
+    /// Allow / Details and so on), and such a banner stays until the user picks one or closes it.
     /// </summary>
     public static void Show(
         string title,
         string message,
         NotificationSeverity severity = NotificationSeverity.Informational,
-        bool force = false)
+        bool force = false,
+        string? iconGlyph = null,
+        string? iconImagePath = null,
+        IReadOnlyList<CustomNotificationAction>? actions = null)
     {
         var settings = Settings;
 
@@ -87,7 +94,8 @@ public static class CustomNotificationService
 
             try
             {
-                new CustomNotificationWindow(title, message, severity).ShowWithoutActivating();
+                new CustomNotificationWindow(title, message, severity, iconGlyph, iconImagePath, actions)
+                    .ShowWithoutActivating();
             }
             catch (Exception ex)
             {

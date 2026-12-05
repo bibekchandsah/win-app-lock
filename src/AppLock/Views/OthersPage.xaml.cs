@@ -428,7 +428,7 @@ public sealed partial class OthersPage : Page
                 Order = 72,
                 Icon = "\uE946", // Info banner
                 Title = "Custom Notification",
-                Description = "Your own desktop banner with position, theme, opacity, duration and Do Not Disturb",
+                Description = "Your own desktop banner with position, theme, icon, action buttons and Do Not Disturb",
                 Status = "",
                 StatusVisibility = Visibility.Collapsed,
                 CustomNotificationEnabled = ServiceContainer.Settings.CustomNotification.Enabled

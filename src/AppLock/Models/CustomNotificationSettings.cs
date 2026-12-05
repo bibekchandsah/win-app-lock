@@ -14,6 +14,12 @@ public class CustomNotificationSettings
     /// <summary>FollowSystem|Light|Dark</summary>
     public string Theme { get; set; } = "FollowSystem";
 
+    /// <summary>Severity|App|Custom — the icon shown left of the title.</summary>
+    public string IconKind { get; set; } = "Severity";
+
+    /// <summary>Image file used when <see cref="IconKind"/> is Custom (png, jpg, bmp, gif or ico).</summary>
+    public string CustomIconPath { get; set; } = "";
+
     public int OpacityPercent { get; set; } = 100;
 
     public int DurationSeconds { get; set; } = 6;

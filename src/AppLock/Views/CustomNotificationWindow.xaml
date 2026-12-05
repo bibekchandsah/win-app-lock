@@ -32,46 +32,57 @@
                 BorderThickness="1"
                 CornerRadius="10"
                 Padding="16,14"
-                MaxWidth="380">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+                MaxWidth="420">
+            <StackPanel Spacing="12">
+                <!-- Header: icon, title and message, close -->
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                <FontIcon x:Name="StatusIcon"
-                          Grid.Column="0"
-                          Glyph="&#xE946;"
-                          FontSize="20"
-                          VerticalAlignment="Top"
-                          Margin="0,2,0,0"/>
+                    <!-- Icon slot: the severity glyph (or a caller supplied glyph) or an image. -->
+                    <Grid Grid.Column="0" VerticalAlignment="Center" MinWidth="20">
+                        <FontIcon x:Name="StatusIcon"
+                                  Glyph="&#xE946;"
+                                  FontSize="20"/>
+                        <Image x:Name="StatusImage"
+                               Width="24"
+                               Height="24"
+                               Stretch="Uniform"
+                               Visibility="Collapsed"/>
+                    </Grid>
 
-                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                    <TextBlock x:Name="TitleText"
-                               Text="AppLock"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                    <TextBlock x:Name="MessageText"
-                               Text=""
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock x:Name="TitleText"
+                                   Text="AppLock"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock x:Name="MessageText"
+                                   Text=""
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
 
-                <Button Grid.Column="2"
-                        Click="CloseButton_Click"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="6"
-                        CornerRadius="4"
-                        VerticalAlignment="Top"
-                        AutomationProperties.Name="Dismiss">
-                    <FontIcon Glyph="&#xE711;" FontSize="10"/>
-                </Button>
-            </Grid>
+                    <Button Grid.Column="2"
+                            Click="CloseButton_Click"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="6"
+                            CornerRadius="4"
+                            VerticalAlignment="Top"
+                            AutomationProperties.Name="Dismiss">
+                        <FontIcon Glyph="&#xE711;" FontSize="10"/>
+                    </Button>
+                </Grid>
+
+                <!-- Action buttons, added in code so a caller can pass any number of them. -->
+                <Grid x:Name="ActionsPanel" ColumnSpacing="8" Visibility="Collapsed"/>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

@@ -178,6 +178,60 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Icon Card -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <FontIcon Grid.Column="0"
+                                      Glyph="&#xE91B;"
+                                      FontSize="20"
+                                      Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,16,0"/>
+
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Icon"
+                                           FontWeight="SemiBold"
+                                           FontSize="14"/>
+                                <TextBlock Text="What appears to the left of the title"
+                                           FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel x:Name="IconPanel" Spacing="4">
+                            <RadioButton Content="Message icon (info, warning or error)" Tag="Severity"
+                                         GroupName="CustomNotificationIcon" Checked="IconRadio_Checked"/>
+                            <RadioButton Content="AppLock icon" Tag="App"
+                                         GroupName="CustomNotificationIcon" Checked="IconRadio_Checked"/>
+                            <RadioButton Content="Custom image" Tag="Custom"
+                                         GroupName="CustomNotificationIcon" Checked="IconRadio_Checked"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Button x:Name="ChooseIconButton"
+                                    Content="Choose image…"
+                                    Click="ChooseIcon_Click"/>
+                            <TextBlock x:Name="IconPathText"
+                                       Text="No image chosen"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- Appearance Card -->
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -345,7 +399,7 @@
                             <TextBlock Text="About this feature"
                                        FontWeight="SemiBold"
                                        FontSize="14"/>
-                            <TextBlock Text="AppLock shows its own alerts (lock, unlock, warnings and similar) as this banner while the feature is on. The banner is sized to the window and content, so long messages wrap instead of being cut off."
+                            <TextBlock Text="AppLock shows its own alerts (lock, unlock, warnings and similar) as this banner while the feature is on. The banner is sized to the content, so long messages wrap instead of being cut off, and alerts that offer choices show them as buttons under the message."
                                        FontSize="12"
                                        TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"

@@ -44,7 +44,9 @@ public sealed partial class CustomNotificationPage : Page
         {
             EnableToggle.IsOn = settings.Enabled;
             SelectRadio(AnchorPanel, settings.Anchor, "BottomRight");
+            SelectRadio(IconPanel, settings.IconKind, "Severity");
             SelectRadio(ThemePanel, settings.Theme, "FollowSystem");
+            UpdateIconPath();
 
             OpacitySlider.Value = Math.Clamp(settings.OpacityPercent, 40, 100);
             DurationSlider.Value = Math.Clamp(settings.DurationSeconds, 2, 20);
@@ -111,6 +113,61 @@ public sealed partial class CustomNotificationPage : Page
         }
     }
 
+    private void IconRadio_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender is RadioButton { Tag: string tag } && !string.IsNullOrEmpty(tag))
+        {
+            Settings.IconKind = tag;
+            Persist();
+        }
+    }
+
+    private void UpdateIconPath()
+    {
+        var path = Settings.CustomIconPath;
+        IconPathText.Text = string.IsNullOrWhiteSpace(path)
+            ? "No image chosen"
+            : System.IO.Path.GetFileName(path);
+    }
+
+    /// <summary>Picks the image shown when the icon is set to Custom. Win32 dialog: the WinRT
+    /// picker needs a packaged identity this app does not have.</summary>
+    private void ChooseIcon_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            using var dialog = new System.Windows.Forms.OpenFileDialog
+            {
+                Title = "Choose notification icon",
+                Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico|All files (*.*)|*.*",
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+
+            Settings.CustomIconPath = dialog.FileName;
+            Settings.IconKind = "Custom";
+            Persist();
+
+            _loading = true;
+            try
+            {
+                SelectRadio(IconPanel, Settings.IconKind, "Severity");
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            UpdateIconPath();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Icon pick failed: {ex.Message}");
+        }
+    }
+
     private void OpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         // Setting Minimum/Maximum in the markup coerces Value, so this runs while the page is still
@@ -150,11 +207,18 @@ public sealed partial class CustomNotificationPage : Page
     private void Preview_Click(object sender, RoutedEventArgs e)
     {
         // An explicit preview is shown even while the feature is off (or DND is on), so the look
-        // can be judged before committing to it.
+        // can be judged before committing to it. The sample alert shows the icon slot and how a
+        // notification with choices looks; its buttons are placeholders that just close it.
         CustomNotificationService.Show(
-            "AppLock",
-            "This is how your custom notification will look.",
-            NotificationSeverity.Informational,
-            force: true);
+            "Sample Port Alert",
+            "App · TCP Port 8080 (All interfaces)",
+            NotificationSeverity.Warning,
+            force: true,
+            actions: new[]
+            {
+                new CustomNotificationAction("Block"),
+                new CustomNotificationAction("Allow"),
+                new CustomNotificationAction("Details")
+            });
     }
 }

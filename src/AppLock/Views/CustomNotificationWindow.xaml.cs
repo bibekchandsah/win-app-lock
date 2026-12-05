@@ -1,19 +1,23 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using AppLock.Models;
 using AppLock.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 
 namespace AppLock.Views;
 
 /// <summary>
 /// AppLock's user-configurable desktop notification: themed, rounded, topmost, never activated,
-/// and sized to its content so the message always fits the window.
+/// sized to its content, with an optional icon and optional action buttons.
 /// </summary>
 public sealed partial class CustomNotificationWindow : Window
 {
@@ -23,8 +27,8 @@ public sealed partial class CustomNotificationWindow : Window
     private const uint DWMWA_NCRENDERING_POLICY = 2;
     private const uint DWMNCRP_DISABLED = 1;
 
-    private const int MinWidth = 280;
-    private const int MaxWidth = 380;
+    private const int MinWidth = 300;
+    private const int MaxWidth = 420;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MARGINS
@@ -63,16 +67,30 @@ public sealed partial class CustomNotificationWindow : Window
     [DllImport("dwmapi.dll")]
     private static extern int DwmExtendFrameIntoClientArea(nint hWnd, ref MARGINS pMarInset);
 
+    /// <summary>PNG of AppLock's own exe icon, produced once per process for the "app icon" choice.</summary>
+    private static string? _appIconFile;
+
     private readonly CustomNotificationSettings _settings;
+    private readonly bool _hasActions;
     private DispatcherQueueTimer? _dismissTimer;
 
-    public CustomNotificationWindow(string title, string message, NotificationSeverity severity)
+    public CustomNotificationWindow(
+        string title,
+        string message,
+        NotificationSeverity severity,
+        string? iconGlyph = null,
+        string? iconImagePath = null,
+        IReadOnlyList<CustomNotificationAction>? actions = null)
     {
         InitializeComponent();
 
         _settings = ServiceContainer.Settings.CustomNotification;
+        _hasActions = actions is { Count: > 0 };
 
         ApplySeverity(severity);
+        ApplyIcon(severity, iconGlyph, iconImagePath);
+        BuildActions(actions);
+
         TitleText.Text = title;
         MessageText.Text = message;
 
@@ -103,6 +121,149 @@ public sealed partial class CustomNotificationWindow : Window
 
         StatusIcon.Glyph = glyph;
         StatusIcon.Foreground = new SolidColorBrush(color);
+    }
+
+    /// <summary>
+    /// Picks the icon: a caller supplied image or glyph first, then the user's choice from the
+    /// settings page (message glyph, AppLock's own icon, or a custom image file).
+    /// </summary>
+    private void ApplyIcon(NotificationSeverity severity, string? iconGlyph, string? iconImagePath)
+    {
+        if (!string.IsNullOrWhiteSpace(iconImagePath) && ShowImageIcon(iconImagePath)) return;
+
+        if (!string.IsNullOrWhiteSpace(iconGlyph))
+        {
+            StatusIcon.Glyph = iconGlyph;
+            return;
+        }
+
+        switch (_settings.IconKind)
+        {
+            case "App":
+                if (ShowImageIcon(GetAppIconFile())) return;
+                break;
+
+            case "Custom":
+                if (ShowImageIcon(ToPngIfIconFile(_settings.CustomIconPath))) return;
+                break;
+        }
+
+        // Severity: the glyph and colour ApplySeverity already set.
+    }
+
+    private bool ShowImageIcon(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+
+        try
+        {
+            StatusImage.Source = new BitmapImage(new Uri(path));
+            StatusImage.Visibility = Visibility.Visible;
+            StatusIcon.Visibility = Visibility.Collapsed;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Icon load failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>BitmapImage cannot load .ico files, so they are converted to a temp PNG first.</summary>
+    private static string? ToPngIfIconFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return path;
+        if (!path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)) return path;
+
+        try
+        {
+            using var icon = new System.Drawing.Icon(path);
+            using var bitmap = icon.ToBitmap();
+
+            var dir = Path.Combine(Path.GetTempPath(), "AppLock");
+            Directory.CreateDirectory(dir);
+            var png = Path.Combine(dir, "custom-notification-icon.png");
+
+            bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            return png;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Icon convert failed: {ex.Message}");
+            return path;
+        }
+    }
+
+    private static string? GetAppIconFile()
+    {
+        if (_appIconFile != null) return _appIconFile;
+
+        try
+        {
+            var exe = Environment.ProcessPath
+                ?? System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+
+            if (string.IsNullOrEmpty(exe)) return null;
+
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(exe);
+            if (icon is null) return null;
+
+            var dir = Path.Combine(Path.GetTempPath(), "AppLock");
+            Directory.CreateDirectory(dir);
+            var png = Path.Combine(dir, "notification-app-icon.png");
+
+            using var bitmap = icon.ToBitmap();
+            bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+
+            _appIconFile = png;
+            return png;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] App icon failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private void BuildActions(IReadOnlyList<CustomNotificationAction>? actions)
+    {
+        if (actions is not { Count: > 0 }) return;
+
+        for (int i = 0; i < actions.Count; i++)
+        {
+            ActionsPanel.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var action = actions[i];
+            var button = new Button
+            {
+                Content = action.Text,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Padding = new Thickness(10, 5, 10, 5)
+            };
+
+            button.Click += (_, _) =>
+            {
+                _dismissTimer?.Stop();
+
+                try
+                {
+                    action.Invoke?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[CustomNotification] Action '{action.Text}' failed: {ex.Message}");
+                }
+
+                Close();
+            };
+
+            Grid.SetColumn(button, i);
+            ActionsPanel.Children.Add(button);
+        }
+
+        ActionsPanel.Visibility = Visibility.Visible;
     }
 
     private void ApplyTheme()
@@ -149,8 +310,8 @@ public sealed partial class CustomNotificationWindow : Window
     {
         try
         {
-            const int estimatedWidth = 380;
-            const int estimatedHeight = 96;
+            var estimatedWidth = MaxWidth;
+            var estimatedHeight = _hasActions ? 148 : 96;
 
             if (AppWindow is not { } appWindow) return;
 
@@ -246,7 +407,10 @@ public sealed partial class CustomNotificationWindow : Window
         }
     }
 
-    /// <summary>Shows the notification without activating it, so the foreground window keeps focus.</summary>
+    /// <summary>
+    /// Shows the notification without activating it, so the foreground window keeps focus. The
+    /// window still receives mouse input, so the close button and any action buttons work.
+    /// </summary>
     public void ShowWithoutActivating()
     {
         try
@@ -290,6 +454,10 @@ public sealed partial class CustomNotificationWindow : Window
     private void StartDismissTimer()
     {
         _dismissTimer?.Stop();
+
+        // A notification with buttons waits for the user, so it never disappears mid-click.
+        if (_hasActions) return;
+
         _dismissTimer = DispatcherQueue.CreateTimer();
         _dismissTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(_settings.DurationSeconds, 2, 30));
         _dismissTimer.Tick += (_, _) => Close();
