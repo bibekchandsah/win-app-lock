@@ -129,48 +129,38 @@
                             </StackPanel>
                         </Grid>
 
-                        <Grid x:Name="AnchorPanel" Width="240" HorizontalAlignment="Left" ColumnSpacing="4" RowSpacing="4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-
-                            <RadioButton Grid.Row="0" Grid.Column="0" Content="TL" Tag="TopLeft" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Top left" HorizontalAlignment="Stretch" Margin="2"
+                        <!-- One row that only wraps when the page is too narrow for all nine. -->
+                        <VariableSizedWrapGrid x:Name="AnchorPanel"
+                                               Orientation="Horizontal"
+                                               HorizontalAlignment="Stretch">
+                            <RadioButton Content="TL" Tag="TopLeft" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Top left" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-                            <RadioButton Grid.Row="0" Grid.Column="1" Content="TC" Tag="TopCenter" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Top center" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="TC" Tag="TopCenter" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Top center" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-                            <RadioButton Grid.Row="0" Grid.Column="2" Content="TR" Tag="TopRight" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Top right" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="TR" Tag="TopRight" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Top right" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-
-                            <RadioButton Grid.Row="1" Grid.Column="0" Content="ML" Tag="MiddleLeft" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Middle left" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="ML" Tag="MiddleLeft" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Middle left" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-                            <RadioButton Grid.Row="1" Grid.Column="1" Content="C" Tag="Center" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Center" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="C" Tag="Center" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Center" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-                            <RadioButton Grid.Row="1" Grid.Column="2" Content="MR" Tag="MiddleRight" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Middle right" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="MR" Tag="MiddleRight" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Middle right" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-
-                            <RadioButton Grid.Row="2" Grid.Column="0" Content="BL" Tag="BottomLeft" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Bottom left" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="BL" Tag="BottomLeft" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Bottom left" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-                            <RadioButton Grid.Row="2" Grid.Column="1" Content="BC" Tag="BottomCenter" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Bottom center" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="BC" Tag="BottomCenter" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Bottom center" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-                            <RadioButton Grid.Row="2" Grid.Column="2" Content="BR" Tag="BottomRight" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Bottom right" HorizontalAlignment="Stretch" Margin="2"
+                            <RadioButton Content="BR" Tag="BottomRight" GroupName="CustomNotificationAnchor"
+                                         ToolTipService.ToolTip="Bottom right" MinWidth="0" Margin="0,0,14,4"
                                          Checked="AnchorRadio_Checked"/>
-                        </Grid>
+                        </VariableSizedWrapGrid>
 
                         <Button Content="Preview notification"
                                 Click="Preview_Click"
