@@ -1913,6 +1913,10 @@ public static class ServiceContainer
 
     public static event EventHandler<bool>? EyeCareEnabledChanged;
     public static event EventHandler<int>? EyeCareIntervalChanged;
+    public static event EventHandler? SpeedMeterWarnExcludedAppsChanged;
+
+    public static void NotifySpeedMeterWarnExcludedAppsChanged()
+        => SpeedMeterWarnExcludedAppsChanged?.Invoke(null, EventArgs.Empty);
 
     public static void SetEyeCareEnabled(bool enabled)
     {

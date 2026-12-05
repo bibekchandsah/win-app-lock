@@ -300,6 +300,7 @@ public sealed partial class ResourceWarningToastWindow : Window
             {
                 settings.WarnExcludedApps.Add(_appName);
                 ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+                ServiceContainer.NotifySpeedMeterWarnExcludedAppsChanged();
             }
         }
         catch (Exception ex)

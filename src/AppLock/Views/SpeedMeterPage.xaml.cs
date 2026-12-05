@@ -127,6 +127,10 @@ public sealed partial class SpeedMeterPage : Page
         }
 
         _ = RefreshAppBandwidthAsync();
+        RefreshWarnExcludeList();
+
+        ServiceContainer.SpeedMeterWarnExcludedAppsChanged -= OnWarnExcludedAppsChanged;
+        ServiceContainer.SpeedMeterWarnExcludedAppsChanged += OnWarnExcludedAppsChanged;
 
         if (ServiceContainer.SpeedMeterService is { } service)
         {
@@ -154,6 +158,12 @@ public sealed partial class SpeedMeterPage : Page
             service.SampleUpdated -= OnSampleUpdated;
             service.StatsUpdated -= OnStatsUpdated;
         }
+        ServiceContainer.SpeedMeterWarnExcludedAppsChanged -= OnWarnExcludedAppsChanged;
+    }
+
+    private void OnWarnExcludedAppsChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue?.TryEnqueue(RefreshWarnExcludeList);
     }
 
     private void OnSampleUpdated(object? sender, NetworkSpeedSample sample)
