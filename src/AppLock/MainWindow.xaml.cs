@@ -968,9 +968,15 @@ public sealed partial class MainWindow : Window
             ContentFrame.Navigate(entry.Page);
     }
 
+    private static bool IsPasswordOrHelloConfigured()
+    {
+        var settings = ServiceContainer.Settings;
+        return (settings.PasswordHash is { Length: > 0 }) || settings.WindowsHelloEnabled;
+    }
+
     private void PageSearchBox_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
-        if (!_isMainAuthenticated)
+        if (!_isMainAuthenticated && IsPasswordOrHelloConfigured())
         {
             e.Handled = true;
             _ = ShowLogin();
@@ -985,7 +991,7 @@ public sealed partial class MainWindow : Window
         // Do NOT open the dropdown on GotFocus: WinUI can focus the first control in the
         // title bar automatically on page load, navigation, or dialog dismissal.
         // Dropdown only opens on explicit user click (PointerPressed), Ctrl+K, or typing.
-        if (!_isMainAuthenticated)
+        if (!_isMainAuthenticated && IsPasswordOrHelloConfigured())
         {
             PageSearchBox.IsSuggestionListOpen = false;
         }
@@ -1013,7 +1019,7 @@ public sealed partial class MainWindow : Window
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
 
-        if (!_isMainAuthenticated)
+        if (!_isMainAuthenticated && IsPasswordOrHelloConfigured())
         {
             sender.ItemsSource = null;
             sender.IsSuggestionListOpen = false;
@@ -1034,7 +1040,7 @@ public sealed partial class MainWindow : Window
 
     private void FocusPageSearch()
     {
-        if (!_isMainAuthenticated)
+        if (!_isMainAuthenticated && IsPasswordOrHelloConfigured())
         {
             _ = ShowLogin();
             return;
@@ -2091,9 +2097,7 @@ public sealed partial class MainWindow : Window
 
     private async Task HandleCloseRequestAsync()
     {
-        var settings = ServiceContainer.Settings;
-        bool hasPassword = settings.PasswordHash is { Length: > 0 };
-        if (!hasPassword && !settings.WindowsHelloEnabled)
+        if (!IsPasswordOrHelloConfigured())
         {
             ExitApplicationCleanly();
             return;
