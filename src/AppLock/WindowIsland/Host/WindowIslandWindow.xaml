@@ -315,6 +315,7 @@
                     <Setter Property="BorderThickness" Value="1" />
                     <Setter Property="FontSize" Value="12" />
                     <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="HorizontalAlignment" Value="Stretch" />
                     <Setter Property="HorizontalContentAlignment" Value="Center" />
                 </Style>
 
@@ -4902,11 +4903,12 @@
                                        VerticalAlignment="Center" />
                             <Button Grid.Column="2"
                                     Style="{StaticResource TabButtonStyle}"
-                                    Width="24" Height="24" MinWidth="24"
-                                    CornerRadius="12"
+                                    Width="26" Height="26" MinWidth="26"
+                                    Padding="0"
+                                    CornerRadius="13"
                                     Click="MusicSearchClose_Click"
                                     ToolTipService.ToolTip="Close (Esc)">
-                                <FontIcon Glyph="&#xE711;" FontSize="10" />
+                                <FontIcon Glyph="&#xE711;" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Button>
                         </Grid>
 
@@ -4942,6 +4944,7 @@
                                             HorizontalAlignment="Right"
                                             VerticalAlignment="Center"
                                             Margin="0,0,7,0"
+                                            Padding="0"
                                             Style="{StaticResource TabButtonStyle}"
                                             Width="28" Height="28" MinWidth="28"
                                             CornerRadius="14"
@@ -4951,7 +4954,7 @@
                                             Click="MusicSearchMic_Click"
                                             AutomationProperties.Name="Search music by voice"
                                             ToolTipService.ToolTip="Search by voice">
-                                        <FontIcon x:Name="MusicSearchMicIcon" Glyph="&#xE720;" FontSize="13" />
+                                        <FontIcon x:Name="MusicSearchMicIcon" Glyph="&#xE720;" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Button>
                                 </Grid>
                             </Border>
