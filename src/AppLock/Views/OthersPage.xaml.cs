@@ -79,6 +79,9 @@ public sealed partial class OthersPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        // The switch can also be flipped on the Custom Notification page, so pick the saved value
+        // back up whenever the card list is shown again.
+        UpdateCustomNotificationCardState();
         // Restore scroll position after returning from a sub-page
         if (_savedScrollOffset > 0 && CardsScrollViewer != null)
         {
@@ -177,6 +180,7 @@ public sealed partial class OthersPage : Page
         UpdateRingLightCardState();
         UpdateVolumeMixerCardState();
         UpdateNotificationCardState();
+        UpdateCustomNotificationCardState();
         UpdateSpeedMeterCardState();
         UpdateWindowIslandCardState();
         UpdateSyncCardState();
@@ -317,6 +321,15 @@ public sealed partial class OthersPage : Page
         }
     }
 
+    private void UpdateCustomNotificationCardState()
+    {
+        var card = Cards.FirstOrDefault(c => c.Id == "customnotification");
+        if (card != null)
+        {
+            card.CustomNotificationEnabled = ServiceContainer.Settings.CustomNotification.Enabled;
+        }
+    }
+
     private void LoadUtilityCards()
     {
         var allCards = new List<UtilityCard>
@@ -417,7 +430,8 @@ public sealed partial class OthersPage : Page
                 Title = "Custom Notification",
                 Description = "Your own desktop banner with position, theme, opacity, duration and Do Not Disturb",
                 Status = "",
-                StatusVisibility = Visibility.Collapsed
+                StatusVisibility = Visibility.Collapsed,
+                CustomNotificationEnabled = ServiceContainer.Settings.CustomNotification.Enabled
             },
             new UtilityCard
             {
@@ -555,6 +569,10 @@ public sealed partial class OthersPage : Page
             else if (card.Id == "notifications")
             {
                 Frame.Navigate(typeof(NotificationsPage));
+            }
+            else if (card.Id == "customnotification")
+            {
+                Frame.Navigate(typeof(CustomNotificationPage));
             }
             else if (card.Id == "keyboard")
             {
@@ -721,6 +739,19 @@ public sealed partial class OthersPage : Page
         {
             card.VolumeMixerEnabled = toggle.IsOn;
             ServiceContainer.SetVolumeMixerEnabled(toggle.IsOn);
+        }
+    }
+
+    private void CustomNotificationToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle && toggle.DataContext is UtilityCard card)
+        {
+            card.CustomNotificationEnabled = toggle.IsOn;
+            if (ServiceContainer.Settings.CustomNotification.Enabled != toggle.IsOn)
+            {
+                ServiceContainer.Settings.CustomNotification.Enabled = toggle.IsOn;
+                ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+            }
         }
     }
 
@@ -925,6 +956,20 @@ public class UtilityCard : INotifyPropertyChanged
             if (_notificationsEnabled != value)
             {
                 _notificationsEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private bool _customNotificationEnabled;
+    public bool CustomNotificationEnabled
+    {
+        get => _customNotificationEnabled;
+        set
+        {
+            if (_customNotificationEnabled != value)
+            {
+                _customNotificationEnabled = value;
                 OnPropertyChanged();
             }
         }

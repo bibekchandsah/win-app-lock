@@ -180,7 +180,30 @@
 
         <!-- Custom Notification Card Template -->
         <DataTemplate x:Key="CustomNotificationTemplate" x:DataType="local:UtilityCard">
-            <controls:CustomNotificationCard/>
+            <StackPanel Spacing="12" Margin="0,8,0,0">
+                <!-- Custom Notification Toggle -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="Custom notifications"
+                                   FontSize="13"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock Text="Show AppLock alerts in your own banner"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsOn="{x:Bind CustomNotificationEnabled, Mode=TwoWay}"
+                                  Toggled="CustomNotificationToggle_Toggled"
+                                  MinWidth="0"
+                                  OffContent=""
+                                  OnContent=""/>
+                </Grid>
+            </StackPanel>
         </DataTemplate>
 
         <!-- Keyboard Card Template -->

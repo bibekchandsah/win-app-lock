@@ -1,30 +1,41 @@
 using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Navigation;
 using AppLock.Models;
 using AppLock.Services;
 
-namespace AppLock.Views.Controls;
+namespace AppLock.Views;
 
 /// <summary>
-/// Quick-settings card for AppLock's custom notification window. Everything it changes is saved
-/// immediately, so the next notification uses the new look.
+/// Settings page behind Others → Custom Notification. It owns the same options the quick-settings
+/// card used to show inline, but as a full page like the Notifications card does. Every change is
+/// saved immediately, so the next notification uses the new look.
 /// </summary>
-public sealed partial class CustomNotificationCard : UserControl
+public sealed partial class CustomNotificationPage : Page
 {
+    // True while saved settings are being pushed into the controls; the XAML defaults would
+    // otherwise be written back over the user's values as InitializeComponent runs.
     private bool _loading;
 
-    public CustomNotificationCard()
+    public CustomNotificationPage()
     {
+        _loading = true;
         this.InitializeComponent();
-        this.Loaded += (_, _) => RefreshUI();
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        LoadSettings();
     }
 
     private static CustomNotificationSettings Settings => ServiceContainer.Settings.CustomNotification;
 
     private static void Persist() => ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
 
-    private void RefreshUI()
+    private void LoadSettings()
     {
         var settings = Settings;
 
@@ -54,9 +65,9 @@ public sealed partial class CustomNotificationCard : UserControl
     {
         if (string.IsNullOrWhiteSpace(tag)) tag = fallbackTag;
 
-        foreach (var radio in panel.Children)
+        foreach (var child in panel.Children)
         {
-            if (radio is RadioButton button &&
+            if (child is RadioButton button &&
                 string.Equals(button.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
             {
                 if (button.IsChecked != true) button.IsChecked = true;
@@ -66,6 +77,11 @@ public sealed partial class CustomNotificationCard : UserControl
 
         if (!string.Equals(tag, fallbackTag, StringComparison.OrdinalIgnoreCase))
             SelectRadio(panel, fallbackTag, fallbackTag);
+    }
+
+    private void BackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (Frame.CanGoBack) Frame.GoBack();
     }
 
     private void EnableToggle_Toggled(object sender, RoutedEventArgs e)
@@ -95,7 +111,7 @@ public sealed partial class CustomNotificationCard : UserControl
         }
     }
 
-    private void OpacitySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    private void OpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         OpacityValueText.Text = $"{(int)OpacitySlider.Value}%";
         if (_loading) return;
@@ -103,7 +119,7 @@ public sealed partial class CustomNotificationCard : UserControl
         Persist();
     }
 
-    private void DurationSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    private void DurationSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         DurationValueText.Text = $"{(int)DurationSlider.Value} s";
         if (_loading) return;
@@ -127,7 +143,8 @@ public sealed partial class CustomNotificationCard : UserControl
 
     private void Preview_Click(object sender, RoutedEventArgs e)
     {
-        // An explicit preview is shown even while the feature is off, so the look can be judged.
+        // An explicit preview is shown even while the feature is off (or DND is on), so the look
+        // can be judged before committing to it.
         CustomNotificationService.Show(
             "AppLock",
             "This is how your custom notification will look.",
