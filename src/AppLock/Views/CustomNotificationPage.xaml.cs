@@ -113,17 +113,23 @@ public sealed partial class CustomNotificationPage : Page
 
     private void OpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        OpacityValueText.Text = $"{(int)OpacitySlider.Value}%";
+        // Setting Minimum/Maximum in the markup coerces Value, so this runs while the page is still
+        // being built and the label below the slider does not exist yet.
+        if (OpacityValueText is not null)
+            OpacityValueText.Text = $"{(int)e.NewValue}%";
+
         if (_loading) return;
-        Settings.OpacityPercent = (int)OpacitySlider.Value;
+        Settings.OpacityPercent = (int)e.NewValue;
         Persist();
     }
 
     private void DurationSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        DurationValueText.Text = $"{(int)DurationSlider.Value} s";
+        if (DurationValueText is not null)
+            DurationValueText.Text = $"{(int)e.NewValue} s";
+
         if (_loading) return;
-        Settings.DurationSeconds = (int)DurationSlider.Value;
+        Settings.DurationSeconds = (int)e.NewValue;
         Persist();
     }
 
