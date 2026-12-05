@@ -21,23 +21,63 @@ public static class CustomNotificationService
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int state);
 
+    // Windows 11's Do Not Disturb (formerly Focus Assist) is not reported by
+    // SHQueryUserNotificationState, which still answers QUNS_ACCEPTS_NOTIFICATIONS while the
+    // user has it on. The shell keeps it in this WNF state instead.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WNF_STATE_NAME
+    {
+        public uint Data0;
+        public uint Data1;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryWnfStateData(ref WNF_STATE_NAME stateName, nint typeId, nint scope,
+        out uint changeStamp, byte[] buffer, ref uint bufferSize);
+
     [DllImport("winmm.dll", CharSet = CharSet.Unicode, SetLastError = false)]
     private static extern bool PlaySound(string? sound, nint module, uint flags);
 
     public static CustomNotificationSettings Settings => ServiceContainer.Settings.CustomNotification;
 
     /// <summary>
-    /// True when Windows is in Do Not Disturb (quiet hours, presentation mode or a fullscreen app)
-    /// or AppLock's own "Mute notifications" switch is on.
+    /// True when Windows is in Do Not Disturb (the Windows 11 toggle, a focus profile, quiet
+    /// hours, presentation mode or a fullscreen app) or AppLock's own "Mute notifications" switch
+    /// is on.
     /// </summary>
     public static bool IsDoNotDisturbActive()
     {
         try
         {
             if (ServiceContainer.Settings.MuteNotifications) return true;
+            if (IsDoNotDisturbOn()) return true;
 
             if (SHQueryUserNotificationState(out var state) != 0) return false;
             return state is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE or QUNS_QUIET_TIME;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True while Windows' Do Not Disturb (or a Focus Assist profile) is on. The WNF value is
+    /// 0 for off/unrestricted, 1 for priority only and 2 for alarms only, so anything non-zero
+    /// means notifications should stay quiet.
+    /// </summary>
+    private static bool IsDoNotDisturbOn()
+    {
+        try
+        {
+            var stateName = new WNF_STATE_NAME { Data0 = 0xA3BF1C75, Data1 = 0x0D83063E };
+            var buffer = new byte[4];
+            uint size = (uint)buffer.Length;
+
+            var status = NtQueryWnfStateData(ref stateName, nint.Zero, nint.Zero, out _, buffer, ref size);
+            if (status < 0 || size < 4) return false;
+
+            return BitConverter.ToUInt32(buffer, 0) != 0;
         }
         catch
         {
@@ -61,7 +101,8 @@ public static class CustomNotificationService
     /// override the icon chosen in the settings, and <paramref name="iconBadgeGlyph"/> puts a small
     /// badge on its corner. <paramref name="badges"/> adds labelled chips under the description and
     /// <paramref name="actions"/> adds buttons (Block / Allow / Details and so on); such a banner
-    /// stays until the user picks a button or closes it.
+    /// stays for the configured duration unless the pointer rests on it, and a button or the close
+    /// button dismisses it at once.
     /// </summary>
     public static void Show(
         string title,
@@ -79,7 +120,12 @@ public static class CustomNotificationService
         if (!force)
         {
             if (!settings.Enabled) return;
-            if (settings.RespectDoNotDisturb && IsDoNotDisturbActive()) return;
+
+            if (settings.RespectDoNotDisturb && IsDoNotDisturbActive())
+            {
+                LogService.LogAction("notifications", "custom notification skipped: Do Not Disturb is active");
+                return;
+            }
         }
 
         void ShowNow()
