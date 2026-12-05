@@ -9,6 +9,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -100,8 +101,6 @@ public sealed partial class CustomNotificationWindow : Window
 
         TitleText.Text = title;
         MessageText.Text = message;
-
-        RootGrid.Opacity = Math.Clamp(_settings.OpacityPercent, 0, 100) / 100.0;
 
         ApplyTheme();
         SetupWindow();
@@ -392,9 +391,33 @@ public sealed partial class CustomNotificationWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        ApplyOpacity();
         MeasureAndPosition();
         AnimateIn();
         StartDismissTimer();
+    }
+
+    /// <summary>The configured transparency, clamped the way Window Island clamps its own.</summary>
+    private float OpacityFraction => Math.Clamp(_settings.OpacityPercent, 10, 100) / 100f;
+
+    /// <summary>
+    /// Sets the notification's transparency the way Window Island does: on the card's visual
+    /// through the compositor, stopping any running opacity animation first. Doing it on a XAML
+    /// element before the window was realized lost the value, so the banner ignored the setting;
+    /// the entrance fade runs on the root grid instead, so it cannot overwrite this.
+    /// </summary>
+    private void ApplyOpacity()
+    {
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(Card);
+            visual.StopAnimation("Opacity");
+            visual.Opacity = OpacityFraction;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Opacity error: {ex.Message}");
+        }
     }
 
     /// <summary>Sizes and places the window from an estimate, before the card has been measured.</summary>
@@ -538,7 +561,8 @@ public sealed partial class CustomNotificationWindow : Window
             Duration = TimeSpan.FromMilliseconds(200)
         };
 
-        Storyboard.SetTarget(fade, Card);
+        // Fades the whole window in; the card's own opacity is the user's setting (ApplyOpacity).
+        Storyboard.SetTarget(fade, RootGrid);
         Storyboard.SetTargetProperty(fade, "Opacity");
         storyboard.Children.Add(fade);
         storyboard.Begin();
