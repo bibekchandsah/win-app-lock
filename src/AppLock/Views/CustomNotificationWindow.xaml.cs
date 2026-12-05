@@ -25,6 +25,8 @@ namespace AppLock.Views;
 public sealed partial class CustomNotificationWindow : Window
 {
     private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_LAYERED = 0x00080000;
+    private const uint LWA_ALPHA = 0x00000002;
     private const int WS_EX_NOACTIVATE = 0x08000000;
 
     private const uint DWMWA_NCRENDERING_POLICY = 2;
@@ -64,6 +66,10 @@ public sealed partial class CustomNotificationWindow : Window
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetLayeredWindowAttributes(nint hWnd, uint crKey, byte bAlpha, uint dwFlags);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint hwnd, uint dwAttribute, ref uint pvAttribute, uint cbAttribute);
@@ -108,6 +114,7 @@ public sealed partial class CustomNotificationWindow : Window
         // Build the first frame before it is shown so a black rectangle never flashes.
         ApplyNoActivate();
         ApplyWindowChrome();
+        ApplyLayeredOpacity();
         PrimeFirstFrame();
 
         Card.Loaded += OnLoaded;
@@ -391,28 +398,47 @@ public sealed partial class CustomNotificationWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        ApplyOpacity();
+        ApplyLayeredOpacity();
         MeasureAndPosition();
         AnimateIn();
         StartDismissTimer();
     }
 
-    /// <summary>The configured transparency, clamped the way Window Island clamps its own.</summary>
-    private float OpacityFraction => Math.Clamp(_settings.OpacityPercent, 10, 100) / 100f;
+    /// <summary>The configured transparency as a layered-window alpha, clamped to 10-100%.</summary>
+    private static byte AlphaFor(int opacityPercent) =>
+        (byte)Math.Round(Math.Clamp(opacityPercent, 10, 100) / 100.0 * 255);
 
     /// <summary>
-    /// Sets the notification's transparency the way Window Island does: on the card's visual
-    /// through the compositor, stopping any running opacity animation first. Doing it on a XAML
-    /// element before the window was realized lost the value, so the banner ignored the setting;
-    /// the entrance fade runs on the root grid instead, so it cannot overwrite this.
+    /// Sets the notification's transparency on the window itself with WS_EX_LAYERED and
+    /// SetLayeredWindowAttributes, the same way the app's own toasts do it, clamped to 10-100%.
+    /// XAML and compositor opacity could be overwritten by sizing or animations, so only the
+    /// window's own alpha decides how see-through the banner is.
     /// </summary>
-    private void ApplyOpacity()
+    private void ApplyLayeredOpacity()
     {
         try
         {
-            var visual = ElementCompositionPreview.GetElementVisual(Card);
-            visual.StopAnimation("Opacity");
-            visual.Opacity = OpacityFraction;
+            var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            if (hWnd == nint.Zero) return;
+
+            var exStyle = (int)GetWindowLongPtr(hWnd, GWL_EXSTYLE);
+            if ((exStyle & WS_EX_LAYERED) == 0)
+            {
+                exStyle |= WS_EX_LAYERED;
+                SetWindowLongPtr(hWnd, GWL_EXSTYLE, exStyle);
+
+                // A window that is already shown only picks up the layered style after a frame change.
+                const uint SWP_FRAMECHANGED = 0x0020;
+                const uint SWP_NOMOVE = 0x0002;
+                const uint SWP_NOSIZE = 0x0001;
+                const uint SWP_NOZORDER = 0x0004;
+                const uint SWP_NOACTIVATE = 0x0010;
+
+                SetWindowPos(hWnd, nint.Zero, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+
+            SetLayeredWindowAttributes(hWnd, 0, AlphaFor(_settings.OpacityPercent), LWA_ALPHA);
         }
         catch (Exception ex)
         {
@@ -561,7 +587,7 @@ public sealed partial class CustomNotificationWindow : Window
             Duration = TimeSpan.FromMilliseconds(200)
         };
 
-        // Fades the whole window in; the card's own opacity is the user's setting (ApplyOpacity).
+        // Fades the content in; the window's own alpha (ApplyLayeredOpacity) is the user's setting.
         Storyboard.SetTarget(fade, RootGrid);
         Storyboard.SetTargetProperty(fade, "Opacity");
         storyboard.Children.Add(fade);
