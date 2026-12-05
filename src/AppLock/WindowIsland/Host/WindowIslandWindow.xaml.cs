@@ -3375,6 +3375,7 @@ public sealed partial class WindowIslandWindow : Window
             UpdateHomeLyricsSync(animate: true);
                 MediaArtFallback.Visibility = Visibility.Collapsed;
                 _lastMediaArtPath = null;
+                _lastMediaArtKey = null;
                 ResetMediaCardAppearance();
                 return;
             }
@@ -3429,7 +3430,7 @@ public sealed partial class WindowIslandWindow : Window
 
             // Album art — only reload BitmapImage when the file or its write timestamp changes
             // so 1-second position ticks never cause the art/fallback icon to flicker.
-            string? artKey = null;
+            string artKey = "__no_art__";
             string? artPath = null;
             if (!string.IsNullOrEmpty(snap.ArtFile))
             {

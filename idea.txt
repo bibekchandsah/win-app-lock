@@ -575,13 +575,15 @@ fixed - music search
 fixed - in audio and media page when there is multiple speakers and microphones then let user select the default devices through remote and sync it
 fixed- wifi password isn't shown in web 
 
-when there is no password set then during app exit don't show model to enter password, let user exit without confirmation 
+fixed - when there is no password set then during app exit don't show model to enter password, let user exit without confirmation 
 fixed - keep the volume fixed isn't syncing in real-time 
+fixed - top network apps
+
 ○ click through in notification, add description where needed
-✔ top network apps
 ○ active port toast isn't remembering selected notification position
-○ app icon isn't shown and for all resource shows same icon badge & is stacked on one above other but it should be below
 ○ add to exception list not sync in real-time "ignore warnings for app name"
+
+○ app icon isn't shown and for all resource shows same icon badge & is stacked on one above other but it should be below
 ○ disk, cpu, it shows disk icon and tag too don't show tag just badge icon
 ○ merge active port toast and speed  meter warning toast, make the custom toast notification separately and let active port and speed meter warning toast use the custom toast notification and if other also want then they can use it globally.
 ○ make the notification of same size and adjust the content accordingly
@@ -594,17 +596,18 @@ let user choose the multiple notification preview:
 [notification 1] (max) (latest notification on top and older slides down)
  or,
 [notification 5], [notification 4],....[notification 1] (latest notification on top)
+
 when blur overlay is enabled then user is able to click below the blur overlay window
 let user enable/disable blur overlay by remote
-let user choose the number of clipboard history in the web remote
-pc info in web remote from pc checker:
-
-app bandwith usage history sync 
 realtime volume and brightness change sync in event card
 volume mixture in separate thread 
+
+let user choose the number of clipboard history in the web remote
+pc info in web remote from pc checker:
+app bandwith usage history sync 
+in wifi network show the device and it's name with online/offline status with last active 
 let user add custom api keys for login and in web too 
 let user should get default api credentinals form api through vercel
-in wifi network show the device and it's name with online/offline status with last active 
 fixed - in command search add @focus window title name or app name to get focused inspire from protection page > running applications list click 
 fixed - on right click add option to (maximize, minimize, close) add @maximize, @minimize, @close in command search 
 fixed - show the music icon in home tab when no album is there 

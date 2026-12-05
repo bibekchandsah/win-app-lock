@@ -364,6 +364,7 @@ public sealed class MediaSessionSource : IDisposable
             string aumid = session.SourceAppUserModelId ?? string.Empty;
             string friendly = FriendlyAppName(aumid);
             string procHint = ExtractProcessHint(aumid);
+            int currentPid = Environment.ProcessId;
 
             nint bestHwnd = nint.Zero;
             nint fallbackHwnd = nint.Zero;
@@ -373,7 +374,12 @@ public sealed class MediaSessionSource : IDisposable
                 if (!IsWindowVisible(hwnd)) return true;
 
                 GetWindowThreadProcessId(hwnd, out uint pid);
-                if (pid == 0) return true;
+                if (pid == 0 || pid == currentPid) return true;
+
+                var sb = new StringBuilder(256);
+                GetWindowText(hwnd, sb, sb.Capacity);
+                string winTitle = sb.ToString();
+                if (string.IsNullOrWhiteSpace(winTitle)) return true;
 
                 string procName;
                 try
@@ -386,17 +392,35 @@ public sealed class MediaSessionSource : IDisposable
                     return true;
                 }
 
-                bool procMatches =
-                    (!string.IsNullOrEmpty(procHint) && procName.Contains(procHint, StringComparison.OrdinalIgnoreCase)) ||
-                    (!string.IsNullOrEmpty(aumid) && aumid.Contains(procName, StringComparison.OrdinalIgnoreCase)) ||
-                    (!string.IsNullOrEmpty(friendly) && procName.Contains(friendly.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
+                bool isUwpHost = procName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase);
+                bool procMatches;
+                if (isUwpHost)
+                {
+                    string? winAumid = null;
+                    try { winAumid = AppLock.Services.ServiceContainer.UwpWindowResolver.GetAppUserModelId(new Windows.Win32.Foundation.HWND(hwnd)); } catch { }
+                    string aumidPkg = aumid.Split('!')[0];
+                    procMatches =
+                        (!string.IsNullOrEmpty(winAumid) && !string.IsNullOrEmpty(aumidPkg) &&
+                         winAumid.StartsWith(aumidPkg, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(friendly) &&
+                         winTitle.Contains(friendly, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrWhiteSpace(titleHint) &&
+                         winTitle.Contains(titleHint, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    string compactFriendly = friendly.Replace(" ", "");
+                    procMatches =
+                        (!string.IsNullOrEmpty(procHint) &&
+                         (procName.Contains(procHint, StringComparison.OrdinalIgnoreCase) ||
+                          procHint.Contains(procName, StringComparison.OrdinalIgnoreCase))) ||
+                        (!string.IsNullOrEmpty(aumid) && aumid.Contains(procName, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(compactFriendly) &&
+                         (procName.Contains(compactFriendly, StringComparison.OrdinalIgnoreCase) ||
+                          winTitle.Contains(friendly, StringComparison.OrdinalIgnoreCase)));
+                }
 
                 if (!procMatches) return true;
-
-                var sb = new StringBuilder(256);
-                GetWindowText(hwnd, sb, sb.Capacity);
-                string winTitle = sb.ToString();
-                if (string.IsNullOrWhiteSpace(winTitle)) return true;
 
                 if (fallbackHwnd == nint.Zero) fallbackHwnd = hwnd;
 
@@ -411,6 +435,21 @@ public sealed class MediaSessionSource : IDisposable
             }, nint.Zero);
 
             nint target = bestHwnd != nint.Zero ? bestHwnd : fallbackHwnd;
+            if (target == nint.Zero && !string.IsNullOrEmpty(procHint))
+            {
+                try
+                {
+                    foreach (var p in Process.GetProcessesByName(procHint))
+                    {
+                        if (p.MainWindowHandle != nint.Zero)
+                        {
+                            target = p.MainWindowHandle;
+                            break;
+                        }
+                    }
+                }
+                catch { }
+            }
             if (target == nint.Zero) return;
 
             if (IsIconic(target))
@@ -434,11 +473,16 @@ public sealed class MediaSessionSource : IDisposable
         int bang = id.IndexOf('!');
         if (bang > 0) id = id[..bang];
 
+        int underscore = id.LastIndexOf('_');
+        if (underscore > 0 && id.Length - underscore - 1 is >= 10 and <= 15)
+            id = id[..underscore];
+
         if (id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             id = id[..^4];
 
         string lower = id.ToLowerInvariant();
         if (lower.Contains("zunemusic") || lower.Contains("mediaplayer")) return "Microsoft.Media.Player";
+        if (lower.Contains("applemusic")) return "AppleMusic";
         if (lower.Contains("spotify")) return "Spotify";
         if (lower.Contains("msedge")) return "msedge";
         if (lower.Contains("chrome")) return "chrome";
