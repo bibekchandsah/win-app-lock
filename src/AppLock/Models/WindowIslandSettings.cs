@@ -300,6 +300,9 @@ public sealed class WindowIslandSettings
     /// <summary>Show camera indicator on the folded island.</summary>
     public bool CamDotEnabled         { get; set; } = true;
 
+    /// <summary>Play a brief notification sound when an event card appears on the island.</summary>
+    public bool CardSoundEnabled      { get; set; } = false;
+
     /// <summary>Push a live card when an app starts using the microphone.</summary>
     public bool CardMicEnabled        { get; set; } = true;
 

@@ -1059,6 +1059,21 @@
 
                     <!-- ░░ Event Cards ░░ -->
                     <StackPanel x:Name="SectionCards" Spacing="8" Visibility="Collapsed">
+                        <!-- Notification sound -->
+                        <Border Style="{StaticResource IslandSettingsCardStyle}">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="Notification sound" Style="{StaticResource IslandSettingTitleStyle}" />
+                                    <TextBlock Text="Play a brief notification sound whenever an event card appears on the island." Style="{StaticResource IslandSettingDescStyle}" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="CardSoundToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                            </Grid>
+                        </Border>
+
                         <!-- Caps Lock -->
                         <Border Style="{StaticResource IslandSettingsCardStyle}">
                             <Grid ColumnSpacing="16">

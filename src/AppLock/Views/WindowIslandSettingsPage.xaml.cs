@@ -416,6 +416,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         SelectComboItem(CalendarDigitalFaceBox, string.IsNullOrWhiteSpace(s.CalendarDigitalFace) ? "Classic" : s.CalendarDigitalFace);
         ShowBatteryToggle.IsOn = s.ShowBattery;
 
+        CardSoundToggle.IsOn      = s.CardSoundEnabled;
         CardCapsLockToggle.IsOn   = s.CardCapsLockEnabled;
         CardNumLockToggle.IsOn    = s.CardNumLockEnabled;
         CardDeleteKeyWarningToggle.IsOn = s.CardDeleteKeyWarningEnabled;
@@ -805,6 +806,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.CalendarClockFace  = TagOf(CalendarClockFaceBox) ?? s.CalendarClockFace;
         s.CalendarDigitalFace = TagOf(CalendarDigitalFaceBox) ?? s.CalendarDigitalFace;
         s.ShowBattery   = ShowBatteryToggle.IsOn;
+        s.CardSoundEnabled      = CardSoundToggle.IsOn;
         s.CardCapsLockEnabled   = CardCapsLockToggle.IsOn;
         s.CardNumLockEnabled    = CardNumLockToggle.IsOn;
         s.CardDeleteKeyWarningEnabled = CardDeleteKeyWarningToggle.IsOn;

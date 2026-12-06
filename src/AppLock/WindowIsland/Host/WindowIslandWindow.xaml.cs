@@ -2847,6 +2847,7 @@ public sealed partial class WindowIslandWindow : Window
 
     private void OnShowCard(WindowIslandCard card, bool animate)
     {
+        var previousCardKind = _activeCardKind;
         _activeCardKind = card.Kind;
         _activeCardTagId = card.TagId;
         var accentColor = HexToColor(card.AccentHex);
@@ -3103,6 +3104,11 @@ public sealed partial class WindowIslandWindow : Window
             if (_foldedVisual is not null)  _foldedVisual.Opacity  = 0f;
             if (_openVisual is not null)    _openVisual.Opacity    = 0f;
             if (_commandVisual is not null) _commandVisual.Opacity = 0f;
+        }
+
+        if (_settings.CardSoundEnabled && (animate || !string.Equals(previousCardKind, card.Kind, StringComparison.Ordinal)))
+        {
+            try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
         }
     }
 
