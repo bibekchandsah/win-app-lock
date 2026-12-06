@@ -74,4 +74,7 @@ public class BlurSettings
     public bool KeepOnAfterRestart { get; set; }
     public string? SelectedDisplayId { get; set; }
     public bool HotkeyEnabled { get; set; } = true; // Master switch for blur hotkey
+
+    /// <summary>Whether the blur overlay is currently on; the hotkey and the web dashboard keep this in step.</summary>
+    public bool Enabled { get; set; }
 }

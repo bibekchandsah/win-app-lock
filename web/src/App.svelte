@@ -52,6 +52,9 @@
     parseBitLockerDrives,
     parseSavedWifi,
     parseLanDevices,
+    parseBandwidth,
+    parsePcInfo,
+    formatBytes,
     parseNetRules,
     parseScreenTime,
     parseUsage,
@@ -70,6 +73,8 @@
     type ProtectedAppsMirror,
     type RunningApp,
     type WebLists,
+    type BandwidthMirror,
+    type PcInfoMirror,
   } from './lib/mirrors';
   import {
     parseAudioApps,
@@ -144,7 +149,7 @@
 
   const modes: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
-  type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'account';
+  type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'pcinfo' | 'account';
   type AudioKind = 'speakers' | 'microphones';
 
   const pcNav: readonly { id: Section; label: string; hint: string }[] = [
@@ -164,6 +169,11 @@
       id: 'apps',
       label: 'Apps & data',
       hint: 'Running and protected apps, the web filter, network devices, screen time, BitLocker and saved Wi-Fi.',
+    },
+    {
+      id: 'pcinfo',
+      label: 'PC info',
+      hint: 'Hardware and system values from PC Checker, plus the app bandwidth history.',
     },
   ];
 
@@ -273,6 +283,17 @@
   const protectedApps = $derived(protectedMirror.apps);
   let lanMirror = $state<LanDevicesMirror>({ enabled: null, devices: [] });
   const lanDevices = $derived(lanMirror.devices);
+  let pcInfo = $state<PcInfoMirror>({ collectedAt: 0, sections: [] });
+  let bandwidth = $state<BandwidthMirror>({ capturedAt: 0, days: [], apps: [] });
+  let clipLimitInput = $state(50);
+  let clipLimitSetAt = 0;
+  let blurEcho = $state<{ on: boolean; at: number } | null>(null);
+  const windowActions = [
+    { id: 'focus', label: 'Focus' },
+    { id: 'maximize', label: 'Maximize' },
+    { id: 'minimize', label: 'Minimize' },
+    { id: 'close', label: 'Close' },
+  ] as const;
   let listeningPorts = $state<PortRow[]>([]);
   let webLists = $state<WebLists>({ enabled: null, allow: [], block: [], categories: [] });
   let blockDomainInput = $state('');
@@ -296,7 +317,7 @@
   let lanDevicesSort = $state<'name' | 'ip' | 'lastSeen'>('name');
   let screenTimeSort = $state<'app' | 'duration'>('duration');
   let screenTime = $state<ScreenTimeMirror>({ enabled: null, from: '', to: '', unlocks: 0, apps: [] });
-  let controls = $state<ControlsMirror>({ keyboardEnabled: null, micLocked: null });
+  let controls = $state<ControlsMirror>({ keyboardEnabled: null, micLocked: null, clipboardItems: null });
   // A command's own answer wins for a moment, so a single button never flips back to the old state
   // while the PC's next control-state mirror is still on its way.
   const CONTROL_ECHO_GRACE_MS = 20_000;
@@ -311,6 +332,12 @@
       ? controlEcho.micLocked
       : (controls.micLocked ?? false),
   );
+  const blurOn = $derived(
+    blurEcho !== null && now - blurEcho.at < CONTROL_ECHO_GRACE_MS
+      ? blurEcho.on
+      : (live.display?.blur ?? false),
+  );
+  const bandwidthMax = $derived(Math.max(1, ...bandwidth.days.map((day) => day.down + day.up)));
   let usage = $state<UsageMirror>({ days: [] });
   // @ts-expect-error - netRules loaded but not yet displayed in UI
   let netRules = $state<NetRule[]>([]);
@@ -398,6 +425,7 @@
       
       // Create a copy before sorting to avoid mutating state
       return [...filtered].sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
         if (lanDevicesSort === 'name') return (a.name || a.ip).localeCompare(b.name || b.ip);
         if (lanDevicesSort === 'ip') return a.ip.localeCompare(b.ip);
         return b.lastSeen - a.lastSeen;
@@ -825,8 +853,10 @@
       listeningPorts = [];
       webLists = { enabled: null, allow: [], block: [], categories: [] };
       screenTime = { enabled: null, from: '', to: '', unlocks: 0, apps: [] };
-      controls = { keyboardEnabled: null, micLocked: null };
+      controls = { keyboardEnabled: null, micLocked: null, clipboardItems: null };
       usage = { days: [] };
+      pcInfo = { collectedAt: 0, sections: [] };
+      bandwidth = { capturedAt: 0, days: [], apps: [] };
       netRules = [];
       drives = [];
       savedWifi = [];
@@ -855,6 +885,8 @@
     listen('data/webfilter', (json) => (webLists = parseWebLists(json)));
     listen('data/screentime', (json) => (screenTime = parseScreenTime(json)));
     listen('data/controls', (json) => (controls = parseControls(json)));
+    listen('data/pcinfo', (json) => (pcInfo = parsePcInfo(json)));
+    listen('data/bandwidth', (json) => (bandwidth = parseBandwidth(json)));
     listen('data/usage', (json) => (usage = parseUsage(json)));
     listen('data/netrules', (json) => (netRules = parseNetRules(json)));
     listen('data/bitlocker', (json) => (drives = parseBitLockerDrives(json)));
@@ -1001,6 +1033,40 @@
         });
 
     if (cmdId) controlEcho = { ...controlEcho, keyboardEnabled: enabled, at: Date.now() };
+  }
+
+  /** Shows or hides the brightness page's blur overlay; the switch echoes until the PC reports back. */
+  async function setBlurOverlay(on: boolean): Promise<void> {
+    const cmdId = await send('display.blur.set', { on });
+    if (cmdId) blurEcho = { on, at: Date.now() };
+  }
+
+  /** Changes how many clipboard rows the PC keeps and uploads. */
+  async function applyClipboardLimit(): Promise<void> {
+    const count = whole(clipLimitInput, 1, 200);
+    clipLimitInput = count;
+    clipLimitSetAt = Date.now();
+    await send('clipboard.items.set', { count });
+  }
+
+  /** Focus, maximize, minimize or close one app window, matching the protection page's menu. */
+  async function windowAction(
+    app: RunningApp,
+    action: (typeof windowActions)[number]['id'],
+  ): Promise<void> {
+    const process = (app.process || app.exe || app.name).trim();
+    if (!process) return;
+
+    const type: CommandType =
+      action === 'focus'
+        ? 'window.focus'
+        : action === 'maximize'
+          ? 'window.maximize'
+          : action === 'minimize'
+            ? 'window.minimize'
+            : 'window.close';
+
+    await send(type, { process });
   }
 
   /** Seals the drive password in this browser, so the PC is the only place it is opened. */
@@ -1165,6 +1231,13 @@
     if (typeof current !== 'number' || brightnessDragging) return;
     if (Date.now() - brightnessSetAt < LOCAL_ECHO_GRACE_MS) return;
     brightnessInput = percent(current);
+  });
+
+  $effect(() => {
+    const reported = controls.clipboardItems;
+    if (typeof reported !== 'number') return;
+    if (Date.now() - clipLimitSetAt < CONTROL_ECHO_GRACE_MS) return;
+    clipLimitInput = reported;
   });
 
   $effect(() => {
@@ -1635,7 +1708,7 @@
     lockKeys(keys);
     keys = null;
     audioLists = { speakers: [], microphones: [] };
-    controls = { keyboardEnabled: null, micLocked: null };
+    controls = { keyboardEnabled: null, micLocked: null, clipboardItems: null };
     appVolumes = [];
     mediaSessions = [];
     message = 'Locked. The keys are gone from this tab.';
@@ -2438,6 +2511,17 @@
                   }}
                 />
                 <span class="muted reading">{brightnessInput}%</span>
+              </div>
+              <div class="remote-row">
+                <span class="field">Blur overlay</span>
+                <span class="muted reading">{blurOn ? 'On' : 'Off'}</span>
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void setBlurOverlay(!blurOn)}
+                >
+                  {blurOn ? 'Turn off' : 'Turn on'}
+                </button>
               </div>
             </section>
 
@@ -3317,9 +3401,25 @@
                 <span class="content-count">{clipboardItems.length}</span>
               </div>
               {#if keys}
-                <div class="content-search">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                  <input type="search" placeholder="Search clipboard…" bind:value={clipboardSearch} />
+                <div class="content-section-controls">
+                  <div class="content-search">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="search" placeholder="Search clipboard…" bind:value={clipboardSearch} />
+                  </div>
+                  <label class="field" for="clipboard-limit">Keep</label>
+                  <input
+                    id="clipboard-limit"
+                    class="limit-input"
+                    type="number"
+                    min="1"
+                    max="200"
+                    step="1"
+                    bind:value={clipLimitInput}
+                    aria-label="Clipboard history size"
+                  />
+                  <button type="button" disabled={!selected.online || busy} onclick={() => void applyClipboardLimit()}>
+                    Apply
+                  </button>
                 </div>
               {/if}
             </div>
@@ -3356,6 +3456,73 @@
             {/if}
           </div>
 
+        </section>
+          {/if}
+
+          {#if section === 'pcinfo'}
+        <section class="card content-grid">
+          <div class="content-section wide-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <h3>PC info</h3>
+                <span class="content-count">{pcInfo.sections.length} groups</span>
+              </div>
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock above to read PC info.</p>
+            {:else if pcInfo.sections.length === 0}
+              <p class="content-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/></svg>No PC info has arrived yet. Turn on the PC Checker summary mirror on the PC.</p>
+            {:else}
+              <div class="pcinfo-grid">
+                {#each pcInfo.sections as group (group.id)}
+                  <div class="pcinfo-group">
+                    <h4>{group.title}</h4>
+                    {#each group.items as item, i (`${group.id}-${i}`)}
+                      <div class="pcinfo-row"><span>{item.label}</span><span>{item.value}</span></div>
+                    {/each}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <div class="content-section wide-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+                <h3>Bandwidth</h3>
+                <span class="content-count">{bandwidth.days.length} days</span>
+              </div>
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read the bandwidth history.</p>
+            {:else if bandwidth.days.length === 0}
+              <p class="content-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>No bandwidth history has arrived yet. Turn on the app bandwidth mirror on the PC.</p>
+            {:else}
+              <div class="bandwidth-bars">
+                {#each bandwidth.days as day (day.day)}
+                  <div class="bw-col" title={`${day.day}: ${formatBytes(day.down + day.up)}`}>
+                    <div class="bw-bar" style={`height:${Math.max(2, Math.round(((day.down + day.up) / bandwidthMax) * 100))}%`}></div>
+                    <span class="bw-label">{day.day.slice(5)}</span>
+                  </div>
+                {/each}
+              </div>
+              {#if bandwidth.apps.length > 0}
+                <div class="sub-label">Today's busiest apps</div>
+                <div class="apps-list">
+                  {#each bandwidth.apps as app, i (`${app.app}-${i}`)}
+                    <div class="apps-row">
+                      <div class="apps-info">
+                        <span class="apps-name">{app.app}</span>
+                        <span class="apps-detail">{formatBytes(app.down)} down · {formatBytes(app.up)} up</span>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            {/if}
+          </div>
         </section>
           {/if}
 
@@ -3396,6 +3563,19 @@
                     <div class="apps-info">
                       <span class="apps-name">{app.name}</span>
                       <span class="apps-detail">{app.exe}</span>
+                    </div>
+                    <div class="window-actions">
+                      {#each windowActions as action (action.id)}
+                        <button
+                          type="button"
+                          class:danger={action.id === 'close'}
+                          title={action.label}
+                          disabled={!selected.online || busy}
+                          onclick={() => void windowAction(app, action.id)}
+                        >
+                          {action.label}
+                        </button>
+                      {/each}
                     </div>
                   </div>
                 {:else}
@@ -3618,9 +3798,12 @@
                           {/if}
                         </svg>
                         <div class="apps-info">
-                          <span class="apps-name">{device.name || device.ip}</span>
+                          <span class="apps-name">
+                            {device.name || device.ip}
+                            <span class="state-chip" class:on={device.online}>{device.online ? 'online' : 'offline'}</span>
+                          </span>
                           <span class="apps-detail">
-                            {device.name ? `${device.ip} · ` : ''}{device.type} · {describeSeen(device.lastSeen)}
+                            {device.name ? `${device.ip} · ` : ''}{device.type} · last active {describeSeen(device.lastSeen)}
                           </span>
                         </div>
                       </div>
@@ -7857,5 +8040,116 @@
 
   .content-locked {
     animation: fadeIn 0.5s ease;
+  }
+  .window-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .window-actions button {
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .window-actions button:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+
+  .window-actions button.danger {
+    color: #d9534f;
+  }
+
+  .window-actions button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .limit-input {
+    width: 72px !important;
+  }
+
+  .pcinfo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+    padding: 4px 0;
+  }
+
+  .pcinfo-group {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+
+  .pcinfo-group h4 {
+    margin: 0 0 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .pcinfo-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 2px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+
+  .pcinfo-row:last-child {
+    border-bottom: none;
+  }
+
+  .pcinfo-row span:first-child {
+    color: var(--text-muted);
+  }
+
+  .pcinfo-row span:last-child {
+    text-align: right;
+    word-break: break-word;
+  }
+
+  .bandwidth-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    height: 120px;
+    padding: 8px 0;
+  }
+
+  .bw-col {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .bw-bar {
+    width: 100%;
+    max-width: 22px;
+    min-height: 2px;
+    border-radius: 4px 4px 0 0;
+    background: var(--accent);
+  }
+
+  .bw-label {
+    color: var(--text-muted);
+    font-size: 9px;
+    white-space: nowrap;
   }
 </style>

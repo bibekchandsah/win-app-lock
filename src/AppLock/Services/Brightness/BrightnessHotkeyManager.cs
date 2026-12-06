@@ -35,6 +35,22 @@ public class BrightnessHotkeyManager : IDisposable
         _dispatcher = dispatcher;
     }
 
+    /// <summary>True while the screen blur overlay is shown.</summary>
+    public bool IsBlurActive => _blurOverlayService.IsActive;
+
+    /// <summary>Shows or hides the blur overlay for the hotkey and the web dashboard.</summary>
+    public void SetBlurActive(bool active)
+    {
+        if (active)
+        {
+            _blurOverlayService.Show();
+        }
+        else
+        {
+            _blurOverlayService.Hide();
+        }
+    }
+
     public void RegisterAllHotkeys()
     {
         UnregisterAllHotkeys();

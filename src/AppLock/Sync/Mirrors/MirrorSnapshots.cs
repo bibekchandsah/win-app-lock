@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using AppLock.Models;
+using AppLock.Models.PcChecker;
 using AppLock.Services.Firewall;
+using AppLock.Services.SpeedMeter;
 
 namespace AppLock.Sync.Mirrors;
 
@@ -27,6 +30,7 @@ public static class MirrorSnapshots
             {
                 ["name"] = Truncate(app.Name, 80),
                 ["exe"] = Truncate(app.Exe, 200),
+                ["process"] = Truncate(ProcessName(app.Name, app.Exe), 120),
             })
             .ToList();
     }
@@ -54,12 +58,19 @@ public static class MirrorSnapshots
         };
     }
 
-    /// <summary>The scanned device list plus whether the background scanner is running.</summary>
+    /// <summary>
+    /// The scanned device list plus whether the background scanner is running. A device counts as
+    /// online while its last sighting is inside two scan intervals, the same rule the local scanner uses.
+    /// </summary>
     public static IReadOnlyDictionary<string, object> LanDevices(
-        IEnumerable<NetworkDeviceEntry> devices, bool scannerEnabled)
+        IEnumerable<NetworkDeviceEntry> devices, bool scannerEnabled, int scanIntervalSeconds = 120)
     {
+        var now = DateTime.Now;
+        var offlineAfter = TimeSpan.FromSeconds(Math.Max(60, scanIntervalSeconds * 2));
+
         var list = devices
-            .OrderByDescending(device => device.LastSeen)
+            .OrderByDescending(device => now - device.LastSeen < offlineAfter)
+            .ThenByDescending(device => device.LastSeen)
             .Take(MaxRows)
             .Select(device => (object)new Dictionary<string, object>
             {
@@ -68,6 +79,7 @@ public static class MirrorSnapshots
                 ["ip"] = Truncate(device.IpAddress, 45),
                 ["mac"] = Truncate(device.MacAddress, 17),
                 ["type"] = device.DeviceType.ToString(),
+                ["online"] = now - device.LastSeen < offlineAfter,
                 ["firstSeen"] = ToMillis(device.FirstSeen),
                 ["lastSeen"] = ToMillis(device.LastSeen),
                 ["trusted"] = device.IsTrusted,
@@ -75,6 +87,87 @@ public static class MirrorSnapshots
             .ToList();
 
         return new Dictionary<string, object> { ["enabled"] = scannerEnabled, ["devices"] = list };
+    }
+
+    /// <summary>A compact PC Checker summary: one list of labelled values per provider section.</summary>
+    public static IReadOnlyDictionary<string, object> PcInfo(
+        IReadOnlyDictionary<string, InfoSection> sections)
+    {
+        var list = new List<object>();
+
+        foreach (var (id, section) in sections.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (!string.IsNullOrEmpty(section.Error)) continue;
+
+            var items = new List<object>();
+
+            foreach (var item in section.AllItems())
+            {
+                if (item.Missing != MissingReason.None) continue;
+                if (string.IsNullOrWhiteSpace(item.Value)) continue;
+
+                items.Add(new Dictionary<string, object>
+                {
+                    ["label"] = Truncate(item.Label, 80),
+                    ["value"] = Truncate(item.Value, 300),
+                });
+
+                if (items.Count >= 40) break;
+            }
+
+            if (items.Count == 0) continue;
+
+            list.Add(new Dictionary<string, object>
+            {
+                ["id"] = Truncate(id, 40),
+                ["title"] = Truncate(section.Title, 80),
+                ["items"] = items,
+            });
+
+            if (list.Count >= 12) break;
+        }
+
+        return new Dictionary<string, object>
+        {
+            ["sections"] = list,
+            ["collectedAt"] = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+        };
+    }
+
+    /// <summary>Daily traffic totals and the busiest apps today, from the speed meter's own sources.</summary>
+    public static IReadOnlyDictionary<string, object> Bandwidth(
+        IEnumerable<(DateOnly Day, long Down, long Up)> days,
+        IEnumerable<AppBandwidthUsage> apps)
+    {
+        var dayList = days
+            .OrderBy(day => day.Day)
+            .Take(31)
+            .Select(day => (object)new Dictionary<string, object>
+            {
+                ["day"] = day.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["down"] = Math.Max(0, day.Down),
+                ["up"] = Math.Max(0, day.Up),
+            })
+            .ToList();
+
+        var appList = apps
+            .Where(app => app.TotalBytes > 0)
+            .OrderByDescending(app => app.TotalBytes)
+            .Take(30)
+            .Select(app => (object)new Dictionary<string, object>
+            {
+                ["app"] = Truncate(app.AppName, 120),
+                ["down"] = app.BytesReceived,
+                ["up"] = app.BytesSent,
+            })
+            .ToList();
+
+        return new Dictionary<string, object>
+        {
+            ["days"] = dayList,
+            ["apps"] = appList,
+            ["capturedAt"] = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+        };
     }
 
     public static IReadOnlyList<object> Ports(IEnumerable<ListeningPort> ports)
@@ -179,12 +272,14 @@ public static class MirrorSnapshots
     /// dashboard button can offer the action that applies instead of two that do the same thing in either
     /// direction. The key stays <c>micLocked</c> so an older dashboard keeps reading it.
     /// </summary>
-    public static IReadOnlyDictionary<string, object> Controls(bool keyboardEnabled, bool micLocked)
+    public static IReadOnlyDictionary<string, object> Controls(
+        bool keyboardEnabled, bool micLocked, int clipboardItems = 50)
     {
         return new Dictionary<string, object>
         {
             ["keyboardEnabled"] = keyboardEnabled,
             ["micLocked"] = micLocked,
+            ["clipboardItems"] = Math.Clamp(clipboardItems, 1, 200),
         };
     }
 
@@ -233,6 +328,21 @@ public static class MirrorSnapshots
     {
         var text = (value ?? string.Empty).Trim();
         return text.Length <= max ? text : text[..max];
+    }
+
+    /// <summary>The process name the window commands match on; never a window title.</summary>
+    private static string ProcessName(string name, string exe)
+    {
+        if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
+
+        try
+        {
+            return Path.GetFileNameWithoutExtension(exe) ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     private static long ToMillis(DateTime value) =>

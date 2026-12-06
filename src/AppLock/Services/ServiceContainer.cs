@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AppLock.Models;
+using AppLock.Services.SpeedMeter;
 using AppLock.Services.VolumeMixer;
 using AppLock.Services.WebFilter;
 using AppLock.Sync.Auth;
@@ -394,7 +395,8 @@ public static class ServiceContainer
                 () => PendingPower.Cancel(),
                 WindowIslandControlsService.SetBatterySaverAsync,
                 () => TimeSpan.FromSeconds(Math.Clamp(Settings.Sync.ShutdownDelaySeconds, 10, 600))),
-            [SyncCommandCatalog.DisplayClass] = new DisplayCommandExecutor(SetRemoteBrightnessAsync),
+            [SyncCommandCatalog.DisplayClass] = new DisplayCommandExecutor(
+                SetRemoteBrightnessAsync, SetRemoteBlurAsync),
             [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(
                 SetRemoteVolumeAsync, SetRemoteDefaultSpeakerAsync, SetRemoteSpeakerMuteAsync),
             [SyncCommandCatalog.RadiosClass] = new RadioCommandExecutor(
@@ -407,13 +409,15 @@ public static class ServiceContainer
             [SyncCommandCatalog.CameraClass] = new CameraCommandExecutor(SetRemoteCameraBrightnessAsync),
             [SyncCommandCatalog.MixerClass] = new MixerCommandExecutor(SetRemoteAppVolume, SetRemoteAppMute),
             [SyncCommandCatalog.MediaClass] = new MediaCommandExecutor(ControlMediaAsync),
-            [SyncCommandCatalog.ClipboardClass] = new ClipboardCommandExecutor(SetRemoteClipboardAsync),
+            [SyncCommandCatalog.ClipboardClass] = new ClipboardCommandExecutor(
+                SetRemoteClipboardAsync, SetRemoteClipboardItemsAsync),
             [SyncCommandCatalog.ProtectedClass] = new ProtectedCommandExecutor(
                 LockProtectedApp, AddProtectedApp, RemoveProtectedApp),
             [SyncCommandCatalog.WebFilterClass] = new WebFilterCommandExecutor(EditWebList, EditWebCategory),
             [SyncCommandCatalog.BitLockerClass] = new BitLockerCommandExecutor(
                 LockBitLockerDriveAsync, UnlockBitLockerDriveAsync),
             [SyncCommandCatalog.WifiPasswordClass] = new WifiPasswordCommandExecutor(ReadWifiPasswordAsync),
+            [SyncCommandCatalog.WindowsClass] = new WindowCommandExecutor(ControlRemoteWindowAsync),
         };
 
     // ---------------------------------------------------------------- milestone 6: power and device controls
@@ -744,6 +748,27 @@ public static class ServiceContainer
         }
 
         return completion.Task;
+    }
+
+    /// <summary>Shows or hides the brightness page's blur overlay from the dashboard.</summary>
+    private static Task<bool> SetRemoteBlurAsync(bool on)
+    {
+        try
+        {
+            var settings = Settings;
+            settings.Brightness.Blur.Enabled = on;
+            SettingsStore.Save(settings);
+
+            var manager = BrightnessHotkeyManager;
+            if (manager is null) return Task.FromResult(false);
+
+            manager.SetBlurActive(on);
+            return Task.FromResult(true);
+        }
+        catch
+        {
+            return Task.FromResult(false);
+        }
     }
 
     private static async Task<bool> SetRemoteBrightnessAsync(int percent, System.Threading.CancellationToken ct)
@@ -1083,6 +1108,17 @@ public static class ServiceContainer
     }
 
     /// <summary>Text the dashboard asked this PC to copy (feature 21, tier 2).</summary>
+    /// <summary>Changes how many clipboard rows the PC keeps and uploads.</summary>
+    private static SyncPowerOutcome SetRemoteClipboardItemsAsync(int count)
+    {
+        var settings = Settings;
+        settings.Sync.ClipboardItems = Math.Clamp(count, 1, 200);
+        SettingsStore.Save(settings);
+
+        return new SyncPowerOutcome(true,
+            $"Clipboard history keeps the newest {settings.Sync.ClipboardItems} item(s).");
+    }
+
     public static async Task<SyncPowerOutcome> SetRemoteClipboardAsync(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return new SyncPowerOutcome(false, "The text is empty.");
@@ -1116,7 +1152,7 @@ public static class ServiceContainer
             new BatterySyncModule(),
             new PerfSyncModule(),
             new RadiosSyncModule(),
-            new DisplaySyncModule(ReadBrightnessAsync),
+            new DisplaySyncModule(ReadBrightnessAsync, ReadBlurActive),
             new AudioSyncModule(SyncAudioMixer),
             new AudioDevicesSyncModule(),
             new MediaSyncModule(MediaSessions),
@@ -1191,8 +1227,19 @@ public static class ServiceContainer
             AppLock.Sync.Engine.SyncCategories.Controls,
             "data/controls",
             _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.Controls(
-                Settings.Keyboard.Enabled, Settings.VolumeMixer.LockMicrophoneVolume)),
+                Settings.Keyboard.Enabled, Settings.VolumeMixer.LockMicrophoneVolume,
+                Settings.Sync.ClipboardItems)),
             TimeSpan.FromSeconds(15)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.PcInfo,
+            "data/pcinfo",
+            CollectPcInfoAsync,
+            TimeSpan.FromSeconds(300)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Bandwidth,
+            "data/bandwidth",
+            CollectBandwidthAsync,
+            TimeSpan.FromSeconds(120)),
     };
 
     /// <summary>The BitLocker drive list (feature 25); a machine without BitLocker reports nothing.</summary>
@@ -1256,6 +1303,71 @@ public static class ServiceContainer
         }, ct);
     }
 
+    /// <summary>A compact PC Checker summary, collected only while a dashboard is open.</summary>
+    private static Task<object?> CollectPcInfoAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(async () =>
+        {
+            try
+            {
+                var collector = AppLock.Services.PcChecker.InfoCollector.CreateDefault();
+                var sections = await collector.CollectManyAsync(
+                    new[] { "os", "firmware", "cpu", "memory", "gpu", "display", "storage", "network", "battery", "security" },
+                    new AppLock.Services.PcChecker.CollectOptions
+                    {
+                        Level = AppLock.Models.PcChecker.DetailLevel.Basic,
+                        HideIdentifiers = true,
+                    },
+                    null,
+                    ct).ConfigureAwait(false);
+
+                return AppLock.Sync.Mirrors.MirrorSnapshots.PcInfo(sections);
+            }
+            catch
+            {
+                return null;
+            }
+        }, ct);
+    }
+
+    /// <summary>Daily traffic totals and today's busiest apps for the bandwidth mirror.</summary>
+    private static Task<object?> CollectBandwidthAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(async () =>
+        {
+            try
+            {
+                var usage = SpeedMeterService?.Usage;
+                var days = new List<(DateOnly Day, long Down, long Up)>();
+
+                for (var offset = 13; offset >= 0; offset--)
+                {
+                    var day = DateTime.Today.AddDays(-offset);
+                    var (down, up) = usage?.Total(day, day.AddDays(1)) ?? (0, 0);
+                    days.Add((DateOnly.FromDateTime(day), down, up));
+                }
+
+                IReadOnlyList<AppBandwidthUsage> apps = Array.Empty<AppBandwidthUsage>();
+
+                try
+                {
+                    apps = await AppBandwidthProvider.QueryAsync(
+                        new DateTimeOffset(DateTime.Today), DateTimeOffset.Now, ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Windows may not report per-app usage yet; the daily totals still upload.
+                }
+
+                return AppLock.Sync.Mirrors.MirrorSnapshots.Bandwidth(days, apps);
+            }
+            catch
+            {
+                return null;
+            }
+        }, ct);
+    }
+
     /// <summary>Daily totals for the usage mirror.</summary>
     private static Task<object?> CollectUsageAsync(CancellationToken ct)
     {
@@ -1307,6 +1419,47 @@ public static class ServiceContainer
         }, ct);
     }
 
+    /// <summary>Focus, maximize, minimize or close the first open window of one process.</summary>
+    private static Task<SyncPowerOutcome> ControlRemoteWindowAsync(string process, RemoteWindowAction action)
+    {
+        return Task.Run(() =>
+        {
+            try
+            {
+                var windowAction = action switch
+                {
+                    RemoteWindowAction.Focus => WindowControlAction.Focus,
+                    RemoteWindowAction.Maximize => WindowControlAction.Maximize,
+                    RemoteWindowAction.Minimize => WindowControlAction.Minimize,
+                    _ => WindowControlAction.Close,
+                };
+
+                var windows = WindowEnumerator.EnumerateWindows(includeSelf: false, loadIcons: false);
+
+                var match = windows.FirstOrDefault(window =>
+                    string.Equals(window.ProcessName, process, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(System.IO.Path.GetFileNameWithoutExtension(window.ProcessPath), process,
+                        StringComparison.OrdinalIgnoreCase));
+
+                if (match is null)
+                {
+                    return new SyncPowerOutcome(false, $"No open window for {process} was found on this PC.");
+                }
+
+                return AppLock.Services.WindowEnumerator.PerformWindowAction(match.Handle, windowAction)
+                    ? new SyncPowerOutcome(true, $"{windowAction} sent to {match.ProcessName}.")
+                    : new SyncPowerOutcome(false, $"Windows did not accept {windowAction} for {match.ProcessName}.");
+            }
+            catch (Exception ex)
+            {
+                return new SyncPowerOutcome(false, $"The window action failed: {ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>True while the blur overlay is shown; null before the brightness service starts.</summary>
+    private static bool? ReadBlurActive() => BrightnessHotkeyManager?.IsBlurActive;
+
     private static string SafeExecutablePath(System.Diagnostics.Process process)
     {
         try
@@ -1323,9 +1476,48 @@ public static class ServiceContainer
     {
         try
         {
-            var devices = await NetworkScannerService.ScanOnceAsync(ct).ConfigureAwait(false);
+            var seen = await NetworkScannerService.ScanOnceAsync(ct).ConfigureAwait(false);
+            var seenByMac = seen
+                .GroupBy(device => device.MacAddress, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+            // The scan only returns devices that answered now. The dashboard also needs the ones that
+            // have gone quiet, so start from the saved list and refresh only the devices just seen.
+            var merged = new List<NetworkDeviceEntry>();
+            var knownMacs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var known in Settings.KnownNetworkDevices)
+            {
+                knownMacs.Add(known.MacAddress);
+
+                if (!seenByMac.TryGetValue(known.MacAddress, out var current))
+                {
+                    merged.Add(known);
+                    continue;
+                }
+
+                merged.Add(new NetworkDeviceEntry
+                {
+                    MacAddress = known.MacAddress,
+                    IpAddress = current.IpAddress,
+                    FriendlyName = known.FriendlyName,
+                    Hostname = string.IsNullOrWhiteSpace(current.Hostname) ? known.Hostname : current.Hostname,
+                    DeviceType = current.DeviceType == NetworkDeviceType.Unknown ? known.DeviceType : current.DeviceType,
+                    IsThisDevice = current.IsThisDevice,
+                    FirstSeen = known.FirstSeen,
+                    LastSeen = current.LastSeen,
+                    IsTrusted = known.IsTrusted,
+                });
+            }
+
+            foreach (var device in seen)
+            {
+                if (knownMacs.Add(device.MacAddress)) merged.Add(device);
+            }
+
             return AppLock.Sync.Mirrors.MirrorSnapshots.LanDevices(
-                devices, Settings.NetworkDeviceScanner.ScannerEnabled);
+                merged, Settings.NetworkDeviceScanner.ScannerEnabled,
+                Settings.NetworkDeviceScanner.ScanIntervalSeconds);
         }
         catch (OperationCanceledException)
         {

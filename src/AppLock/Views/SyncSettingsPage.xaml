@@ -667,6 +667,44 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="App bandwidth history" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Daily traffic totals and today's busiest apps from the speed meter."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="BandwidthMirrorSwitch" Grid.Column="1" Tag="bandwidth"
+                                                  Toggled="EncryptedList_Toggled"
+                                                  VerticalAlignment="Center"
+                                                  AutomationProperties.Name="Sync app bandwidth history"/>
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="PC Checker summary" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Hardware and system values from PC Checker, encrypted under your Sync key."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="PcInfoMirrorSwitch" Grid.Column="1" Tag="pcinfo"
+                                                  Toggled="EncryptedList_Toggled"
+                                                  VerticalAlignment="Center"
+                                                  AutomationProperties.Name="Sync the PC Checker summary"/>
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="Internet block list" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                         <TextBlock Text="Domains the internet blocker is blocking."
                                                    FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
@@ -1082,6 +1120,62 @@
                                         <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="MediaClassSwitch" Tag="media"
                                                       Toggled="CommandClass_Toggled"
                                                       AutomationProperties.Name="Allow remote media commands"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Clipboard" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Put text from the dashboard on this PC, and choose how many history rows it keeps."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <ComboBox x:Name="ClipboardTierBox" Tag="clipboard" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="Clipboard command proof">
+                                            <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                            <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                            <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="ClipboardClassSwitch" Tag="clipboard"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote clipboard commands"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="App windows" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Focus, maximize, minimize or close one open app window. Closing can lose unsaved work, so it costs a proof."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <ComboBox x:Name="WindowsTierBox" Tag="windows" MinWidth="230"
+                                                  SelectionChanged="CommandTier_SelectionChanged"
+                                                  AutomationProperties.Name="App window command proof">
+                                            <ComboBoxItem Content="Tier 1 · signed-in"/>
+                                            <ComboBoxItem Content="Tier 2 · passphrase proof"/>
+                                            <ComboBoxItem Content="Tier 3 · proof + fresh entry"/>
+                                        </ComboBox>
+                                        <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="WindowsClassSwitch" Tag="windows"
+                                                      Toggled="CommandClass_Toggled"
+                                                      AutomationProperties.Name="Allow remote app window commands"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>

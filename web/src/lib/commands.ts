@@ -20,6 +20,7 @@ const COMMAND_TYPES = {
   'power.cancel': 'Cancel restart',
   'power.batterySaver.set': 'Battery saver',
   'display.brightness.set': 'Brightness',
+  'display.blur.set': 'Blur overlay',
   'audio.render.setVolume': 'Volume',
   'audio.render.setDefault': 'Default speakers',
   'radio.wifi.set': 'Wi-Fi',
@@ -39,6 +40,7 @@ const COMMAND_TYPES = {
   'media.next': 'Next track',
   'media.prev': 'Previous track',
   'clipboard.set': 'Send text to clipboard',
+  'clipboard.items.set': 'Clipboard history size',
   'protected.lock': 'Protect app',
   'protected.add': 'Add protected app',
   'protected.remove': 'Unprotect app',
@@ -50,6 +52,10 @@ const COMMAND_TYPES = {
   'bitlocker.lock': 'Lock drive',
   'bitlocker.unlock': 'Unlock drive',
   'wifi.password.get': 'Read Wi-Fi password',
+  'window.focus': 'Focus window',
+  'window.maximize': 'Maximize window',
+  'window.minimize': 'Minimize window',
+  'window.close': 'Close window',
 } as const;
 
 export type CommandType = keyof typeof COMMAND_TYPES;
@@ -265,7 +271,9 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'protected.add' ||
     type === 'web.block.add' ||
     type === 'web.allow.remove' ||
-    type === 'bitlocker.lock'
+    type === 'bitlocker.lock' ||
+    type === 'clipboard.items.set' ||
+    type === 'window.close'
   ) {
     return 2;
   }

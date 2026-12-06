@@ -19,7 +19,7 @@ export interface BatteryLive {
 export interface LiveState {
   battery?: BatteryLive | undefined;
   radios?: { wifi?: boolean | undefined; bluetooth?: boolean | undefined } | undefined;
-  display?: { brightness?: number | undefined } | undefined;
+  display?: { brightness?: number | undefined; blur?: boolean | undefined } | undefined;
   audio?: { volume?: number | undefined; muted?: boolean | undefined } | undefined;
   perf?: PerfSample | undefined;
 }
@@ -97,7 +97,8 @@ export function cleanLive(value: unknown): LiveState {
   const display = asObject(root['display']);
   if (display) {
     const brightness = num(display['brightness'], 0, 100);
-    if (brightness !== undefined) state.display = { brightness };
+    const blur = bool(display['blur']);
+    if (brightness !== undefined || blur !== undefined) state.display = { brightness, blur };
   }
 
   const audio = asObject(root['audio']);

@@ -71,6 +71,7 @@ public static class SyncCommandCatalog
     public const string WebFilterClass = "webfilter";
     public const string BitLockerClass = "bitlocker";
     public const string WifiPasswordClass = "wifipasswords";
+    public const string WindowsClass = "windows";
 
     private static readonly Regex s_clockPattern = new(
         "^([01][0-9]|2[0-3]):[0-5][0-9]$",
@@ -136,6 +137,10 @@ public static class SyncCommandCatalog
             WifiPasswordClass, "Saved Wi-Fi passwords",
             "Read one saved Wi-Fi password on request. It is only readable when enabled on the PC and is deleted after a minute.",
             SyncCommandTier.StepUp),
+        new SyncCommandClass(
+            WindowsClass, "App windows",
+            "Bring an open app window to the front, maximize, minimize or close it. Window titles are never read.",
+            SyncCommandTier.SignedIn),
     };
 
     public static readonly IReadOnlyList<SyncCommandDefinition> Commands = new[]
@@ -150,6 +155,8 @@ public static class SyncCommandCatalog
             "Battery saver", SwitchPayload("on")),
         new SyncCommandDefinition("display.brightness.set", DisplayClass, SyncCommandTier.SignedIn, "Brightness",
             Percent),
+        new SyncCommandDefinition("display.blur.set", DisplayClass, SyncCommandTier.SignedIn, "Blur overlay",
+            SwitchPayload("on")),
         new SyncCommandDefinition("audio.render.setVolume", AudioClass, SyncCommandTier.SignedIn, "Volume",
             Percent),
         new SyncCommandDefinition("audio.render.mute", AudioClass, SyncCommandTier.SignedIn,
@@ -188,6 +195,8 @@ public static class SyncCommandCatalog
             SessionIdPayload("media.prev")),
         new SyncCommandDefinition("clipboard.set", ClipboardClass, SyncCommandTier.Proof, "Send text",
             ClipboardTextPayload),
+        new SyncCommandDefinition("clipboard.items.set", ClipboardClass, SyncCommandTier.Proof,
+            "Clipboard history size", ClipboardItemsPayload),
         new SyncCommandDefinition("protected.lock", ProtectedClass, SyncCommandTier.Proof, "Protect app",
             ProtectedIdPayload),
         new SyncCommandDefinition("protected.add", ProtectedClass, SyncCommandTier.Proof, "Add protected app",
@@ -210,6 +219,14 @@ public static class SyncCommandCatalog
             DriveUnlockPayload),
         new SyncCommandDefinition("wifi.password.get", WifiPasswordClass, SyncCommandTier.StepUp,
             "Read Wi-Fi password", WifiSsidPayload),
+        new SyncCommandDefinition("window.focus", WindowsClass, SyncCommandTier.SignedIn, "Focus window",
+            ProcessPayload),
+        new SyncCommandDefinition("window.maximize", WindowsClass, SyncCommandTier.SignedIn, "Maximize window",
+            ProcessPayload),
+        new SyncCommandDefinition("window.minimize", WindowsClass, SyncCommandTier.SignedIn, "Minimize window",
+            ProcessPayload),
+        new SyncCommandDefinition("window.close", WindowsClass, SyncCommandTier.Proof, "Close window",
+            ProcessPayload),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =
@@ -384,6 +401,43 @@ public static class SyncCommandCatalog
         if (!value.Contains('.')) return "The domain needs a dot, for example example.com.";
 
         return null;
+    }
+
+    /// <summary>A process name from the running-apps mirror, never a window title.</summary>
+    private static string? ProcessPayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "process") is { } unknown) return unknown;
+
+        if (!payload.TryGetProperty("process", out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            return "The process name is missing.";
+        }
+
+        var process = (value.GetString() ?? string.Empty).Trim();
+
+        if (process.Length is 0 or > 120) return "The process name must be 1 to 120 characters.";
+
+        return process.IndexOfAny(new[] { '/', '\\', ':', '*' }) >= 0
+            ? "The process name has characters this PC does not accept."
+            : null;
+    }
+
+    /// <summary>The clipboard history size kept on this PC and on the web.</summary>
+    private static string? ClipboardItemsPayload(JsonElement payload)
+    {
+        if (!TryObject(payload, out var properties)) return "The payload must be an object.";
+
+        if (CheckUnknown(properties, "count") is { } unknown) return unknown;
+
+        if (!payload.TryGetProperty("count", out var value) || value.ValueKind != JsonValueKind.Number ||
+            !value.TryGetInt32(out var count))
+        {
+            return "The item count is missing or not a whole number.";
+        }
+
+        return count is < 1 or > 200 ? "The item count must be between 1 and 200." : null;
     }
 
     /// <summary>Clipboard text: non-empty and inside the 64 KB cap from spec feature 21.</summary>

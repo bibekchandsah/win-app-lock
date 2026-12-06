@@ -174,6 +174,8 @@ public sealed partial class SyncSettingsPage : Page
             CameraClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.CameraClass);
             MixerClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.MixerClass);
             MediaClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.MediaClass);
+            ClipboardClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.ClipboardClass);
+            WindowsClassSwitch.IsOn = ViewModel.IsClassEnabled(SyncCommandCatalog.WindowsClass);
 
             PowerTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.PowerClass) - 1;
             DisplayTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.DisplayClass) - 1;
@@ -185,6 +187,8 @@ public sealed partial class SyncSettingsPage : Page
             CameraTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.CameraClass) - 1;
             MixerTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.MixerClass) - 1;
             MediaTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.MediaClass) - 1;
+            ClipboardTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.ClipboardClass) - 1;
+            WindowsTierBox.SelectedIndex = ViewModel.ClassTier(SyncCommandCatalog.WindowsClass) - 1;
 
             var sync = ServiceContainer.Settings.Sync;
             ShutdownDelayBox.Value = Math.Clamp(sync.ShutdownDelaySeconds, 10, 600);
@@ -239,6 +243,10 @@ public sealed partial class SyncSettingsPage : Page
                 sync, AppLock.Sync.Engine.SyncCategories.ScreenTime);
             UsageMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
                 sync, AppLock.Sync.Engine.SyncCategories.Usage);
+            BandwidthMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Bandwidth);
+            PcInfoMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.PcInfo);
             NetRulesMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
                 sync, AppLock.Sync.Engine.SyncCategories.NetRules);
             BitLockerMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(

@@ -7,6 +7,8 @@
 export interface RunningApp {
   name: string;
   exe: string;
+  /** The process the window belongs to; the window commands match on this, never a title. */
+  process: string;
 }
 
 export interface ProtectedApp {
@@ -28,6 +30,8 @@ export interface LanDevice {
   ip: string;
   mac: string;
   type: string;
+  online: boolean;
+  firstSeen: number;
   lastSeen: number;
   trusted: boolean;
 }
@@ -102,6 +106,12 @@ function text(value: unknown, max = 200): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
 }
 
+/** The file name without its extension, used when an older payload has no process field. */
+function processFromExe(exe: string): string {
+  const file = exe.replace(/\\/g, '/').split('/').pop() ?? '';
+  return file.replace(/\.[^.]+$/, '');
+}
+
 /** A reported on/off switch: absent or malformed stays unknown rather than claiming "off". */
 function state(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
@@ -144,7 +154,15 @@ function parseJson(json: string | null): unknown {
 export function parseRunningApps(json: string | null): RunningApp[] {
   return unique(
     rows(parseJson(json))
-      .map((row) => ({ name: text(row['name'], 80), exe: text(row['exe'], 200) }))
+      .map((row) => {
+        const name = text(row['name'], 80);
+        const exe = text(row['exe'], 200);
+        return {
+          name,
+          exe,
+          process: text(row['process'], 120) || processFromExe(exe) || name,
+        };
+      })
       .filter((row) => row.name.length > 0),
     (row) => row.exe || row.name,
   );
@@ -189,6 +207,9 @@ export function parseLanDevices(json: string | null): LanDevicesMirror {
           ip: text(row['ip'], 45),
           mac: text(row['mac'], 17),
           type: text(row['type'], 24) || 'Unknown',
+          // An older PC only sent devices it had just seen, so a missing flag means online.
+          online: typeof row['online'] === 'boolean' ? row['online'] : true,
+          firstSeen: typeof row['firstSeen'] === 'number' ? row['firstSeen'] : 0,
           lastSeen: typeof row['lastSeen'] === 'number' ? row['lastSeen'] : 0,
           trusted: row['trusted'] === true,
         }))
@@ -240,14 +261,20 @@ export interface ControlsMirror {
   /** null when the PC did not report it (an older build or the mirror is off). */
   keyboardEnabled: boolean | null;
   micLocked: boolean | null;
+  clipboardItems: number | null;
 }
 
 export function parseControls(json: string | null): ControlsMirror {
   const root = asObject(parseJson(json));
+  const items = root?.['clipboardItems'];
 
   return {
     keyboardEnabled: state(root?.['keyboardEnabled']),
     micLocked: state(root?.['micLocked']),
+    clipboardItems:
+      typeof items === 'number' && Number.isFinite(items)
+        ? Math.min(200, Math.max(1, Math.floor(items)))
+        : null,
   };
 }
 
@@ -325,6 +352,103 @@ export function parseNetRules(json: string | null): NetRule[] {
       .filter((row) => row.id.length > 0),
     (row) => row.id,
   );
+}
+
+export interface PcInfoItem {
+  label: string;
+  value: string;
+}
+
+export interface PcInfoSection {
+  id: string;
+  title: string;
+  items: PcInfoItem[];
+}
+
+export interface PcInfoMirror {
+  collectedAt: number;
+  sections: PcInfoSection[];
+}
+
+export function parsePcInfo(json: string | null): PcInfoMirror {
+  const root = asObject(parseJson(json));
+  if (!root) return { collectedAt: 0, sections: [] };
+
+  return {
+    collectedAt: typeof root['collectedAt'] === 'number' ? root['collectedAt'] : 0,
+    sections: rows(root['sections'])
+      .map((row) => ({
+        id: text(row['id'], 40),
+        title: text(row['title'], 80) || 'PC',
+        items: rows(row['items'])
+          .map((item) => ({ label: text(item['label'], 80), value: text(item['value'], 300) }))
+          .filter((item) => item.label.length > 0 && item.value.length > 0),
+      }))
+      .filter((section) => section.id.length > 0 && section.items.length > 0),
+  };
+}
+
+export interface BandwidthDay {
+  day: string;
+  down: number;
+  up: number;
+}
+
+export interface BandwidthApp {
+  app: string;
+  down: number;
+  up: number;
+}
+
+export interface BandwidthMirror {
+  capturedAt: number;
+  days: BandwidthDay[];
+  apps: BandwidthApp[];
+}
+
+export function parseBandwidth(json: string | null): BandwidthMirror {
+  const root = asObject(parseJson(json));
+  if (!root) return { capturedAt: 0, days: [], apps: [] };
+
+  return {
+    capturedAt: typeof root['capturedAt'] === 'number' ? root['capturedAt'] : 0,
+    days: unique(
+      rows(root['days'])
+        .map((row) => ({
+          day: text(row['day'], 10),
+          down: count(row['down']),
+          up: count(row['up']),
+        }))
+        .filter((row) => row.day.length > 0),
+      (row) => row.day,
+    ),
+    apps: unique(
+      rows(root['apps'])
+        .map((row) => ({
+          app: text(row['app'], 120) || 'App',
+          down: count(row['down']),
+          up: count(row['up']),
+        }))
+        .filter((row) => row.down + row.up > 0),
+      (row) => row.app,
+    ),
+  };
+}
+
+/** "1.4 MB" for a byte count; the dashboard never shows a raw byte figure. */
+export function formatBytes(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0 B';
+
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let size = value;
+  let index = 0;
+
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024;
+    index += 1;
+  }
+
+  return `${size >= 10 || index === 0 ? Math.round(size) : size.toFixed(1)} ${units[index]}`;
 }
 
 /** "1 h 20 min" style caption for a number of seconds. */

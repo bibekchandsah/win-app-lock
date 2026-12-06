@@ -87,6 +87,7 @@ public class BlurOverlayService : IDisposable
                     _overlayWindow.Activate();
                     ConfigureOverlayWindowStyle();
                     _isActive = true;
+                    PersistActive(true);
                 }
             }
             catch (Exception ex)
@@ -117,12 +118,30 @@ public class BlurOverlayService : IDisposable
                 _overlayWindow = null;
                 _overlayHwnd = IntPtr.Zero;
                 _isActive = false;
+                PersistActive(false);
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Blur overlay hide error: {ex.Message}");
             }
         });
+    }
+
+    /// <summary>Mirrors the overlay state into settings so the dashboard reports the real switch.</summary>
+    private static void PersistActive(bool active)
+    {
+        try
+        {
+            var settings = ServiceContainer.Settings;
+            if (settings.Brightness.Blur.Enabled == active) return;
+
+            settings.Brightness.Blur.Enabled = active;
+            ServiceContainer.SettingsStore.Save(settings);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Blur overlay state save error: {ex.Message}");
+        }
     }
 
     public void SetBlurLevel(int percent)

@@ -21,7 +21,7 @@ describe('mirror decoders', () => {
       JSON.stringify([{ name: 'Chrome', exe: 'C:/chrome.exe' }, { name: '', exe: 'x' }]),
     );
 
-    expect(apps).toEqual([{ name: 'Chrome', exe: 'C:/chrome.exe' }]);
+    expect(apps).toEqual([{ name: 'Chrome', exe: 'C:/chrome.exe', process: 'chrome' }]);
     expect(parseRunningApps('nope')).toEqual([]);
     expect(parseRunningApps(null)).toEqual([]);
   });
@@ -180,12 +180,18 @@ describe('control state decoder', () => {
     expect(parseControls(JSON.stringify({ keyboardEnabled: false, micLocked: true }))).toEqual({
       keyboardEnabled: false,
       micLocked: true,
+      clipboardItems: null,
     });
     expect(parseControls(JSON.stringify({ keyboardEnabled: true }))).toEqual({
       keyboardEnabled: true,
       micLocked: null,
+      clipboardItems: null,
     });
-    expect(parseControls('nope')).toEqual({ keyboardEnabled: null, micLocked: null });
+    expect(parseControls('nope')).toEqual({
+      keyboardEnabled: null,
+      micLocked: null,
+      clipboardItems: null,
+    });
   });
 });
 

@@ -130,14 +130,39 @@ public sealed class PowerCommandExecutor : ICommandExecutor
 public sealed class DisplayCommandExecutor : ICommandExecutor
 {
     private readonly Func<int, CancellationToken, Task<bool>> _setBrightness;
+    private readonly Func<bool, Task<bool>>? _setBlur;
 
-    public DisplayCommandExecutor(Func<int, CancellationToken, Task<bool>> setBrightness)
+    public DisplayCommandExecutor(
+        Func<int, CancellationToken, Task<bool>> setBrightness,
+        Func<bool, Task<bool>>? setBlur = null)
     {
         _setBrightness = setBrightness ?? throw new ArgumentNullException(nameof(setBrightness));
+        _setBlur = setBlur;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
     {
+        if (command.Type == "display.blur.set")
+        {
+            if (!command.Payload.TryGetProperty("on", out var on) ||
+                on.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return SyncCommandOutcome.Rejected("The blur switch value is missing.");
+            }
+
+            if (_setBlur is null)
+            {
+                return SyncCommandOutcome.Rejected("This PC cannot change the blur overlay.");
+            }
+
+            var wanted = on.GetBoolean();
+            var changed = await _setBlur(wanted).ConfigureAwait(false);
+
+            return changed
+                ? SyncCommandOutcome.Ok(wanted ? "The blur overlay is on." : "The blur overlay is off.")
+                : SyncCommandOutcome.Failed("This PC could not change the blur overlay.");
+        }
+
         if (command.Type != "display.brightness.set")
         {
             return SyncCommandOutcome.Rejected("This PC has no handler for that display command.");
@@ -148,8 +173,8 @@ public sealed class DisplayCommandExecutor : ICommandExecutor
             return SyncCommandOutcome.Rejected("The brightness value is missing.");
         }
 
-        var changed = await _setBrightness(Math.Clamp(percent, 0, 100), ct).ConfigureAwait(false);
-        return changed
+        var changedBrightness = await _setBrightness(Math.Clamp(percent, 0, 100), ct).ConfigureAwait(false);
+        return changedBrightness
             ? SyncCommandOutcome.Ok($"Brightness set to {Math.Clamp(percent, 0, 100)}%.")
             : SyncCommandOutcome.Failed("No display on this PC accepted the change.");
     }
@@ -726,14 +751,33 @@ public sealed class WifiPasswordCommandExecutor : ICommandExecutor
 public sealed class ClipboardCommandExecutor : ICommandExecutor
 {
     private readonly Func<string, Task<SyncPowerOutcome>>? _setText;
+    private readonly Func<int, SyncPowerOutcome>? _setItems;
 
-    public ClipboardCommandExecutor(Func<string, Task<SyncPowerOutcome>>? setText)
+    public ClipboardCommandExecutor(
+        Func<string, Task<SyncPowerOutcome>>? setText,
+        Func<int, SyncPowerOutcome>? setItems = null)
     {
         _setText = setText;
+        _setItems = setItems;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
     {
+        if (command.Type == "clipboard.items.set")
+        {
+            if (_setItems is null) return SyncCommandOutcome.Rejected("This PC cannot change its clipboard history size.");
+
+            if (!command.Payload.TryGetProperty("count", out var count) || !count.TryGetInt32(out var items))
+            {
+                return SyncCommandOutcome.Rejected("The clipboard history size is missing.");
+            }
+
+            var itemsOutcome = _setItems(Math.Clamp(items, 1, 200));
+            return itemsOutcome.Ok
+                ? SyncCommandOutcome.Ok(itemsOutcome.Message)
+                : SyncCommandOutcome.Failed(itemsOutcome.Message);
+        }
+
         if (command.Type != "clipboard.set")
         {
             return SyncCommandOutcome.Rejected("That is not a clipboard command.");
@@ -747,6 +791,55 @@ public sealed class ClipboardCommandExecutor : ICommandExecutor
         }
 
         var outcome = await _setText(text.GetString() ?? string.Empty).ConfigureAwait(false);
+        return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
+    }
+}
+
+/// <summary>The window actions a dashboard may ask for; mapped to the UI layer by the caller.</summary>
+public enum RemoteWindowAction
+{
+    Focus,
+    Maximize,
+    Minimize,
+    Close,
+}
+
+/// <summary>Focus, maximize, minimize or close one open app window (protection page actions).</summary>
+public sealed class WindowCommandExecutor : ICommandExecutor
+{
+    private readonly Func<string, RemoteWindowAction, Task<SyncPowerOutcome>>? _control;
+
+    public WindowCommandExecutor(Func<string, RemoteWindowAction, Task<SyncPowerOutcome>>? control)
+    {
+        _control = control;
+    }
+
+    public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
+    {
+        var action = command.Type switch
+        {
+            "window.focus" => RemoteWindowAction.Focus,
+            "window.maximize" => RemoteWindowAction.Maximize,
+            "window.minimize" => RemoteWindowAction.Minimize,
+            "window.close" => RemoteWindowAction.Close,
+            _ => (RemoteWindowAction?)null,
+        };
+
+        if (action is null) return SyncCommandOutcome.Rejected("That is not a window command.");
+        if (_control is null) return SyncCommandOutcome.Rejected("This PC cannot control app windows.");
+
+        if (!command.Payload.TryGetProperty("process", out var node) || node.ValueKind != JsonValueKind.String)
+        {
+            return SyncCommandOutcome.Rejected("The process name is missing.");
+        }
+
+        var process = (node.GetString() ?? string.Empty).Trim();
+        if (process.Length is 0 or > 120)
+        {
+            return SyncCommandOutcome.Rejected("The process name is not valid.");
+        }
+
+        var outcome = await _control(process, action.Value).ConfigureAwait(false);
         return outcome.Ok ? SyncCommandOutcome.Ok(outcome.Message) : SyncCommandOutcome.Failed(outcome.Message);
     }
 }
