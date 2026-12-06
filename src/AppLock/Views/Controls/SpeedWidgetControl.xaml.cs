@@ -43,6 +43,9 @@ public sealed partial class SpeedWidgetControl : UserControl
     /// <summary>True when the host window actually paints a Mica/acrylic backdrop behind us.</summary>
     private bool _backdropAvailable = true;
 
+    /// <summary>When true (floating widget window), host window provides DesktopAcrylicBackdrop; when false (in-app preview), control uses AcrylicBrush.</summary>
+    public bool UseHostBackdropBlur { get; set; }
+
     private readonly Queue<double> _downHistory = new();
     private readonly Queue<double> _upHistory = new();
     private readonly Dictionary<string, TextBlock> _rowValues = new();
@@ -122,37 +125,52 @@ public sealed partial class SpeedWidgetControl : UserControl
         // Background: the preset decides the base color, the opacity setting decides its alpha.
         var background = ParseColor(settings.BackgroundColor, DefaultBackground);
 
-        switch (preset)
-        {
-            case "Glass":
-                // ConfigurableAcrylicBackdrop renders the frosted blur + tint on the live window;
-                // keep the XAML card fill transparent so the blurred content below shows through.
-                opacity = _backdropAvailable ? 0.0 : opacity * 0.65;
-                break;
-            case "Custom":
-                // When Custom blur > 0 is active via ConfigurableAcrylicBackdrop, keep XAML card fill transparent.
-                if (_backdropAvailable) opacity = 0.0;
-                break;
-            case "FollowWindows":
-                // Follow Windows is a Mica surface: the window paints the backdrop and the card only
-                // adds a faint theme tint. Filling it with #202020 is what made Mica look black.
-                if (_backdropAvailable)
-                {
-                    background = isDark ? Colors.White : Colors.Black;
-                    opacity = opacity * 0.2;
-                }
-                else
-                {
-                    // No backdrop on this system: keep the readable theme card instead of nothing.
-                    background = isDark ? Color.FromArgb(255, 0x20, 0x20, 0x20) : Color.FromArgb(255, 0xF3, 0xF3, 0xF3);
-                }
-                break;
-            case "Solid":
-                opacity = 1.0;
-                break;
-        }
+        var isBlurPreset = preset == "Glass" || preset == "Custom";
+        int blurAmount = isBlurPreset ? Math.Clamp(settings.BlurAmountPercent, 0, 40) : 0;
 
-        Card.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opacity * 255), background.R, background.G, background.B));
+        if (!UseHostBackdropBlur && isBlurPreset && blurAmount > 0)
+        {
+            double blurNorm = blurAmount / 40.0;
+            Card.Background = new AcrylicBrush
+            {
+                TintColor = background,
+                FallbackColor = background,
+                TintOpacity = preset == "Glass"
+                    ? opacity * (0.35 + 0.45 * blurNorm)
+                    : opacity * (0.25 + 0.60 * blurNorm),
+                TintLuminosityOpacity = preset == "Glass"
+                    ? 0.25 + 0.55 * blurNorm
+                    : 0.15 + 0.65 * blurNorm
+            };
+        }
+        else
+        {
+            switch (preset)
+            {
+                case "Glass":
+                    opacity = opacity * 0.65;
+                    break;
+                case "Custom":
+                    if (blurAmount > 0) opacity = opacity * 0.75;
+                    break;
+                case "FollowWindows":
+                    if (_backdropAvailable)
+                    {
+                        background = isDark ? Colors.White : Colors.Black;
+                        opacity = opacity * 0.2;
+                    }
+                    else
+                    {
+                        background = isDark ? Color.FromArgb(255, 0x20, 0x20, 0x20) : Color.FromArgb(255, 0xF3, 0xF3, 0xF3);
+                    }
+                    break;
+                case "Solid":
+                    opacity = 1.0;
+                    break;
+            }
+
+            Card.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opacity * 255), background.R, background.G, background.B));
+        }
 
         var textColor = preset == "FollowWindows"
             ? (isDark ? Colors.White : Color.FromArgb(255, 0x1A, 0x1A, 0x1A))

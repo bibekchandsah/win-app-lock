@@ -424,9 +424,9 @@ public sealed partial class SpeedMeterPage : Page
         if (BlurValueText != null) BlurValueText.Text = $"{(int)Math.Round(BlurSlider.Value)} px";
         if (BlurRow != null)
         {
-            BlurRow.Visibility = string.Equals(Settings.ThemePreset, "Custom", StringComparison.OrdinalIgnoreCase)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            bool showBlur = string.Equals(Settings.ThemePreset, "Glass", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Settings.ThemePreset, "Custom", StringComparison.OrdinalIgnoreCase);
+            BlurRow.Visibility = showBlur ? Visibility.Visible : Visibility.Collapsed;
         }
 
         foreach (var button in PresetPanel.Children.OfType<ToggleButton>())
@@ -442,9 +442,9 @@ public sealed partial class SpeedMeterPage : Page
         if (CancelPresetButton != null) CancelPresetButton.IsEnabled = false;
         if (BlurRow != null)
         {
-            BlurRow.Visibility = string.Equals(Settings.ThemePreset, "Custom", StringComparison.OrdinalIgnoreCase)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            bool showBlur = string.Equals(Settings.ThemePreset, "Glass", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Settings.ThemePreset, "Custom", StringComparison.OrdinalIgnoreCase);
+            BlurRow.Visibility = showBlur ? Visibility.Visible : Visibility.Collapsed;
         }
         PreviewWidget.ApplyAppearance(Settings);
         UpdatePreview();
