@@ -33,8 +33,8 @@ public sealed partial class CustomNotificationWindow : Window
     private const uint DWMNCRP_DISABLED = 1;
 
     // Sizes are in DIPs; the window itself is sized in physical pixels from the rasterization scale.
-    private const int MinWidthDip = 300;
-    private const int MaxWidthDip = 420;
+    // Windows 11 toast width. The height follows the content, with a toast-like minimum below.
+    private const int NotificationWidthDip = 364;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MARGINS
@@ -83,6 +83,13 @@ public sealed partial class CustomNotificationWindow : Window
     private readonly CustomNotificationSettings _settings;
     private readonly bool _hasActions;
     private DispatcherQueueTimer? _dismissTimer;
+
+    /// <summary>Raised after the card has been measured, so the service can place the stack.</summary>
+    public event EventHandler? Measured;
+
+    /// <summary>Current window size in physical pixels, set when the window is sized.</summary>
+    public int PixelWidth { get; private set; }
+    public int PixelHeight { get; private set; }
 
     public CustomNotificationWindow(
         string title,
@@ -452,13 +459,15 @@ public sealed partial class CustomNotificationWindow : Window
         try
         {
             var scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
-            var estimatedWidth = (int)Math.Ceiling(MaxWidthDip * scale);
+            var estimatedWidth = (int)Math.Ceiling(NotificationWidthDip * scale);
             var estimatedHeight = (int)Math.Ceiling((_hasActions ? 148 : 96) * scale);
+
+            PixelWidth = estimatedWidth;
+            PixelHeight = estimatedHeight;
 
             if (AppWindow is not { } appWindow) return;
 
             appWindow.Resize(new SizeInt32(estimatedWidth, estimatedHeight));
-            MoveToAnchor(estimatedWidth, estimatedHeight);
         }
         catch (Exception ex)
         {
@@ -471,17 +480,19 @@ public sealed partial class CustomNotificationWindow : Window
     {
         try
         {
-            Card.Measure(new Windows.Foundation.Size(MaxWidthDip, double.PositiveInfinity));
+            Card.Measure(new Windows.Foundation.Size(NotificationWidthDip, double.PositiveInfinity));
             var scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
 
-            var widthDip = Math.Clamp(Card.DesiredSize.Width, MinWidthDip, MaxWidthDip);
-            var width = Math.Max(1, (int)Math.Ceiling(widthDip * scale));
+            var width = Math.Max(1, (int)Math.Ceiling(NotificationWidthDip * scale));
             var height = Math.Max(1, (int)Math.Ceiling(Card.DesiredSize.Height * scale));
 
-            if (AppWindow is not { } appWindow) return;
+            PixelWidth = width;
+            PixelHeight = height;
 
-            appWindow.Resize(new SizeInt32(width, height));
-            MoveToAnchor(width, height);
+            if (AppWindow is { } appWindow)
+                appWindow.Resize(new SizeInt32(width, height));
+
+            Measured?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
@@ -489,29 +500,97 @@ public sealed partial class CustomNotificationWindow : Window
         }
     }
 
-    private void MoveToAnchor(int width, int height)
+    /// <summary>
+    /// Places this banner in the active group. The size list is ordered newest first, matching the
+    /// service: index 0 is the newest. A pile puts the newest banner on top and tucks the older ones
+    /// behind it, each showing only a thin strip; a stack keeps all of them fully visible below it.
+    /// </summary>
+    public void ApplyPlacement(int index, int count, string layout, IReadOnlyList<(int Width, int Height)> sizes)
     {
-        if (AppWindow is not { } appWindow) return;
+        if (AppWindow is not { } appWindow || sizes.Count == 0) return;
 
-        var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Primary);
-        var work = area.WorkArea;
-        var margin = Math.Clamp(_settings.MarginPx, 0, 200);
+        count = Math.Clamp(count, 1, sizes.Count);
+        index = Math.Clamp(index, 0, count - 1);
 
-        int x = _settings.Anchor switch
+        try
         {
-            "TopLeft" or "MiddleLeft" or "BottomLeft" => work.X + margin,
-            "TopRight" or "MiddleRight" or "BottomRight" => work.X + work.Width - width - margin,
-            _ => work.X + (work.Width - width) / 2
-        };
+            var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Primary);
+            var work = area.WorkArea;
+            var margin = Math.Clamp(_settings.MarginPx, 0, 200);
+            var scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
+            var gap = Math.Max(1, (int)Math.Round(8 * scale));
 
-        int y = _settings.Anchor switch
+            bool left = _settings.Anchor is "TopLeft" or "MiddleLeft" or "BottomLeft";
+            bool right = _settings.Anchor is "TopRight" or "MiddleRight" or "BottomRight";
+            bool top = _settings.Anchor is "TopLeft" or "TopCenter" or "TopRight";
+            bool bottom = _settings.Anchor is "BottomLeft" or "BottomCenter" or "BottomRight";
+
+            bool pile = string.Equals(layout, "Pile", StringComparison.OrdinalIgnoreCase);
+
+            int maxWidth = 0;
+            int maxHeight = 0;
+            int stackHeight = gap * (count - 1);
+            for (int i = 0; i < count; i++)
+            {
+                maxWidth = Math.Max(maxWidth, sizes[i].Width);
+                maxHeight = Math.Max(maxHeight, sizes[i].Height);
+                stackHeight += sizes[i].Height;
+            }
+
+            // How much of an older banner stays in view below the one in front of it.
+            int peek = Math.Max(2, (int)Math.Round(16 * scale));
+            int totalHeight = pile ? maxHeight + peek * (count - 1) : stackHeight;
+
+            int x = left
+                ? work.X + margin
+                : right
+                    ? work.X + work.Width - margin - maxWidth
+                    : work.X + (work.Width - maxWidth) / 2;
+
+            int startY = top
+                ? work.Y + margin
+                : bottom
+                    ? work.Y + work.Height - margin - totalHeight
+                    : work.Y + (work.Height - totalHeight) / 2;
+
+            // A group that does not fit still starts at the top margin rather than above it.
+            startY = Math.Max(work.Y + margin, startY);
+
+            // Index 0 is the newest: it takes the top spot and the older banners follow below it.
+            int y = startY;
+            for (int i = 0; i < index; i++)
+                y += pile ? peek : sizes[i].Height + gap;
+
+            appWindow.Move(new PointInt32(x, y));
+        }
+        catch (Exception ex)
         {
-            "TopLeft" or "TopCenter" or "TopRight" => work.Y + margin,
-            "BottomLeft" or "BottomCenter" or "BottomRight" => work.Y + work.Height - height - margin,
-            _ => work.Y + (work.Height - height) / 2
-        };
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Placement error: {ex.Message}");
+        }
+    }
 
-        appWindow.Move(new PointInt32(x, y));
+    /// <summary>
+    /// Raises this banner above the ones it overlaps, without taking focus. In a pile the newest
+    /// banner has to sit in front of the older ones it is covering.
+    /// </summary>
+    public void BringToFront()
+    {
+        try
+        {
+            var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            if (hWnd == nint.Zero) return;
+
+            const uint SWP_NOSIZE = 0x0001;
+            const uint SWP_NOMOVE = 0x0002;
+            const uint SWP_NOACTIVATE = 0x0010;
+
+            SetWindowPos(hWnd, (nint)(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Z-order error: {ex.Message}");
+        }
     }
 
     private void ApplyWindowChrome()

@@ -30,12 +30,13 @@
                 Background="{ThemeResource ToastSurfaceBrush}"
                 BorderBrush="{ThemeResource ToastStrokeBrush}"
                 BorderThickness="1"
-                CornerRadius="10"
-                Padding="16,14"
-                MaxWidth="420">
-            <StackPanel Spacing="12">
+                CornerRadius="8"
+                Padding="16,12"
+                Width="364"
+                MinHeight="96">
+            <StackPanel Spacing="10" VerticalAlignment="Center">
                 <!-- Header: icon tile with badge, title, description, close -->
-                <Grid ColumnSpacing="12">
+                <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -46,13 +47,13 @@
                          (AppLock's own icon or a chosen file), with an optional corner badge. -->
                     <Grid Grid.Column="0" VerticalAlignment="Top" Margin="0,2,0,0">
                         <Border x:Name="IconTile"
-                                Width="36"
-                                Height="36"
-                                CornerRadius="9">
+                                Width="32"
+                                Height="32"
+                                CornerRadius="8">
                             <Grid>
                                 <FontIcon x:Name="StatusIcon"
                                           Glyph="&#xE946;"
-                                          FontSize="20"/>
+                                          FontSize="18"/>
                                 <Image x:Name="StatusImage"
                                        Stretch="Uniform"
                                        Visibility="Collapsed"/>
@@ -60,16 +61,16 @@
                         </Border>
 
                         <Border x:Name="IconBadge"
-                                Width="16"
-                                Height="16"
-                                CornerRadius="8"
+                                Width="14"
+                                Height="14"
+                                CornerRadius="7"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Bottom"
-                                Margin="0,0,-4,-4"
+                                Margin="0,0,-3,-3"
                                 Visibility="Collapsed">
                             <FontIcon x:Name="BadgeIcon"
                                       Glyph="&#xE7BA;"
-                                      FontSize="9"
+                                      FontSize="8"
                                       Foreground="White"/>
                         </Border>
                     </Grid>
@@ -108,7 +109,7 @@
                 </Grid>
 
                 <!-- Action buttons, added in code so a caller can pass any number of them. -->
-                <Grid x:Name="ActionsPanel" ColumnSpacing="8" Visibility="Collapsed"/>
+                <Grid x:Name="ActionsPanel" ColumnSpacing="6" Visibility="Collapsed"/>
             </StackPanel>
         </Border>
     </Grid>

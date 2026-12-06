@@ -46,6 +46,7 @@ public sealed partial class CustomNotificationPage : Page
             SelectRadio(AnchorPanel, settings.Anchor, "BottomRight");
             SelectRadio(IconPanel, settings.IconKind, "Severity");
             SelectRadio(ThemePanel, settings.Theme, "FollowSystem");
+            SelectRadio(LayoutPanel, settings.Layout, "Pile");
             UpdateIconPath();
 
             OpacitySlider.Value = Math.Clamp(settings.OpacityPercent, 40, 100);
@@ -204,12 +205,53 @@ public sealed partial class CustomNotificationPage : Page
         Persist();
     }
 
+    private void LayoutRadio_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender is RadioButton { Tag: string tag } && !string.IsNullOrWhiteSpace(tag))
+        {
+            Settings.Layout = tag;
+            Persist();
+            CustomNotificationService.Rearrange();
+        }
+    }
+
     private void Preview_Click(object sender, RoutedEventArgs e)
     {
-        // An explicit preview is shown even while the feature is off (or DND is on), so the look
-        // can be judged before committing to it. The sample alert shows the icon with its corner
-        // badge, the description chips and the action buttons; its buttons are placeholders that
-        // just close it.
+        // Five samples (the maximum) so the pile is visible at once. An explicit preview is shown
+        // even while the feature is off (or DND is on), so the look can be judged before committing
+        // to it; the newest sample is shown last and takes the top spot.
+        CustomNotificationService.Show(
+            "Background scan finished",
+            "AppLock checked your protected apps. Everything is up to date.",
+            NotificationSeverity.Success,
+            force: true,
+            iconBadgeGlyph: "\uE73E",
+            badges: new[] { new CustomNotificationBadge("Disk", "\uE7F4") });
+
+        CustomNotificationService.Show(
+            "New device on Wi-Fi",
+            "A device joined your network. Review it if you do not recognise it.",
+            NotificationSeverity.Warning,
+            force: true,
+            iconBadgeGlyph: "\uE7BA",
+            badges: new[] { new CustomNotificationBadge("Wi-Fi", "\uE701") });
+
+        CustomNotificationService.Show(
+            "Clipboard cleared",
+            "Clipboard history was cleared on the PC.",
+            NotificationSeverity.Informational,
+            force: true,
+            badges: new[] { new CustomNotificationBadge("Clipboard", "\uE77F") });
+
+        CustomNotificationService.Show(
+            "Protected app blocked",
+            "A protected app was stopped from opening.",
+            NotificationSeverity.Warning,
+            force: true,
+            iconBadgeGlyph: "\uE72E",
+            badges: new[] { new CustomNotificationBadge("App lock", "\uE72E") });
+
         CustomNotificationService.Show(
             "Sample Port Alert",
             "App · TCP Port 8080 (All interfaces)",

@@ -24,6 +24,14 @@ public class CustomNotificationSettings
 
     public int DurationSeconds { get; set; } = 6;
 
+    /// <summary>
+    /// Pile|Stack — how multiple banners are arranged. Pile keeps the newest banner fully visible and
+    /// tucks the older ones behind it, each showing only a thin strip, the way Windows groups repeated
+    /// notifications. Stack keeps every banner fully visible, newest on top and older ones below.
+    /// Up to five are shown.
+    /// </summary>
+    public string Layout { get; set; } = "Pile";
+
     public int MarginPx { get; set; } = 16;
 
     public bool SoundEnabled { get; set; } = true;

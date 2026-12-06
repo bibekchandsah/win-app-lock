@@ -14,6 +14,9 @@ namespace AppLock.Services;
 /// </summary>
 public static class CustomNotificationService
 {
+    private const int MaxVisible = 5;
+    private static readonly List<CustomNotificationWindow> s_active = new();
+
     private const int QUNS_BUSY = 2;
     private const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
     private const int QUNS_PRESENTATION_MODE = 4;
@@ -98,18 +101,16 @@ public static class CustomNotificationService
             bool cloudQuiet = cloudProfile is not null &&
                 !string.Equals(cloudProfile, "Unrestricted", StringComparison.OrdinalIgnoreCase);
 
-            // A reading is only trusted when a second, independent signal agrees with it. The
-            // WNF value's meaning is not yet corroborated on its own, so it never suppresses by
-            // itself; it is logged here so the raw value can be checked against the real DND state.
-            bool corroborated = (wnfQuiet && (shellQuiet || cloudQuiet)) || (shellQuiet && cloudQuiet);
-
             LogService.LogAction("notifications",
                 $"DND probe: WNF raw={wnfValue} (status={wnfStatus}), SHQuery state={shellState} (hr={shellHr}), " +
                 $"CloudStore profile={cloudProfile ?? "<none>"}, shellQuiet={shellQuiet}, wnfQuiet={wnfQuiet}, " +
-                $"cloudQuiet={cloudQuiet}, corroborated={corroborated}");
+                $"cloudQuiet={cloudQuiet}");
 
-            if (shellQuiet) return true;          // fullscreen / presentation / quiet time: shell API is authoritative
-            if (corroborated) return true;       // WNF + a second signal both say quiet
+            // Windows 11's DND toggle is not reflected in SHQueryUserNotificationState (it still
+            // answers "accepts notifications"), so the WNF value is the authoritative DND signal
+            // there. The shell state still covers fullscreen, presentation and classic quiet time.
+            if (wnfQuiet) return true;
+            if (shellQuiet) return true;
             return false;
         }
         catch
@@ -146,6 +147,36 @@ public static class CustomNotificationService
     }
 
     /// <summary>
+    /// Re-places every visible banner. The list is newest first, which is also the order of the
+    /// group from top to bottom.
+    /// </summary>
+    private static void RepositionActive()
+    {
+        if (s_active.Count == 0) return;
+
+        var sizes = new List<(int Width, int Height)>(s_active.Count);
+        foreach (var window in s_active)
+            sizes.Add((window.PixelWidth, window.PixelHeight));
+
+        // Stack keeps every banner fully readable; anything else is the default Windows-style pile,
+        // where the older banners are tucked behind the newest one.
+        var layout = string.Equals(Settings.Layout, "Stack", StringComparison.OrdinalIgnoreCase) ? "Stack" : "Pile";
+
+        for (int i = 0; i < s_active.Count; i++)
+            s_active[i].ApplyPlacement(i, s_active.Count, layout, sizes);
+
+        // The pile overlaps its banners, so the newest has to end up in front of the older ones.
+        if (layout == "Pile")
+        {
+            for (int i = s_active.Count - 1; i >= 0; i--)
+                s_active[i].BringToFront();
+        }
+    }
+
+    /// <summary>Re-arranges the banners that are currently on screen after a layout change.</summary>
+    public static void Rearrange() => RepositionActive();
+
+    /// <summary>
     /// Shows the notification unless it is disabled or Do Not Disturb suppresses it. Pass
     /// <paramref name="force"/> for explicit previews from the settings page.
     /// <paramref name="iconGlyph"/> (a Segoe Fluent glyph) or <paramref name="iconImagePath"/>
@@ -153,7 +184,7 @@ public static class CustomNotificationService
     /// badge on its corner. <paramref name="badges"/> adds labelled chips under the description and
     /// <paramref name="actions"/> adds buttons (Block / Allow / Details and so on); such a banner
     /// stays for the configured duration unless the pointer rests on it, and a button or the close
-    /// button dismisses it at once.
+    /// button dismisses it at once. Up to five banners are kept; the oldest closes first.
     /// </summary>
     public static void Show(
         string title,
@@ -195,9 +226,26 @@ public static class CustomNotificationService
 
             try
             {
-                new CustomNotificationWindow(
-                        title, message, severity, iconGlyph, iconImagePath, iconBadgeGlyph, badges, actions)
-                    .ShowWithoutActivating();
+                var window = new CustomNotificationWindow(
+                    title, message, severity, iconGlyph, iconImagePath, iconBadgeGlyph, badges, actions);
+
+                window.Measured += (_, _) => RepositionActive();
+                window.Closed += (_, _) =>
+                {
+                    if (s_active.Remove(window)) RepositionActive();
+                };
+
+                // Keep at most five banners; the oldest leaves first.
+                while (s_active.Count >= MaxVisible)
+                {
+                    var oldest = s_active[^1];
+                    s_active.RemoveAt(s_active.Count - 1);
+                    try { oldest.Close(); } catch { /* already gone */ }
+                }
+
+                s_active.Insert(0, window);
+                RepositionActive();              // place it before the first frame is shown
+                window.ShowWithoutActivating();
             }
             catch (Exception ex)
             {

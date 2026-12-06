@@ -700,6 +700,7 @@ dotnet build src/AppLock/AppLock.csproj -c Release
 
 
 cd "/d/programming exercise/winUI/win app lock/web" && npm run check 2>&1 | tail -20; echo "CHECK_EXIT=${PIPESTATUS[0]}"; npm run build 2>&1 | tail -3; echo "BUILD_EXIT=${PIPESTATUS[0]}"
+cd "/d/programming exercise/winUI/win app lock/web" && npm run build
 
 
 # To test with no password/authentication configured, close AppLock first (so it doesn't overwrite the file on exit) and update settings.json(C:\Users\bibek\AppData\Roaming\AppLock\settings.json):

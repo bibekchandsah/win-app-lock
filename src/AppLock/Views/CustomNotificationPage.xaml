@@ -162,9 +162,6 @@
                                          Checked="AnchorRadio_Checked"/>
                         </VariableSizedWrapGrid>
 
-                        <Button Content="Preview notification"
-                                Click="Preview_Click"
-                                Margin="0,4,0,0"/>
                     </StackPanel>
                 </Border>
 
@@ -363,6 +360,24 @@
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                    Margin="24,0,0,0"/>
+
+                        <TextBlock Text="Multiple notifications" FontWeight="SemiBold" FontSize="13" Margin="0,8,0,0"/>
+                        <StackPanel x:Name="LayoutPanel" Spacing="4">
+                            <RadioButton Content="Pile — newest on top, older tucked behind it" Tag="Pile"
+                                         GroupName="CustomNotificationLayout" Checked="LayoutRadio_Checked"/>
+                            <RadioButton Content="Stack — newest on top, older below, all fully visible" Tag="Stack"
+                                         GroupName="CustomNotificationLayout" Checked="LayoutRadio_Checked"/>
+                        </StackPanel>
+                        <TextBlock Text="Up to 5 banners stay on screen at once. A pile behaves like the Windows notification group and takes hardly any room; a stack keeps every banner fully readable."
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   Margin="24,0,0,0"/>
+
+                        <Button Content="Preview notifications"
+                                Click="Preview_Click"
+                                ToolTipService.ToolTip="Shows five sample banners in the chosen arrangement"
+                                Margin="0,4,0,0"/>
                     </StackPanel>
                 </Border>
 
