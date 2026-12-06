@@ -596,9 +596,10 @@ let user choose the multiple notification preview:
  or,
 [notification 5], [notification 4],....[notification 1] (latest notification on top)
 
-when blur overlay is enabled then user is able to click below the blur overlay window
+fixed - when blur overlay is enabled then user is able to click below the blur overlay window
+fixed - follow window rounded corner support 
 let user enable/disable blur overlay by remote
-realtime volume and brightness change sync in event card
+partial - realtime volume and brightness change sync in event card
 volume mixture in separate thread 
 
 let user choose the number of clipboard history in the web remote

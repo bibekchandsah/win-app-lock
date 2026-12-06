@@ -23,10 +23,13 @@ namespace AppLock.Views;
 public sealed partial class SpeedWidgetWindow : Window
 {
     private const uint DWMWA_NCRENDERING_POLICY = 2;
+    private const uint DWMNCRP_USEWINDOWSTYLE = 0;
     private const uint DWMNCRP_DISABLED = 1;
     private const uint DWMWA_USE_HOSTBACKDROPBRUSH = 17;
     private const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const uint DWMWCP_DONOTROUND = 1;
+    private const uint DWMWA_BORDER_COLOR = 34;
+    private const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
 
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TRANSPARENT = 0x00000020;
@@ -72,6 +75,12 @@ public sealed partial class SpeedWidgetWindow : Window
 
     [DllImport("gdi32.dll")]
     private static extern nint CreateRectRgn(int x1, int y1, int x2, int y2);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(nint hWnd, nint hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
 
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -131,8 +140,8 @@ public sealed partial class SpeedWidgetWindow : Window
         // default-sized, unpainted (black) rectangle until Loaded ran, which is the large black
         // box that appeared when the app started.
         Update(new NetworkSpeedSample());
-        ApplyBackdrop();
         ApplyWindowChrome();
+        ApplyBackdrop();
         ResizeToContent();
         PositionOnScreen();
 
@@ -198,8 +207,8 @@ public sealed partial class SpeedWidgetWindow : Window
 
     private void OnWidgetLoaded(object sender, RoutedEventArgs e)
     {
-        ApplyBackdrop();
         ApplyWindowChrome();
+        ApplyBackdrop();
 
         // Rebuild once more from the saved settings: the constructor runs before every service has
         // finished coming up, and this is what guarantees all enabled rows exist on first show.
@@ -220,6 +229,7 @@ public sealed partial class SpeedWidgetWindow : Window
     /// opaque surface is what shows behind the readings.
     /// </summary>
     private ConfigurableHostBlurBackdrop? _hostBlurBackdrop;
+    private bool _usingHostBlurChrome;
 
     private void ApplyBackdrop(SpeedMeterSettings? settingsOverride = null)
     {
@@ -233,11 +243,14 @@ public sealed partial class SpeedWidgetWindow : Window
             bool isGlassOrCustom = string.Equals(preset, "Glass", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(preset, "Custom", StringComparison.OrdinalIgnoreCase);
             bool useBlurBackdrop = isGlassOrCustom && settings.BlurAmountPercent > 0;
+            bool useHostBackdropChrome = useBlurBackdrop || (string.Equals(preset, "FollowWindows", StringComparison.OrdinalIgnoreCase) && mica);
+
+            ApplyWindowChrome(useHostBackdropChrome);
 
             if (useBlurBackdrop)
             {
                 _hostBlurBackdrop ??= new ConfigurableHostBlurBackdrop();
-                UpdateHostBlurGeometry(settings);
+                _hostBlurBackdrop.Update(Math.Clamp(settings.BlurAmountPercent, 0, 40));
 
                 if (!ReferenceEquals(SystemBackdrop, _hostBlurBackdrop))
                 {
@@ -260,6 +273,11 @@ public sealed partial class SpeedWidgetWindow : Window
                 }
             }
 
+            if (AppWindow is { } appWindow)
+            {
+                ApplyWindowRegion(appWindow.Size.Width, appWindow.Size.Height, settings);
+            }
+
             Widget.SetBackdropAvailable(preset switch
             {
                 "FollowWindows" => mica,
@@ -272,19 +290,44 @@ public sealed partial class SpeedWidgetWindow : Window
         }
     }
 
-    private void UpdateHostBlurGeometry(SpeedMeterSettings? settingsOverride = null)
+    private void ApplyWindowRegion(int widthPx, int heightPx, SpeedMeterSettings? settingsOverride = null)
     {
-        if (_hostBlurBackdrop == null) return;
+        try
+        {
+            var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            if (hWnd == nint.Zero) return;
 
-        var settings = settingsOverride ?? ServiceContainer.Settings.SpeedMeter;
-        float blurPx = Math.Clamp(settings.BlurAmountPercent, 0, 40);
+            if (!_usingHostBlurChrome)
+            {
+                SetWindowRgn(hWnd, nint.Zero, true);
+                return;
+            }
 
-        double dipW = Widget.ActualWidth > 0 ? Widget.ActualWidth : (AppWindow?.Size.Width ?? 200) / (Content?.XamlRoot?.RasterizationScale ?? 1.0);
-        double dipH = Widget.ActualHeight > 0 ? Widget.ActualHeight : (AppWindow?.Size.Height ?? 80) / (Content?.XamlRoot?.RasterizationScale ?? 1.0);
-        double widgetScale = Math.Clamp(settings.ScalePercent, 50, 250) / 100.0;
-        float radius = (float)(Math.Clamp(settings.CornerRadiusPx, 0, 40) * widgetScale);
+            if (widthPx <= 0 || heightPx <= 0) return;
 
-        _hostBlurBackdrop.Update(blurPx, (float)Math.Max(1, dipW), (float)Math.Max(1, dipH), radius);
+            var settings = settingsOverride ?? ServiceContainer.Settings.SpeedMeter;
+            double scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
+            int radiusDip = Math.Clamp(settings.CornerRadiusPx, 0, 40);
+            int radiusPx = (int)Math.Round(radiusDip * scale);
+            int maxRadius = Math.Min(widthPx, heightPx) / 2;
+            radiusPx = Math.Clamp(radiusPx, 0, maxRadius);
+            int diam = radiusPx * 2;
+
+            nint rgn = diam > 0
+                ? CreateRoundRectRgn(0, 0, widthPx + 1, heightPx + 1, diam, diam)
+                : CreateRectRgn(0, 0, widthPx, heightPx);
+            if (rgn != nint.Zero)
+            {
+                if (SetWindowRgn(hWnd, rgn, true) == 0)
+                {
+                    DeleteObject(rgn);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Region error: {ex.Message}");
+        }
     }
 
     private abstract class AlwaysActiveBackdropBase : SystemBackdrop
@@ -356,15 +399,7 @@ public sealed partial class SpeedWidgetWindow : Window
         private Windows.UI.Composition.Compositor? _wuiCompositor;
         private Windows.UI.Composition.CompositionEffectBrush? _effectBrush;
         private Windows.UI.Composition.CompositionBackdropBrush? _hostBackdropBrush;
-        private Windows.UI.Composition.CompositionRoundedRectangleGeometry? _maskGeo;
-        private Windows.UI.Composition.ShapeVisual? _maskVisual;
-        private Windows.UI.Composition.CompositionVisualSurface? _maskSurface;
-        private Windows.UI.Composition.CompositionSurfaceBrush? _maskSurfaceBrush;
-        private Windows.UI.Composition.CompositionMaskBrush? _outputMaskBrush;
         private float _blurPx = 12f;
-        private float _width = 200f;
-        private float _height = 80f;
-        private float _radius = 12f;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct DispatcherQueueOptions
@@ -393,29 +428,12 @@ public sealed partial class SpeedWidgetWindow : Window
             CreateDispatcherQueueController(options, out _wuiDispatcherQueueController);
         }
 
-        public void Update(float blurPx, float width, float height, float radius)
+        public void Update(float blurPx)
         {
             _blurPx = Math.Clamp(blurPx, 0f, 40f);
-            _width = Math.Max(1f, width);
-            _height = Math.Max(1f, height);
-            _radius = Math.Max(0f, Math.Min(radius, Math.Min(_width, _height) * 0.5f));
-
             if (_effectBrush != null)
             {
                 try { _effectBrush.Properties.InsertScalar("Blur.BlurAmount", _blurPx); } catch { }
-            }
-
-            if (_maskGeo != null && _maskVisual != null && _maskSurface != null)
-            {
-                try
-                {
-                    var sz = new Vector2(_width, _height);
-                    _maskGeo.Size = sz;
-                    _maskGeo.CornerRadius = new Vector2(_radius, _radius);
-                    _maskVisual.Size = sz;
-                    _maskSurface.SourceSize = sz;
-                }
-                catch { }
             }
         }
 
@@ -443,30 +461,7 @@ public sealed partial class SpeedWidgetWindow : Window
                 _effectBrush = factory.CreateBrush();
                 _effectBrush.SetSourceParameter("Backdrop", _hostBackdropBrush);
 
-                var sz = new Vector2(_width, _height);
-                _maskGeo = _wuiCompositor.CreateRoundedRectangleGeometry();
-                _maskGeo.Size = sz;
-                _maskGeo.CornerRadius = new Vector2(_radius, _radius);
-
-                var shape = _wuiCompositor.CreateSpriteShape(_maskGeo);
-                shape.FillBrush = _wuiCompositor.CreateColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
-
-                _maskVisual = _wuiCompositor.CreateShapeVisual();
-                _maskVisual.Size = sz;
-                _maskVisual.Shapes.Add(shape);
-
-                _maskSurface = _wuiCompositor.CreateVisualSurface();
-                _maskSurface.SourceVisual = _maskVisual;
-                _maskSurface.SourceSize = sz;
-
-                _maskSurfaceBrush = _wuiCompositor.CreateSurfaceBrush(_maskSurface);
-                _maskSurfaceBrush.Stretch = Windows.UI.Composition.CompositionStretch.None;
-
-                _outputMaskBrush = _wuiCompositor.CreateMaskBrush();
-                _outputMaskBrush.Source = _effectBrush;
-                _outputMaskBrush.Mask = _maskSurfaceBrush;
-
-                connectedTarget.SystemBackdrop = _outputMaskBrush;
+                connectedTarget.SystemBackdrop = _effectBrush;
             }
             catch (Exception ex)
             {
@@ -477,11 +472,6 @@ public sealed partial class SpeedWidgetWindow : Window
         protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop disconnectedTarget)
         {
             try { disconnectedTarget.SystemBackdrop = null; } catch { }
-            _outputMaskBrush?.Dispose(); _outputMaskBrush = null;
-            _maskSurfaceBrush?.Dispose(); _maskSurfaceBrush = null;
-            _maskSurface?.Dispose(); _maskSurface = null;
-            _maskVisual?.Dispose(); _maskVisual = null;
-            _maskGeo?.Dispose(); _maskGeo = null;
             _effectBrush?.Dispose(); _effectBrush = null;
             _hostBackdropBrush?.Dispose(); _hostBackdropBrush = null;
             _wuiCompositor?.Dispose(); _wuiCompositor = null;
@@ -490,9 +480,9 @@ public sealed partial class SpeedWidgetWindow : Window
 
         protected override void OnDefaultSystemBackdropConfigurationChanged(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
         {
-            if (_outputMaskBrush != null)
+            if (_effectBrush != null)
             {
-                target.SystemBackdrop = _outputMaskBrush;
+                target.SystemBackdrop = _effectBrush;
             }
         }
     }
@@ -501,18 +491,27 @@ public sealed partial class SpeedWidgetWindow : Window
     /// After the first frame exists, make the window per-pixel transparent (so the rounded card
     /// shows the desktop through its corners) and keep it out of Alt+Tab and focus.
     /// </summary>
-    private void ApplyWindowChrome()
+    private void ApplyWindowChrome(bool? useHostBackdropOverride = null)
     {
         try
         {
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             if (hWnd == nint.Zero) return;
 
+            bool useHostBackdrop = useHostBackdropOverride ?? _usingHostBlurChrome;
+            _usingHostBlurChrome = useHostBackdrop;
+
             uint cornerPref = DWMWCP_DONOTROUND;
             DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(uint));
 
-            uint ncPolicy = DWMNCRP_DISABLED;
+            uint ncPolicy = useHostBackdrop ? DWMNCRP_USEWINDOWSTYLE : DWMNCRP_DISABLED;
             DwmSetWindowAttribute(hWnd, DWMWA_NCRENDERING_POLICY, ref ncPolicy, sizeof(uint));
+
+            if (useHostBackdrop)
+            {
+                uint noBorder = DWMWA_COLOR_NONE;
+                DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(uint));
+            }
 
             uint hostBackdrop = 1;
             DwmSetWindowAttribute(hWnd, DWMWA_USE_HOSTBACKDROPBRUSH, ref hostBackdrop, sizeof(uint));
@@ -520,17 +519,30 @@ public sealed partial class SpeedWidgetWindow : Window
             var margins = new MARGINS(-1);
             DwmExtendFrameIntoClientArea(hWnd, ref margins);
 
-            nint hRgn = CreateRectRgn(-2, -2, -1, -1);
-            if (hRgn != nint.Zero)
+            if (useHostBackdrop)
             {
-                var blur = new DWM_BLURBEHIND
+                var blurOff = new DWM_BLURBEHIND
                 {
-                    dwFlags = 0x00000001 | 0x00000002, // DWM_BB_ENABLE | DWM_BB_BLURREGION
-                    fEnable = true,
-                    hRgnBlur = hRgn
+                    dwFlags = 0x00000001, // DWM_BB_ENABLE
+                    fEnable = false,
+                    hRgnBlur = nint.Zero
                 };
-                DwmEnableBlurBehindWindow(hWnd, ref blur);
-                DeleteObject(hRgn);
+                DwmEnableBlurBehindWindow(hWnd, ref blurOff);
+            }
+            else
+            {
+                nint hRgn = CreateRectRgn(-2, -2, -1, -1);
+                if (hRgn != nint.Zero)
+                {
+                    var blur = new DWM_BLURBEHIND
+                    {
+                        dwFlags = 0x00000001 | 0x00000002, // DWM_BB_ENABLE | DWM_BB_BLURREGION
+                        fEnable = true,
+                        hRgnBlur = hRgn
+                    };
+                    DwmEnableBlurBehindWindow(hWnd, ref blur);
+                    DeleteObject(hRgn);
+                }
             }
 
             // IsShownInSwitchers=false already keeps it out of Alt+Tab and the taskbar; the volume
@@ -630,10 +642,13 @@ public sealed partial class SpeedWidgetWindow : Window
             var height = Math.Max(1, (int)Math.Ceiling(size.Height * scale));
 
             if (AppWindow is not { } appWindow) return;
-            UpdateHostBlurGeometry();
-            if (appWindow.Size.Width == width && appWindow.Size.Height == height) return;
-
-            appWindow.Resize(new SizeInt32(width, height));
+            bool sizeChanged = appWindow.Size.Width != width || appWindow.Size.Height != height;
+            if (sizeChanged)
+            {
+                appWindow.Resize(new SizeInt32(width, height));
+            }
+            ApplyWindowRegion(width, height);
+            if (!sizeChanged) return;
 
             // Growing downwards must not push the widget off the bottom of the screen.
             var area = ResolveArea();
