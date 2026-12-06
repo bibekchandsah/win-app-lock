@@ -100,17 +100,23 @@ public sealed class PerAppNetworkProvider
         string units,
         int decimals)
     {
-        var activePids = GetActiveNetworkPids();
-        var currentIo = new Dictionary<int, ulong>(activePids.Count);
+        var activePidCounts = GetActiveNetworkPidCounts();
+        var currentIo = new Dictionary<int, ulong>(activePidCounts.Count);
         var deltasByName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var socketCountsByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         double totalIoDelta = 0;
 
-        foreach (int pid in activePids)
+        foreach (var kv in activePidCounts)
         {
+            int pid = kv.Key;
+            int sockCount = kv.Value;
             try
             {
                 using var proc = Process.GetProcessById(pid);
                 if (proc.HasExited) continue;
+
+                string name = proc.ProcessName;
+                socketCountsByName[name] = socketCountsByName.GetValueOrDefault(name) + sockCount;
 
                 if (!GetProcessIoCounters(proc.Handle, out var counters)) continue;
 
@@ -120,7 +126,6 @@ public sealed class PerAppNetworkProvider
                 if (_prevOtherIoBytes.TryGetValue(pid, out var prevOther) && currentOther > prevOther)
                 {
                     double delta = currentOther - prevOther;
-                    string name = proc.ProcessName;
                     deltasByName[name] = deltasByName.GetValueOrDefault(name) + delta;
                     totalIoDelta += delta;
                 }
@@ -137,23 +142,35 @@ public sealed class PerAppNetworkProvider
             _prevOtherIoBytes[kv.Key] = kv.Value;
         }
 
-        if (totalNicBytesPerSec < 64.0 || totalIoDelta <= 0)
+        var ratesByName = new Dictionary<string, double>(socketCountsByName.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in socketCountsByName.Keys)
         {
-            return (null, Array.Empty<TopAppStat>());
+            ratesByName[name] = 0;
         }
 
-        // Attribute live NIC throughput proportionally to each networked app's socket I/O delta.
-        var ratesByName = new Dictionary<string, double>(deltasByName.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (var kv in deltasByName)
+        if (totalNicBytesPerSec >= 64.0 && totalIoDelta > 0)
         {
-            double share = totalNicBytesPerSec * (kv.Value / totalIoDelta);
-            if (share >= 1.0)
+            // Attribute live NIC throughput proportionally to each networked app's socket I/O delta.
+            foreach (var kv in deltasByName)
             {
-                ratesByName[kv.Key] = share;
+                ratesByName[kv.Key] = totalNicBytesPerSec * (kv.Value / totalIoDelta);
             }
         }
 
-        return BuildResult(ratesByName, units, decimals);
+        var list = ratesByName
+            .OrderByDescending(kv => kv.Value)
+            .ThenByDescending(kv => socketCountsByName.GetValueOrDefault(kv.Key))
+            .Take(15)
+            .Select(kv => new TopAppStat
+            {
+                Name = kv.Key,
+                Value = kv.Value,
+                Text = $"{kv.Key} {SpeedFormatter.Format(kv.Value, units, decimals)}"
+            })
+            .ToList();
+
+        var top = list.FirstOrDefault(x => x.Value >= 1.0) ?? (list.Count > 0 ? list[0] : null);
+        return (top, list);
     }
 
     private static (TopAppStat? Top, IReadOnlyList<TopAppStat> List) BuildResult(
@@ -176,9 +193,9 @@ public sealed class PerAppNetworkProvider
         return (list.Count > 0 ? list[0] : null, list);
     }
 
-    private static HashSet<int> GetActiveNetworkPids()
+    private static Dictionary<int, int> GetActiveNetworkPidCounts()
     {
-        var pids = new HashSet<int>();
+        var pids = new Dictionary<int, int>();
         CollectTcp4Pids(pids);
         CollectTcp6Pids(pids);
         CollectUdpPids(AfInet, pids);
@@ -186,7 +203,10 @@ public sealed class PerAppNetworkProvider
         return pids;
     }
 
-    private static void CollectTcp4Pids(HashSet<int> pids)
+    private static void AddPidCount(Dictionary<int, int> pids, int pid)
+        => pids[pid] = pids.GetValueOrDefault(pid) + 1;
+
+    private static void CollectTcp4Pids(Dictionary<int, int> pids)
     {
         int size = 0;
         uint err = GetExtendedTcpTable(IntPtr.Zero, ref size, false, AfInet, TcpTableOwnerPidAll, 0);
@@ -206,7 +226,7 @@ public sealed class PerAppNetworkProvider
                 if (row.dwOwningPid <= 4 || row.dwState != 5) continue;
                 // Exclude IPv4 loopback (127.0.0.0/8 -> first octet 0x7F in network byte order) and 0.0.0.0.
                 if (row.dwRemoteAddr == 0 || (row.dwRemoteAddr & 0xFF) == 127) continue;
-                pids.Add((int)row.dwOwningPid);
+                AddPidCount(pids, (int)row.dwOwningPid);
             }
         }
         finally
@@ -215,7 +235,7 @@ public sealed class PerAppNetworkProvider
         }
     }
 
-    private static void CollectTcp6Pids(HashSet<int> pids)
+    private static void CollectTcp6Pids(Dictionary<int, int> pids)
     {
         int size = 0;
         uint err = GetExtendedTcpTable(IntPtr.Zero, ref size, false, AfInet6, TcpTableOwnerPidAll, 0);
@@ -234,7 +254,7 @@ public sealed class PerAppNetworkProvider
                 var row = Marshal.PtrToStructure<MibTcp6RowOwnerPid>(rowPtr + i * rowSize);
                 if (row.dwOwningPid <= 4 || row.dwState != 5) continue;
                 if (IsZeroOrLoopbackV6(row.ucRemoteAddr)) continue;
-                pids.Add((int)row.dwOwningPid);
+                AddPidCount(pids, (int)row.dwOwningPid);
             }
         }
         finally
@@ -243,7 +263,7 @@ public sealed class PerAppNetworkProvider
         }
     }
 
-    private static void CollectUdpPids(int af, HashSet<int> pids)
+    private static void CollectUdpPids(int af, Dictionary<int, int> pids)
     {
         int size = 0;
         uint err = GetExtendedUdpTable(IntPtr.Zero, ref size, false, af, UdpTableOwnerPid, 0);
@@ -266,7 +286,7 @@ public sealed class PerAppNetworkProvider
                     var row = Marshal.PtrToStructure<MibUdpRowOwnerPid>(rowPtr + i * rowSize);
                     if (row.dwOwningPid > 4 && (row.dwLocalAddr & 0xFF) != 127)
                     {
-                        pids.Add((int)row.dwOwningPid);
+                        AddPidCount(pids, (int)row.dwOwningPid);
                     }
                 }
                 else
@@ -274,7 +294,7 @@ public sealed class PerAppNetworkProvider
                     var row = Marshal.PtrToStructure<MibUdp6RowOwnerPid>(rowPtr + i * rowSize);
                     if (row.dwOwningPid > 4 && !IsLoopbackOnlyV6(row.ucLocalAddr))
                     {
-                        pids.Add((int)row.dwOwningPid);
+                        AddPidCount(pids, (int)row.dwOwningPid);
                     }
                 }
             }

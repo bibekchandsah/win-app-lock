@@ -578,10 +578,9 @@ fixed- wifi password isn't shown in web
 fixed - when there is no password set then during app exit don't show model to enter password, let user exit without confirmation 
 fixed - keep the volume fixed isn't syncing in real-time 
 fixed - top network apps
-
-○ click through in notification, add description where needed
-○ active port toast isn't remembering selected notification position
-○ add to exception list not sync in real-time "ignore warnings for app name"
+fixed - click through in notification, add description where needed
+fixed - active port toast isn't remembering selected notification position
+fixed - add to exception list not sync in real-time "ignore warnings for app name"
 
 ○ app icon isn't shown and for all resource shows same icon badge & is stacked on one above other but it should be below
 ○ disk, cpu, it shows disk icon and tag too don't show tag just badge icon
