@@ -600,7 +600,7 @@ fixed - when blur overlay is enabled then user is able to click below the blur o
 fixed - follow window rounded corner support 
 let user enable/disable blur overlay by remote
 partial - realtime volume and brightness change sync in event card
-volume mixture in separate thread 
+fixed - volume mixture in separate thread 
 
 let user choose the number of clipboard history in the web remote
 pc info in web remote from pc checker:
@@ -612,7 +612,7 @@ let user should get default api credentinals form api through vercel
 fixed - in command search add @focus window title name or app name to get focused inspire from protection page > running applications list click 
 fixed - on right click add option to (maximize, minimize, close) add @maximize, @minimize, @close in command search 
 fixed - show the music icon in home tab when no album is there 
-right click on microphone in volume mixture will trigger microphone lock 
+fixed - right click on microphone in volume mixture will trigger microphone lock 
 
 
 

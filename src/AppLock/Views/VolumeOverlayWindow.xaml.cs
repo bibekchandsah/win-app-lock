@@ -1104,7 +1104,7 @@ public sealed partial class VolumeOverlayWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 Tag = mic.DeviceId
             };
-            ToolTipService.SetToolTip(muteButton, "Mute " + mic.FriendlyName);
+            ToolTipService.SetToolTip(muteButton, "Mute " + mic.FriendlyName + " (Right-click mic icon to lock/unlock)");
 
             var muteIcon = new FontIcon
             {
@@ -1586,8 +1586,8 @@ public sealed partial class VolumeOverlayWindow : Window
                 bool isDefault = mic.IsDefault;
                 ApplySelectionStyle(row.IconButton, isDefault, accentBackground, onAccent, primary);
                 ToolTipService.SetToolTip(row.IconButton, isDefault
-                    ? $"{mic.FriendlyName} — selected microphone (default)"
-                    : $"Set {mic.FriendlyName} as the default microphone");
+                    ? $"{mic.FriendlyName} — selected microphone (default) (Right-click mic icon to lock/unlock)"
+                    : $"Set {mic.FriendlyName} as the default microphone (Right-click mic icon to lock/unlock)");
             }
             catch (Exception ex)
             {
@@ -3349,7 +3349,7 @@ public sealed partial class VolumeOverlayWindow : Window
 
                     UpdateActiveAppTooltip();
                     SetToolTipIfChanged(ActiveAppVolumeSlider, $"{name}: {volPercent}%");
-                    SetToolTipIfChanged(ActiveAppMuteButton, allMuted ? $"Unmute {name}" : $"Mute {name}");
+                    SetToolTipIfChanged(ActiveAppMuteButton, allMuted ? $"Unmute {name} (Right-click mic icon to lock/unlock)" : $"Mute {name} (Right-click mic icon to lock/unlock)");
                 }
 
                 if (_loadedActiveAppIconKey != targetGroup.Key)
@@ -3447,7 +3447,7 @@ public sealed partial class VolumeOverlayWindow : Window
 
         if (!string.IsNullOrEmpty(_activeAppDisplayName))
         {
-            ToolTipService.SetToolTip(ActiveAppMuteButton, newMute ? $"Unmute {_activeAppDisplayName}" : $"Mute {_activeAppDisplayName}");
+            ToolTipService.SetToolTip(ActiveAppMuteButton, newMute ? $"Unmute {_activeAppDisplayName} (Right-click mic icon to lock/unlock)" : $"Mute {_activeAppDisplayName} (Right-click mic icon to lock/unlock)");
         }
 
         UpdateActiveAppTooltip();
