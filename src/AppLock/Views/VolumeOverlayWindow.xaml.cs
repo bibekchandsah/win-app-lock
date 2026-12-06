@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media;
@@ -270,15 +273,13 @@ public sealed partial class VolumeOverlayWindow : Window
 
     private const int RGN_OR = 2;
 
-    // Smooth size animation state
-    private DispatcherQueueTimer? _sizeAnimationTimer;
-    private int _animStartW;
+    // GPU Composition size animation state (mirrors WindowIslandCompositor: zero per-frame MoveAndResize/SetWindowRgn)
+    private bool _isAnimatingSize;
+    private int _animGeneration;
     private int _animTargetW;
-    private int _animStartH;
     private int _animTargetH;
-    private DateTime _animStartTime;
-    private int _animDurationMs;
     private bool _isExpanding;
+    private volatile bool _cameraRefreshInFlight;
     private int? _customAnchorCenterX;
     private int? _customAnchorY;
     private bool _customAnchorRight;
@@ -405,6 +406,9 @@ public sealed partial class VolumeOverlayWindow : Window
                 muteSchedule.StateChanged += OnMuteScheduleStateChanged;
             }
 
+            ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
+            ServiceContainer.MicrophoneVolumeLockChanged += OnMicrophoneVolumeLockChanged;
+
             // The timer can tick after the native window is gone; asking WinRT for its handle then
             // faults inside COM and takes the whole process down. Stop it on close.
             Closed += (s, e) =>
@@ -419,6 +423,8 @@ public sealed partial class VolumeOverlayWindow : Window
                 {
                     muteSchedule.StateChanged -= OnMuteScheduleStateChanged;
                 }
+
+                ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
             };
 
             // Initialize SMTC session manager for accurate per-app play/pause
@@ -792,19 +798,38 @@ public sealed partial class VolumeOverlayWindow : Window
     /// </summary>
     private void RefreshCameraBrightnessFromDevice()
     {
-        if (_isUpdatingCameraBrightness || !_cameraService.IsAvailable)
+        if (_isUpdatingCameraBrightness || _cameraRefreshInFlight || !_cameraService.IsAvailable)
             return;
 
-        var current = _cameraService.CurrentBrightness;
-        if (!current.HasValue)
-            return;
+        _cameraRefreshInFlight = true;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var current = _cameraService.CurrentBrightness;
+                if (!current.HasValue) return;
 
-        double normalizedValue = MapCameraBrightnessToSlider(current.Value);
-        if (Math.Abs(normalizedValue - CameraBrightnessSlider.Value) < 0.5)
-            return;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        if (_isUpdatingCameraBrightness) return;
+                        double normalizedValue = MapCameraBrightnessToSlider(current.Value);
+                        if (Math.Abs(normalizedValue - CameraBrightnessSlider.Value) < 0.5)
+                            return;
 
-        ApplyCameraBrightnessToSlider(current.Value);
-        Debug.WriteLine($"[VolumeMixer] Camera brightness synced from device: {(int)normalizedValue}%");
+                        ApplyCameraBrightnessToSlider(current.Value);
+                        Debug.WriteLine($"[VolumeMixer] Camera brightness synced from device: {(int)normalizedValue}%");
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+            finally
+            {
+                _cameraRefreshInFlight = false;
+            }
+        });
     }
 
     private void StartCameraBrightnessSync()
@@ -993,6 +1018,7 @@ public sealed partial class VolumeOverlayWindow : Window
             iconGrid.Children.Add(lockBadge);
 
             iconButton.Content = iconGrid;
+            iconButton.RightTapped += OnMicrophoneLockRightTapped;
             iconButton.Click += (s, e) =>
             {
                 var deviceId = (string)((Button)s).Tag;
@@ -1100,6 +1126,7 @@ public sealed partial class VolumeOverlayWindow : Window
                     device.SetMute(muted);
                 }
             };
+            muteButton.RightTapped += OnMicrophoneLockRightTapped;
 
             Grid.SetColumn(muteButton, 2);
             controlsGrid.Children.Add(muteButton);
@@ -2862,56 +2889,44 @@ public sealed partial class VolumeOverlayWindow : Window
             var name = processExeName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                 ? processExeName[..^4] : processExeName;
 
-            // Try to find the process
-            var proc = Process.GetProcessesByName(name).FirstOrDefault();
-            
-            // Special handling for processes with different names
-            if (proc == null)
-            {
-                // Handle "whatsapp.root" -> look for "WhatsApp" process
-                if (name.Contains("whatsapp", StringComparison.OrdinalIgnoreCase))
-                {
-                    proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault();
-                }
-                // Handle Chrome's various worker processes
-                else if (name.Contains("chrome", StringComparison.OrdinalIgnoreCase))
-                {
-                    proc = Process.GetProcessesByName("chrome").FirstOrDefault();
-                }
-                // Handle Edge's worker processes
-                else if (name.Contains("msedge", StringComparison.OrdinalIgnoreCase) || 
-                         name.Contains("edgewebview", StringComparison.OrdinalIgnoreCase))
-                {
-                    proc = Process.GetProcessesByName("msedge").FirstOrDefault();
-                }
-                // Handle Spotify
-                else if (name.Contains("spotify", StringComparison.OrdinalIgnoreCase))
-                {
-                    proc = Process.GetProcessesByName("Spotify").FirstOrDefault();
-                }
-            }
-            
-            if (proc == null)
-            {
-                System.Diagnostics.Debug.WriteLine($"[VolumeMixer] Icon load: process '{name}' not found");
-                return;
-            }
-
-            string? exePath = null;
-            try { exePath = proc.MainModule?.FileName; } catch { }
-            if (string.IsNullOrEmpty(exePath) || !System.IO.File.Exists(exePath))
-            {
-                System.Diagnostics.Debug.WriteLine($"[VolumeMixer] Icon load: exe path not found for '{name}'");
-                return;
-            }
-            
-            System.Diagnostics.Debug.WriteLine($"[VolumeMixer] Loading icon from: {exePath}");
-
-            // Extract icon on background thread - try to get largest available size
+            // Find process, resolve exe path, and extract icon entirely on a background thread
             byte[]? pngBytes = await System.Threading.Tasks.Task.Run(() =>
             {
                 try
                 {
+                    Process? proc = Process.GetProcessesByName(name).FirstOrDefault();
+                    if (proc == null)
+                    {
+                        if (name.Contains("whatsapp", StringComparison.OrdinalIgnoreCase))
+                            proc = Process.GetProcessesByName("WhatsApp").FirstOrDefault();
+                        else if (name.Contains("chrome", StringComparison.OrdinalIgnoreCase))
+                            proc = Process.GetProcessesByName("chrome").FirstOrDefault();
+                        else if (name.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
+                                 name.Contains("edgewebview", StringComparison.OrdinalIgnoreCase))
+                            proc = Process.GetProcessesByName("msedge").FirstOrDefault();
+                        else if (name.Contains("spotify", StringComparison.OrdinalIgnoreCase))
+                            proc = Process.GetProcessesByName("Spotify").FirstOrDefault();
+                    }
+
+                    if (proc == null)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[VolumeMixer] Icon load: process '{name}' not found");
+                        return null;
+                    }
+
+                    string? exePath = null;
+                    using (proc)
+                    {
+                        try { exePath = proc.MainModule?.FileName; } catch { }
+                    }
+                    if (string.IsNullOrEmpty(exePath) || !System.IO.File.Exists(exePath))
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[VolumeMixer] Icon load: exe path not found for '{name}'");
+                        return null;
+                    }
+
+                    System.Diagnostics.Debug.WriteLine($"[VolumeMixer] Loading icon from: {exePath}");
+
                     // Special handling for UWP / Windows Store packaged apps (e.g. WhatsApp)
                     // Packaged executables often have generic/blank default Win32 icons, while the
                     // actual high-res branded icons are stored in the package's Assets folder.
@@ -4170,15 +4185,30 @@ public sealed partial class VolumeOverlayWindow : Window
         int startW = currentSize.Width;
         int startH = currentSize.Height;
 
-        if (startW == targetWidth && startH == targetHeight && _sizeAnimationTimer == null)
+        if (startW == targetWidth && startH == targetHeight && !_isAnimatingSize)
         {
             return;
         }
 
-        if (durationMs <= 0)
+        int gen = ++_animGeneration;
+        var cardVisual = ElementCompositionPreview.GetElementVisual(CardBorder);
+        var controlsVisual = ExpandableControlsGrid != null
+            ? ElementCompositionPreview.GetElementVisual(ExpandableControlsGrid)
+            : null;
+
+        if (durationMs <= 0 || cardVisual == null)
         {
-            _sizeAnimationTimer?.Stop();
-            _sizeAnimationTimer = null;
+            _isAnimatingSize = false;
+            if (cardVisual != null)
+            {
+                cardVisual.StopAnimation("Scale");
+                cardVisual.Scale = Vector3.One;
+            }
+            if (controlsVisual != null)
+            {
+                controlsVisual.StopAnimation("Opacity");
+                controlsVisual.Opacity = isExpanding ? 1f : 0f;
+            }
             ComputeWindowPosition(targetWidth, targetHeight, out int x, out int y);
             appWindow.MoveAndResize(new RectInt32(x, y, targetWidth, targetHeight));
             UpdateWindowRegion(targetWidth, targetHeight);
@@ -4209,98 +4239,118 @@ public sealed partial class VolumeOverlayWindow : Window
             return;
         }
 
-        _sizeAnimationTimer?.Stop();
-
-        _animStartW = startW;
+        _isAnimatingSize = true;
         _animTargetW = targetWidth;
-        _animStartH = startH;
         _animTargetH = targetHeight;
-        _animStartTime = DateTime.UtcNow;
-        _animDurationMs = durationMs;
         _isExpanding = isExpanding;
+
+        var compositor = cardVisual.Compositor;
+        var easeOut = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1.0f), new Vector2(0.30f, 1.0f));
+        var settings = ServiceContainer.Settings.VolumeMixer;
+        float anchorXRatio = (_customAnchorRight || settings.IconPosition.EndsWith("-right"))
+            ? 1.0f
+            : (settings.IconPosition.EndsWith("-center") ? 0.5f : 0.0f);
+        float anchorYRatio = IsAnchoredBottom() ? 1.0f : 0.0f;
 
         if (isExpanding)
         {
+            // Resize host window once on GPU-driven expand (no 60Hz MoveAndResize / SetWindowRgn)
+            ComputeWindowPosition(targetWidth, targetHeight, out int x, out int y);
+            appWindow.MoveAndResize(new RectInt32(x, y, targetWidth, targetHeight));
+            UpdateWindowRegion(targetWidth, targetHeight);
+            CardBorder.Width = double.NaN;
             if (ExpandableControlsGrid != null)
             {
                 ExpandableControlsGrid.Visibility = Visibility.Visible;
-                ExpandableControlsGrid.Opacity = 0;
+                ExpandableControlsGrid.Opacity = 1.0;
             }
             ShowMicrophoneControls();
             CardBorder.Padding = new Thickness(8, 6, 8, 6);
-        }
+            CardBorder.CornerRadius = new CornerRadius(_hasActiveAppRow ? 18 : 20);
 
-        _sizeAnimationTimer = DispatcherQueue.CreateTimer();
-        _sizeAnimationTimer.Interval = TimeSpan.FromMilliseconds(16);
-        _sizeAnimationTimer.IsRepeating = true;
-        _sizeAnimationTimer.Tick += (s, e) =>
-        {
-            var elapsed = (DateTime.UtcNow - _animStartTime).TotalMilliseconds;
-            var progress = Math.Min(1.0, elapsed / _animDurationMs);
+            float sx = Math.Clamp((float)startW / Math.Max(1, targetWidth), 0.15f, 1.0f);
+            float sy = Math.Clamp((float)startH / Math.Max(1, targetHeight), 0.15f, 1.0f);
+            cardVisual.CenterPoint = new Vector3(targetWidth * anchorXRatio, targetHeight * anchorYRatio, 0f);
 
-            // Cubic ease out: smooth decelerating motion
-            double ease = 1.0 - Math.Pow(1.0 - progress, 3);
+            var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
+            scaleAnim.InsertKeyFrame(0f, new Vector3(sx, sy, 1f));
+            scaleAnim.InsertKeyFrame(1f, Vector3.One, easeOut);
+            scaleAnim.Duration = TimeSpan.FromMilliseconds(durationMs);
 
-            int curW = (int)Math.Round(_animStartW + (_animTargetW - _animStartW) * ease);
-            int curH = (int)Math.Round(_animStartH + (_animTargetH - _animStartH) * ease);
-
-            // Compute X and Y based on current W and H
-            ComputeWindowPosition(curW, curH, out int curX, out int curY);
-
-            // Move and resize window
-            appWindow.MoveAndResize(new RectInt32(curX, curY, curW, curH));
-            UpdateWindowRegion(curW, curH);
-
-            // Adjust controls opacity during expansion/collapse
-            if (ExpandableControlsGrid != null)
+            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            cardVisual.StartAnimation("Scale", scaleAnim);
+            if (controlsVisual != null)
             {
-                if (_isExpanding)
-                {
-                    // Fade in once width has expanded slightly (past 20%)
-                    ExpandableControlsGrid.Opacity = Math.Clamp((progress - 0.2) / 0.8, 0.0, 1.0);
-                }
-                else
-                {
-                    // Fade out early in the collapse (during first 40%)
-                    ExpandableControlsGrid.Opacity = Math.Clamp(1.0 - (progress / 0.4), 0.0, 1.0);
-                }
+                var opAnim = compositor.CreateScalarKeyFrameAnimation();
+                opAnim.InsertKeyFrame(0f, 0f);
+                opAnim.InsertKeyFrame(0.25f, 0f);
+                opAnim.InsertKeyFrame(1f, 1f, easeOut);
+                opAnim.Duration = TimeSpan.FromMilliseconds(durationMs);
+                controlsVisual.StartAnimation("Opacity", opAnim);
             }
-
-            // Adjust corner radius smoothly between pill (22) and rounded bar (18/20)
-            int idleH = ServiceContainer.Settings.VolumeMixer.IconSize + 12;
-            double targetRadius = _isExpanding ? (_hasActiveAppRow ? 18.0 : 20.0) : (idleH / 2.0);
-            double startRadius = _isExpanding ? (idleH / 2.0) : (_hasActiveAppRow ? 18.0 : 20.0);
-            double curRadius = startRadius + (targetRadius - startRadius) * ease;
-            CardBorder.CornerRadius = new CornerRadius(curRadius);
-
-            if (progress >= 1.0)
+            batch.End();
+            batch.Completed += (_, _) =>
             {
-                _sizeAnimationTimer?.Stop();
-                _sizeAnimationTimer = null;
-
-                if (!_isExpanding)
+                DispatcherQueue.TryEnqueue(() =>
                 {
+                    if (gen != _animGeneration) return;
+                    _isAnimatingSize = false;
+                    cardVisual.Scale = Vector3.One;
+                    if (controlsVisual != null) controlsVisual.Opacity = 1f;
+                });
+            };
+        }
+        else
+        {
+            // GPU-driven collapse first, then resize host window once on completion
+            int collapseMs = Math.Min(durationMs, 170);
+            float tx = Math.Clamp((float)targetWidth / Math.Max(1, startW), 0.15f, 1.0f);
+            float ty = Math.Clamp((float)targetHeight / Math.Max(1, startH), 0.15f, 1.0f);
+            cardVisual.CenterPoint = new Vector3(startW * anchorXRatio, startH * anchorYRatio, 0f);
+
+            var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
+            scaleAnim.InsertKeyFrame(0f, Vector3.One);
+            scaleAnim.InsertKeyFrame(1f, new Vector3(tx, ty, 1f), easeOut);
+            scaleAnim.Duration = TimeSpan.FromMilliseconds(collapseMs);
+
+            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            cardVisual.StartAnimation("Scale", scaleAnim);
+            if (controlsVisual != null)
+            {
+                var opAnim = compositor.CreateScalarKeyFrameAnimation();
+                opAnim.InsertKeyFrame(0f, 1f);
+                opAnim.InsertKeyFrame(0.55f, 0f, easeOut);
+                opAnim.InsertKeyFrame(1f, 0f);
+                opAnim.Duration = TimeSpan.FromMilliseconds(collapseMs);
+                controlsVisual.StartAnimation("Opacity", opAnim);
+            }
+            batch.End();
+            batch.Completed += (_, _) =>
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (gen != _animGeneration) return;
+                    _isAnimatingSize = false;
+                    cardVisual.StopAnimation("Scale");
+                    cardVisual.Scale = Vector3.One;
                     if (ExpandableControlsGrid != null)
                     {
                         ExpandableControlsGrid.Visibility = Visibility.Collapsed;
                         ExpandableControlsGrid.Opacity = 0.0;
                     }
+                    if (controlsVisual != null) controlsVisual.Opacity = 0f;
+                    HideMicrophoneControls();
                     CardBorder.Padding = new Thickness(6);
+                    int idleH = ServiceContainer.Settings.VolumeMixer.IconSize + 12;
                     CardBorder.CornerRadius = new CornerRadius(idleH / 2.0);
-                }
-                else
-                {
-                    if (ExpandableControlsGrid != null)
-                    {
-                        ExpandableControlsGrid.Opacity = 1.0;
-                    }
-                    CardBorder.CornerRadius = new CornerRadius(_hasActiveAppRow ? 18 : 20);
-                }
-                CardBorder.Width = double.NaN;
-                UpdateWindowRegion(targetWidth, targetHeight);
-            }
-        };
-        _sizeAnimationTimer.Start();
+                    CardBorder.Width = double.NaN;
+
+                    ComputeWindowPosition(_animTargetW, _animTargetH, out int newX, out int newY);
+                    appWindow.MoveAndResize(new RectInt32(newX, newY, _animTargetW, _animTargetH));
+                    UpdateWindowRegion(_animTargetW, _animTargetH);
+                });
+            };
+        }
     }
 
     private void ResizeWindowToContent()
@@ -4309,7 +4359,7 @@ public sealed partial class VolumeOverlayWindow : Window
         {
             GetDimensionsForState(_state, out int totalWidth, out int totalHeight);
 
-            if (_sizeAnimationTimer != null)
+            if (_isAnimatingSize)
             {
                 _animTargetW = totalWidth;
                 _animTargetH = totalHeight;
@@ -4342,7 +4392,7 @@ public sealed partial class VolumeOverlayWindow : Window
         CaptureForegroundWindow();
 
         // If currently animating collapse, reverse immediately back to expanded!
-        if (_sizeAnimationTimer != null && !_isExpanding)
+        if (_isAnimatingSize && !_isExpanding)
         {
             _hoverDelayTimer?.Stop();
             TransitionToExpanded();
@@ -4377,7 +4427,7 @@ public sealed partial class VolumeOverlayWindow : Window
         _hoverDelayTimer?.Stop();
 
         // Start hide delay timer if not dragging and not over panel
-        if (!_isDragging && !_isPointerOverPanel && (_state != OverlayState.Idle || (_sizeAnimationTimer != null && _isExpanding)))
+        if (!_isDragging && !_isPointerOverPanel && (_state != OverlayState.Idle || (_isAnimatingSize && _isExpanding)))
         {
             StartCollapseTimer();
         }
@@ -4598,6 +4648,25 @@ public sealed partial class VolumeOverlayWindow : Window
     private void OnMuteScheduleStateChanged(object? sender, string? activeWindow)
         => DispatcherQueue.TryEnqueue(UpdateMuteScheduleStatus);
 
+    private void OnMicrophoneLockRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        bool locked = !ServiceContainer.Settings.VolumeMixer.LockMicrophoneVolume;
+        ServiceContainer.SetMicrophoneVolumeLock(locked);
+        e.Handled = true;
+    }
+
+    private void OnMicrophoneVolumeLockChanged(object? sender, bool locked)
+    {
+        DispatcherQueue?.TryEnqueue(() =>
+        {
+            if (_isClosed) return;
+            foreach (var row in _microphoneRows.Values)
+            {
+                UpdateMicrophoneLockBadge(row, row.Slider != null ? (float)row.Slider.Value : 0f);
+            }
+        });
+    }
+
     public void RefreshSettings()
     {
         System.Diagnostics.Debug.WriteLine("[VolumeMixer] RefreshSettings called");
@@ -4620,8 +4689,9 @@ public sealed partial class VolumeOverlayWindow : Window
         _topmostTimer?.Stop();
         _cameraSyncTimer?.Stop();
         _cameraSyncTimer = null;
-        _sizeAnimationTimer?.Stop();
-        _sizeAnimationTimer = null;
+        _animGeneration++;
+        _isAnimatingSize = false;
+        ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
 
         if (_foregroundEventHook != nint.Zero)
         {

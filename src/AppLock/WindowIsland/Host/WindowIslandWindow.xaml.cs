@@ -509,6 +509,8 @@ public sealed partial class WindowIslandWindow : Window
 
         // Content sync writes through these same two stores, so notes and reminders merge into the UI.
         AppLock.Services.ServiceContainer.AttachContentStores(_notesStore, _reminderStore);
+        AppLock.Services.ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
+        AppLock.Services.ServiceContainer.MicrophoneVolumeLockChanged += OnMicrophoneVolumeLockChanged;
         _timer = new WindowIslandTimer();
         _timer.Tick += (rem, prog) => DispatcherQueue.TryEnqueue(() => OnTimerTick(rem, prog));
         _timer.Finished += () => DispatcherQueue.TryEnqueue(OnTimerFinished);
@@ -979,6 +981,7 @@ public sealed partial class WindowIslandWindow : Window
         DisposeChatWebView();
 
         // Milestone 15: Visibility service cleanup
+        AppLock.Services.ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
         _visibilityService?.Dispose();
         _visibilityService = null;
 
@@ -11862,6 +11865,16 @@ public sealed partial class WindowIslandWindow : Window
         mic.SetMute(!mic.IsMuted());
         UpdateControlsMicDeviceState(mic);
         UpdateMicCamDots();
+    }
+
+    private void OnMicrophoneVolumeLockChanged(object? sender, bool locked)
+    {
+        DispatcherQueue?.TryEnqueue(() =>
+        {
+            if (string.IsNullOrEmpty(_selectedMicDeviceId)) return;
+            var mic = _controlsMicService?.GetMicrophone(_selectedMicDeviceId);
+            if (mic != null) UpdateControlsMicDeviceState(mic);
+        });
     }
 
     private void ControlsMicMuteBtn_RightTapped(object sender, RightTappedRoutedEventArgs e)

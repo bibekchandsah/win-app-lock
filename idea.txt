@@ -606,11 +606,13 @@ let user choose the number of clipboard history in the web remote
 pc info in web remote from pc checker:
 app bandwith usage history sync 
 in wifi network show the device and it's name with online/offline status with last active 
+let user focus, maximize, minimize & close the window inspire from protection page right click context menu
 let user add custom api keys for login and in web too 
 let user should get default api credentinals form api through vercel
 fixed - in command search add @focus window title name or app name to get focused inspire from protection page > running applications list click 
 fixed - on right click add option to (maximize, minimize, close) add @maximize, @minimize, @close in command search 
 fixed - show the music icon in home tab when no album is there 
+right click on microphone in volume mixture will trigger microphone lock 
 
 
 
