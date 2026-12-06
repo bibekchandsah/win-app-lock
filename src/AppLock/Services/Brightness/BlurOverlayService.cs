@@ -85,7 +85,7 @@ public class BlurOverlayService : IDisposable
                 if (_overlayWindow != null)
                 {
                     _overlayWindow.Activate();
-                    MakeClickThrough();
+                    ConfigureOverlayWindowStyle();
                     _isActive = true;
                 }
             }
@@ -397,7 +397,7 @@ public class BlurOverlayService : IDisposable
         }
     }
 
-    private void MakeClickThrough()
+    private void ConfigureOverlayWindowStyle()
     {
         if (_overlayHwnd == IntPtr.Zero) return;
 
@@ -406,19 +406,20 @@ public class BlurOverlayService : IDisposable
             // Get current extended style
             uint exStyle = GetWindowLong(_overlayHwnd, GWL_EXSTYLE);
             
-            // Add click-through, layered, and noactivate
-            exStyle |= WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE;
+            // Hide from Alt+Tab/taskbar, and ensure clicks are captured by the blur overlay (not passed through)
+            exStyle |= WS_EX_TOOLWINDOW;
+            exStyle &= ~WS_EX_TRANSPARENT;
             
             // Set new style
             SetWindowLong(_overlayHwnd, GWL_EXSTYLE, exStyle);
 
-            // Make it topmost
+            // Make it topmost and apply frame change
             SetWindowPos(_overlayHwnd, HWND_TOPMOST, 0, 0, 0, 0, 
-                SWP_SHOWWINDOW | SWP_NOACTIVATE | 0x0002 | 0x0001); // NOMOVE | NOSIZE
+                SWP_SHOWWINDOW | SWP_NOACTIVATE | 0x0002 | 0x0001 | 0x0020); // NOMOVE | NOSIZE | FRAMECHANGED
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"MakeClickThrough error: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"ConfigureOverlayWindowStyle error: {ex.Message}");
         }
     }
 
