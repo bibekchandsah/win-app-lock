@@ -16,7 +16,6 @@ namespace AppLock.Views.Dialogs;
 public sealed partial class KnownPortsDialog : ContentDialog
 {
     private readonly ObservableCollection<KnownPort> _items = new();
-    private readonly FirewallAuthService _authService = new();
 
     public KnownPortsDialog()
     {
@@ -89,19 +88,41 @@ public sealed partial class KnownPortsDialog : ContentDialog
         AddAppPathBox.Text = "";
     }
 
-    private async void DeleteButton_Click(object sender, RoutedEventArgs e)
+    private void DeleteButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button btn && btn.Tag is KnownPort port)
-        {
-            if (_authService.RequiresAuthForUnblock)
-            {
-                bool authenticated = await _authService.AuthenticateForUnblockAsync(this.XamlRoot, "remove a known port");
-                if (!authenticated)
-                    return;
-            }
+        if (sender is not Button btn)
+            return;
 
-            _items.Remove(port);
+        // The row's item, however the template carried it. The old code only looked at Tag, so a
+        // row whose Tag never got the item did nothing at all when its trash button was pressed.
+        var port = (btn.DataContext as KnownPort) ?? (btn.Tag as KnownPort);
+        if (port is null)
+            return;
+
+        // No password prompt: removing a trusted port only makes Port Watch alert about it again,
+        // which is a safety improvement, not a protection change. A prompt also cannot open here,
+        // because this dialog already holds the window's single ContentDialog slot.
+        try
+        {
+            AddErrorText.Visibility = Visibility.Collapsed;
+
+            var target = _items.FirstOrDefault(i => ReferenceEquals(i, port))
+                         ?? _items.FirstOrDefault(i =>
+                                i.Port == port.Port &&
+                                string.Equals(i.Protocol, port.Protocol, StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(i.AppPath, port.AppPath, StringComparison.OrdinalIgnoreCase));
+
+            if (target is null)
+                return;
+
+            _items.Remove(target);
             SaveKnownPorts();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[KnownPortsDialog] Delete error: {ex.Message}");
+            AddErrorText.Text = $"Could not remove the port: {ex.Message}";
+            AddErrorText.Visibility = Visibility.Visible;
         }
     }
 

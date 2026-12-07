@@ -89,6 +89,10 @@ public sealed partial class MainWindow : Window
     internal static MainWindow? Instance { get; private set; }
     internal HWND Hwnd => _hwnd;
 
+    // HWND_TOPMOST (-1) / HWND_NOTOPMOST (-2): CsWin32 does not generate these macros.
+    private static readonly HWND HwndTopMost = new(new IntPtr(-1));
+    private static readonly HWND HwndNoTopMost = new(new IntPtr(-2));
+
     /// <param name="startInTray">
     /// True when Windows launched the app (autostart): the window is created and hidden so only
     /// the tray icon shows, and the unlock prompt waits until the user opens the window.
@@ -2809,6 +2813,18 @@ public sealed partial class MainWindow : Window
             System.Diagnostics.Debug.WriteLine($"[WindowIsland] Shutdown error: {ex.Message}");
         }
 
+        // AppLock's own notification banners are separate top-level windows as well: close them
+        // while XAML is still alive, or an on-screen banner keeps the process running after
+        // Application.Exit() and AppLock stays in Task Manager with no window to reach.
+        try
+        {
+            CustomNotificationService.CloseAll();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Shutdown error: {ex.Message}");
+        }
+
         // Hand the shell's toast banner windows back untouched, otherwise a toast that was mid
         // animation keeps the shared window hidden/transparent after we exit.
         ServiceContainer.ShutdownNotificationCustomizer();
@@ -2866,6 +2882,40 @@ public sealed partial class MainWindow : Window
                 await ShowLogin();
             }
         });
+    }
+
+    /// <summary>
+    /// Restores the window if it is minimised or hidden and pulls it in front of other windows.
+    /// Needed when an action comes from a background surface (the Port Watch alert toast): there a
+    /// plain <see cref="Window.Activate"/> is refused by Windows' foreground lock, so the window and
+    /// any dialog opened inside it stayed behind whatever the user was looking at.
+    /// Must be called on the UI thread.
+    /// </summary>
+    public void BringToForeground()
+    {
+        try
+        {
+            _appWindow?.Show();
+            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
+
+            // A window that has just been made top-most is allowed to take the foreground even from
+            // a background process; the normal z-order is restored straight after so the app does
+            // not stay above everything.
+            PInvoke.SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
+            PInvoke.SetWindowPos(_hwnd, HwndNoTopMost, 0, 0, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
+
+            Activate();
+            PInvoke.BringWindowToTop(_hwnd);
+            PInvoke.SetForegroundWindow(_hwnd);
+
+            NoteWindowActivity();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MainWindow] BringToForeground error: {ex.Message}");
+        }
     }
 
     public void Hide()

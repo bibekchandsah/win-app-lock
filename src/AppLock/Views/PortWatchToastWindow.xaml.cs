@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using AppLock.Models;
 using AppLock.Services;
+using AppLock.Services.Firewall;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -172,9 +173,16 @@ public sealed partial class PortWatchToastWindow : Window
         var work = area.WorkArea;
         var margin = 16;
 
-        var anchor = ServiceContainer.Settings?.ListeningPorts?.ToastAnchor 
-            ?? ServiceContainer.Settings?.NotificationCustom?.Anchor 
-            ?? "BottomRight";
+        var anchor = ServiceContainer.Settings?.ListeningPorts?.ToastAnchor;
+
+        // "Custom" (and a blank value) means: use the position set on the Custom Notification page.
+        if (string.IsNullOrWhiteSpace(anchor) ||
+            string.Equals(anchor, PortAlertToast.FollowCustomAnchor, StringComparison.OrdinalIgnoreCase))
+        {
+            anchor = ServiceContainer.Settings?.NotificationCustom?.Anchor;
+        }
+
+        if (string.IsNullOrWhiteSpace(anchor)) anchor = "BottomRight";
 
         int x = anchor switch
         {

@@ -101,11 +101,14 @@ public sealed partial class CustomNotificationWindow : Window
         IReadOnlyList<CustomNotificationBadge>? badges = null,
         IReadOnlyList<CustomNotificationAction>? actions = null,
         string? imagePath = null,
-        string? appName = null)
+        string? appName = null,
+        CustomNotificationSettings? settingsOverride = null)
     {
         InitializeComponent();
 
-        _settings = ServiceContainer.Settings.CustomNotification;
+        // The service hands in a copy when a caller overrides position, theme or sound for its own
+        // alerts (Port Watch); otherwise this is the user's global custom notification settings.
+        _settings = settingsOverride ?? ServiceContainer.Settings.CustomNotification;
         _hasActions = actions is { Count: > 0 };
 
         ApplySeverity(severity);

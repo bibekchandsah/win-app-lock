@@ -48,4 +48,11 @@ public class CustomNotificationSettings
 
     /// <summary>Skip notifications while Windows Do Not Disturb (quiet hours) or a fullscreen app is active.</summary>
     public bool RespectDoNotDisturb { get; set; } = true;
+
+    /// <summary>
+    /// A copy for one notification. A feature that has its own position or theme (Port Watch, for
+    /// instance) hands in a copy with those fields replaced, so its alerts look the way that page
+    /// says without changing the global settings.
+    /// </summary>
+    public CustomNotificationSettings Clone() => (CustomNotificationSettings)MemberwiseClone();
 }

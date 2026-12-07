@@ -13626,20 +13626,23 @@ public sealed partial class WindowIslandWindow : Window
         double SecondWidth,
         Windows.UI.Color SecondColor);
 
-    private static AnalogFaceSpec AnalogFaceFor(string face) => face switch
+    /// <summary>Face specs. <paramref name="light"/> selects the light-surface variant of a theme-aware face.</summary>
+    private static AnalogFaceSpec AnalogFaceFor(string face, bool light) => face switch
     {
-        // Dark rounded-square face with thick bars, no numbers, thin white second hand.
-        "Minimal" => new(true,  false, false, false, false, 3.0, 8.0,   0.0,  0.0, 1.0,
-                         Windows.UI.Color.FromArgb(255, 255, 255, 255)),
+        // Rounded-square bars-only face: dark plate with white bars, light plate with dark bars.
+        "Minimal" => new(!light, false, false, false, false, 3.0, 8.0,   0.0,  0.0, 1.0,
+                         light ? Windows.UI.Color.FromArgb(255, 32, 33, 38)
+                               : Windows.UI.Color.FromArgb(255, 255, 255, 255)),
         // Dark face with all twelve numbers and a red second hand.
         "Bold"    => new(true,  true,  false, true,  true,  1.1, 4.0,  35.0, 11.0, 1.4,
                          Windows.UI.Color.FromArgb(255, 232, 80, 58)),
         // White face with 12/3/6/9 and an orange second hand.
         "Light"   => new(false, true,  true,  true,  true,  1.0, 4.0,  35.0, 13.0, 1.4,
                          Windows.UI.Color.FromArgb(255, 240, 146, 30)),
-        // Borderless rimless face with fine minute ticks and tiny numbers.
+        // Borderless rimless face with fine minute ticks and tiny numbers; ink follows the island theme.
         "Thin"    => new(false, true,  false, true,  false, 0.9, 3.0,  38.0,  7.5, 1.0,
-                         Windows.UI.Color.FromArgb(255, 226, 85, 123)),
+                         light ? Windows.UI.Color.FromArgb(255, 226, 85, 123)
+                               : Windows.UI.Color.FromArgb(255, 244, 130, 164)),
         // Light face with numbers set inside a full ring of minute ticks.
         "Classic" => new(false, true,  false, true,  true,  1.2, 4.0,  38.5, 10.5, 1.2,
                          Windows.UI.Color.FromArgb(255, 217, 72, 59)),
@@ -13677,7 +13680,7 @@ public sealed partial class WindowIslandWindow : Window
         if (CalendarAnalogTicksCanvas == null) return;
 
         string face = CalendarClockFace;
-        var spec = AnalogFaceFor(face);
+        var spec = AnalogFaceFor(face, _isLightSurfaceActive);
         string styleKey = face + "|" + (_isLightSurfaceActive ? "L" : "D");
         if (string.Equals(_analogDialStyle, styleKey, StringComparison.Ordinal) &&
             CalendarAnalogTicksCanvas.Children.Count > 0)
@@ -13690,12 +13693,15 @@ public sealed partial class WindowIslandWindow : Window
         CalendarAnalogTicksCanvas.Children.Clear();
 
         var darkInk = Windows.UI.Color.FromArgb(255, 32, 33, 38);
-        var majorBrush = new SolidColorBrush(spec.DarkFace
-            ? Microsoft.UI.Colors.White
-            : (face == "Dial" ? AdaptiveInkColor(235) : darkInk));
-        var minorBrush = new SolidColorBrush(spec.DarkFace
-            ? Windows.UI.Color.FromArgb(150, 255, 255, 255)
-            : (face == "Dial" ? AdaptiveInkColor(115) : Windows.UI.Color.FromArgb(150, 32, 33, 38)));
+        var majorInk = face == "Thin" ? AdaptiveInkColor(230)
+                     : face == "Dial" ? AdaptiveInkColor(235)
+                     : spec.DarkFace ? Microsoft.UI.Colors.White : darkInk;
+        var minorInk = face == "Thin" ? AdaptiveInkColor(125)
+                     : face == "Dial" ? AdaptiveInkColor(115)
+                     : spec.DarkFace ? Windows.UI.Color.FromArgb(150, 255, 255, 255)
+                                     : Windows.UI.Color.FromArgb(150, 32, 33, 38);
+        var majorBrush = new SolidColorBrush(majorInk);
+        var minorBrush = new SolidColorBrush(minorInk);
 
         const double cx = 58.0;
         const double cy = 58.0;
@@ -13726,9 +13732,7 @@ public sealed partial class WindowIslandWindow : Window
 
         if (spec.Numbers)
         {
-            var numberBrush = new SolidColorBrush(spec.DarkFace
-                ? Microsoft.UI.Colors.White
-                : (face == "Dial" ? AdaptiveInkColor(235) : darkInk));
+            var numberBrush = new SolidColorBrush(face == "Thin" ? AdaptiveInkColor(235) : majorInk);
             for (int num = 1; num <= 12; num++)
             {
                 if (spec.QuarterNumbersOnly && (num % 3) != 0) continue;
@@ -13785,15 +13789,17 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         string face = CalendarClockFace;
-        var spec = AnalogFaceFor(face);
+        var spec = AnalogFaceFor(face, _isLightSurfaceActive);
         var darkInk = Windows.UI.Color.FromArgb(255, 32, 33, 38);
-        var handBrush = new SolidColorBrush(spec.DarkFace
-            ? Microsoft.UI.Colors.White
-            : (face == "Dial" ? AdaptiveInkColor(235) : darkInk));
+        var handBrush = new SolidColorBrush(face == "Thin" ? AdaptiveInkColor(235)
+            : face == "Dial" ? AdaptiveInkColor(235)
+            : spec.DarkFace ? Microsoft.UI.Colors.White : darkInk);
 
         Windows.UI.Color plate = face switch
         {
-            "Minimal" => Windows.UI.Color.FromArgb(255, 17, 17, 19),
+            "Minimal" => _isLightSurfaceActive
+                ? Windows.UI.Color.FromArgb(255, 241, 241, 245)
+                : Windows.UI.Color.FromArgb(255, 17, 17, 19),
             "Bold"    => Windows.UI.Color.FromArgb(255, 14, 14, 16),
             "Light"   => Windows.UI.Color.FromArgb(255, 255, 255, 255),
             "Thin"    => Windows.UI.Color.FromArgb(0, 0, 0, 0),
@@ -13812,9 +13818,12 @@ public sealed partial class WindowIslandWindow : Window
         {
             CalendarAnalogFace.Background = new SolidColorBrush(plate);
             CalendarAnalogFace.BorderBrush = new SolidColorBrush(
-                face == "Minimal" ? Windows.UI.Color.FromArgb(0, 0, 0, 0)
-                                  : Windows.UI.Color.FromArgb(38, 120, 122, 130));
-            CalendarAnalogFace.BorderThickness = new Thickness(face == "Minimal" || face == "Thin" ? 0 : 1);
+                face == "Minimal"
+                    ? (_isLightSurfaceActive ? Windows.UI.Color.FromArgb(34, 20, 20, 24)
+                                            : Windows.UI.Color.FromArgb(0, 0, 0, 0))
+                    : Windows.UI.Color.FromArgb(38, 120, 122, 130));
+            CalendarAnalogFace.BorderThickness = new Thickness(
+                face == "Minimal" ? (_isLightSurfaceActive ? 1 : 0) : face == "Thin" ? 0 : 1);
             CalendarAnalogFace.CornerRadius = new CornerRadius(face is "Thin" or "Classic" ? 58 : 26);
         }
 
@@ -13855,10 +13864,19 @@ public sealed partial class WindowIslandWindow : Window
                 showDate = false;
                 break;
             case "Dashed":
-                plate = Windows.UI.Color.FromArgb(255, 16, 16, 20);
                 radius = 22; marginX = 18; marginY = 14; fontSize = 30;
-                ink = Windows.UI.Color.FromArgb(255, 169, 167, 255);
                 dashRing = true;
+                if (_isLightSurfaceActive)
+                {
+                    // Light-theme variant: pale lavender plate with deep lavender digits.
+                    plate = Windows.UI.Color.FromArgb(255, 245, 244, 255);
+                    ink = Windows.UI.Color.FromArgb(255, 84, 76, 190);
+                }
+                else
+                {
+                    plate = Windows.UI.Color.FromArgb(255, 16, 16, 20);
+                    ink = Windows.UI.Color.FromArgb(255, 169, 167, 255);
+                }
                 break;
             case "BoldBlue":
                 plate = Windows.UI.Color.FromArgb(255, 8, 8, 10);
@@ -13897,13 +13915,20 @@ public sealed partial class WindowIslandWindow : Window
         CalendarDigitalAmPm.FontSize = face == "Flip" ? 10 : 12;
 
         CalendarDigitalDate.Visibility = showDate ? Visibility.Visible : Visibility.Collapsed;
-        CalendarDigitalDate.Foreground = new SolidColorBrush(face == "Classic"
-            ? AdaptiveInkColor(160)
-            : Windows.UI.Color.FromArgb(150, 255, 255, 255));
+        CalendarDigitalDate.Foreground = new SolidColorBrush(face switch
+        {
+            "Classic" => AdaptiveInkColor(160),
+            "Dashed"  => _isLightSurfaceActive
+                ? Windows.UI.Color.FromArgb(205, 84, 76, 190)
+                : Windows.UI.Color.FromArgb(180, 169, 167, 255),
+            _         => Windows.UI.Color.FromArgb(150, 255, 255, 255),
+        });
 
         CalendarDigitalDashRing.Visibility = dashRing ? Visibility.Visible : Visibility.Collapsed;
         if (dashRing)
-            CalendarDigitalDashRing.Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(190, 143, 141, 214));
+            CalendarDigitalDashRing.Stroke = new SolidColorBrush(_isLightSurfaceActive
+                ? Windows.UI.Color.FromArgb(165, 138, 130, 226)
+                : Windows.UI.Color.FromArgb(190, 143, 141, 214));
 
         CalendarDigitalSplitLine.Visibility = splitLine ? Visibility.Visible : Visibility.Collapsed;
         if (splitLine)
@@ -13968,7 +13993,7 @@ public sealed partial class WindowIslandWindow : Window
             if (CalendarAnalogMinuteRotate != null) CalendarAnalogMinuteRotate.Angle = minAngle;
             if (CalendarAnalogSecondRotate != null) CalendarAnalogSecondRotate.Angle = secAngle;
             string analogFace = CalendarClockFace;
-            var analogSpec = AnalogFaceFor(analogFace);
+            var analogSpec = AnalogFaceFor(analogFace, _isLightSurfaceActive);
             var secondBrush = analogFace == "Dial" ? accentBrush : new SolidColorBrush(analogSpec.SecondColor);
             if (CalendarAnalogSecondHand != null)
             {

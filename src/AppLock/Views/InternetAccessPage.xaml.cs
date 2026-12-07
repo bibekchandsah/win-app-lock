@@ -1446,13 +1446,14 @@ public sealed partial class InternetAccessPage : Page
     {
         try
         {
-            new PortWatchToastWindow(
+            // Goes through the same router as real alerts, so the preview shows whichever banner
+            // the Port Watch is actually using.
+            PortAlertToast.Show(
                 "Sample Port Alert",
                 "App · TCP Port 8080 (All interfaces)",
                 onBlock: () => { },
                 onAllow: () => { },
-                onDetails: () => { }
-            ).ShowWithoutActivating();
+                onDetails: () => { });
         }
         catch (Exception ex)
         {
@@ -1491,7 +1492,13 @@ public sealed partial class InternetAccessPage : Page
         {
             bool isFiltered = !string.IsNullOrWhiteSpace(_listeningPortsViewModel.SearchQuery) ||
                               _listeningPortsViewModel.SelectedFilter != "All";
-            if (isFiltered)
+            if (_listeningPortsViewModel.SelectedFilter.Equals("Blocked", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrWhiteSpace(_listeningPortsViewModel.SearchQuery))
+            {
+                ListeningPortsEmptyStateTitle.Text = "No blocked ports";
+                ListeningPortsEmptyStateSubtitle.Text = "Ports you block here or from a Port Watch alert stay listed here, even after the app stops listening.";
+            }
+            else if (isFiltered)
             {
                 ListeningPortsEmptyStateTitle.Text = "No matching ports";
                 ListeningPortsEmptyStateSubtitle.Text = "No open ports match your current search query or filter.";

@@ -45,6 +45,9 @@ public partial class ListeningPortItemViewModel : ObservableObject
     {
         get
         {
+            // Rows built from a stored block rule have no process behind them (Pid 0).
+            if (Pid <= 0)
+                return "AppLock firewall rule";
             if (!string.IsNullOrEmpty(Publisher))
                 return $"PID {Pid}  ·  {Publisher}";
             return $"PID {Pid}";

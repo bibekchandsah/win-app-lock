@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using AppLock.Models;
 using AppLock.Views;
 using Microsoft.UI.Dispatching;
 using Microsoft.Windows.AppNotifications;
@@ -17,6 +18,11 @@ public sealed class ConnectionToastService
 {
     private const int MaxToasts = 3;
 
+    // Same glyphs the speed meter's own toasts use.
+    private const string LostGlyph = "\uE783";
+    private const string RestoredGlyph = "\uE73E";
+    private const string WarningGlyph = "\uE7BA";
+
     private readonly DispatcherQueue _dispatcher;
     private readonly List<ConnectionToastWindow> _open = new();
     private readonly List<ResourceWarningToastWindow> _openWarnings = new();
@@ -30,6 +36,22 @@ public sealed class ConnectionToastService
     public ConnectionToastService(DispatcherQueue dispatcherQueue)
     {
         _dispatcher = dispatcherQueue;
+    }
+
+    /// <summary>
+    /// True while AppLock's own custom notification (Others → Custom Notification) draws the
+    /// notifications: the speed meter's alerts then go through that banner, so its position, theme,
+    /// opacity, margin, animation, layout and sound apply. With it off — or set to draw a native
+    /// Windows toast — the speed meter keeps its own themed toasts.
+    /// </summary>
+    private static bool UsesCustomNotification
+    {
+        get
+        {
+            var custom = CustomNotificationService.Settings;
+            return custom.Enabled &&
+                   !string.Equals(custom.Style, "Windows", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     public void Show(bool lost, string subtitle)
@@ -48,6 +70,17 @@ public sealed class ConnectionToastService
         {
             ShowNative(title, subtitle);
             PlaySound(lost);
+            return;
+        }
+
+        if (UsesCustomNotification)
+        {
+            // The banner plays its own configured sound, so the beep below is skipped here.
+            CustomNotificationService.Show(
+                title,
+                subtitle,
+                lost ? NotificationSeverity.Warning : NotificationSeverity.Success,
+                iconBadgeGlyph: lost ? LostGlyph : RestoredGlyph);
             return;
         }
 
@@ -120,6 +153,12 @@ public sealed class ConnectionToastService
             return;
         }
 
+        if (UsesCustomNotification)
+        {
+            CustomNotificationService.Show(title, subtitle, NotificationSeverity.Warning, iconBadgeGlyph: WarningGlyph);
+            return;
+        }
+
         _open.RemoveAll(w => w is null);
         while (_open.Count >= MaxToasts)
         {
@@ -158,6 +197,20 @@ public sealed class ConnectionToastService
             return;
         }
 
+        if (UsesCustomNotification)
+        {
+            CustomNotificationService.Show(
+                title,
+                subtitle,
+                NotificationSeverity.Warning,
+                iconBadgeGlyph: WarningGlyph,
+                badges: BuildMetricBadges(metrics),
+                actions: string.IsNullOrWhiteSpace(appName)
+                    ? null
+                    : new[] { new CustomNotificationAction("Ignore app", () => IgnoreWarningsFor(appName), "\uE711") });
+            return;
+        }
+
         _openWarnings.RemoveAll(w => w is null);
         while (_openWarnings.Count >= MaxToasts)
         {
@@ -171,6 +224,40 @@ public sealed class ConnectionToastService
 
         toast.ShowWithoutActivating();
         PlaySound(lost: true);
+    }
+
+    /// <summary>Metric chips for the exceeded resources, as the resource warning toast shows them.</summary>
+    private static List<CustomNotificationBadge>? BuildMetricBadges(IReadOnlySet<string>? metrics)
+    {
+        if (metrics is null || metrics.Count == 0) return null;
+
+        var badges = new List<CustomNotificationBadge>();
+        if (metrics.Contains("cpu")) badges.Add(new CustomNotificationBadge("CPU"));
+        if (metrics.Contains("ram")) badges.Add(new CustomNotificationBadge("RAM"));
+        if (metrics.Contains("disk")) badges.Add(new CustomNotificationBadge("Disk"));
+        if (metrics.Contains("gpu")) badges.Add(new CustomNotificationBadge("GPU"));
+        if (metrics.Contains("wifi")) badges.Add(new CustomNotificationBadge("Wi-Fi"));
+
+        return badges.Count > 0 ? badges : null;
+    }
+
+    /// <summary>Adds the app to the resource-warning exception list, like the toast's button.</summary>
+    private static void IgnoreWarningsFor(string appName)
+    {
+        try
+        {
+            var settings = ServiceContainer.Settings.SpeedMeter;
+            if (!settings.WarnExcludedApps.Contains(appName, StringComparer.OrdinalIgnoreCase))
+            {
+                settings.WarnExcludedApps.Add(appName);
+                ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+                ServiceContainer.NotifySpeedMeterWarnExcludedAppsChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] ignore-app error: {ex.Message}");
+        }
     }
 
     /// <summary>Used by the page's preview buttons.</summary>

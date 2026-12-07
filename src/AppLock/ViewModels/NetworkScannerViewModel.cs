@@ -424,9 +424,26 @@ public partial class NetworkScannerViewModel : ObservableObject, IDisposable
         Dispatch(() =>
         {
             string label = string.IsNullOrEmpty(device.FriendlyName) ? device.IpAddress : device.FriendlyName;
-            ServiceContainer.NotificationService.ShowWarning(
-                "New device on your network",
-                $"{label}  ·  {device.MacAddress}");
+            string message = $"{label}  ·  {device.MacAddress}";
+
+            // Same banner Port Watch uses, while AppLock's own custom notification is the one on
+            // screen. With it off — or set to draw a native Windows toast — the alert keeps the
+            // in-app toast it has always used.
+            var custom = CustomNotificationService.Settings;
+            if (custom.Enabled &&
+                !string.Equals(custom.Style, "Windows", StringComparison.OrdinalIgnoreCase))
+            {
+                const string WarningBadgeGlyph = "\uE7BA";
+
+                CustomNotificationService.Show(
+                    "New device on your network",
+                    message,
+                    NotificationSeverity.Warning,
+                    iconBadgeGlyph: WarningBadgeGlyph);
+                return;
+            }
+
+            ServiceContainer.NotificationService.ShowWarning("New device on your network", message);
         });
     }
 

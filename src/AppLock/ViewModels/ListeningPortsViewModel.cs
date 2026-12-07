@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Models;
@@ -225,10 +226,91 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
         TotalListeningCount = _allPorts.Count;
         ReachableCount = _allPorts.Count(p => p.IsReachable);
         LocalhostCount = _allPorts.Count(p => p.Scope == PortScope.LocalhostOnly);
-        BlockedCount = _allPorts.Count(p => p.Exposure == FirewallExposure.BlockedByAppLock);
+        BlockedCount = CountBlockedPorts();
         LastUpdatedText = DateTime.Now.ToString("HH:mm:ss");
 
         ApplyFilter();
+    }
+
+    /// <summary>
+    /// Number of ports AppLock blocks: live ports that report an AppLock block plus every stored
+    /// block rule, so a rule whose process is not listening right now still counts.
+    /// </summary>
+    private int CountBlockedPorts()
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var port in _allPorts.Where(p => p.Exposure == FirewallExposure.BlockedByAppLock))
+        {
+            keys.Add($"{port.Protocol}:{port.Port}");
+        }
+
+        foreach (var rule in ReadPortRules())
+        {
+            if (TryGetRulePort(rule, out var protocol, out var port))
+            {
+                keys.Add($"{protocol}:{port}");
+            }
+        }
+
+        return keys.Count;
+    }
+
+    private List<PortRuleEntry> ReadPortRules()
+        => SettingsProvider?.Invoke()?.ListeningPorts?.PortRules ?? new List<PortRuleEntry>();
+
+    /// <summary>Reads a stored rule's protocol and port; ranges ("8000-8100") are skipped.</summary>
+    private static bool TryGetRulePort(PortRuleEntry rule, out string protocol, out int port)
+    {
+        protocol = (rule.Protocol ?? "TCP").Trim().ToUpperInvariant();
+        port = 0;
+
+        var raw = rule.LocalPorts?.Trim();
+        return !string.IsNullOrEmpty(raw) &&
+               int.TryParse(raw, out port) &&
+               port > 0 && port <= 65535;
+    }
+
+    /// <summary>
+    /// Rows for block rules that have no live blocked port to represent them. Blocked is a firewall
+    /// state, not a listening state: the process may have closed its socket since the rule was
+    /// created, and the list looked empty (or held only what had just been blocked) without these.
+    /// </summary>
+    private List<ListeningPortItemViewModel> BuildBlockedRuleItems()
+    {
+        var items = new List<ListeningPortItemViewModel>();
+
+        foreach (var rule in ReadPortRules())
+        {
+            if (!TryGetRulePort(rule, out var protocol, out var rulePort))
+                continue;
+
+            // A live port that already reports the block is listed from the snapshot instead.
+            if (_allPorts.Any(p => p.Port == rulePort &&
+                                   string.Equals(p.Protocol, protocol, StringComparison.OrdinalIgnoreCase) &&
+                                   p.IsBlocked))
+            {
+                continue;
+            }
+
+            items.Add(new ListeningPortItemViewModel(new ListeningPort(
+                protocol,
+                IPAddress.Any,
+                rulePort,
+                0,
+                null,
+                "Firewall block rule",
+                null,
+                Array.Empty<string>(),
+                PortScope.AllInterfaces,
+                FirewallExposure.BlockedByAppLock,
+                null,
+                null,
+                MatchingRuleName: $"AppLock - Block port {rulePort}/{protocol}",
+                ActiveProfileName: "All Profiles")));
+        }
+
+        return items;
     }
 
     [RelayCommand]
@@ -278,7 +360,9 @@ public partial class ListeningPortsViewModel : ObservableObject, IDisposable
         }
         else if (filter.Equals("Blocked", StringComparison.OrdinalIgnoreCase))
         {
-            filtered = filtered.Where(p => p.IsBlocked);
+            filtered = filtered
+                .Where(p => p.IsBlocked)
+                .Concat(BuildBlockedRuleItems());
         }
         else if (filter.Equals("TCP", StringComparison.OrdinalIgnoreCase))
         {

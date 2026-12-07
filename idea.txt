@@ -541,7 +541,7 @@ fixed - clipboard tab:
      move the delete icon to the place of "arrow enter" text, show the text "clear history" instead of delete icon and merge "arrow enter" text with "click to paste .Shift+click to copy only"
 fixed - note tab:
      remove up & down margin/padding from 10 min, 1 hour, tomorrow buttons of remainders which is below the remainder input box
-date tab:
+fixed - date tab:
      sync the time according to theme 
      dashed (lavender)
      minimal (dark bars)
@@ -615,6 +615,13 @@ fixed - show the music icon in home tab when no album is there
 fixed - right click on microphone in volume mixture will trigger microphone lock 
 add key logger
 auto screenshot in 5s, 10s, 30s, 1min, 5min, 10min, custom duration
+known & allowed port delete
+blocked button isn't showing full detail though there is blocked 
+move known port infront of blocked 
+notification review button isn't working
+when notification is shown then though app is terminated, it's  not getting fully terminated it's still running and can be seen in task manager 
+override the speed meter custom notification
+add more animation in custom notification from the notification page > animation
 
 
 

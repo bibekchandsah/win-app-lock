@@ -8,6 +8,7 @@ using AppLock.Models;
 
 #if !APPLOCK_TESTS
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
 using AppLock.Services.SpeedMeter;
 using AppLock.Views;
 using Microsoft.Windows.AppNotifications;
@@ -339,8 +340,8 @@ public class PortWatchService : IDisposable
         {
             try
             {
-                // Play notification sound if enabled
-                if (GetSettings().ListeningPorts.ToastSound)
+                // The custom notification plays its own sound; the feature's own toast does not.
+                if (!PortAlertToast.UsesCustomNotification && GetSettings().ListeningPorts.ToastSound)
                     PlayNotificationSound();
 
                 if (batch.Count == 1)
@@ -350,14 +351,12 @@ public class PortWatchService : IDisposable
                     var scopeText = port.Scope == PortScope.AllInterfaces ? "All interfaces" : "Local network";
                     var subtitle = $"{port.AppName} · {port.Protocol} Port {port.Port} ({scopeText})";
 
-                    var toast = new PortWatchToastWindow(
+                    PortAlertToast.Show(
                         title,
                         subtitle,
                         onBlock: () => _ = BlockPortAsync(port.Protocol, port.Port),
                         onAllow: () => AllowPort(port),
                         onDetails: () => OpenDetails(port));
-
-                    toast.ShowWithoutActivating();
                 }
                 else
                 {
@@ -366,7 +365,7 @@ public class PortWatchService : IDisposable
                     var portsSummary = string.Join(", ", batch.Select(p => $"{p.Protocol} {p.Port}"));
                     var subtitle = $"{batch.Count} new ports detected: {portsSummary}";
 
-                    var toast = new PortWatchToastWindow(
+                    PortAlertToast.Show(
                         title,
                         subtitle,
                         onBlock: null,
@@ -376,8 +375,6 @@ public class PortWatchService : IDisposable
                         },
                         onDetails: () => OpenDetails(batch[0]),
                         isSummary: true);
-
-                    toast.ShowWithoutActivating();
                 }
             }
             catch (Exception ex)
@@ -465,15 +462,38 @@ public class PortWatchService : IDisposable
     private void OpenDetails(CandidatePortInfo port)
     {
 #if !APPLOCK_TESTS
-        try
+        // Bring the app forward and show what the alert was about. Without this the button only
+        // activated an already-visible window, which looked like nothing happened.
+        _dispatcherQueue?.TryEnqueue(async () =>
         {
-            var win = App.MainWindowInstance ?? MainWindow.Instance;
-            if (win != null)
+            try
             {
-                win.Activate();
+                var win = App.MainWindowInstance ?? MainWindow.Instance;
+                if (win is null)
+                    return;
+
+                // Restore + force the window in front; Activate alone is refused while AppLock is
+                // in the background, which left the Details dialog behind other windows.
+                if (win is MainWindow main)
+                {
+                    main.BringToForeground();
+                }
+                else
+                {
+                    win.Activate();
+                }
+
+                var xamlRoot = (win.Content as FrameworkElement)?.XamlRoot;
+                if (xamlRoot is null)
+                    return;
+
+                await PortWatchDetailsDialog.ShowAsync(port, xamlRoot);
             }
-        }
-        catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[PortWatchService] Details error: {ex.Message}");
+            }
+        });
 #endif
     }
 

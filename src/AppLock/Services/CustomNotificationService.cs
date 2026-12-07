@@ -159,14 +159,20 @@ public static class CustomNotificationService
 
         var sizes = new List<(int Width, int Height)>(s_active.Count);
         foreach (var window in s_active)
-            sizes.Add((window.PixelWidth, window.PixelHeight));
+        {
+            try { sizes.Add((window.PixelWidth, window.PixelHeight)); }
+            catch { sizes.Add((0, 0)); } // window is already tearing down
+        }
 
         // Stack keeps every banner fully readable; anything else is the default Windows-style pile,
         // where the older banners are tucked behind the newest one.
         var layout = string.Equals(Settings.Layout, "Stack", StringComparison.OrdinalIgnoreCase) ? "Stack" : "Pile";
 
         for (int i = 0; i < s_active.Count; i++)
-            s_active[i].ApplyPlacement(i, s_active.Count, layout, sizes);
+        {
+            try { s_active[i].ApplyPlacement(i, s_active.Count, layout, sizes); }
+            catch { /* window is already tearing down */ }
+        }
 
         // The pile overlaps its banners, so the newest has to end up in front of the older ones.
         if (layout == "Pile")
@@ -178,6 +184,26 @@ public static class CustomNotificationService
 
     /// <summary>Re-arranges the banners that are currently on screen after a layout change.</summary>
     public static void Rearrange() => RepositionActive();
+
+    /// <summary>
+    /// Closes every banner that is still on screen. Called during shutdown: each banner is its own
+    /// top-level WinUI window, and leaving one open kept the process alive after Application.Exit(),
+    /// so AppLock was still listed in Task Manager with no window left to reach. The list is cleared
+    /// first so the per-banner Closed handler cannot re-place the banners that are being destroyed.
+    /// Must be called on the UI thread.
+    /// </summary>
+    public static void CloseAll()
+    {
+        if (s_active.Count == 0) return;
+
+        var windows = s_active.ToArray();
+        s_active.Clear();
+
+        foreach (var window in windows)
+        {
+            try { window.Close(); } catch { /* already gone */ }
+        }
+    }
 
     /// <summary>
     /// Windows' own toast, used when the Style setting is "Windows". The shell draws it, so the
@@ -230,9 +256,12 @@ public static class CustomNotificationService
         IReadOnlyList<CustomNotificationBadge>? badges = null,
         IReadOnlyList<CustomNotificationAction>? actions = null,
         string? imagePath = null,
-        string? appName = null)
+        string? appName = null,
+        CustomNotificationSettings? appearance = null)
     {
-        var settings = Settings;
+        // A caller with its own position, theme or sound (Port Watch) passes a copy of the settings;
+        // everything it does not change still comes from the page the user configured.
+        var settings = appearance ?? Settings;
 
         if (!force)
         {
@@ -269,12 +298,19 @@ public static class CustomNotificationService
             {
                 var window = new CustomNotificationWindow(
                     title, message, severity, iconGlyph, iconImagePath, iconBadgeGlyph, badges, actions,
-                    imagePath, appName);
+                    imagePath, appName, settings);
 
                 window.Measured += (_, _) => RepositionActive();
                 window.Closed += (_, _) =>
                 {
-                    if (s_active.Remove(window)) RepositionActive();
+                    try
+                    {
+                        if (s_active.Remove(window)) RepositionActive();
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[CustomNotification] Closed handler error: {ex.Message}");
+                    }
                 };
 
                 // Keep at most five banners; the oldest leaves first.
