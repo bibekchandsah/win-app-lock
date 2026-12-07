@@ -99,7 +99,9 @@ public sealed partial class CustomNotificationWindow : Window
         string? iconImagePath = null,
         string? iconBadgeGlyph = null,
         IReadOnlyList<CustomNotificationBadge>? badges = null,
-        IReadOnlyList<CustomNotificationAction>? actions = null)
+        IReadOnlyList<CustomNotificationAction>? actions = null,
+        string? imagePath = null,
+        string? appName = null)
     {
         InitializeComponent();
 
@@ -114,6 +116,7 @@ public sealed partial class CustomNotificationWindow : Window
 
         TitleText.Text = title;
         MessageText.Text = message;
+        ApplyRichLayout(imagePath, appName);
 
         ApplyTheme();
         SetupWindow();
@@ -127,6 +130,35 @@ public sealed partial class CustomNotificationWindow : Window
         Card.Loaded += OnLoaded;
         Card.PointerEntered += (_, _) => _dismissTimer?.Stop();
         Card.PointerExited += (_, _) => StartDismissTimer();
+    }
+
+    /// <summary>
+    /// The rich variant of the banner: a wide picture across the top, the app's name in the header
+    /// and the notification's own title as a headline beneath it. Used for event and sale posts,
+    /// where the picture and a single full-width button carry the message.
+    /// </summary>
+    private void ApplyRichLayout(string? imagePath, string? appName)
+    {
+        if (!string.IsNullOrWhiteSpace(imagePath) && File.Exists(imagePath))
+        {
+            try
+            {
+                HeroImage.Source = new BitmapImage(new Uri(imagePath));
+                HeroPanel.Visibility = Visibility.Visible;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[CustomNotification] Banner image failed: {ex.Message}");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(appName)) return;
+
+        // The header line becomes the app name; the title moves down into the headline.
+        HeadlineText.Text = TitleText.Text;
+        HeadlineText.Visibility = Visibility.Visible;
+        TitleText.Text = appName;
+        TitleText.FontSize = 12;
     }
 
     private void ApplySeverity(NotificationSeverity severity)
@@ -656,9 +688,18 @@ public sealed partial class CustomNotificationWindow : Window
         }
     }
 
+    /// <summary>
+    /// How a new banner appears: slide down from above with a fade (the default), a plain fade, or
+    /// nothing at all. Only the content animates; the window's own alpha stays the user's opacity
+    /// setting (ApplyLayeredOpacity).
+    /// </summary>
     private void AnimateIn()
     {
+        var mode = _settings.Animation;
+        if (string.Equals(mode, "None", StringComparison.OrdinalIgnoreCase)) return;
+
         var storyboard = new Storyboard();
+
         var fade = new DoubleAnimation
         {
             From = 0,
@@ -666,10 +707,29 @@ public sealed partial class CustomNotificationWindow : Window
             Duration = TimeSpan.FromMilliseconds(200)
         };
 
-        // Fades the content in; the window's own alpha (ApplyLayeredOpacity) is the user's setting.
         Storyboard.SetTarget(fade, RootGrid);
         Storyboard.SetTargetProperty(fade, "Opacity");
         storyboard.Children.Add(fade);
+
+        if (!string.Equals(mode, "Fade", StringComparison.OrdinalIgnoreCase))
+        {
+            // "Slide from top": the card travels down a little into its resting place.
+            var slideOffset = new TranslateTransform { Y = -24 };
+            RootGrid.RenderTransform = slideOffset;
+
+            var slide = new DoubleAnimation
+            {
+                From = -24,
+                To = 0,
+                Duration = TimeSpan.FromMilliseconds(260),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+
+            Storyboard.SetTarget(slide, slideOffset);
+            Storyboard.SetTargetProperty(slide, "Y");
+            storyboard.Children.Add(slide);
+        }
+
         storyboard.Begin();
     }
 

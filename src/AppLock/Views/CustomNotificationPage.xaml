@@ -104,65 +104,41 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         Padding="16">
-                    <StackPanel Spacing="12">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
+                    <!-- One row: wording on the left, the choice at the right end of the card, so
+                         the card keeps its height and leaves no empty corner above the box. -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                            <FontIcon Grid.Column="0"
-                                      Glyph="&#xE81D;"
-                                      FontSize="20"
-                                      Foreground="{ThemeResource AccentFillColorDefaultBrush}"
-                                      VerticalAlignment="Center"
-                                      Margin="0,0,16,0"/>
+                        <FontIcon Grid.Column="0"
+                                  Glyph="&#xE81D;"
+                                  FontSize="20"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,16,0"/>
 
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="Position on screen"
-                                           FontWeight="SemiBold"
-                                           FontSize="14"/>
-                                <TextBlock Text="Pick where the banner shows up"
-                                           FontSize="12"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           Margin="0,4,0,0"/>
-                            </StackPanel>
-                        </Grid>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Position on screen"
+                                       FontWeight="SemiBold"
+                                       FontSize="14"/>
+                            <TextBlock Text="Pick where the banner shows up"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Margin="0,4,0,0"/>
+                        </StackPanel>
 
-                        <!-- One row that only wraps when the page is too narrow for all nine. -->
-                        <VariableSizedWrapGrid x:Name="AnchorPanel"
-                                               Orientation="Horizontal"
-                                               HorizontalAlignment="Stretch">
-                            <RadioButton Content="TL" Tag="TopLeft" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Top left" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="TC" Tag="TopCenter" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Top center" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="TR" Tag="TopRight" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Top right" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="ML" Tag="MiddleLeft" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Middle left" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="C" Tag="Center" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Center" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="MR" Tag="MiddleRight" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Middle right" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="BL" Tag="BottomLeft" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Bottom left" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="BC" Tag="BottomCenter" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Bottom center" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                            <RadioButton Content="BR" Tag="BottomRight" GroupName="CustomNotificationAnchor"
-                                         ToolTipService.ToolTip="Bottom right" MinWidth="0" Margin="0,0,14,4"
-                                         Checked="AnchorRadio_Checked"/>
-                        </VariableSizedWrapGrid>
-
-                    </StackPanel>
+                        <!-- The nine spots in full, the same list the speed meter uses. -->
+                        <ComboBox x:Name="AnchorCombo"
+                                  Grid.Column="2"
+                                  Width="260"
+                                  Margin="16,0,0,0"
+                                  VerticalAlignment="Center"
+                                  SelectionChanged="AnchorCombo_SelectionChanged"/>
+                    </Grid>
                 </Border>
 
                 <!-- Icon Card -->
@@ -250,17 +226,43 @@
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Text="Theme" FontWeight="SemiBold" FontSize="13" Margin="0,8,0,0"/>
-                        <StackPanel x:Name="ThemePanel" Orientation="Horizontal" Spacing="16">
-                            <RadioButton Content="System" Tag="FollowSystem" GroupName="CustomNotificationTheme"
-                                         Checked="ThemeRadio_Checked"/>
-                            <RadioButton Content="Light" Tag="Light" GroupName="CustomNotificationTheme"
-                                         Checked="ThemeRadio_Checked"/>
-                            <RadioButton Content="Dark" Tag="Dark" GroupName="CustomNotificationTheme"
-                                         Checked="ThemeRadio_Checked"/>
-                        </StackPanel>
+                        <Grid ColumnSpacing="12" Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
 
-                        <TextBlock Text="Opacity" FontWeight="SemiBold" FontSize="13" Margin="0,8,0,0"/>
+                            <ComboBox x:Name="StyleCombo"
+                                      Grid.Column="0"
+                                      Header="Show alerts as"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="StyleCombo_SelectionChanged"/>
+                            <ComboBox x:Name="ThemeCombo"
+                                      Grid.Column="1"
+                                      Header="Theme"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="ThemeCombo_SelectionChanged"/>
+                            <ComboBox x:Name="AnimationCombo"
+                                      Grid.Column="2"
+                                      Header="Animation"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="AnimationCombo_SelectionChanged"/>
+                            <NumberBox x:Name="MarginBox"
+                                       Grid.Column="3"
+                                       Header="Margin (px)"
+                                       SpinButtonPlacementMode="Inline"
+                                       ValueChanged="MarginBox_ValueChanged"/>
+                        </Grid>
+                        <TextBlock x:Name="StyleHint"
+                                   Text="A Windows notification is drawn by Windows itself, so the theme, opacity, position, animation and grouping options below do not apply — they are switched off while this style is selected."
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Visibility="Collapsed"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+
+                        <TextBlock x:Name="OpacityLabel" Text="Opacity" FontWeight="SemiBold" FontSize="13" Margin="0,8,0,0"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -361,7 +363,7 @@
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                    Margin="24,0,0,0"/>
 
-                        <TextBlock Text="Multiple notifications" FontWeight="SemiBold" FontSize="13" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="LayoutLabel" Text="Multiple notifications" FontWeight="SemiBold" FontSize="13" Margin="0,8,0,0"/>
                         <StackPanel x:Name="LayoutPanel" Spacing="4">
                             <RadioButton Content="Pile — newest on top, older tucked behind it" Tag="Pile"
                                          GroupName="CustomNotificationLayout" Checked="LayoutRadio_Checked"/>
@@ -374,10 +376,133 @@
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                    Margin="24,0,0,0"/>
 
-                        <Button Content="Preview notifications"
-                                Click="Preview_Click"
-                                ToolTipService.ToolTip="Shows five sample banners in the chosen arrangement"
-                                Margin="0,4,0,0"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                            <Button Content="Preview notifications"
+                                    Click="Preview_Click"
+                                    ToolTipService.ToolTip="Shows five sample banners in the chosen arrangement"/>
+                            <Button Content="Preview rich notification"
+                                    Click="PreviewRich_Click"
+                                    ToolTipService.ToolTip="Shows one banner with a picture, the app name and a button"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Compose Card: type an alert and preview it exactly as it will appear. -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <FontIcon Grid.Column="0"
+                                      Glyph="&#xE70F;"
+                                      FontSize="20"
+                                      Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,16,0"/>
+
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Compose and preview"
+                                           FontWeight="SemiBold"
+                                           FontSize="14"/>
+                                <TextBlock Text="Type any alert and see exactly how it appears — a plain banner, or the rich one with a picture, app name and buttons"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox x:Name="ComposeTitleBox"
+                                     Grid.Column="0"
+                                     Header="Title"
+                                     PlaceholderText="Screenshot copied to clipboard"/>
+                            <TextBox x:Name="ComposeAppNameBox"
+                                     Grid.Column="1"
+                                     Header="App name (rich only)"
+                                     PlaceholderText="Snipping Tool"/>
+                        </Grid>
+
+                        <TextBox x:Name="ComposeMessageBox"
+                                 Header="Description"
+                                 PlaceholderText="Automatically saved to screenshots folder."
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 Height="76"/>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3"
+                                       Text="Image (rich only)"
+                                       FontSize="12"
+                                       Margin="0,0,0,4"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="ComposeImagePathText"
+                                       Grid.Row="1" Grid.Column="0"
+                                       Text="No image chosen"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <Button Grid.Row="1" Grid.Column="1"
+                                    Content="Choose image…"
+                                    Click="ComposeChooseImage_Click"/>
+                            <Button Grid.Row="1" Grid.Column="2"
+                                    Content="Clear"
+                                    Click="ComposeClearImage_Click"/>
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox x:Name="ComposeBadgesBox"
+                                     Grid.Column="0"
+                                     Header="Chips (comma separated)"
+                                     PlaceholderText="Disk, Wi-Fi"/>
+                            <TextBox x:Name="ComposeButtonsBox"
+                                     Grid.Column="1"
+                                     Header="Buttons (comma separated)"
+                                     PlaceholderText="Block, Allow, Details"/>
+                            <ComboBox x:Name="ComposeSeverityCombo"
+                                      Grid.Column="2"
+                                      Header="Icon"
+                                      HorizontalAlignment="Stretch"/>
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Preview as composed"
+                                    Click="ComposePreview_Click"
+                                    Style="{StaticResource AccentButtonStyle}"/>
+                            <TextBlock Text="Shows one banner right away, even while the feature is off."
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

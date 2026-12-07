@@ -5,6 +5,8 @@ using AppLock.Models;
 using AppLock.Views;
 using Microsoft.UI.Dispatching;
 using Microsoft.Win32;
+using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppNotifications.Builder;
 
 namespace AppLock.Services;
 
@@ -16,6 +18,7 @@ public static class CustomNotificationService
 {
     private const int MaxVisible = 5;
     private static readonly List<CustomNotificationWindow> s_active = new();
+    private static bool s_nativeRegistered;
 
     private const int QUNS_BUSY = 2;
     private const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
@@ -177,6 +180,33 @@ public static class CustomNotificationService
     public static void Rearrange() => RepositionActive();
 
     /// <summary>
+    /// Windows' own toast, used when the Style setting is "Windows". The shell draws it, so the
+    /// banner's theme, opacity, border, position, animation and grouping do not apply to it.
+    /// </summary>
+    private static void ShowNative(string title, string message)
+    {
+        try
+        {
+            if (!s_nativeRegistered)
+            {
+                AppNotificationManager.Default.Register();
+                s_nativeRegistered = true;
+            }
+
+            var notification = new AppNotificationBuilder()
+                .AddText(title)
+                .AddText(message)
+                .BuildNotification();
+
+            AppNotificationManager.Default.Show(notification);
+        }
+        catch (Exception ex)
+        {
+            LogService.LogAction("notifications", $"custom notification: Windows toast failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// Shows the notification unless it is disabled or Do Not Disturb suppresses it. Pass
     /// <paramref name="force"/> for explicit previews from the settings page.
     /// <paramref name="iconGlyph"/> (a Segoe Fluent glyph) or <paramref name="iconImagePath"/>
@@ -185,6 +215,9 @@ public static class CustomNotificationService
     /// <paramref name="actions"/> adds buttons (Block / Allow / Details and so on); such a banner
     /// stays for the configured duration unless the pointer rests on it, and a button or the close
     /// button dismisses it at once. Up to five banners are kept; the oldest closes first.
+    /// <paramref name="imagePath"/> switches the banner to its rich layout (a wide picture across
+    /// the top) and <paramref name="appName"/> puts a name in the header with the title as a
+    /// headline under it, so a single action button reads as a call to action.
     /// </summary>
     public static void Show(
         string title,
@@ -195,7 +228,9 @@ public static class CustomNotificationService
         string? iconImagePath = null,
         string? iconBadgeGlyph = null,
         IReadOnlyList<CustomNotificationBadge>? badges = null,
-        IReadOnlyList<CustomNotificationAction>? actions = null)
+        IReadOnlyList<CustomNotificationAction>? actions = null,
+        string? imagePath = null,
+        string? appName = null)
     {
         var settings = Settings;
 
@@ -224,10 +259,17 @@ public static class CustomNotificationService
             }
             catch { /* best-effort */ }
 
+            if (string.Equals(settings.Style, "Windows", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowNative(title, message);
+                return;
+            }
+
             try
             {
                 var window = new CustomNotificationWindow(
-                    title, message, severity, iconGlyph, iconImagePath, iconBadgeGlyph, badges, actions);
+                    title, message, severity, iconGlyph, iconImagePath, iconBadgeGlyph, badges, actions,
+                    imagePath, appName);
 
                 window.Measured += (_, _) => RepositionActive();
                 window.Closed += (_, _) =>

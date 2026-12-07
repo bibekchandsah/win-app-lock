@@ -14,6 +14,15 @@ public class CustomNotificationSettings
     /// <summary>FollowSystem|Light|Dark</summary>
     public string Theme { get; set; } = "FollowSystem";
 
+    /// <summary>
+    /// AppLockToast|Windows — AppLock's own banner, or a native Windows toast. Windows draws the
+    /// toast itself, so theme, opacity, position, animation and grouping do not apply to it.
+    /// </summary>
+    public string Style { get; set; } = "AppLockToast";
+
+    /// <summary>SlideTop|Fade|None — how a new banner appears.</summary>
+    public string Animation { get; set; } = "SlideTop";
+
     /// <summary>Severity|App|Custom — the icon shown left of the title.</summary>
     public string IconKind { get; set; } = "Severity";
 
@@ -32,6 +41,7 @@ public class CustomNotificationSettings
     /// </summary>
     public string Layout { get; set; } = "Pile";
 
+    /// <summary>Space in pixels between the banner group and the edge of the work area.</summary>
     public int MarginPx { get; set; } = 16;
 
     public bool SoundEnabled { get; set; } = true;
