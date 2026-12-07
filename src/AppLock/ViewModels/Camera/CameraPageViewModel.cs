@@ -185,6 +185,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
 
             var cameras = await _service.GetCamerasAsync();
             var previousId = SelectedCamera?.Id;
+            var previousInstancePath = SelectedCamera?.DeviceInstancePath;
 
             _suppressSelectionChange = true;
             try
@@ -194,6 +195,9 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
                     Cameras.Add(camera);
 
                 SelectedCamera = cameras.FirstOrDefault(c => c.Id == previousId)
+                                 ?? (!string.IsNullOrWhiteSpace(previousInstancePath)
+                                     ? cameras.FirstOrDefault(c => string.Equals(c.DeviceInstancePath, previousInstancePath, StringComparison.OrdinalIgnoreCase))
+                                     : null)
                                  ?? cameras.FirstOrDefault();
             }
             finally
@@ -438,6 +442,36 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    public async Task RestartCameraAsync()
+    {
+        if (SelectedCamera == null || string.IsNullOrWhiteSpace(SelectedCamera.DeviceInstancePath))
+            return;
+
+        try
+        {
+            IsBusy = true;
+            StatusText = "Restarting camera...";
+
+            bool ok = await _service.RestartDeviceAsync(SelectedCamera.DeviceInstancePath);
+            if (!ok)
+            {
+                AccessReason = "Administrator approval is required to restart the camera device";
+                return;
+            }
+
+            await LoadCamerasAsync(forceRefresh: true);
+            await LoadAccessAsync();
+        }
+        catch (Exception ex)
+        {
+            AccessReason = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private async Task ApplyAccessAsync(bool enabled)
     {
         try
@@ -522,6 +556,11 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
 
         var activeProfile = _profileManager.GetActiveProfile(deviceId);
         SelectedProfile = activeProfile ?? Profiles.FirstOrDefault();
+        if (SelectedProfile != null)
+        {
+            PreviewMirror = SelectedProfile.PreviewMirror;
+            ShowGrid = SelectedProfile.ShowGrid;
+        }
         ProfileModified = false;
     }
 
@@ -537,6 +576,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
 
             var result = await _profileManager.ApplyProfileAsync(SelectedCamera.Id, profile.Id);
             PreviewMirror = profile.PreviewMirror;
+            ShowGrid = profile.ShowGrid;
             ProfileStatusText = result.GetSummary();
             ProfileModified = false;
 
@@ -568,7 +608,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
         try
         {
             var updated = await _profileManager.UpdateFromCurrentAsync(
-                SelectedCamera.Id, SelectedProfile.Id, PreviewMirror);
+                SelectedCamera.Id, SelectedProfile.Id, PreviewMirror, ShowGrid);
             if (updated != null)
             {
                 ProfileModified = false;
@@ -589,7 +629,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
         try
         {
             var profile = await _profileManager.CreateFromCurrentAsync(
-                SelectedCamera.Id, newName, PreviewMirror);
+                SelectedCamera.Id, newName, PreviewMirror, ShowGrid);
             Profiles.Add(profile);
             SelectedProfile = profile;
             ProfileModified = false;

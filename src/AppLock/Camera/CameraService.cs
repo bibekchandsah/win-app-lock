@@ -118,8 +118,76 @@ public sealed class CameraService : ICameraService
     public Task<bool> IsDeviceEnabledAsync(string deviceInstancePath)
         => Task.Run(() => IsDeviceEnabledCore(deviceInstancePath));
 
-    public Task<bool> SetDeviceEnabledAsync(string deviceInstancePath, bool enabled)
-        => Task.Run(() => SetDeviceEnabledCore(deviceInstancePath, enabled));
+    public async Task<bool> SetDeviceEnabledAsync(string deviceInstancePath, bool enabled)
+    {
+        bool ok = await Task.Run(() => SetDeviceEnabledCore(deviceInstancePath, enabled));
+        if (ok && enabled)
+        {
+            await WaitForDeviceReenumerationAsync(deviceInstancePath);
+        }
+        _backend.InvalidateCache();
+        return ok;
+    }
+
+    public async Task<bool> RestartDeviceAsync(string deviceInstancePath)
+    {
+        bool ok = await Task.Run(() => RestartDeviceCore(deviceInstancePath));
+        if (ok)
+        {
+            await WaitForDeviceReenumerationAsync(deviceInstancePath);
+        }
+        _backend.InvalidateCache();
+        return ok;
+    }
+
+    private async Task WaitForDeviceReenumerationAsync(string deviceInstancePath)
+    {
+        // Give the UVC/DirectShow driver stack a moment to finish re-registering interfaces
+        // so all IAMCameraControl / IAMVideoProcAmp capabilities are discovered cleanly.
+        for (int i = 0; i < 6; i++)
+        {
+            await Task.Delay(250);
+            var cams = await _enumerator.EnumerateAsync();
+            if (cams.Exists(c => c.IsEnabled && string.Equals(c.DeviceInstancePath, deviceInstancePath, StringComparison.OrdinalIgnoreCase)))
+                break;
+        }
+    }
+
+    private static bool RestartDeviceCore(string deviceInstancePath)
+    {
+        if (!IsValidPnpInstanceId(deviceInstancePath))
+            return false;
+
+        try
+        {
+            bool elevated = IsCurrentProcessElevated();
+            var psi = new ProcessStartInfo
+            {
+                FileName = "pnputil.exe",
+                Arguments = $"/restart-device \"{deviceInstancePath}\"",
+                UseShellExecute = !elevated,
+                CreateNoWindow = elevated,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                Verb = elevated ? "" : "runas"
+            };
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return false;
+            proc.WaitForExit(20000);
+            if (proc.ExitCode == 0)
+                return IsDeviceEnabledCore(deviceInstancePath);
+
+            // Fallback: explicit disable then enable if /restart-device is unsupported
+            if (!SetDeviceEnabledCore(deviceInstancePath, false))
+                return false;
+            System.Threading.Thread.Sleep(300);
+            return SetDeviceEnabledCore(deviceInstancePath, true);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     private static extern int CM_Locate_DevNodeW(out uint pdnDevInst, string pDeviceID, uint ulFlags);

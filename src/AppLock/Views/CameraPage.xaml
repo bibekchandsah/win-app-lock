@@ -102,6 +102,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
                         <FontIcon Grid.Column="0"
@@ -111,17 +112,29 @@
                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
 
                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock Text="Enable / Disable camera"
+                            <TextBlock Text="Camera"
                                        FontSize="14"
                                        FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                            <TextBlock Text="Globally enable or disable the selected camera in Windows (two-way synced with Bluetooth &amp; devices &gt; Cameras)"
+                            <TextBlock Text="Globally enable or disable the selected camera"
                                        FontSize="12"
                                        TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
 
                         <Button Grid.Column="2"
+                                Click="RestartCamera_Click"
+                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                ToolTipService.ToolTip="Disable and re-enable the selected camera device"
+                                VerticalAlignment="Center"
+                                Padding="10,6">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE777;" FontSize="12"/>
+                                <TextBlock Text="Restart" FontSize="12"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="3"
                                 Click="OpenWindowsCameraSettings_Click"
                                 ToolTipService.ToolTip="Open Windows Cameras settings"
                                 VerticalAlignment="Center"
@@ -132,7 +145,7 @@
                             </StackPanel>
                         </Button>
 
-                        <ToggleSwitch Grid.Column="3"
+                        <ToggleSwitch Grid.Column="4"
                                       IsOn="{x:Bind ViewModel.CameraAccessEnabled, Mode=TwoWay}"
                                       IsEnabled="{x:Bind ViewModel.CameraAccessToggleEnabled, Mode=OneWay}"
                                       VerticalAlignment="Center"

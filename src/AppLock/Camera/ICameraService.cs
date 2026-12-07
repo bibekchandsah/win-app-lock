@@ -38,6 +38,9 @@ public interface ICameraService : IDisposable
     /// <summary>Globally enables or disables the physical camera device via PnP (matches Windows Cameras settings).</summary>
     Task<bool> SetDeviceEnabledAsync(string deviceInstancePath, bool enabled);
 
+    /// <summary>Disables and re-enables the physical camera device in one step.</summary>
+    Task<bool> RestartDeviceAsync(string deviceInstancePath);
+
     /// <summary>Returns the app that is using the camera right now, when Windows exposes it.</summary>
     string? GetCurrentCameraUser(string deviceId);
 

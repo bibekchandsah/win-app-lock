@@ -58,6 +58,7 @@ public sealed class ProfileManager
                         Name = saved.Name ?? "",
                         IsPreset = false,
                         PreviewMirror = saved.PreviewMirror,
+                        ShowGrid = saved.ShowGrid,
                         Values = new Dictionary<CameraProperty, PropertyValue>()
                     };
 
@@ -115,6 +116,7 @@ public sealed class ProfileManager
                             Id = p.Id,
                             Name = p.Name,
                             PreviewMirror = p.PreviewMirror,
+                            ShowGrid = p.ShowGrid,
                             Values = new Dictionary<string, AppLock.Models.PropValue>()
                         };
                         foreach (var kvp in p.Values)
@@ -200,6 +202,7 @@ public sealed class ProfileManager
             existing.Name = profile.Name;
             existing.Values = profile.Values;
             existing.PreviewMirror = profile.PreviewMirror;
+            existing.ShowGrid = profile.ShowGrid;
             existing.ModifiedAt = DateTimeOffset.Now;
             PersistCameraState(deviceId, state);
             return existing;
@@ -220,7 +223,7 @@ public sealed class ProfileManager
     /// <summary>
     /// Update an existing custom profile in-place from current camera settings.
     /// </summary>
-    public async Task<CameraProfile?> UpdateFromCurrentAsync(string deviceId, string profileId, bool previewMirror = false)
+    public async Task<CameraProfile?> UpdateFromCurrentAsync(string deviceId, string profileId, bool previewMirror = false, bool showGrid = false)
     {
         var state = GetCameraState(deviceId);
         var existing = state.Profiles.FirstOrDefault(p => p.Id == profileId && !p.IsPreset);
@@ -244,6 +247,7 @@ public sealed class ProfileManager
 
         existing.Values = newValues;
         existing.PreviewMirror = previewMirror;
+        existing.ShowGrid = showGrid;
         existing.ModifiedAt = DateTimeOffset.Now;
         PersistCameraState(deviceId, state);
         return existing;
@@ -252,7 +256,7 @@ public sealed class ProfileManager
     /// <summary>
     /// Create a new profile from current camera settings.
     /// </summary>
-    public async Task<CameraProfile> CreateFromCurrentAsync(string deviceId, string name, bool previewMirror = false)
+    public async Task<CameraProfile> CreateFromCurrentAsync(string deviceId, string name, bool previewMirror = false, bool showGrid = false)
     {
         var capabilities = await _cameraService.GetCapabilitiesAsync(deviceId);
         var profile = new CameraProfile
@@ -260,6 +264,7 @@ public sealed class ProfileManager
             Id = Guid.NewGuid().ToString(),
             Name = name,
             PreviewMirror = previewMirror,
+            ShowGrid = showGrid,
             Values = new Dictionary<CameraProperty, PropertyValue>()
         };
 

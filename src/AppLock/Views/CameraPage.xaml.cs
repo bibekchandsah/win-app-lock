@@ -55,6 +55,9 @@ public sealed partial class CameraPage : Page
 
         await ViewModel.LoadAsync();
         await LoadFormatsAsync();
+        ApplyPreviewMirror();
+        if (ViewModel.ShowGrid)
+            DrawGrid(force: true);
 
         if (_accessSyncTimer == null)
         {
@@ -92,6 +95,17 @@ public sealed partial class CameraPage : Page
         if (e.PropertyName == nameof(ViewModel.SelectedCamera))
         {
             _ = LoadFormatsAsync();
+        }
+        else if (e.PropertyName == nameof(ViewModel.PreviewMirror))
+        {
+            ApplyPreviewMirror();
+        }
+        else if (e.PropertyName == nameof(ViewModel.ShowGrid))
+        {
+            if (ViewModel.ShowGrid)
+                DrawGrid(force: true);
+            else
+                GridOverlay?.Children.Clear();
         }
         else if (e.PropertyName == nameof(ViewModel.CameraAccessEnabled) && !ViewModel.CameraAccessEnabled)
         {
@@ -140,6 +154,16 @@ public sealed partial class CameraPage : Page
             Frame.GoBack();
         else
             Frame.Navigate(typeof(OthersPage));
+    }
+
+    private async void RestartCamera_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.PreviewRunning)
+        {
+            await StopPreviewInternalAsync();
+        }
+        await ViewModel.RestartCameraAsync();
+        await LoadFormatsAsync();
     }
 
     private void OpenWindowsCameraSettings_Click(object sender, RoutedEventArgs e)

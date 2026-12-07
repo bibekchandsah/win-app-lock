@@ -12,6 +12,7 @@ public sealed class CameraProfile
     public string Name { get; set; } = "Untitled Profile";
     public Dictionary<CameraProperty, PropertyValue> Values { get; set; } = new();
     public bool PreviewMirror { get; set; }
+    public bool ShowGrid { get; set; }
     public bool IsPreset { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset ModifiedAt { get; set; } = DateTimeOffset.Now;
@@ -23,6 +24,7 @@ public sealed class CameraProfile
             Id = Guid.NewGuid().ToString(),
             Name = Name,
             PreviewMirror = PreviewMirror,
+            ShowGrid = ShowGrid,
             IsPreset = false,
             CreatedAt = DateTimeOffset.Now,
             ModifiedAt = DateTimeOffset.Now

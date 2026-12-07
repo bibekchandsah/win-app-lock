@@ -38,6 +38,7 @@ public class CameraProfile
     public CameraOrientation Orientation { get; set; } = new();
     public FillLight Fill { get; set; } = new();
     public bool PreviewMirror { get; set; } = false;
+    public bool ShowGrid { get; set; } = false;
 }
 
 public class PropValue
