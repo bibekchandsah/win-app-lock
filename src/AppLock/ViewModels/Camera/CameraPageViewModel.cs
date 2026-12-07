@@ -213,6 +213,7 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            LoadProfiles(SelectedCamera.Id);
             await LoadCapabilitiesAsync(SelectedCamera);
         }
         catch (Exception ex)
@@ -499,10 +500,12 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
             ProfileStatusText = "Applying...";
 
             var result = await _profileManager.ApplyProfileAsync(SelectedCamera.Id, profile.Id);
+            PreviewMirror = profile.PreviewMirror;
             ProfileStatusText = result.GetSummary();
             ProfileModified = false;
 
             // Reload properties to reflect applied values
+            LoadProfiles(SelectedCamera.Id);
             await LoadCapabilitiesAsync(SelectedCamera);
         }
         catch (Exception ex)
@@ -520,12 +523,21 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
         if (SelectedCamera == null || SelectedProfile == null)
             return;
 
+        if (SelectedProfile.IsPreset)
+        {
+            ProfileStatusText = "Built-in presets are read-only — use Save as…";
+            return;
+        }
+
         try
         {
-            var updated = await _profileManager.CreateFromCurrentAsync(SelectedCamera.Id, SelectedProfile.Name);
-            _profileManager.SaveProfile(SelectedCamera.Id, updated);
-            ProfileModified = false;
-            ProfileStatusText = "Profile saved";
+            var updated = await _profileManager.UpdateFromCurrentAsync(
+                SelectedCamera.Id, SelectedProfile.Id, PreviewMirror);
+            if (updated != null)
+            {
+                ProfileModified = false;
+                ProfileStatusText = $"Profile '{updated.Name}' updated";
+            }
         }
         catch (Exception ex)
         {
@@ -540,7 +552,8 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
 
         try
         {
-            var profile = await _profileManager.CreateFromCurrentAsync(SelectedCamera.Id, newName);
+            var profile = await _profileManager.CreateFromCurrentAsync(
+                SelectedCamera.Id, newName, PreviewMirror);
             Profiles.Add(profile);
             SelectedProfile = profile;
             ProfileModified = false;

@@ -23,6 +23,7 @@ public static class Presets
     {
         return new CameraProfile
         {
+            Id = "preset-natural",
             Name = "Natural (defaults)",
             IsPreset = true,
             Values = new Dictionary<CameraProperty, PropertyValue>
@@ -42,6 +43,7 @@ public static class Presets
     {
         return new CameraProfile
         {
+            Id = "preset-bright-room",
             Name = "Bright room",
             IsPreset = true,
             Values = new Dictionary<CameraProperty, PropertyValue>
@@ -59,6 +61,7 @@ public static class Presets
     {
         return new CameraProfile
         {
+            Id = "preset-low-light",
             Name = "Low light",
             IsPreset = true,
             Values = new Dictionary<CameraProperty, PropertyValue>
@@ -76,6 +79,7 @@ public static class Presets
     {
         return new CameraProfile
         {
+            Id = "preset-meeting",
             Name = "Meeting",
             IsPreset = true,
             Values = new Dictionary<CameraProperty, PropertyValue>
@@ -94,6 +98,7 @@ public static class Presets
     {
         return new CameraProfile
         {
+            Id = "preset-mirror",
             Name = "Mirror",
             IsPreset = true,
             PreviewMirror = true,

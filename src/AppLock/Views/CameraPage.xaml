@@ -9,8 +9,9 @@
     mc:Ignorable="d"
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
 
-    <Grid>
-        <ScrollViewer>
+    <Grid x:Name="RootGrid">
+        <ScrollViewer x:Name="PageScrollViewer"
+                      ViewChanged="PageScrollViewer_ViewChanged">
             <StackPanel Padding="40,20,40,40" Spacing="16" MaxWidth="1000">
 
                 <!-- Back Button + Breadcrumb -->
@@ -177,10 +178,10 @@
                                     <Grid x:Name="PreviewPlayerContainer"
                                           Visibility="{x:Bind ViewModel.PreviewRunningVisibility, Mode=OneWay}">
                                     
-                                    <MediaPlayerElement x:Name="PreviewPlayer"
-                                                        AutoPlay="True"
-                                                        AreTransportControlsEnabled="False"
-                                                        Stretch="Uniform"/>
+                                    <Image x:Name="PreviewImage"
+                                           Stretch="Uniform"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
 
                                     <!-- Preview Banner -->
                                     <Border Background="{ThemeResource AccentFillColorDefaultBrush}"
@@ -195,6 +196,14 @@
                                                    FontWeight="SemiBold"
                                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
                                     </Border>
+
+                                    <!-- Grid Overlay (behind controls, non-hit-testable) -->
+                                    <Canvas x:Name="GridOverlay"
+                                            IsHitTestVisible="False"
+                                            SizeChanged="GridOverlay_SizeChanged"
+                                            Visibility="{x:Bind ViewModel.GridVisibility, Mode=OneWay}">
+                                        <!-- Grid lines will be drawn in code-behind -->
+                                    </Canvas>
 
                                     <!-- Preview Controls Overlay -->
                                     <StackPanel Orientation="Horizontal"
@@ -247,12 +256,6 @@
                                             <FontIcon Glyph="&#xE71A;" FontSize="16"/>
                                         </Button>
                                     </StackPanel>
-
-                                    <!-- Grid Overlay -->
-                                    <Canvas x:Name="GridOverlay"
-                                            Visibility="{x:Bind ViewModel.GridVisibility, Mode=OneWay}">
-                                        <!-- Grid lines will be drawn in code-behind -->
-                                    </Canvas>
                                 </Grid>
                                 </Grid>
                             </Border>
@@ -669,6 +672,84 @@
 
             </StackPanel>
         </ScrollViewer>
+
+        <!-- Floating PiP Preview Popup (shown when scrolled down while preview is active) -->
+        <Border x:Name="PipPreviewPopup"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="0,0,24,24"
+                Width="320"
+                CornerRadius="12"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                Padding="8"
+                PointerPressed="PipPreview_PointerPressed"
+                PointerMoved="PipPreview_PointerMoved"
+                PointerReleased="PipPreview_PointerReleased"
+                PointerCaptureLost="PipPreview_PointerCaptureLost">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="PipTranslateTransform"/>
+            </Border.RenderTransform>
+            <Border.Shadow>
+                <ThemeShadow/>
+            </Border.Shadow>
+            <StackPanel Spacing="6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0,0,0">
+                        <FontIcon Glyph="&#xE714;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        <TextBlock Text="Live Preview" FontSize="12" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <Grid Grid.Column="0" Grid.ColumnSpan="3"
+                          Background="Transparent"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Padding="8,6"
+                          ToolTipService.ToolTip="Drag preview">
+                        <Border Width="36"
+                                Height="4"
+                                CornerRadius="2"
+                                Background="{ThemeResource TextFillColorTertiaryBrush}"
+                                Opacity="0.85"/>
+                    </Grid>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+                        <Button ToolTipService.ToolTip="Take snapshot"
+                                Click="Snapshot_Click"
+                                Width="28" Height="28" Padding="0"
+                                Background="Transparent" BorderThickness="0" CornerRadius="6">
+                            <FontIcon Glyph="&#xE722;" FontSize="12"/>
+                        </Button>
+                        <Button ToolTipService.ToolTip="Scroll back to preview"
+                                Click="ScrollToTop_Click"
+                                Width="28" Height="28" Padding="0"
+                                Background="Transparent" BorderThickness="0" CornerRadius="6">
+                            <FontIcon Glyph="&#xE74A;" FontSize="12"/>
+                        </Button>
+                        <Button ToolTipService.ToolTip="Stop preview"
+                                Click="StopPreview_Click"
+                                Width="28" Height="28" Padding="0"
+                                Background="{ThemeResource SystemFillColorCriticalBrush}"
+                                Foreground="White" BorderThickness="0" CornerRadius="6">
+                            <FontIcon Glyph="&#xE71A;" FontSize="11"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        CornerRadius="8"
+                        Height="180">
+                    <Image x:Name="PipPreviewImage"
+                           Stretch="Uniform"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"/>
+                </Border>
+            </StackPanel>
+        </Border>
 
         <!-- Busy indicator -->
         <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"

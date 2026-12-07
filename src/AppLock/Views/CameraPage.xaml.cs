@@ -1,4 +1,6 @@
-﻿using System;
+using System;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Camera.Preview;
 using AppLock.ViewModels.Camera;
@@ -6,9 +8,11 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
-using Windows.Media.Core;
-using Windows.Media.Playback;
+using Windows.Graphics.Imaging;
+using Windows.Media.Capture.Frames;
+using Windows.Media.MediaProperties;
 
 namespace AppLock.Views;
 
@@ -16,7 +20,18 @@ public sealed partial class CameraPage : Page
 {
     public CameraPageViewModel ViewModel { get; }
     private CameraPreviewService? _previewService;
-    private MediaPlayer? _mediaPlayer;
+    private MediaFrameReader? _frameReader;
+    private WriteableBitmap? _writeableBitmap;
+    private int _wbWidth;
+    private int _wbHeight;
+    private SoftwareBitmap? _pendingBitmap;
+    private int _frameScheduled;
+    private bool _isStoppingPreview;
+    private bool _isPopulatingFormats;
+    private bool _pipDragging;
+    private Windows.Foundation.Point _pipDragStart;
+    private double _pipStartOffsetX;
+    private double _pipStartOffsetY;
 
     public CameraPage()
     {
@@ -28,19 +43,72 @@ public sealed partial class CameraPage : Page
 
     private async void CameraPage_Loaded(object sender, RoutedEventArgs e)
     {
-        _previewService = new CameraPreviewService(DispatcherQueue);
-        _previewService.StateChanged += PreviewService_StateChanged;
-        _previewService.Error += PreviewService_Error;
+        if (_previewService == null)
+        {
+            _previewService = new CameraPreviewService(DispatcherQueue);
+            _previewService.StateChanged += PreviewService_StateChanged;
+            _previewService.Error += PreviewService_Error;
+            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+        }
 
         await ViewModel.LoadAsync();
+        await LoadFormatsAsync();
     }
 
     private async void CameraPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         await StopPreviewInternalAsync();
-        _previewService?.Dispose();
-        _previewService = null;
+        if (_previewService != null)
+        {
+            _previewService.StateChanged -= PreviewService_StateChanged;
+            _previewService.Error -= PreviewService_Error;
+            _previewService.Dispose();
+            _previewService = null;
+        }
         ViewModel?.Dispose();
+    }
+
+    private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.SelectedCamera))
+        {
+            _ = LoadFormatsAsync();
+        }
+    }
+
+    private async Task LoadFormatsAsync()
+    {
+        if (_previewService == null || ViewModel.SelectedCamera == null)
+        {
+            _isPopulatingFormats = true;
+            try
+            {
+                ViewModel.AvailableFormats.Clear();
+                ViewModel.SelectedFormat = null;
+            }
+            finally { _isPopulatingFormats = false; }
+            return;
+        }
+
+        var formats = await _previewService.GetSupportedFormatsAsync(ViewModel.SelectedCamera.Id);
+        _isPopulatingFormats = true;
+        try
+        {
+            ViewModel.AvailableFormats.Clear();
+            foreach (var fmt in formats)
+            {
+                ViewModel.AvailableFormats.Add(fmt);
+            }
+
+            // Default to 720p@30fps if available, otherwise highest supported format
+            ViewModel.SelectedFormat = formats.FirstOrDefault(f => f.Width == 1280 && f.Height == 720)
+                ?? formats.FirstOrDefault();
+        }
+        finally
+        {
+            _isPopulatingFormats = false;
+        }
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
@@ -105,34 +173,73 @@ public sealed partial class CameraPage : Page
         if (ViewModel.SelectedCamera == null || _previewService == null)
             return;
 
-        ViewModel.PreviewStatus = "Starting preview...";
-        
-        var success = await _previewService.StartPreviewAsync(
-            ViewModel.SelectedCamera.Id,
-            ViewModel.SelectedFormat?.Properties);
-
-        if (success)
+        try
         {
-            var mediaCapture = _previewService.GetMediaCapture();
-            if (mediaCapture != null)
+            await StopPreviewInternalAsync();
+            ViewModel.PreviewStatus = "Starting preview...";
+
+            var success = await _previewService.StartPreviewAsync(
+                ViewModel.SelectedCamera.Id,
+                ViewModel.SelectedFormat?.Properties);
+
+            if (success)
             {
-                _mediaPlayer = new MediaPlayer();
-                var frameSource = mediaCapture.FrameSources.Values.FirstOrDefault();
+                var mediaCapture = _previewService.GetMediaCapture();
+                var frameSource = mediaCapture?.FrameSources.Values.FirstOrDefault(
+                        fs => fs.Info.SourceKind == Windows.Media.Capture.Frames.MediaFrameSourceKind.Color)
+                    ?? mediaCapture?.FrameSources.Values.FirstOrDefault();
                 if (frameSource != null)
                 {
-                    _mediaPlayer.Source = MediaSource.CreateFromMediaFrameSource(frameSource);
-                    _mediaPlayer.Play();
-                    PreviewPlayer.SetMediaPlayer(_mediaPlayer);
-
-                    ApplyPreviewMirror();
                     ViewModel.PreviewRunning = true;
                     ViewModel.PreviewStatus = "Preview running";
+
+                    _writeableBitmap = null;
+                    _wbWidth = 0;
+                    _wbHeight = 0;
+
+                    try
+                    {
+                        _frameReader = await mediaCapture!.CreateFrameReaderAsync(
+                            frameSource, MediaEncodingSubtypes.Bgra8);
+                    }
+                    catch
+                    {
+                        _frameReader = await mediaCapture!.CreateFrameReaderAsync(frameSource);
+                    }
+
+                    _frameReader.FrameArrived += FrameReader_FrameArrived;
+                    var startStatus = await _frameReader.StartAsync();
+                    if (startStatus != MediaFrameReaderStartStatus.Success)
+                    {
+                        await StopPreviewInternalAsync();
+                        ViewModel.PreviewStatus = $"Failed to start preview ({startStatus})";
+                        return;
+                    }
+
+                    ApplyPreviewMirror();
+                    DrawGrid();
+                    UpdatePipVisibility();
+                }
+                else
+                {
+                    await _previewService.StopPreviewAsync();
+                    ViewModel.PreviewRunning = false;
+                    ViewModel.PreviewStatus = "No video preview stream available";
+                }
+            }
+            else
+            {
+                ViewModel.PreviewRunning = false;
+                if (string.IsNullOrEmpty(ViewModel.PreviewStatus) || ViewModel.PreviewStatus == "Starting preview...")
+                {
+                    ViewModel.PreviewStatus = "Failed to start preview";
                 }
             }
         }
-        else
+        catch (Exception ex)
         {
-            ViewModel.PreviewStatus = "Failed to start preview";
+            await StopPreviewInternalAsync();
+            ViewModel.PreviewStatus = $"Error: {ex.Message}";
         }
     }
 
@@ -143,17 +250,110 @@ public sealed partial class CameraPage : Page
 
     private async Task StopPreviewInternalAsync()
     {
-        if (_previewService != null)
+        if (_isStoppingPreview)
+            return;
+
+        _isStoppingPreview = true;
+        try
         {
-            await _previewService.StopPreviewAsync();
+            if (_frameReader != null)
+            {
+                _frameReader.FrameArrived -= FrameReader_FrameArrived;
+                try { await _frameReader.StopAsync(); } catch { }
+                try { _frameReader.Dispose(); } catch { }
+                _frameReader = null;
+            }
+
+            try
+            {
+                if (PreviewImage != null)
+                    PreviewImage.Source = null;
+                if (PipPreviewImage != null)
+                    PipPreviewImage.Source = null;
+            }
+            catch { }
+
+            Interlocked.Exchange(ref _pendingBitmap, null)?.Dispose();
+            Interlocked.Exchange(ref _frameScheduled, 0);
+
+            _writeableBitmap = null;
+            _wbWidth = 0;
+            _wbHeight = 0;
+
+            if (_previewService != null)
+            {
+                await _previewService.StopPreviewAsync();
+            }
+
+            ViewModel.PreviewRunning = false;
+            ViewModel.PreviewStatus = "";
+            UpdatePipVisibility();
+        }
+        finally
+        {
+            _isStoppingPreview = false;
+        }
+    }
+
+    private void FrameReader_FrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+    {
+        if (_isStoppingPreview) return;
+
+        using var frame = sender.TryAcquireLatestFrame();
+        var rawBitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
+        if (rawBitmap == null || rawBitmap.PixelWidth <= 0 || rawBitmap.PixelHeight <= 0) return;
+
+        SoftwareBitmap displayBitmap;
+        try
+        {
+            displayBitmap = (rawBitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8
+                && rawBitmap.BitmapAlphaMode == BitmapAlphaMode.Premultiplied)
+                ? SoftwareBitmap.Copy(rawBitmap)
+                : SoftwareBitmap.Convert(rawBitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        }
+        catch
+        {
+            return;
         }
 
-        _mediaPlayer?.Pause();
-        _mediaPlayer?.Dispose();
-        _mediaPlayer = null;
+        Interlocked.Exchange(ref _pendingBitmap, displayBitmap)?.Dispose();
 
-        ViewModel.PreviewRunning = false;
-        ViewModel.PreviewStatus = "";
+        if (Interlocked.CompareExchange(ref _frameScheduled, 1, 0) == 0)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    var bmp = Interlocked.Exchange(ref _pendingBitmap, null);
+                    if (bmp != null)
+                    {
+                        using (bmp)
+                        {
+                            if (!_isStoppingPreview && ViewModel.PreviewRunning && PreviewImage != null)
+                            {
+                                if (_writeableBitmap == null || _wbWidth != bmp.PixelWidth || _wbHeight != bmp.PixelHeight)
+                                {
+                                    _wbWidth = bmp.PixelWidth;
+                                    _wbHeight = bmp.PixelHeight;
+                                    _writeableBitmap = new WriteableBitmap(_wbWidth, _wbHeight);
+                                    PreviewImage.Source = _writeableBitmap;
+                                    if (PipPreviewImage != null)
+                                        PipPreviewImage.Source = _writeableBitmap;
+                                }
+
+                                bmp.CopyToBuffer(_writeableBitmap.PixelBuffer);
+                                _writeableBitmap.Invalidate();
+                            }
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref _frameScheduled, 0);
+                }
+            });
+        }
     }
 
     private async void Snapshot_Click(object sender, RoutedEventArgs e)
@@ -185,42 +385,125 @@ public sealed partial class CameraPage : Page
 
     private void MirrorToggle_Checked(object sender, RoutedEventArgs e)
     {
+        ViewModel.PreviewMirror = true;
         ApplyPreviewMirror();
     }
 
     private void MirrorToggle_Unchecked(object sender, RoutedEventArgs e)
     {
+        ViewModel.PreviewMirror = false;
         ApplyPreviewMirror();
     }
 
     private void ApplyPreviewMirror()
     {
-        if (PreviewPlayer == null)
+        var scaleX = ViewModel.PreviewMirror ? -1 : 1;
+        if (PreviewImage != null)
+        {
+            PreviewImage.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+            PreviewImage.RenderTransform = new ScaleTransform { ScaleX = scaleX };
+        }
+        if (PipPreviewImage != null)
+        {
+            PipPreviewImage.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+            PipPreviewImage.RenderTransform = new ScaleTransform { ScaleX = scaleX };
+        }
+    }
+
+    private void PageScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        UpdatePipVisibility();
+    }
+
+    private void UpdatePipVisibility()
+    {
+        if (PipPreviewPopup == null || PageScrollViewer == null)
             return;
 
-        var scaleX = ViewModel.PreviewMirror ? -1 : 1;
-        PreviewPlayer.RenderTransform = new ScaleTransform { ScaleX = scaleX };
+        bool show = ViewModel.PreviewRunning && PageScrollViewer.VerticalOffset > 360;
+        var targetVis = show ? Visibility.Visible : Visibility.Collapsed;
+        if (PipPreviewPopup.Visibility != targetVis)
+        {
+            PipPreviewPopup.Visibility = targetVis;
+        }
+    }
+
+    private void ScrollToTop_Click(object sender, RoutedEventArgs e)
+    {
+        PageScrollViewer?.ChangeView(null, 0, null);
+    }
+
+    private void PipPreview_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(PipPreviewPopup).Properties.IsLeftButtonPressed)
+            return;
+
+        _pipDragging = true;
+        _pipDragStart = e.GetCurrentPoint(RootGrid).Position;
+        _pipStartOffsetX = PipTranslateTransform.X;
+        _pipStartOffsetY = PipTranslateTransform.Y;
+        PipPreviewPopup.CapturePointer(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void PipPreview_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_pipDragging || RootGrid == null || PipPreviewPopup == null)
+            return;
+
+        var current = e.GetCurrentPoint(RootGrid).Position;
+        double dx = current.X - _pipDragStart.X;
+        double dy = current.Y - _pipDragStart.Y;
+
+        double minX = -(RootGrid.ActualWidth - PipPreviewPopup.ActualWidth - 48);
+        double maxX = 16;
+        double minY = -(RootGrid.ActualHeight - PipPreviewPopup.ActualHeight - 48);
+        double maxY = 16;
+
+        PipTranslateTransform.X = Math.Clamp(_pipStartOffsetX + dx, Math.Min(minX, 0), maxX);
+        PipTranslateTransform.Y = Math.Clamp(_pipStartOffsetY + dy, Math.Min(minY, 0), maxY);
+        e.Handled = true;
+    }
+
+    private void PipPreview_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_pipDragging) return;
+        _pipDragging = false;
+        PipPreviewPopup?.ReleasePointerCapture(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void PipPreview_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _pipDragging = false;
     }
 
     private void GridToggle_Checked(object sender, RoutedEventArgs e)
     {
-        DrawGrid();
+        ViewModel.ShowGrid = true;
+        DrawGrid(force: true);
     }
 
     private void GridToggle_Unchecked(object sender, RoutedEventArgs e)
     {
+        ViewModel.ShowGrid = false;
         GridOverlay?.Children.Clear();
     }
 
-    private void DrawGrid()
+    private void GridOverlay_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (GridOverlay == null || !ViewModel.ShowGrid)
+        DrawGrid();
+    }
+
+    private void DrawGrid(bool force = false)
+    {
+        if (GridOverlay == null || (!force && !ViewModel.ShowGrid))
             return;
 
         GridOverlay.Children.Clear();
 
-        var width = PreviewContainer.ActualWidth;
-        var height = PreviewContainer.ActualHeight;
+        var width = GridOverlay.ActualWidth > 0 ? GridOverlay.ActualWidth : PreviewContainer.ActualWidth;
+        var height = GridOverlay.ActualHeight > 0 ? GridOverlay.ActualHeight : PreviewContainer.ActualHeight;
 
         if (width == 0 || height == 0)
             return;
@@ -254,7 +537,7 @@ public sealed partial class CameraPage : Page
 
     private async void FormatSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ViewModel.PreviewRunning || ViewModel.SelectedFormat == null)
+        if (_isPopulatingFormats || !ViewModel.PreviewRunning || ViewModel.SelectedFormat == null)
             return;
 
         // Restart preview with new format
@@ -279,6 +562,9 @@ public sealed partial class CameraPage : Page
     // Profile handlers
     private async void ProfileSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (e.RemovedItems.Count == 0)
+            return;
+
         if (ViewModel.SelectedProfile != null)
         {
             await ViewModel.ApplyProfileAsync(ViewModel.SelectedProfile);

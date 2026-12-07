@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using AppLock.Services;
 
 namespace AppLock.Camera.Profiles;
 
@@ -29,10 +30,110 @@ public sealed class ProfileManager
         {
             state = new CameraState { DeviceId = deviceId };
             InitializeWithPresets(state);
+            LoadPersistedCustomProfiles(deviceId, state);
             _cameraStates[deviceId] = state;
         }
 
         return state;
+    }
+
+    private static void LoadPersistedCustomProfiles(string deviceId, CameraState state)
+    {
+        try
+        {
+            var cameras = ServiceContainer.Settings.Camera.Cameras;
+            if (cameras == null || !cameras.TryGetValue(deviceId, out var persisted))
+                return;
+
+            if (persisted.Profiles != null)
+            {
+                foreach (var saved in persisted.Profiles)
+                {
+                    if (string.IsNullOrWhiteSpace(saved.Id) || state.Profiles.Any(p => p.Id == saved.Id))
+                        continue;
+
+                    var profile = new CameraProfile
+                    {
+                        Id = saved.Id,
+                        Name = saved.Name ?? "",
+                        IsPreset = false,
+                        PreviewMirror = saved.PreviewMirror,
+                        Values = new Dictionary<CameraProperty, PropertyValue>()
+                    };
+
+                    if (saved.Values != null)
+                    {
+                        foreach (var kvp in saved.Values)
+                        {
+                            if (Enum.TryParse<CameraProperty>(kvp.Key, out var prop))
+                            {
+                                profile.Values[prop] = new PropertyValue
+                                {
+                                    Value = kvp.Value.Value,
+                                    Auto = kvp.Value.Auto
+                                };
+                            }
+                        }
+                    }
+
+                    state.Profiles.Add(profile);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(persisted.DefaultProfileId)
+                && state.Profiles.Any(p => p.Id == persisted.DefaultProfileId))
+            {
+                state.DefaultProfileId = persisted.DefaultProfileId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(persisted.ActiveProfileId)
+                && state.Profiles.Any(p => p.Id == persisted.ActiveProfileId))
+            {
+                state.ActiveProfileId = persisted.ActiveProfileId;
+            }
+        }
+        catch { }
+    }
+
+    private static void PersistCameraState(string deviceId, CameraState state)
+    {
+        try
+        {
+            var settings = ServiceContainer.Settings;
+            settings.Camera.Cameras ??= new Dictionary<string, AppLock.Models.CameraState>();
+
+            var persisted = new AppLock.Models.CameraState
+            {
+                DefaultProfileId = state.DefaultProfileId ?? "",
+                ActiveProfileId = state.ActiveProfileId ?? "",
+                Profiles = state.Profiles
+                    .Where(p => !p.IsPreset)
+                    .Select(p =>
+                    {
+                        var mp = new AppLock.Models.CameraProfile
+                        {
+                            Id = p.Id,
+                            Name = p.Name,
+                            PreviewMirror = p.PreviewMirror,
+                            Values = new Dictionary<string, AppLock.Models.PropValue>()
+                        };
+                        foreach (var kvp in p.Values)
+                        {
+                            mp.Values[kvp.Key.ToString()] = new AppLock.Models.PropValue
+                            {
+                                Value = kvp.Value.Value,
+                                Auto = kvp.Value.Auto
+                            };
+                        }
+                        return mp;
+                    })
+                    .ToList()
+            };
+
+            settings.Camera.Cameras[deviceId] = persisted;
+            ServiceContainer.SettingsStore.Save(settings);
+        }
+        catch { }
     }
 
     /// <summary>
@@ -100,28 +201,65 @@ public sealed class ProfileManager
             existing.Values = profile.Values;
             existing.PreviewMirror = profile.PreviewMirror;
             existing.ModifiedAt = DateTimeOffset.Now;
+            PersistCameraState(deviceId, state);
             return existing;
         }
         else
         {
             // Add new
-            profile.Id = Guid.NewGuid().ToString();
+            if (string.IsNullOrWhiteSpace(profile.Id))
+                profile.Id = Guid.NewGuid().ToString();
             profile.CreatedAt = DateTimeOffset.Now;
             profile.ModifiedAt = DateTimeOffset.Now;
             state.Profiles.Add(profile);
+            PersistCameraState(deviceId, state);
             return profile;
         }
     }
 
     /// <summary>
+    /// Update an existing custom profile in-place from current camera settings.
+    /// </summary>
+    public async Task<CameraProfile?> UpdateFromCurrentAsync(string deviceId, string profileId, bool previewMirror = false)
+    {
+        var state = GetCameraState(deviceId);
+        var existing = state.Profiles.FirstOrDefault(p => p.Id == profileId && !p.IsPreset);
+        if (existing == null)
+            return null;
+
+        var capabilities = await _cameraService.GetCapabilitiesAsync(deviceId);
+        var newValues = new Dictionary<CameraProperty, PropertyValue>();
+        foreach (var property in Enum.GetValues<CameraProperty>())
+        {
+            var capability = capabilities.Get(property);
+            if (capability?.Supported == true)
+            {
+                newValues[property] = new PropertyValue
+                {
+                    Value = capability.Current,
+                    Auto = capability.IsAuto
+                };
+            }
+        }
+
+        existing.Values = newValues;
+        existing.PreviewMirror = previewMirror;
+        existing.ModifiedAt = DateTimeOffset.Now;
+        PersistCameraState(deviceId, state);
+        return existing;
+    }
+
+    /// <summary>
     /// Create a new profile from current camera settings.
     /// </summary>
-    public async Task<CameraProfile> CreateFromCurrentAsync(string deviceId, string name)
+    public async Task<CameraProfile> CreateFromCurrentAsync(string deviceId, string name, bool previewMirror = false)
     {
         var capabilities = await _cameraService.GetCapabilitiesAsync(deviceId);
         var profile = new CameraProfile
         {
+            Id = Guid.NewGuid().ToString(),
             Name = name,
+            PreviewMirror = previewMirror,
             Values = new Dictionary<CameraProperty, PropertyValue>()
         };
 
@@ -166,6 +304,7 @@ public sealed class ProfileManager
             }
         }
 
+        PersistCameraState(deviceId, state);
         return true;
     }
 
@@ -180,6 +319,7 @@ public sealed class ProfileManager
 
         profile.Name = newName;
         profile.ModifiedAt = DateTimeOffset.Now;
+        PersistCameraState(deviceId, GetCameraState(deviceId));
         return true;
     }
 
@@ -192,8 +332,9 @@ public sealed class ProfileManager
         if (profile == null)
             return new ProfileApplyResult { Success = false, Message = "Profile not found" };
 
-        var result = new ProfileApplyResult { Success = true };
+        var result = new ProfileApplyResult { Success = true, IsPreset = profile.IsPreset };
         var capabilities = await _cameraService.GetCapabilitiesAsync(deviceId);
+        bool useHardwareDefaults = profile.IsPreset && profile.Name.StartsWith("Natural", StringComparison.OrdinalIgnoreCase);
 
         foreach (var kvp in profile.Values)
         {
@@ -209,7 +350,9 @@ public sealed class ProfileManager
 
             try
             {
-                var applied = await _cameraService.SetPropertyAsync(deviceId, property, value.Value, value.Auto);
+                double targetValue = useHardwareDefaults ? capability.Default : Math.Clamp(value.Value, capability.Min, capability.Max);
+                bool targetAuto = useHardwareDefaults ? capability.SupportsAuto : (value.Auto && capability.SupportsAuto);
+                var applied = await _cameraService.SetPropertyAsync(deviceId, property, targetValue, targetAuto);
                 if (applied)
                 {
                     result.AppliedProperties.Add(property);
@@ -229,6 +372,7 @@ public sealed class ProfileManager
         // Update active profile
         var state = GetCameraState(deviceId);
         state.ActiveProfileId = profileId;
+        PersistCameraState(deviceId, state);
 
         ProfileApplied?.Invoke(this, new ProfileAppliedEventArgs
         {
@@ -247,6 +391,7 @@ public sealed class ProfileManager
     {
         var state = GetCameraState(deviceId);
         state.DefaultProfileId = profileId;
+        PersistCameraState(deviceId, state);
     }
 
     /// <summary>
@@ -278,12 +423,14 @@ public sealed class ProfileApplyResult
     public List<CameraProperty> SkippedProperties { get; } = new();
     public List<CameraProperty> FailedProperties { get; } = new();
 
+    public bool IsPreset { get; set; }
+
     public string GetSummary()
     {
         if (FailedProperties.Count > 0)
             return $"Applied {AppliedProperties.Count}, skipped {SkippedProperties.Count}, failed {FailedProperties.Count}";
         
-        if (SkippedProperties.Count > 0)
+        if (SkippedProperties.Count > 0 && !IsPreset)
             return $"Applied {AppliedProperties.Count}, skipped {SkippedProperties.Count} unsupported properties";
 
         return $"Applied {AppliedProperties.Count} properties";

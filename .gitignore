@@ -22,6 +22,10 @@ bld/
 [Bb]in/
 bin-verify3
 bin-verify2
+bin-verify*
+**/bin-verify*
+src/AppLock/bin-verify*/
+**/bin-verify*/
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Windows.Graphics.Imaging;
@@ -20,6 +21,7 @@ public class CameraPreviewService : IDisposable
     private bool _isRunning;
     private string? _currentDeviceId;
     private readonly DispatcherQueue _dispatcher;
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
 
     public event EventHandler<PreviewStateChangedEventArgs>? StateChanged;
     public event EventHandler<string>? Error;
@@ -34,29 +36,56 @@ public class CameraPreviewService : IDisposable
 
     public async Task<bool> StartPreviewAsync(string deviceId, VideoEncodingProperties? format = null)
     {
+        await _lifecycleLock.WaitAsync();
         try
         {
-            if (_isRunning)
+            if (_isRunning || _mediaCapture != null)
             {
-                await StopPreviewAsync();
+                await StopPreviewCoreAsync();
             }
 
-            var settings = new MediaCaptureInitializationSettings
+            var sharingMode = MediaCaptureSharingMode.ExclusiveControl;
+            try
             {
-                VideoDeviceId = deviceId,
-                StreamingCaptureMode = StreamingCaptureMode.Video,
-                SharingMode = MediaCaptureSharingMode.SharedReadOnly,
-                MemoryPreference = MediaCaptureMemoryPreference.Auto
-            };
+                var settings = new MediaCaptureInitializationSettings
+                {
+                    VideoDeviceId = deviceId,
+                    StreamingCaptureMode = StreamingCaptureMode.Video,
+                    SharingMode = sharingMode,
+                    MemoryPreference = MediaCaptureMemoryPreference.Cpu
+                };
 
-            _mediaCapture = new MediaCapture();
-            await _mediaCapture.InitializeAsync(settings);
-
-            // Set video format if specified
-            if (format != null)
+                _mediaCapture = new MediaCapture();
+                await _mediaCapture.InitializeAsync(settings);
+            }
+            catch
             {
-                await _mediaCapture.VideoDeviceController.SetMediaStreamPropertiesAsync(
-                    MediaStreamType.VideoPreview, format);
+                try { _mediaCapture?.Dispose(); } catch { }
+                _mediaCapture = null;
+
+                // Fallback to SharedReadOnly when another app holds exclusive control
+                sharingMode = MediaCaptureSharingMode.SharedReadOnly;
+                var sharedSettings = new MediaCaptureInitializationSettings
+                {
+                    VideoDeviceId = deviceId,
+                    StreamingCaptureMode = StreamingCaptureMode.Video,
+                    SharingMode = sharingMode,
+                    MemoryPreference = MediaCaptureMemoryPreference.Cpu
+                };
+
+                _mediaCapture = new MediaCapture();
+                await _mediaCapture.InitializeAsync(sharedSettings);
+            }
+
+            // Set video format if specified (only permitted in ExclusiveControl mode)
+            if (format != null && sharingMode == MediaCaptureSharingMode.ExclusiveControl)
+            {
+                try
+                {
+                    await _mediaCapture.VideoDeviceController.SetMediaStreamPropertiesAsync(
+                        MediaStreamType.VideoPreview, format);
+                }
+                catch { }
             }
 
             _currentDeviceId = deviceId;
@@ -72,15 +101,36 @@ public class CameraPreviewService : IDisposable
         }
         catch (Exception ex)
         {
+            try { _mediaCapture?.Dispose(); } catch { }
+            _mediaCapture = null;
+            _isRunning = false;
+            _currentDeviceId = null;
             Error?.Invoke(this, $"Failed to start preview: {ex.Message}");
             return false;
+        }
+        finally
+        {
+            _lifecycleLock.Release();
         }
     }
 
     public async Task StopPreviewAsync()
     {
-        if (!_isRunning || _mediaCapture == null)
-            return;
+        await _lifecycleLock.WaitAsync();
+        try
+        {
+            await StopPreviewCoreAsync();
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    private Task StopPreviewCoreAsync()
+    {
+        if (!_isRunning && _mediaCapture == null)
+            return Task.CompletedTask;
 
         try
         {
@@ -88,8 +138,9 @@ public class CameraPreviewService : IDisposable
             var deviceId = _currentDeviceId;
             _currentDeviceId = null;
 
-            _mediaCapture?.Dispose();
+            var capture = _mediaCapture;
             _mediaCapture = null;
+            capture?.Dispose();
 
             StateChanged?.Invoke(this, new PreviewStateChangedEventArgs
             {
@@ -101,6 +152,8 @@ public class CameraPreviewService : IDisposable
         {
             Error?.Invoke(this, $"Error stopping preview: {ex.Message}");
         }
+
+        return Task.CompletedTask;
     }
 
     public MediaCapture? GetMediaCapture() => _mediaCapture;
@@ -155,32 +208,64 @@ public class CameraPreviewService : IDisposable
     {
         try
         {
-            var settings = new MediaCaptureInitializationSettings
+            MediaCapture? tempCapture = null;
+            try
             {
-                VideoDeviceId = deviceId,
-                StreamingCaptureMode = StreamingCaptureMode.Video,
-                SharingMode = MediaCaptureSharingMode.SharedReadOnly
-            };
-
-            using var tempCapture = new MediaCapture();
-            await tempCapture.InitializeAsync(settings);
-
-            var controller = tempCapture.VideoDeviceController;
-            var formats = controller.GetAvailableMediaStreamProperties(MediaStreamType.VideoPreview)
-                .OfType<VideoEncodingProperties>()
-                .Select(p => new VideoFormatInfo
+                MediaCapture capture;
+                if (_isRunning && _mediaCapture != null && string.Equals(_currentDeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
                 {
-                    Width = p.Width,
-                    Height = p.Height,
-                    FrameRate = p.FrameRate.Numerator / (double)p.FrameRate.Denominator,
-                    Subtype = p.Subtype,
-                    Properties = p
-                })
-                .OrderByDescending(f => f.Width * f.Height)
-                .ThenByDescending(f => f.FrameRate)
-                .ToArray();
+                    capture = _mediaCapture;
+                }
+                else
+                {
+                    tempCapture = new MediaCapture();
+                    try
+                    {
+                        await tempCapture.InitializeAsync(new MediaCaptureInitializationSettings
+                        {
+                            VideoDeviceId = deviceId,
+                            StreamingCaptureMode = StreamingCaptureMode.Video,
+                            SharingMode = MediaCaptureSharingMode.SharedReadOnly
+                        });
+                    }
+                    catch
+                    {
+                        tempCapture.Dispose();
+                        tempCapture = new MediaCapture();
+                        await tempCapture.InitializeAsync(new MediaCaptureInitializationSettings
+                        {
+                            VideoDeviceId = deviceId,
+                            StreamingCaptureMode = StreamingCaptureMode.Video,
+                            SharingMode = MediaCaptureSharingMode.ExclusiveControl
+                        });
+                    }
+                    capture = tempCapture;
+                }
 
-            return formats;
+                var controller = capture.VideoDeviceController;
+                var formats = controller.GetAvailableMediaStreamProperties(MediaStreamType.VideoPreview)
+                    .OfType<VideoEncodingProperties>()
+                    .Where(p => p.Width > 0 && p.Height > 0 && p.FrameRate.Denominator > 0)
+                    .Select(p => new VideoFormatInfo
+                    {
+                        Width = p.Width,
+                        Height = p.Height,
+                        FrameRate = p.FrameRate.Numerator / (double)p.FrameRate.Denominator,
+                        Subtype = p.Subtype,
+                        Properties = p
+                    })
+                    .GroupBy(f => (f.Width, f.Height, Fps: (int)Math.Round(f.FrameRate)))
+                    .Select(g => g.First())
+                    .OrderByDescending(f => f.Width * f.Height)
+                    .ThenByDescending(f => f.FrameRate)
+                    .ToArray();
+
+                return formats;
+            }
+            finally
+            {
+                tempCapture?.Dispose();
+            }
         }
         catch (Exception ex)
         {
@@ -191,9 +276,12 @@ public class CameraPreviewService : IDisposable
 
     public void Dispose()
     {
-        _ = StopPreviewAsync();
-        _mediaCapture?.Dispose();
+        _isRunning = false;
+        _currentDeviceId = null;
+        var capture = _mediaCapture;
         _mediaCapture = null;
+        try { capture?.Dispose(); } catch { }
+        _lifecycleLock.Dispose();
     }
 }
 

@@ -554,7 +554,6 @@ fixed - controls tab:
      in custom quick cards show icons in full width, currenlty in right side there is blank space
      show the error during connecting vpn too so that user can know what error they get during connection
 fixed - when island starts it shows blank event card shaped island and when pressing "alt + space" to toggle command search and after that it shows the normal island 
-window hello don't show on top everytime 
 fixed - title bar search:
      going to every page is showing search dropdown though user hasn't clicked search
      clicking in searchbox isn't focusing in input box, only it gets focused when page is loaded and navigating to other page
@@ -564,30 +563,22 @@ fixed - sync card page:
      in sync card remove the status of signed in as user email .Remote control
      show the "this PC" in single row card
      improve the UI of sync page
-
 fixed - bitlocker in web remote
 fixed - if any error or success then show in web too so that user can confirm what had happened in pc
 fixed - show live frame-time & FPS overlay on the island is off but still shows on island
-in some pc when user is clicking in task bar then only island is shown and when user has minimized all apps Window
-icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
-camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
 fixed - music search
 fixed - in audio and media page when there is multiple speakers and microphones then let user select the default devices through remote and sync it
 fixed- wifi password isn't shown in web 
-
 fixed - when there is no password set then during app exit don't show model to enter password, let user exit without confirmation 
 fixed - keep the volume fixed isn't syncing in real-time 
 fixed - top network apps
 fixed - click through in notification, add description where needed
 fixed - active port toast isn't remembering selected notification position
 fixed - add to exception list not sync in real-time "ignore warnings for app name"
-
-○ app icon isn't shown and for all resource shows same icon badge & is stacked on one above other but it should be below
-○ disk, cpu, it shows disk icon and tag too don't show tag just badge icon
-○ merge active port toast and speed  meter warning toast, make the custom toast notification separately and let active port and speed meter warning toast use the custom toast notification and if other also want then they can use it globally.
-○ make the notification of same size as window notification and adjust the content accordingly
-○ respect dnd mode
-○ let user choose the multiple notification preview:
+fixed - merge active port toast and speed  meter warning toast, make the custom toast notification separately and let active port and speed meter warning toast use the custom toast notification and if other also want then they can use it globally.
+fixed - make the notification of same size as window notification and adjust the content accordingly
+fixed - respect dnd mode
+fixed - let user choose the multiple notification preview:
 [notification 5]
 [notification 4]
 : 
@@ -595,33 +586,39 @@ fixed - add to exception list not sync in real-time "ignore warnings for app nam
 [notification 1] (max) (latest notification on top and older slides down)
  or,
 [notification 5], [notification 4],....[notification 1] (latest notification on top)
-
 fixed - when blur overlay is enabled then user is able to click below the blur overlay window
 fixed - follow window rounded corner support 
 partial - realtime volume and brightness change sync in event card
 fixed - volume mixture in separate thread 
-
 fixed - let user enable/disable blur overlay by remote which is in brightness page
 fixed - let user choose the number of clipboard history in the web remote
 fixed - pc info in web remote from pc checker:
 fixed - app bandwith usage history sync 
 fixed - in wifi network show the device and it's name with online/offline status with last active 
 fixed - let user focus, maximize, minimize & close the window inspire from protection page right click context menu
-let user add custom api keys for login and in web too 
-let user should get default api credentinals form api through vercel
 fixed - in command search add @focus window title name or app name to get focused inspire from protection page > running applications list click 
 fixed - on right click add option to (maximize, minimize, close) add @maximize, @minimize, @close in command search 
 fixed - show the music icon in home tab when no album is there 
 fixed - right click on microphone in volume mixture will trigger microphone lock 
+fixed - blocked button isn't showing full detail though there is blocked 
+fixed - move known port infront of blocked 
+fixed - notification review button isn't working
+
+
+in some pc when user is clicking in task bar then only island is shown and when user has minimized all apps Window
+icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
+camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
+let user add custom api keys for login and in web too 
+let user should get default api credentinals form api through vercel
 add key logger
 auto screenshot in 5s, 10s, 30s, 1min, 5min, 10min, custom duration
-known & allowed port delete
-blocked button isn't showing full detail though there is blocked 
-move known port infront of blocked 
-notification review button isn't working
 when notification is shown then though app is terminated, it's  not getting fully terminated it's still running and can be seen in task manager 
 override the speed meter custom notification
 add more animation in custom notification from the notification page > animation
+port watch baseline - review button isn't working
+add "delete" button in my pc page
+in profile add the input box to unlock the encrypted data
+
 
 
 
