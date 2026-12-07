@@ -57,7 +57,7 @@ public class CameraEnumerator
                     continue;
 
                 var lower = name.ToLowerInvariant();
-                if (lower.Contains("infrared") || lower.Contains("ir camera") || lower.Contains("windows hello") || lower.Contains("applock camera"))
+                if (lower.Contains("infrared") || lower.Contains("ir camera") || lower.Contains("windows hello"))
                     continue;
 
                 if (cameras.Any(c => string.Equals(c.DeviceInstancePath, instanceId, StringComparison.OrdinalIgnoreCase)))
@@ -81,8 +81,7 @@ public class CameraEnumerator
         var name = device.Name.ToLowerInvariant();
         return name.Contains("infrared") ||
                name.Contains("ir camera") ||
-               name.Contains("windows hello") ||
-               name.Contains("applock camera");
+               name.Contains("windows hello");
     }
 
     private string GetDeviceInstancePath(DeviceInformation device)

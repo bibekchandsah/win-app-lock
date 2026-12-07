@@ -270,12 +270,15 @@ public sealed partial class CameraPage : Page
             }
         }
 
+        bool isVirtualCam = previewVirtualCam ||
+            (ViewModel.SelectedCamera?.Name.Contains("AppLock Camera", StringComparison.OrdinalIgnoreCase) ?? false);
+
         try
         {
             await StopPreviewInternalAsync();
             ViewModel.PreviewStatus = previewVirtualCam ? "Starting AppLock Camera preview..." : "Starting preview...";
 
-            var success = await _previewService.StartPreviewAsync(targetDeviceId!, targetFormat);
+            var success = await _previewService.StartPreviewAsync(targetDeviceId!, targetFormat, preferSharedReadOnly: isVirtualCam);
 
             if (success)
             {
@@ -304,6 +307,27 @@ public sealed partial class CameraPage : Page
 
                     _frameReader.FrameArrived += FrameReader_FrameArrived;
                     var startStatus = await _frameReader.StartAsync();
+                    if (startStatus != MediaFrameReaderStartStatus.Success && !isVirtualCam)
+                    {
+                        // Retry in SharedReadOnly mode if ExclusiveControl fails to start frame reader
+                        await StopPreviewInternalAsync();
+                        if (await _previewService.StartPreviewAsync(targetDeviceId!, targetFormat, preferSharedReadOnly: true))
+                        {
+                            mediaCapture = _previewService.GetMediaCapture();
+                            frameSource = mediaCapture?.FrameSources.Values.FirstOrDefault(
+                                    fs => fs.Info.SourceKind == Windows.Media.Capture.Frames.MediaFrameSourceKind.Color)
+                                ?? mediaCapture?.FrameSources.Values.FirstOrDefault();
+                            if (frameSource != null)
+                            {
+                                ViewModel.PreviewRunning = true;
+                                ViewModel.PreviewStatus = "Preview running";
+                                _frameReader = await mediaCapture!.CreateFrameReaderAsync(frameSource, MediaEncodingSubtypes.Bgra8);
+                                _frameReader.FrameArrived += FrameReader_FrameArrived;
+                                startStatus = await _frameReader.StartAsync();
+                            }
+                        }
+                    }
+
                     if (startStatus != MediaFrameReaderStartStatus.Success)
                     {
                         await StopPreviewInternalAsync();

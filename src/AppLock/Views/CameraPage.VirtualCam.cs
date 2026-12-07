@@ -153,8 +153,13 @@ public sealed partial class CameraPage
     private void PushVirtualCamConfig()
     {
         if (_isLoadingVirtualCamUi) return;
+        var physCam = (ViewModel.SelectedCamera != null &&
+                       !ViewModel.SelectedCamera.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase))
+            ? ViewModel.SelectedCamera
+            : ViewModel.Cameras.FirstOrDefault(c => !c.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase));
+
         VCam.SaveAndPushConfig(
-            physicalCameraDeviceId: ViewModel.SelectedCamera?.Id ?? string.Empty,
+            physicalCameraDeviceId: physCam?.Id ?? string.Empty,
             flipH: ViewModel.PreviewMirror);
         VirtualCamStatusLine.Text = VCam.FormatStatusLine();
     }
@@ -169,27 +174,29 @@ public sealed partial class CameraPage
         {
             PushVirtualCamConfig();
             VCam.StartVirtualCamera();
+            await ViewModel.LoadAsync();
         }
         RefreshVirtualCamUi();
         if (!ok || !string.IsNullOrEmpty(msg))
             VirtualCamInstallStatusText.Text = msg;
     }
 
-    private void ToggleVirtualCamHost_Click(object sender, RoutedEventArgs e)
+    private async void ToggleVirtualCamHost_Click(object sender, RoutedEventArgs e)
     {
         if (VCam.IsVirtualCameraRunning)
         {
             VCam.StopVirtualCamera();
+            RefreshVirtualCamUi();
+            await ViewModel.LoadAsync();
         }
         else
         {
             PushVirtualCamConfig();
             var (ok, msg) = VCam.StartVirtualCamera();
+            if (ok) await ViewModel.LoadAsync();
             RefreshVirtualCamUi();
             if (!ok) VirtualCamInstallStatusText.Text = msg;
-            return;
         }
-        RefreshVirtualCamUi();
     }
 
     private async void UninstallVirtualCam_Click(object sender, RoutedEventArgs e)

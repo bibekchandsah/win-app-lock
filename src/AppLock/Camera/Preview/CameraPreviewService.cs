@@ -34,7 +34,7 @@ public class CameraPreviewService : IDisposable
         _dispatcher = dispatcher;
     }
 
-    public async Task<bool> StartPreviewAsync(string deviceId, VideoEncodingProperties? format = null)
+    public async Task<bool> StartPreviewAsync(string deviceId, VideoEncodingProperties? format = null, bool preferSharedReadOnly = false)
     {
         await _lifecycleLock.WaitAsync();
         try
@@ -44,7 +44,9 @@ public class CameraPreviewService : IDisposable
                 await StopPreviewCoreAsync();
             }
 
-            var sharingMode = MediaCaptureSharingMode.ExclusiveControl;
+            var sharingMode = preferSharedReadOnly
+                ? MediaCaptureSharingMode.SharedReadOnly
+                : MediaCaptureSharingMode.ExclusiveControl;
             try
             {
                 var settings = new MediaCaptureInitializationSettings
