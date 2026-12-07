@@ -283,6 +283,8 @@
   const protectedApps = $derived(protectedMirror.apps);
   let lanMirror = $state<LanDevicesMirror>({ enabled: null, devices: [] });
   const lanDevices = $derived(lanMirror.devices);
+  const lanOnlineCount = $derived(lanDevices.filter((device) => device.online).length);
+  const lanOfflineCount = $derived(lanDevices.length - lanOnlineCount);
   let pcInfo = $state<PcInfoMirror>({ collectedAt: 0, sections: [] });
   let bandwidth = $state<BandwidthMirror>({ capturedAt: 0, days: [], apps: [] });
   let clipLimitInput = $state(50);
@@ -1067,6 +1069,64 @@
             : 'window.close';
 
     await send(type, { process });
+  }
+
+  // The row's three-dot menu. It is positioned next to its button in viewport coordinates, because
+  // the running-apps list scrolls and an absolutely placed menu would be clipped by it.
+  let appMenu = $state<{ app: RunningApp; top: number; left: number } | null>(null);
+  const APP_MENU_WIDTH = 168;
+  const APP_MENU_HEIGHT = 170;
+
+  function openAppMenu(event: MouseEvent, app: RunningApp): void {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const left = Math.max(
+      8,
+      Math.min(rect.right - APP_MENU_WIDTH, window.innerWidth - APP_MENU_WIDTH - 8),
+    );
+    const top =
+      rect.bottom + 4 + APP_MENU_HEIGHT > window.innerHeight
+        ? Math.max(8, rect.top - APP_MENU_HEIGHT - 4)
+        : rect.bottom + 4;
+
+    appMenu = { app, top, left };
+  }
+
+  function runWindowAction(
+    app: RunningApp | null,
+    action: (typeof windowActions)[number]['id'],
+  ): void {
+    appMenu = null;
+    if (app) void windowAction(app, action);
+  }
+
+  /** The PC reports a port's reach as "AllInterfaces" or "LocalNetwork"; show it as words. */
+  function describeScope(scope: string): string {
+    const words = scope
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .split(/\s+/)
+      .filter(Boolean);
+
+    if (words.length === 0) return scope;
+    return [words[0], ...words.slice(1).map((word) => word.toLowerCase())].join(' ');
+  }
+
+  /** "C:" for the drive badge, whether or not the PC sent the colon. */
+  function driveLetter(drive: BitLockerDrive): string {
+    const letter = drive.letter.trim().toUpperCase().replace(/:$/, '');
+    return letter ? `${letter}:` : '';
+  }
+
+  /** The volume name, without the letter the badge already shows ("C: (Local Disk)" -> "Local Disk"). */
+  function driveName(drive: BitLockerDrive): string {
+    const label = drive.label.trim();
+    if (!label) return 'Volume';
+
+    const letter = driveLetter(drive);
+    let name = letter && label.toUpperCase().startsWith(letter) ? label.slice(letter.length) : label;
+
+    name = name.trim().replace(/^[-–—:]+/, '').trim();
+    if (name.startsWith('(') && name.endsWith(')')) name = name.slice(1, -1).trim();
+    return name || 'Volume';
   }
 
   /** Seals the drive password in this browser, so the PC is the only place it is opened. */
@@ -2514,13 +2574,18 @@
               </div>
               <div class="remote-row">
                 <span class="field">Blur overlay</span>
-                <span class="muted reading">{blurOn ? 'On' : 'Off'}</span>
                 <button
                   type="button"
+                  class="toggle-switch"
+                  class:on={blurOn}
+                  role="switch"
+                  aria-checked={blurOn}
+                  aria-label="Blur overlay"
+                  title={blurOn ? 'Turn the blur overlay off' : 'Turn the blur overlay on'}
                   disabled={!selected.online || busy}
                   onclick={() => void setBlurOverlay(!blurOn)}
                 >
-                  {blurOn ? 'Turn off' : 'Turn on'}
+                  <span class="toggle-knob" aria-hidden="true"></span>
                 </button>
               </div>
             </section>
@@ -3478,9 +3543,11 @@
                 {#each pcInfo.sections as group (group.id)}
                   <div class="pcinfo-group">
                     <h4>{group.title}</h4>
-                    {#each group.items as item, i (`${group.id}-${i}`)}
-                      <div class="pcinfo-row"><span>{item.label}</span><span>{item.value}</span></div>
-                    {/each}
+                    <div class="pcinfo-rows scrollable-list">
+                      {#each group.items as item, i (`${group.id}-${i}`)}
+                        <div class="pcinfo-row"><span>{item.label}</span><span>{item.value}</span></div>
+                      {/each}
+                    </div>
                   </div>
                 {/each}
               </div>
@@ -3500,27 +3567,29 @@
             {:else if bandwidth.days.length === 0}
               <p class="content-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>No bandwidth history has arrived yet. Turn on the app bandwidth mirror on the PC.</p>
             {:else}
-              <div class="bandwidth-bars">
-                {#each bandwidth.days as day (day.day)}
-                  <div class="bw-col" title={`${day.day}: ${formatBytes(day.down + day.up)}`}>
-                    <div class="bw-bar" style={`height:${Math.max(2, Math.round(((day.down + day.up) / bandwidthMax) * 100))}%`}></div>
-                    <span class="bw-label">{day.day.slice(5)}</span>
-                  </div>
-                {/each}
-              </div>
-              {#if bandwidth.apps.length > 0}
-                <div class="sub-label">Today's busiest apps</div>
-                <div class="apps-list">
-                  {#each bandwidth.apps as app, i (`${app.app}-${i}`)}
-                    <div class="apps-row">
-                      <div class="apps-info">
-                        <span class="apps-name">{app.app}</span>
-                        <span class="apps-detail">{formatBytes(app.down)} down · {formatBytes(app.up)} up</span>
-                      </div>
+              <div class="bandwidth-body scrollable-list">
+                <div class="bandwidth-bars">
+                  {#each bandwidth.days as day (day.day)}
+                    <div class="bw-col" title={`${day.day}: ${formatBytes(day.down + day.up)}`}>
+                      <div class="bw-bar" style={`height:${Math.max(2, Math.round(((day.down + day.up) / bandwidthMax) * 100))}%`}></div>
+                      <span class="bw-label">{day.day.slice(5)}</span>
                     </div>
                   {/each}
                 </div>
-              {/if}
+                {#if bandwidth.apps.length > 0}
+                  <div class="sub-label">Today's busiest apps</div>
+                  <div class="apps-list">
+                    {#each bandwidth.apps as app, i (`${app.app}-${i}`)}
+                      <div class="apps-row">
+                        <div class="apps-info">
+                          <span class="apps-name">{app.app}</span>
+                          <span class="apps-detail">{formatBytes(app.down)} down · {formatBytes(app.up)} up</span>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
             {/if}
           </div>
         </section>
@@ -3565,21 +3634,53 @@
                       <span class="apps-detail">{app.exe}</span>
                     </div>
                     <div class="window-actions">
-                      {#each windowActions as action (action.id)}
-                        <button
-                          type="button"
-                          class:danger={action.id === 'close'}
-                          title={action.label}
-                          disabled={!selected.online || busy}
-                          onclick={() => void windowAction(app, action.id)}
-                        >
-                          {action.label}
-                        </button>
-                      {/each}
+                      <button
+                        type="button"
+                        class="menu-btn"
+                        aria-haspopup="menu"
+                        aria-expanded={appMenu?.app === app}
+                        aria-label={`Window actions for ${app.name}`}
+                        title="Window actions"
+                        disabled={!selected.online || busy}
+                        onclick={(event) => openAppMenu(event, app)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="12" cy="5" r="1.7" />
+                          <circle cx="12" cy="12" r="1.7" />
+                          <circle cx="12" cy="19" r="1.7" />
+                        </svg>
+                      </button>
                     </div>
                   </div>
                 {:else}
                   <p class="content-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/></svg>{runningAppsSearch ? 'No matching apps.' : 'No running apps reported.'}</p>
+                {/each}
+              </div>
+            {/if}
+
+            {#if appMenu}
+              <button
+                type="button"
+                class="menu-backdrop"
+                aria-label="Close the window actions menu"
+                onclick={() => (appMenu = null)}
+              ></button>
+              <div
+                class="window-menu"
+                role="menu"
+                style={`top:${appMenu.top}px;left:${appMenu.left}px`}
+              >
+                <p class="window-menu-title" title={appMenu.app.name}>{appMenu.app.name}</p>
+                {#each windowActions as action (action.id)}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class:danger={action.id === 'close'}
+                    disabled={!selected.online || busy}
+                    onclick={() => runWindowAction(appMenu?.app ?? null, action.id)}
+                  >
+                    {action.label}
+                  </button>
                 {/each}
               </div>
             {/if}
@@ -3787,7 +3888,7 @@
                   {/if}
                   <div class="apps-list scrollable-list tall-list">
                     {#each filteredLanDevices.slice(0, 30) as device, i (`${device.mac || device.ip}-${i}`)}
-                      <div class="apps-row fade-in">
+                      <div class="apps-row fade-in device-row">
                         <svg class="apps-icon" viewBox="0 0 24 24" aria-hidden="true">
                           {#if device.type.toLowerCase().includes('phone')}
                             <rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/>
@@ -3798,22 +3899,36 @@
                           {/if}
                         </svg>
                         <div class="apps-info">
-                          <span class="apps-name">
-                            {device.name || device.ip}
-                            <span class="state-chip" class:on={device.online}>{device.online ? 'online' : 'offline'}</span>
-                          </span>
-                          <span class="apps-detail">
-                            {device.name ? `${device.ip} · ` : ''}{device.type} · last active {describeSeen(device.lastSeen)}
+                          <span class="apps-name">{device.name.trim() || device.ip}</span>
+                          <span class="apps-detail device-detail">
+                            {#if device.name.trim() && device.name.trim().toLowerCase() !== device.ip.trim().toLowerCase()}
+                              <span class="ip-chip">{device.ip}</span>
+                            {/if}
+                            <span>{device.type}</span>
+                            <span class="detail-sep" aria-hidden="true">·</span>
+                            <span>last active {describeSeen(device.lastSeen)}</span>
                           </span>
                         </div>
+                        <span class="device-status" class:online={device.online}>
+                          <span class="dot" class:online={device.online} aria-hidden="true"></span>
+                          {device.online ? 'Online' : 'Offline'}
+                        </span>
                       </div>
                     {:else}
                       <p class="content-empty compact"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/></svg>{lanDevicesSearch ? 'No matching devices.' : 'No scan yet.'}</p>
                     {/each}
                   </div>
-                  {#if filteredLanDevices.length > 30}
-                    <p class="list-note after">Showing 30 of {filteredLanDevices.length} — search to narrow it down.</p>
-                  {/if}
+                  <p class="list-note after device-counts">
+                    <span class="count-online">
+                      <span class="dot online" aria-hidden="true"></span>{lanOnlineCount} online
+                    </span>
+                    <span class="count-offline">
+                      <span class="dot" aria-hidden="true"></span>{lanOfflineCount} offline
+                    </span>
+                    {#if filteredLanDevices.length > 30}
+                      <span class="count-note">showing 30 of {filteredLanDevices.length}</span>
+                    {/if}
+                  </p>
                 </div>
                 <div>
                   <div class="sub-label">Ports</div>
@@ -3827,11 +3942,14 @@
                   {/if}
                   <div class="apps-list scrollable-list tall-list">
                     {#each filteredListeningPorts.slice(0, 30) as row, i (`${row.proto}-${row.port}-${i}`)}
-                      <div class="apps-row fade-in">
-                        <span class="apps-badge mono">{row.proto} {row.port}</span>
+                      <div class="apps-row fade-in port-row">
+                        <span class="port-badge">
+                          <span class="port-proto">{row.proto}</span>
+                          <span class="port-number">{row.port}</span>
+                        </span>
                         <div class="apps-info">
                           <span class="apps-name">{row.app}</span>
-                          {#if row.scope}<span class="apps-detail">{row.scope}</span>{/if}
+                          {#if row.scope}<span class="apps-detail">{describeScope(row.scope)}</span>{/if}
                         </div>
                       </div>
                     {:else}
@@ -3938,11 +4056,11 @@
                   {/if}
                   <div class="apps-list scrollable-list">
                     {#each filteredDrives as drive, i (`${drive.letter}-${i}`)}
-                      <div class="apps-row vertical fade-in">
+                      <div class="apps-row vertical fade-in drive-row">
                         <div class="apps-row-inline">
-                          <svg class="apps-icon accent" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                          <span class="drive-badge" aria-hidden="true">{driveLetter(drive)}</span>
                           <div class="apps-info">
-                            <span class="apps-name">{drive.letter} {drive.label}</span>
+                            <span class="apps-name drive-name">{driveName(drive)}</span>
                             <span class="apps-detail">{drive.status} · {drive.protection} · {drive.percent}%</span>
                           </div>
                           <div class="apps-actions">
@@ -6462,6 +6580,45 @@
     border-radius: 10px;
   }
 
+  /* On/off switch, the same shape Windows uses for a settings toggle. */
+  .toggle-switch {
+    position: relative;
+    width: 40px;
+    height: 20px;
+    flex: none;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .toggle-switch .toggle-knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+
+  .toggle-switch.on {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .toggle-switch.on .toggle-knob {
+    background: #fff;
+    transform: translateX(20px);
+  }
+
+  .toggle-switch:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
   /* Radio state and its switch sit on one line. */
   .radio-row {
     display: flex;
@@ -7357,6 +7514,36 @@
       flex: 1 1 100%;
       width: auto;
     }
+
+    /* The on/off switch is a button, so the row's "grow to fill" rule would stretch the pill into a
+       long bar. Keep it its own size and push it to the right edge, where a settings switch sits. */
+    .remote-row .toggle-switch {
+      flex: none;
+      margin-left: auto;
+      width: 44px;
+      height: 24px;
+    }
+
+    .remote-row .toggle-switch .toggle-knob {
+      top: 3px;
+      left: 3px;
+      width: 16px;
+      height: 16px;
+    }
+
+    .remote-row .toggle-switch.on .toggle-knob {
+      transform: translateX(20px);
+    }
+
+    .drive-row .apps-row-inline {
+      flex-wrap: wrap;
+      row-gap: 8px;
+    }
+
+    .drive-row .apps-actions {
+      width: 100%;
+      justify-content: flex-end;
+    }
   }
 
   @media (max-width: 520px) {
@@ -7443,6 +7630,55 @@
     color: var(--text-muted);
   }
 
+  /* Network devices: name first, the IP as a quiet mono chip, status on the right. */
+  .device-row {
+    gap: 12px;
+    padding: 11px 16px;
+  }
+
+  .device-row:hover {
+    background: var(--surface-hover);
+  }
+
+  .device-detail {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .ip-chip {
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.5;
+  }
+
+  .detail-sep {
+    color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  }
+
+  /* A list row reads better as a dot and a word than as a second pill beside the name. */
+  .device-row .device-status {
+    flex: none;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .device-row .device-status.online {
+    border: none;
+    background: transparent;
+    color: color-mix(in srgb, #2fbf71 70%, var(--text));
+  }
+
   .apps-badge {
     font-size: 11px;
     font-weight: 600;
@@ -7466,6 +7702,39 @@
     font-family: var(--mono);
     background: var(--surface-2);
     color: var(--text-muted);
+  }
+
+  /* Listening ports: protocol and number as one quiet block, then the process and its reach. */
+  .port-row {
+    gap: 14px;
+    padding: 10px 16px;
+  }
+
+  .port-row:hover {
+    background: var(--surface-hover);
+  }
+
+  .port-badge {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    flex: none;
+    min-width: 86px;
+    font-family: var(--mono);
+  }
+
+  .port-proto {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--accent-strong);
+  }
+
+  .port-number {
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
   }
 
   .apps-actions {
@@ -7750,11 +8019,78 @@
     border-top: 1px solid var(--border);
   }
 
+  /* Online/offline tally under the device list. */
+  .device-counts {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+
+  .device-counts span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .device-counts .dot {
+    width: 6px;
+    height: 6px;
+  }
+
+  .device-counts .count-online {
+    color: color-mix(in srgb, #2fbf71 70%, var(--text));
+    font-weight: 600;
+  }
+
+  .device-counts .count-offline {
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  .device-counts .count-note {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
   .apps-list.scrollable-list.tall-list {
     max-height: 460px;
   }
 
   /* Drive unlock row */
+
+  /* BitLocker drives: letter badge, volume name, state, and the action kept to one line. */
+  .drive-row {
+    gap: 10px;
+    padding: 12px 16px;
+  }
+
+  .drive-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .drive-row .apps-row-inline {
+    min-width: 0;
+  }
+
+  .drive-name {
+    overflow-wrap: anywhere;
+  }
+
+  .drive-row .apps-actions button {
+    white-space: nowrap;
+  }
 
   .drive-unlock-row {
     display: flex;
@@ -7931,19 +8267,55 @@
       gap: 16px;
     }
 
-    .content-section {
-      padding: 16px;
-    }
-
     .content-section-header {
       flex-direction: column;
       align-items: flex-start;
       gap: 12px;
     }
 
+    .content-section-title {
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    /* The header controls keep their own row: a search field that takes the slack, and the
+       buttons beside it on the same line instead of being squeezed into tall blocks. */
+    .content-section-actions {
+      width: 100%;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .content-section-actions .content-search {
+      flex: 1 1 160px;
+      min-width: 140px;
+      width: auto;
+    }
+
+    .content-section-actions .primary {
+      flex: none;
+      white-space: nowrap;
+    }
+
     .content-section-controls {
       width: 100%;
-      flex-direction: column;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .content-section-controls .content-search {
+      flex: 1 1 180px;
+      width: auto;
+    }
+
+    .content-section-controls .field {
+      margin-top: 0;
+    }
+
+    .content-section-controls .sort-select {
+      flex: none;
+      width: auto;
     }
 
     .content-search,
@@ -7969,7 +8341,9 @@
       gap: 8px;
     }
 
-    .apps-actions {
+    /* Only a row's own actions take the full width; a nested inline row keeps its button beside
+       the text instead of pushing it past the card edge. */
+    .apps-row > .apps-actions {
       width: 100%;
       justify-content: flex-end;
     }
@@ -8042,67 +8416,168 @@
     animation: fadeIn 0.5s ease;
   }
   .window-actions {
+    position: relative;
     display: flex;
-    flex-wrap: wrap;
+    flex: none;
     justify-content: flex-end;
-    gap: 4px;
   }
 
-  .window-actions button {
-    padding: 3px 8px;
-    border: 1px solid var(--border);
+  .menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
-    color: inherit;
-    font-size: 11px;
-    cursor: pointer;
+    color: var(--text-muted);
+    transition: background 0.15s ease, color 0.15s ease;
   }
 
-  .window-actions button:hover:not(:disabled) {
+  .menu-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .menu-btn svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+  }
+
+  .menu-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* The row menu is drawn fixed, because the scrolling app list would clip an absolute one. */
+  .menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    cursor: default;
+  }
+
+  .window-menu {
+    position: fixed;
+    z-index: 41;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 168px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 12px 28px rgb(0 0 0 / 22%);
+  }
+
+  .window-menu-title {
+    margin: 0 0 2px;
+    padding: 4px 8px 6px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .window-menu button {
+    padding: 7px 8px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    text-align: left;
+  }
+
+  .window-menu button:hover:not(:disabled) {
     background: var(--surface-hover);
   }
 
-  .window-actions button.danger {
+  .window-menu button.danger {
     color: #d9534f;
   }
 
-  .window-actions button:disabled {
+  .window-menu button:disabled {
     opacity: 0.45;
     cursor: not-allowed;
   }
 
   .limit-input {
     width: 72px !important;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
 
+  /* The header control row is one height: search field, size box and its Apply button. */
+  .content-section-controls > button {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+  }
+
+  .content-section-controls > .sort-select {
+    height: 34px;
+    padding: 0 10px;
+  }
+
+  /* PC info: one fixed-height card per PC Checker group. A long group scrolls inside its own card,
+     so a single card with forty values cannot push the rest of the page down. */
   .pcinfo-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    align-items: start;
     gap: 12px;
-    padding: 4px 0;
+    padding: 16px;
   }
 
   .pcinfo-group {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
-    padding: 10px 12px;
+    height: 220px;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface-2);
+    overflow: hidden;
   }
 
   .pcinfo-group h4 {
-    margin: 0 0 6px;
+    flex: none;
+    margin: 0;
+    padding: 10px 12px;
     color: var(--text-muted);
     font-size: 12px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .pcinfo-rows {
+    flex: 1;
+    min-height: 0;
   }
 
   .pcinfo-row {
     display: flex;
     justify-content: space-between;
     gap: 10px;
-    padding: 2px 0;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border);
     font-size: 12px;
   }
@@ -8112,12 +8587,25 @@
   }
 
   .pcinfo-row span:first-child {
+    min-width: 0;
     color: var(--text-muted);
+    overflow-wrap: anywhere;
   }
 
   .pcinfo-row span:last-child {
+    min-width: 0;
     text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
     word-break: break-word;
+  }
+
+  /* Bandwidth: chart plus busiest apps scroll inside the card, under its fixed header, so a long
+     history or a long app list cannot stretch the page. */
+  .bandwidth-body {
+    height: 280px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .bandwidth-bars {
@@ -8125,7 +8613,7 @@
     align-items: flex-end;
     gap: 4px;
     height: 120px;
-    padding: 8px 0;
+    padding: 20px 20px 8px;
   }
 
   .bw-col {
