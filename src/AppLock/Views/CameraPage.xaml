@@ -55,7 +55,6 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
                     <ComboBox x:Name="CameraSelector"
@@ -89,16 +88,59 @@
                             <TextBlock Text="Refresh" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-
-                    <ToggleSwitch Grid.Column="3"
-                                  Header="Camera access"
-                                  IsOn="{x:Bind ViewModel.CameraAccessEnabled, Mode=TwoWay}"
-                                  IsEnabled="{x:Bind ViewModel.CameraAccessToggleEnabled, Mode=OneWay}"
-                                  VerticalAlignment="Center"
-                                  MinWidth="0"
-                                  OffContent="Off"
-                                  OnContent="On"/>
                 </Grid>
+
+                <!-- Camera Access Card (Enable / Disable globally, two-way synced with Windows Settings) -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="20,14">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <FontIcon Grid.Column="0"
+                                  Glyph="&#xE72E;"
+                                  FontSize="18"
+                                  VerticalAlignment="Center"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Enable / Disable camera"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="Globally enable or disable the selected camera in Windows (two-way synced with Bluetooth &amp; devices &gt; Cameras)"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <Button Grid.Column="2"
+                                Click="OpenWindowsCameraSettings_Click"
+                                ToolTipService.ToolTip="Open Windows Cameras settings"
+                                VerticalAlignment="Center"
+                                Padding="10,6">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE713;" FontSize="12"/>
+                                <TextBlock Text="Windows Settings" FontSize="12"/>
+                            </StackPanel>
+                        </Button>
+
+                        <ToggleSwitch Grid.Column="3"
+                                      IsOn="{x:Bind ViewModel.CameraAccessEnabled, Mode=TwoWay}"
+                                      IsEnabled="{x:Bind ViewModel.CameraAccessToggleEnabled, Mode=OneWay}"
+                                      VerticalAlignment="Center"
+                                      MinWidth="0"
+                                      OffContent="Disabled"
+                                      OnContent="Enabled"/>
+                    </Grid>
+                </Border>
 
                 <TextBlock Text="{x:Bind ViewModel.BackendText, Mode=OneWay}"
                            FontSize="12"
@@ -579,92 +621,6 @@
                                     <TextBlock Text="Configure brightness and color" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Privacy and Access Section -->
-                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="20">
-                        <StackPanel Spacing="14">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE72E;" FontSize="18"
-                                          Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
-                                <TextBlock Text="Privacy and Access"
-                                           Style="{StaticResource SubtitleTextBlockStyle}"
-                                           VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                            <TextBlock Text="Control when and how apps can use your camera."
-                                       FontSize="12"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-
-                            <!-- Camera Access Toggle -->
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="Camera access"
-                                               FontSize="13"
-                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                    <TextBlock Text="Allow or deny camera access for all apps"
-                                               FontSize="11"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               TextWrapping="Wrap"/>
-                                </StackPanel>
-
-                                <ToggleSwitch Grid.Column="1"
-                                              IsOn="{x:Bind ViewModel.CameraAccessEnabled, Mode=TwoWay}"
-                                              IsEnabled="{x:Bind ViewModel.CameraAccessToggleEnabled, Mode=OneWay}"
-                                              MinWidth="0"
-                                              OffContent=""
-                                              OnContent=""/>
-                            </Grid>
-
-                            <!-- Access Reason (when managed by policy) -->
-                            <Border Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
-                                    BorderBrush="{ThemeResource SystemFillColorAttentionBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="4"
-                                    Padding="12,8"
-                                    Visibility="{x:Bind ViewModel.AccessReasonVisibility, Mode=OneWay}">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <FontIcon Glyph="&#xE946;" FontSize="14"
-                                              Foreground="{ThemeResource SystemFillColorAttentionBrush}"/>
-                                    <TextBlock Text="{x:Bind ViewModel.AccessReason, Mode=OneWay}"
-                                               FontSize="12"
-                                               TextWrapping="Wrap"
-                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Current User Info -->
-                            <Grid ColumnSpacing="12"
-                                  Visibility="{x:Bind ViewModel.HasCamera, Mode=OneWay}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-
-                                <FontIcon Grid.Column="0"
-                                          Glyph="&#xE7C8;"
-                                          FontSize="14"
-                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                          VerticalAlignment="Center"/>
-
-                                <TextBlock Grid.Column="1"
-                                           Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
-                                           FontSize="12"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           VerticalAlignment="Center"/>
-                            </Grid>
-
                         </StackPanel>
                     </Border>
 

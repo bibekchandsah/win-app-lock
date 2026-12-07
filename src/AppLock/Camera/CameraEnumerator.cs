@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Management;
 using System.Threading.Tasks;
 using Windows.Devices.Enumeration;
 using Windows.Media.Capture;
@@ -35,7 +36,43 @@ public class CameraEnumerator
             cameras.Add(info);
         }
 
+        // Also include disabled physical cameras (ConfigManagerErrorCode == 22) so the user
+        // can still see and re-enable them when disabled via AppLock or Windows Settings.
+        await Task.Run(() => AppendDisabledPnpCameras(cameras));
+
         return cameras;
+    }
+
+    private void AppendDisabledPnpCameras(List<CameraInfo> cameras)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                "SELECT Name, DeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE (PNPClass = 'Camera' OR PNPClass = 'Image') AND ConfigManagerErrorCode = 22");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var name = obj["Name"]?.ToString() ?? string.Empty;
+                var instanceId = obj["DeviceID"]?.ToString() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(instanceId))
+                    continue;
+
+                var lower = name.ToLowerInvariant();
+                if (lower.Contains("infrared") || lower.Contains("ir camera") || lower.Contains("windows hello") || lower.Contains("applock camera"))
+                    continue;
+
+                if (cameras.Any(c => string.Equals(c.DeviceInstancePath, instanceId, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                cameras.Add(new CameraInfo
+                {
+                    Id = instanceId,
+                    Name = name,
+                    IsEnabled = false,
+                    DeviceInstancePath = instanceId
+                });
+            }
+        }
+        catch { }
     }
 
     private bool IsInfraredCamera(DeviceInformation device)

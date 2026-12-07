@@ -32,6 +32,8 @@ public sealed partial class CameraPage : Page
     private Windows.Foundation.Point _pipDragStart;
     private double _pipStartOffsetX;
     private double _pipStartOffsetY;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _accessSyncTimer;
+    private bool _isSyncingAccess;
 
     public CameraPage()
     {
@@ -53,10 +55,26 @@ public sealed partial class CameraPage : Page
 
         await ViewModel.LoadAsync();
         await LoadFormatsAsync();
+
+        if (_accessSyncTimer == null)
+        {
+            _accessSyncTimer = DispatcherQueue.CreateTimer();
+            _accessSyncTimer.Interval = TimeSpan.FromSeconds(1);
+            _accessSyncTimer.IsRepeating = true;
+            _accessSyncTimer.Tick += async (_, _) =>
+            {
+                if (_isSyncingAccess) return;
+                _isSyncingAccess = true;
+                try { await ViewModel.LoadAccessAsync(); }
+                finally { _isSyncingAccess = false; }
+            };
+        }
+        _accessSyncTimer.Start();
     }
 
     private async void CameraPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        _accessSyncTimer?.Stop();
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         await StopPreviewInternalAsync();
         if (_previewService != null)
@@ -69,11 +87,16 @@ public sealed partial class CameraPage : Page
         ViewModel?.Dispose();
     }
 
-    private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    private async void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ViewModel.SelectedCamera))
         {
             _ = LoadFormatsAsync();
+        }
+        else if (e.PropertyName == nameof(ViewModel.CameraAccessEnabled) && !ViewModel.CameraAccessEnabled)
+        {
+            await StopPreviewInternalAsync();
+            ViewModel.PreviewStatus = "Camera access is disabled";
         }
     }
 
@@ -117,6 +140,11 @@ public sealed partial class CameraPage : Page
             Frame.GoBack();
         else
             Frame.Navigate(typeof(OthersPage));
+    }
+
+    private void OpenWindowsCameraSettings_Click(object sender, RoutedEventArgs e)
+    {
+        _ = Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:camera"));
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
@@ -172,6 +200,12 @@ public sealed partial class CameraPage : Page
     {
         if (ViewModel.SelectedCamera == null || _previewService == null)
             return;
+
+        if (!ViewModel.CameraAccessEnabled)
+        {
+            ViewModel.PreviewStatus = "Camera access is disabled";
+            return;
+        }
 
         try
         {

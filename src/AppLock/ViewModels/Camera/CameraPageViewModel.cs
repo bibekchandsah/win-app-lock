@@ -396,18 +396,36 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
             row.ResetToDefault();
     }
 
-    private async Task LoadAccessAsync()
+    public async Task LoadAccessAsync()
     {
         try
         {
             var state = await _service.GetAccessStateAsync();
+            bool deviceEnabled = SelectedCamera != null && !string.IsNullOrWhiteSpace(SelectedCamera.DeviceInstancePath)
+                ? await _service.IsDeviceEnabledAsync(SelectedCamera.DeviceInstancePath)
+                : true;
+
+            bool effectiveEnabled = state.Enabled && deviceEnabled;
+            bool wasDisabled = !CameraAccessEnabled;
 
             _suppressAccessToggle = true;
             try
             {
-                CameraAccessEnabled = state.Enabled;
+                CameraAccessEnabled = effectiveEnabled;
                 CameraAccessToggleEnabled = !state.ManagedByPolicy;
-                AccessReason = state.Reason;
+                if (!deviceEnabled)
+                {
+                    AccessReason = "Camera device is disabled in Windows (Bluetooth & devices > Cameras)";
+                    StatusText = "Disabled";
+                }
+                else
+                {
+                    AccessReason = state.Reason;
+                    if (wasDisabled && effectiveEnabled && SelectedCamera != null && !SelectedCamera.IsEnabled)
+                    {
+                        _ = LoadCamerasAsync(forceRefresh: true);
+                    }
+                }
             }
             finally
             {
@@ -424,7 +442,21 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var applied = await _service.SetCameraAccessAsync(enabled);
+            bool applied;
+            if (SelectedCamera != null && !string.IsNullOrWhiteSpace(SelectedCamera.DeviceInstancePath)
+                && SelectedCamera.DeviceInstancePath.Contains('\\'))
+            {
+                applied = await _service.SetDeviceEnabledAsync(SelectedCamera.DeviceInstancePath, enabled);
+                if (applied && enabled)
+                {
+                    await _service.SetCameraAccessAsync(true);
+                }
+            }
+            else
+            {
+                applied = await _service.SetCameraAccessAsync(enabled);
+            }
+
             if (!applied)
             {
                 _suppressAccessToggle = true;
@@ -437,10 +469,14 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
                     _suppressAccessToggle = false;
                 }
 
-                AccessReason = "Windows did not accept the camera permission change";
+                AccessReason = "Administrator approval is required to enable or disable the camera device";
                 return;
             }
 
+            if (enabled)
+            {
+                await LoadCamerasAsync(forceRefresh: true);
+            }
             await LoadAccessAsync();
         }
         catch (Exception ex)

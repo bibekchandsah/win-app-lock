@@ -20,6 +20,7 @@ public sealed class CameraAccessState
 public sealed class CameraAccessController : IDisposable
 {
     private const string WebcamConsentStorePath = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam";
+    private const string NonPackagedWebcamConsentStorePath = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged";
     private const string PolicyPath = @"Software\Policies\Microsoft\Windows\AppPrivacy";
 
     public CameraAccessController()
@@ -51,20 +52,28 @@ public sealed class CameraAccessController : IDisposable
                 }
             }
 
-            // Check user consent store
+            // Check user consent store (both main webcam and NonPackaged desktop apps)
+            bool mainAllowed = true;
             using (var webcamKey = Registry.CurrentUser.OpenSubKey(WebcamConsentStorePath))
             {
-                if (webcamKey != null)
+                if (webcamKey?.GetValue("Value") is string strValue)
                 {
-                    var value = webcamKey.GetValue("Value");
-                    if (value is string strValue)
-                    {
-                        state.Enabled = strValue.Equals("Allow", StringComparison.OrdinalIgnoreCase);
-                        if (!state.Enabled)
-                            state.Reason = "Camera access denied in Windows privacy settings";
-                    }
+                    mainAllowed = strValue.Equals("Allow", StringComparison.OrdinalIgnoreCase);
                 }
             }
+
+            bool nonPackagedAllowed = true;
+            using (var nonPkgKey = Registry.CurrentUser.OpenSubKey(NonPackagedWebcamConsentStorePath))
+            {
+                if (nonPkgKey?.GetValue("Value") is string npValue)
+                {
+                    nonPackagedAllowed = npValue.Equals("Allow", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            state.Enabled = mainAllowed && nonPackagedAllowed;
+            if (!state.Enabled)
+                state.Reason = "Camera access denied in Windows privacy settings";
 
             return state;
         });
@@ -89,17 +98,27 @@ public sealed class CameraAccessController : IDisposable
                     }
                 }
 
-                // Set consent store value
+                // Set consent store value for both packaged/global and NonPackaged desktop apps
+                string regValue = enabled ? "Allow" : "Deny";
+                bool ok = false;
                 using (var webcamKey = Registry.CurrentUser.CreateSubKey(WebcamConsentStorePath, writable: true))
                 {
                     if (webcamKey != null)
                     {
-                        webcamKey.SetValue("Value", enabled ? "Allow" : "Deny", RegistryValueKind.String);
-                        return true;
+                        webcamKey.SetValue("Value", regValue, RegistryValueKind.String);
+                        ok = true;
+                    }
+                }
+                using (var nonPkgKey = Registry.CurrentUser.CreateSubKey(NonPackagedWebcamConsentStorePath, writable: true))
+                {
+                    if (nonPkgKey != null)
+                    {
+                        nonPkgKey.SetValue("Value", regValue, RegistryValueKind.String);
+                        ok = true;
                     }
                 }
 
-                return false;
+                return ok;
             }
             catch
             {

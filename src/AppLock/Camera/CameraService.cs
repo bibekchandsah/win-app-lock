@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using AppLock.Camera.Backends;
 using Microsoft.Win32;
@@ -106,6 +110,87 @@ public sealed class CameraService : ICameraService
             return true;
         }
         catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    public Task<bool> IsDeviceEnabledAsync(string deviceInstancePath)
+        => Task.Run(() => IsDeviceEnabledCore(deviceInstancePath));
+
+    public Task<bool> SetDeviceEnabledAsync(string deviceInstancePath, bool enabled)
+        => Task.Run(() => SetDeviceEnabledCore(deviceInstancePath, enabled));
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CM_Locate_DevNodeW(out uint pdnDevInst, string pDeviceID, uint ulFlags);
+
+    [DllImport("cfgmgr32.dll")]
+    private static extern int CM_Get_DevNode_Status(out uint pulStatus, out uint pulProblemNumber, uint dnDevInst, uint ulFlags);
+
+    private const uint CM_LOCATE_DEVNODE_PHANTOM = 0x00000001;
+    private const uint DN_HAS_PROBLEM = 0x00000400;
+    private const uint CM_PROB_DISABLED = 22;
+
+    private static bool IsValidPnpInstanceId(string id)
+        => !string.IsNullOrWhiteSpace(id) && !id.Contains('"') && Regex.IsMatch(id, @"^[A-Za-z0-9\\_&.{}-]+$");
+
+    private static bool IsDeviceEnabledCore(string deviceInstancePath)
+    {
+        if (string.IsNullOrWhiteSpace(deviceInstancePath))
+            return true;
+
+        try
+        {
+            if (CM_Locate_DevNodeW(out uint devInst, deviceInstancePath, CM_LOCATE_DEVNODE_PHANTOM) == 0 &&
+                CM_Get_DevNode_Status(out uint status, out uint problem, devInst, 0) == 0)
+            {
+                bool disabled = (status & DN_HAS_PROBLEM) != 0 && problem == CM_PROB_DISABLED;
+                return !disabled;
+            }
+        }
+        catch { }
+
+        return true;
+    }
+
+    private static bool IsCurrentProcessElevated()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool SetDeviceEnabledCore(string deviceInstancePath, bool enabled)
+    {
+        if (!IsValidPnpInstanceId(deviceInstancePath))
+            return false;
+
+        try
+        {
+            string action = enabled ? "/enable-device" : "/disable-device";
+            bool elevated = IsCurrentProcessElevated();
+            var psi = new ProcessStartInfo
+            {
+                FileName = "pnputil.exe",
+                Arguments = $"{action} \"{deviceInstancePath}\"",
+                UseShellExecute = !elevated,
+                CreateNoWindow = elevated,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                Verb = elevated ? "" : "runas"
+            };
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return false;
+            proc.WaitForExit(15000);
+            return IsDeviceEnabledCore(deviceInstancePath) == enabled;
+        }
+        catch
         {
             return false;
         }
