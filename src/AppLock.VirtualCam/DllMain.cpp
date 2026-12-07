@@ -37,10 +37,6 @@ public:
             AddRef();
             return S_OK;
         }
-        wchar_t g[64]{};
-        StringFromGUID2(riid, g, 64);
-        std::string msg = "Activate::QI unsupported " + WideToUtf8(g);
-        VCamLog(msg.c_str(), E_NOINTERFACE);
         *ppv = nullptr;
         return E_NOINTERFACE;
     }

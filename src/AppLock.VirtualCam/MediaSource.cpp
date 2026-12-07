@@ -77,8 +77,6 @@ STDMETHODIMP VirtualCameraStream::QueryInterface(REFIID riid, void** ppv)
         AddRef();
         return S_OK;
     }
-    wchar_t g[64]{}; StringFromGUID2(riid, g, 64);
-    VCamLog(("Stream::QI unsupported " + WideToUtf8(g)).c_str(), E_NOINTERFACE);
     *ppv = nullptr;
     return E_NOINTERFACE;
 }
@@ -128,7 +126,6 @@ STDMETHODIMP VirtualCameraStream::GetStreamDescriptor(IMFStreamDescriptor** ppSt
 
 STDMETHODIMP VirtualCameraStream::SetStreamState(MF_STREAM_STATE value)
 {
-    VCamLog("Stream::SetStreamState", (HRESULT)value);
     std::lock_guard<std::mutex> lock(_lock);
     if (_shutdown) return MF_E_SHUTDOWN;
     _state = value;
@@ -153,10 +150,8 @@ STDMETHODIMP VirtualCameraStream::GetStreamState(MF_STREAM_STATE* value)
     return S_OK;
 }
 
-STDMETHODIMP VirtualCameraStream::GetService(REFGUID svc, REFIID riid, LPVOID* ppvObject)
+STDMETHODIMP VirtualCameraStream::GetService(REFGUID, REFIID, LPVOID* ppvObject)
 {
-    wchar_t g1[64]{}, g2[64]{}; StringFromGUID2(svc, g1, 64); StringFromGUID2(riid, g2, 64);
-    VCamLog(("Stream::GetService svc=" + WideToUtf8(g1) + " riid=" + WideToUtf8(g2)).c_str(), MF_E_UNSUPPORTED_SERVICE);
     if (ppvObject) *ppvObject = nullptr;
     return MF_E_UNSUPPORTED_SERVICE;
 }
@@ -240,6 +235,10 @@ HRESULT VirtualCameraStream::Shutdown()
 
 void VirtualCameraStream::RefreshConfigIfNeeded()
 {
+    ULONGLONG now = GetTickCount64();
+    if (_lastConfigCheckTick != 0 && (now - _lastConfigCheckTick) < 100) return;
+    _lastConfigCheckTick = now;
+
     VirtualCamConfig next;
     if (LoadVirtualCamConfig(next, _lastConfigTick))
     {
@@ -280,7 +279,11 @@ bool VirtualCameraStream::EnsureVideoReader(const std::string& mediaFile)
 
     ComPtr<IMFAttributes> attrs;
     MFCreateAttributes(&attrs, 2);
-    if (attrs) attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    if (attrs)
+    {
+        attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+        attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+    }
 
     ComPtr<IMFSourceReader> reader;
     if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), attrs.Get(), &reader))) return false;
@@ -351,6 +354,7 @@ bool VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop
             _videoFrameBgra.resize(need);
             memcpy(_videoFrameBgra.data(), ptr, need);
             _lastVideoSampleTick = now;
+            ++_sourceFrameGen;
         }
         buf->Unlock();
     }
@@ -403,8 +407,12 @@ bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
     if (!physSource) return false;
 
     ComPtr<IMFAttributes> rAttrs;
-    MFCreateAttributes(&rAttrs, 1);
-    rAttrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    MFCreateAttributes(&rAttrs, 2);
+    if (rAttrs)
+    {
+        rAttrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+        rAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+    }
     ComPtr<IMFSourceReader> reader;
     if (FAILED(MFCreateSourceReaderFromMediaSource(physSource.Get(), rAttrs.Get(), &reader)))
         return false;
@@ -445,6 +453,7 @@ bool VirtualCameraStream::ReadNextCameraFrame()
         {
             _camFrameBgra.resize(need);
             memcpy(_camFrameBgra.data(), ptr, need);
+            ++_sourceFrameGen;
         }
         buf->Unlock();
     }
@@ -453,8 +462,6 @@ bool VirtualCameraStream::ReadNextCameraFrame()
 
 STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 {
-    static std::atomic<int> s_reqCount{ 0 };
-    if (s_reqCount.fetch_add(1, std::memory_order_relaxed) < 5) VCamLog("Stream::RequestSample enter");
     try
     {
         std::lock_guard<std::mutex> lock(_lock);
@@ -523,7 +530,7 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         if (FAILED(hr)) return hr;
 
         bool rendered = _compositor.RenderFrame(
-            _config, effMode, srcBgra, srcW, srcH, srcStride, false,
+            _config, effMode, srcBgra, srcW, srcH, srcStride, false, _sourceFrameGen,
             _subtype, outPtr, outStride, outTotal);
 
         if (!rendered) memset(outPtr, 0, outTotal);
@@ -543,9 +550,7 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 
         if (pToken) sample->SetUnknown(MFSampleExtension_Token, pToken);
 
-        HRESULT qhr = _eventQueue->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
-        if (_pts == dur) VCamLog("Stream::RequestSample first sample", qhr);
-        return qhr;
+        return _eventQueue->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
     }
     catch (...)
     {
@@ -643,8 +648,6 @@ STDMETHODIMP VirtualCameraSource::QueryInterface(REFIID riid, void** ppv)
         AddRef();
         return S_OK;
     }
-    wchar_t g[64]{}; StringFromGUID2(riid, g, 64);
-    VCamLog(("Source::QI unsupported " + WideToUtf8(g)).c_str(), E_NOINTERFACE);
     *ppv = nullptr;
     return E_NOINTERFACE;
 }
@@ -676,7 +679,6 @@ STDMETHODIMP VirtualCameraSource::QueueEvent(MediaEventType met, REFGUID guidExt
 
 STDMETHODIMP VirtualCameraSource::GetCharacteristics(DWORD* pdwCharacteristics)
 {
-    VCamLog("Source::GetCharacteristics");
     if (!pdwCharacteristics) return E_POINTER;
     *pdwCharacteristics = MFMEDIASOURCE_IS_LIVE;
     return S_OK;
@@ -684,7 +686,6 @@ STDMETHODIMP VirtualCameraSource::GetCharacteristics(DWORD* pdwCharacteristics)
 
 STDMETHODIMP VirtualCameraSource::CreatePresentationDescriptor(IMFPresentationDescriptor** ppPresentationDescriptor)
 {
-    VCamLog("Source::CreatePresentationDescriptor");
     if (!ppPresentationDescriptor) return E_POINTER;
     std::lock_guard<std::mutex> lock(_lock);
     if (_shutdown || !_pd) return MF_E_SHUTDOWN;
@@ -781,7 +782,6 @@ STDMETHODIMP VirtualCameraSource::Shutdown()
 
 STDMETHODIMP VirtualCameraSource::GetSourceAttributes(IMFAttributes** ppAttributes)
 {
-    VCamLog("Source::GetSourceAttributes");
     if (!ppAttributes) return E_POINTER;
     if (!_sourceAttributes) return MF_E_SHUTDOWN;
     *ppAttributes = _sourceAttributes.Get();
@@ -791,7 +791,6 @@ STDMETHODIMP VirtualCameraSource::GetSourceAttributes(IMFAttributes** ppAttribut
 
 STDMETHODIMP VirtualCameraSource::GetStreamAttributes(DWORD dwStreamIdentifier, IMFAttributes** ppAttributes)
 {
-    VCamLog("Source::GetStreamAttributes", (HRESULT)dwStreamIdentifier);
     if (!ppAttributes) return E_POINTER;
     if (dwStreamIdentifier != 0) return MF_E_INVALIDSTREAMNUMBER;
     if (!_streamAttributes) return MF_E_SHUTDOWN;
@@ -800,16 +799,13 @@ STDMETHODIMP VirtualCameraSource::GetStreamAttributes(DWORD dwStreamIdentifier, 
     return S_OK;
 }
 
-STDMETHODIMP VirtualCameraSource::SetD3DManager(IUnknown* mgr)
+STDMETHODIMP VirtualCameraSource::SetD3DManager(IUnknown*)
 {
-    VCamLog("Source::SetD3DManager", mgr ? S_OK : S_FALSE);
     return S_OK;
 }
 
-STDMETHODIMP VirtualCameraSource::GetService(REFGUID svc, REFIID riid, LPVOID* ppvObject)
+STDMETHODIMP VirtualCameraSource::GetService(REFGUID, REFIID, LPVOID* ppvObject)
 {
-    wchar_t g1[64]{}, g2[64]{}; StringFromGUID2(svc, g1, 64); StringFromGUID2(riid, g2, 64);
-    VCamLog(("Source::GetService svc=" + WideToUtf8(g1) + " riid=" + WideToUtf8(g2)).c_str(), MF_E_UNSUPPORTED_SERVICE);
     if (ppvObject) *ppvObject = nullptr;
     return MF_E_UNSUPPORTED_SERVICE;
 }

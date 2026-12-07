@@ -417,10 +417,16 @@ public sealed partial class CameraPage : Page
     private void FrameReader_FrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
     {
         if (_isStoppingPreview) return;
+        // Skip frame decode/conversion if the UI thread is still presenting the previous frame
+        if (Interlocked.CompareExchange(ref _frameScheduled, 1, 0) != 0) return;
 
         using var frame = sender.TryAcquireLatestFrame();
         var rawBitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
-        if (rawBitmap == null || rawBitmap.PixelWidth <= 0 || rawBitmap.PixelHeight <= 0) return;
+        if (rawBitmap == null || rawBitmap.PixelWidth <= 0 || rawBitmap.PixelHeight <= 0)
+        {
+            Interlocked.Exchange(ref _frameScheduled, 0);
+            return;
+        }
 
         SoftwareBitmap displayBitmap;
         try
@@ -432,14 +438,13 @@ public sealed partial class CameraPage : Page
         }
         catch
         {
+            Interlocked.Exchange(ref _frameScheduled, 0);
             return;
         }
 
         Interlocked.Exchange(ref _pendingBitmap, displayBitmap)?.Dispose();
 
-        if (Interlocked.CompareExchange(ref _frameScheduled, 1, 0) == 0)
-        {
-            DispatcherQueue.TryEnqueue(() =>
+        if (!DispatcherQueue.TryEnqueue(() =>
             {
                 try
                 {
@@ -471,7 +476,9 @@ public sealed partial class CameraPage : Page
                 {
                     Interlocked.Exchange(ref _frameScheduled, 0);
                 }
-            });
+            }))
+        {
+            Interlocked.Exchange(ref _frameScheduled, 0);
         }
     }
 

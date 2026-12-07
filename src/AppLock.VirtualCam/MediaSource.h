@@ -58,6 +58,7 @@ private:
 
     VirtualCamConfig _config;
     uint64_t _lastConfigTick = 0;
+    ULONGLONG _lastConfigCheckTick = 0;
     uint64_t _lastRestartNonce = 0;
 
     FrameCompositor _compositor;
@@ -75,6 +76,7 @@ private:
     std::wstring _openCamId;
     uint32_t _camW = 0, _camH = 0;
     std::vector<uint8_t> _camFrameBgra;
+    uint64_t _sourceFrameGen = 1;
 
     void RefreshConfigIfNeeded();
     void CloseVideoReader();

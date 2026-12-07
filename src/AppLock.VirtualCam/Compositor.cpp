@@ -1,5 +1,6 @@
 #include "Compositor.h"
 #include <dxgi1_2.h>
+#include <emmintrin.h>
 
 FrameCompositor::~FrameCompositor()
 {
@@ -25,7 +26,7 @@ bool FrameCompositor::Initialize(uint32_t width, uint32_t height)
     if (FAILED(hr)) return false;
 
     D2D1_FACTORY_OPTIONS opts{};
-    hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, __uuidof(ID2D1Factory1), &opts,
+    hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &opts,
         reinterpret_cast<void**>(_d2dFactory.GetAddressOf()));
     if (FAILED(hr)) return false;
 
@@ -42,12 +43,15 @@ bool FrameCompositor::Initialize(uint32_t width, uint32_t height)
         IID_PPV_ARGS(&_wicFactory))))
         return false;
 
+    _reusableBrush.Reset();
     return EnsureSize(width, height);
 }
 
 void FrameCompositor::Shutdown()
 {
     _imageCache.clear();
+    _textFormatCache.clear();
+    _reusableBrush.Reset();
     _prevFrameBitmap.Reset();
     _liveSourceBitmap.Reset();
     _rtBitmap.Reset();
@@ -60,6 +64,8 @@ void FrameCompositor::Shutdown()
     _wicFactory.Reset();
     _d3dContext.Reset();
     _d3dDevice.Reset();
+    _cachedOutput.clear();
+    _hasCachedOutput = false;
     _width = 0;
     _height = 0;
 }
@@ -67,6 +73,7 @@ void FrameCompositor::Shutdown()
 void FrameCompositor::InvalidateMediaCache()
 {
     _imageCache.clear();
+    _hasCachedOutput = false;
 }
 
 bool FrameCompositor::EnsureSize(uint32_t width, uint32_t height)
@@ -78,6 +85,7 @@ bool FrameCompositor::EnsureSize(uint32_t width, uint32_t height)
     _stagingTex.Reset();
     _rtTex.Reset();
     _prevFrameBitmap.Reset();
+    _hasCachedOutput = false;
 
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
@@ -117,6 +125,55 @@ D2D1_COLOR_F FrameCompositor::ArgbToD2D(uint32_t argb, float opacityMult)
     float g = ((argb >> 8) & 0xFF) / 255.0f;
     float b = (argb & 0xFF) / 255.0f;
     return D2D1::ColorF(r, g, b, std::clamp(a * opacityMult, 0.0f, 1.0f));
+}
+
+ComPtr<ID2D1SolidColorBrush> FrameCompositor::GetBrush(const D2D1_COLOR_F& color)
+{
+    if (!_d2dCtx) return nullptr;
+    if (!_reusableBrush)
+    {
+        _d2dCtx->CreateSolidColorBrush(color, &_reusableBrush);
+    }
+    else
+    {
+        _reusableBrush->SetColor(color);
+    }
+    return _reusableBrush;
+}
+
+ComPtr<IDWriteTextFormat> FrameCompositor::GetOrCreateTextFormat(const WatermarkLayerConfig& layer, float scaledFont)
+{
+    std::string key = WideToUtf8(layer.fontFamily) + "|" + std::to_string((int)std::lround(scaledFont))
+        + (layer.bold ? "|B" : "") + (layer.italic ? "|I" : "") + "|" + std::to_string(layer.alignment);
+    auto it = _textFormatCache.find(key);
+    if (it != _textFormatCache.end()) return it->second;
+
+    ComPtr<IDWriteTextFormat> fmt;
+    HRESULT hr = _dwriteFactory->CreateTextFormat(
+        layer.fontFamily.empty() ? L"Segoe UI" : layer.fontFamily.c_str(),
+        nullptr,
+        layer.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+        layer.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL,
+        scaledFont,
+        L"en-US",
+        &fmt);
+    if (FAILED(hr))
+    {
+        hr = _dwriteFactory->CreateTextFormat(L"Segoe UI", nullptr,
+            layer.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+            layer.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, scaledFont, L"en-US", &fmt);
+        if (FAILED(hr)) return nullptr;
+    }
+
+    if (layer.alignment == 1) fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    else if (layer.alignment == 2) fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+    else fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+    if (_textFormatCache.size() > 32) _textFormatCache.clear();
+    _textFormatCache[key] = fmt;
+    return fmt;
 }
 
 ComPtr<ID2D1Bitmap1> FrameCompositor::GetOrLoadStoreImage(const std::string& mediaFile)
@@ -282,7 +339,7 @@ static std::wstring FormatDateTimeLayer(const WatermarkLayerConfig& layer)
     return ResolveTextTokens(L"{date} {time}", layer);
 }
 
-void FrameCompositor::DrawTextLayer(const WatermarkLayerConfig& layer, float ax, float ay, float targetH)
+void FrameCompositor::DrawTextLayer(const WatermarkLayerConfig& layer, float ax, float ay, float)
 {
     std::wstring text = (layer.type == LayerType::DateTime)
         ? FormatDateTimeLayer(layer)
@@ -290,28 +347,8 @@ void FrameCompositor::DrawTextLayer(const WatermarkLayerConfig& layer, float ax,
     if (text.empty()) return;
 
     float scaledFont = std::max(8.0f, layer.fontSize * ((float)_height / 720.0f));
-    ComPtr<IDWriteTextFormat> fmt;
-    HRESULT hr = _dwriteFactory->CreateTextFormat(
-        layer.fontFamily.empty() ? L"Segoe UI" : layer.fontFamily.c_str(),
-        nullptr,
-        layer.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-        layer.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL,
-        scaledFont,
-        L"en-US",
-        &fmt);
-    if (FAILED(hr))
-    {
-        hr = _dwriteFactory->CreateTextFormat(L"Segoe UI", nullptr,
-            layer.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-            layer.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL, scaledFont, L"en-US", &fmt);
-        if (FAILED(hr)) return;
-    }
-
-    if (layer.alignment == 1) fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    else if (layer.alignment == 2) fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-    else fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    auto fmt = GetOrCreateTextFormat(layer, scaledFont);
+    if (!fmt) return;
 
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(_dwriteFactory->CreateTextLayout(text.c_str(), (UINT32)text.size(), fmt.Get(),
@@ -339,8 +376,7 @@ void FrameCompositor::DrawTextLayer(const WatermarkLayerConfig& layer, float ax,
     if (layer.pillEnabled)
     {
         float pad = layer.pillPadding * ((float)_height / 720.0f);
-        ComPtr<ID2D1SolidColorBrush> pillBrush;
-        _d2dCtx->CreateSolidColorBrush(ArgbToD2D(layer.pillColorArgb, layer.pillOpacity * layer.opacity), &pillBrush);
+        auto pillBrush = GetBrush(ArgbToD2D(layer.pillColorArgb, layer.pillOpacity * layer.opacity));
         if (pillBrush)
         {
             D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
@@ -352,14 +388,12 @@ void FrameCompositor::DrawTextLayer(const WatermarkLayerConfig& layer, float ax,
 
     if (layer.shadowEnabled)
     {
-        ComPtr<ID2D1SolidColorBrush> shadowBrush;
-        _d2dCtx->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0.55f * layer.opacity), &shadowBrush);
+        auto shadowBrush = GetBrush(D2D1::ColorF(0, 0, 0, 0.55f * layer.opacity));
         if (shadowBrush)
             _d2dCtx->DrawTextLayout(D2D1::Point2F(drawX + 1.5f, drawY + 1.5f), layout.Get(), shadowBrush.Get());
     }
 
-    ComPtr<ID2D1SolidColorBrush> brush;
-    _d2dCtx->CreateSolidColorBrush(ArgbToD2D(layer.colorArgb, layer.opacity), &brush);
+    auto brush = GetBrush(ArgbToD2D(layer.colorArgb, layer.opacity));
     if (brush)
         _d2dCtx->DrawTextLayout(D2D1::Point2F(drawX, drawY), layout.Get(), brush.Get());
 
@@ -425,6 +459,7 @@ bool FrameCompositor::RenderFrame(
     uint32_t srcHeight,
     uint32_t srcStride,
     bool isSourceFlippedY,
+    uint64_t sourceFrameGen,
     const GUID& outputSubtype,
     uint8_t* outBuffer,
     uint32_t outStride,
@@ -435,7 +470,8 @@ bool FrameCompositor::RenderFrame(
     ULONGLONG now = GetTickCount64();
     if (effectiveMode != _lastMode || cfg.activeMediaFile != _lastMediaId)
     {
-        if (cfg.crossfadeEnabled && cfg.transitionMs > 0)
+        _hasCachedOutput = false;
+        if (cfg.crossfadeEnabled && cfg.transitionMs > 0 && _lastMediaId.size() + (size_t)_lastMode > 0)
         {
             if (!_prevFrameBitmap)
             {
@@ -455,6 +491,43 @@ bool FrameCompositor::RenderFrame(
         }
         _lastMode = effectiveMode;
         _lastMediaId = cfg.activeMediaFile;
+    }
+
+    bool isNv12 = (outputSubtype == MFVideoFormat_NV12 && outTotalSize >= _width * _height * 3 / 2);
+    bool isCacheable = !_transitionActive;
+
+    bool hasDynamicClock = false;
+    for (const auto& l : cfg.layers)
+    {
+        if (l.visible && l.AppliesTo(effectiveMode) &&
+            (l.type == LayerType::DateTime || l.text.find(L"{time}") != std::wstring::npos))
+        {
+            hasDynamicClock = true;
+            break;
+        }
+    }
+
+    uint32_t secKey = 0;
+    if (hasDynamicClock)
+    {
+        SYSTEMTIME st{};
+        GetLocalTime(&st);
+        secKey = ((uint32_t)st.wHour << 12) | ((uint32_t)st.wMinute << 6) | (uint32_t)st.wSecond;
+    }
+
+    uint64_t effSourceGen = (effectiveMode == SourceMode::Color || effectiveMode == SourceMode::Picture) ? 0 : sourceFrameGen;
+    if (isCacheable && _hasCachedOutput &&
+        _cachedConfigVersion == cfg.version &&
+        _cachedMode == effectiveMode &&
+        _cachedW == _width &&
+        _cachedH == _height &&
+        _cachedNv12 == isNv12 &&
+        _cachedClockSecKey == secKey &&
+        _cachedSourceGen == effSourceGen &&
+        _cachedOutput.size() == outTotalSize)
+    {
+        memcpy(outBuffer, _cachedOutput.data(), outTotalSize);
+        return true;
     }
 
     _d2dCtx->SetTarget(_rtBitmap.Get());
@@ -546,22 +619,41 @@ bool FrameCompositor::RenderFrame(
         return false;
 
     const uint8_t* src = static_cast<const uint8_t*>(mapped.pData);
-    if (outputSubtype == MFVideoFormat_NV12 && outTotalSize >= _width * _height * 3 / 2)
-    {
+    if (isNv12)
         ConvertBgraToNv12(src, mapped.RowPitch, outBuffer, _width, _height);
+    else
+        ConvertBgraToRgb32(src, mapped.RowPitch, outBuffer, outStride, _width, _height);
+
+    _d3dContext->Unmap(_stagingTex.Get(), 0);
+
+    if (isCacheable)
+    {
+        _cachedOutput.assign(outBuffer, outBuffer + outTotalSize);
+        _cachedConfigVersion = cfg.version;
+        _cachedMode = effectiveMode;
+        _cachedW = _width;
+        _cachedH = _height;
+        _cachedNv12 = isNv12;
+        _cachedClockSecKey = secKey;
+        _cachedSourceGen = effSourceGen;
+        _hasCachedOutput = true;
     }
     else
     {
-        ConvertBgraToRgb32(src, mapped.RowPitch, outBuffer, outStride, _width, _height);
+        _hasCachedOutput = false;
     }
 
-    _d3dContext->Unmap(_stagingTex.Get(), 0);
     return true;
 }
 
 void FrameCompositor::ConvertBgraToRgb32(const uint8_t* bgra, uint32_t bgraStride, uint8_t* rgb32, uint32_t outStride, uint32_t width, uint32_t height)
 {
     uint32_t rowBytes = width * 4;
+    if (bgraStride == outStride && outStride == rowBytes)
+    {
+        memcpy(rgb32, bgra, (size_t)rowBytes * height);
+        return;
+    }
     for (uint32_t y = 0; y < height; ++y)
     {
         memcpy(rgb32 + y * outStride, bgra + y * bgraStride, rowBytes);
@@ -571,34 +663,110 @@ void FrameCompositor::ConvertBgraToRgb32(const uint8_t* bgra, uint32_t bgraStrid
 void FrameCompositor::ConvertBgraToNv12(const uint8_t* bgra, uint32_t bgraStride, uint8_t* nv12, uint32_t width, uint32_t height)
 {
     uint8_t* yPlane = nv12;
-    uint8_t* uvPlane = nv12 + width * height;
+    uint8_t* uvPlane = nv12 + (size_t)width * height;
+
+    // Fast pure-SSE2 weights for 4 BGRA pixels -> 4 Y bytes
+    // [B, G, R, A] -> [25, 129, 66, 0]
+    const __m128i yCoeffs = _mm_set_epi16(0, 66, 129, 25, 0, 66, 129, 25);
+    const __m128i bias128 = _mm_set1_epi32(128);
+    const __m128i add16 = _mm_set1_epi16(16);
+    const __m128i zero = _mm_setzero_si128();
 
     for (uint32_t j = 0; j < height; ++j)
     {
-        const uint8_t* row = bgra + j * bgraStride;
-        uint8_t* yRow = yPlane + j * width;
-        for (uint32_t i = 0; i < width; ++i)
+        const uint8_t* row = bgra + (size_t)j * bgraStride;
+        uint8_t* yRow = yPlane + (size_t)j * width;
+
+        uint32_t i = 0;
+        for (; i + 8 <= width; i += 8)
+        {
+            __m128i p03 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + i * 4));
+            __m128i p47 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + (i + 4) * 4));
+
+            // Multiply [B, G, R, 0] with [25, 129, 66, 0] -> 32-bit partial sums [B*25+G*129, R*66] per pixel
+            __m128i m01 = _mm_madd_epi16(_mm_unpacklo_epi8(p03, zero), yCoeffs); // [p0_lo, p0_hi, p1_lo, p1_hi]
+            __m128i m23 = _mm_madd_epi16(_mm_unpackhi_epi8(p03, zero), yCoeffs); // [p2_lo, p2_hi, p3_lo, p3_hi]
+            __m128i m45 = _mm_madd_epi16(_mm_unpacklo_epi8(p47, zero), yCoeffs);
+            __m128i m67 = _mm_madd_epi16(_mm_unpackhi_epi8(p47, zero), yCoeffs);
+
+            // Transpose pairs so even lanes hold lo parts and odd lanes hold hi parts
+            __m128i lo03 = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(m01), _mm_castsi128_ps(m23), _MM_SHUFFLE(2, 0, 2, 0)));
+            __m128i hi03 = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(m01), _mm_castsi128_ps(m23), _MM_SHUFFLE(3, 1, 3, 1)));
+            __m128i lo47 = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(m45), _mm_castsi128_ps(m67), _MM_SHUFFLE(2, 0, 2, 0)));
+            __m128i hi47 = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(m45), _mm_castsi128_ps(m67), _MM_SHUFFLE(3, 1, 3, 1)));
+
+            __m128i sum03 = _mm_srai_epi32(_mm_add_epi32(_mm_add_epi32(lo03, hi03), bias128), 8);
+            __m128i sum47 = _mm_srai_epi32(_mm_add_epi32(_mm_add_epi32(lo47, hi47), bias128), 8);
+
+            __m128i y16 = _mm_add_epi16(_mm_packs_epi32(sum03, sum47), add16);
+            __m128i y8 = _mm_packus_epi16(y16, y16);
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(yRow + i), y8);
+        }
+        for (; i < width; ++i)
         {
             int b = row[i * 4 + 0];
             int g = row[i * 4 + 1];
             int r = row[i * 4 + 2];
-            int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-            yRow[i] = (uint8_t)std::clamp(y, 0, 255);
+            yRow[i] = (uint8_t)std::clamp(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, 0, 255);
         }
 
         if ((j & 1) == 0 && j + 1 < height)
         {
-            const uint8_t* row2 = bgra + (j + 1) * bgraStride;
-            uint8_t* uvRow = uvPlane + (j >> 1) * width;
-            for (uint32_t i = 0; i + 1 < width; i += 2)
+            const uint8_t* row2 = bgra + (size_t)(j + 1) * bgraStride;
+            uint8_t* uvRow = uvPlane + (size_t)(j >> 1) * width;
+            // SSE2 4 chroma pairs (8 pixels wide) per iteration
+            const __m128i uCoeffs = _mm_set_epi16(0, -38, -74, 112, 0, -38, -74, 112);  // [B, G, R, 0] -> U
+            const __m128i vCoeffs = _mm_set_epi16(0, 112, -94, -18, 0, 112, -94, -18); // [B, G, R, 0] -> V
+
+            uint32_t k = 0;
+            for (; k + 8 <= width; k += 8)
             {
-                int b = (row[i * 4 + 0] + row[(i + 1) * 4 + 0] + row2[i * 4 + 0] + row2[(i + 1) * 4 + 0]) >> 2;
-                int g = (row[i * 4 + 1] + row[(i + 1) * 4 + 1] + row2[i * 4 + 1] + row2[(i + 1) * 4 + 1]) >> 2;
-                int r = (row[i * 4 + 2] + row[(i + 1) * 4 + 2] + row2[i * 4 + 2] + row2[(i + 1) * 4 + 2]) >> 2;
-                int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
-                int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-                uvRow[i + 0] = (uint8_t)std::clamp(u, 0, 255);
-                uvRow[i + 1] = (uint8_t)std::clamp(v, 0, 255);
+                __m128i r0a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + k * 4));
+                __m128i r1a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row2 + k * 4));
+                __m128i r0b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + (k + 4) * 4));
+                __m128i r1b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row2 + (k + 4) * 4));
+
+                // Vertical 2-row average
+                __m128i avgA = _mm_avg_epu8(r0a, r1a); // 4 pixels [p0, p1, p2, p3]
+                __m128i avgB = _mm_avg_epu8(r0b, r1b); // 4 pixels [p4, p5, p6, p7]
+
+                // Horizontal 2-pixel average: shift right by 4 bytes (1 pixel) and avg
+                __m128i pairA = _mm_avg_epu8(avgA, _mm_srli_si128(avgA, 4)); // px 0=(0+1), px 2=(2+3)
+                __m128i pairB = _mm_avg_epu8(avgB, _mm_srli_si128(avgB, 4)); // px 0=(4+5), px 2=(6+7)
+
+                // Collect the 4 averaged BGRA pixels: [pairA[0], pairA[2], pairB[0], pairB[2]]
+                __m128i px4 = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(pairA), _mm_castsi128_ps(pairB), _MM_SHUFFLE(2, 0, 2, 0)));
+
+                __m128i lo16 = _mm_unpacklo_epi8(px4, zero);
+                __m128i hi16 = _mm_unpackhi_epi8(px4, zero);
+
+                __m128i u01 = _mm_madd_epi16(lo16, uCoeffs);
+                __m128i u23 = _mm_madd_epi16(hi16, uCoeffs);
+                __m128i v01 = _mm_madd_epi16(lo16, vCoeffs);
+                __m128i v23 = _mm_madd_epi16(hi16, vCoeffs);
+
+                __m128i uLo = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(u01), _mm_castsi128_ps(u23), _MM_SHUFFLE(2, 0, 2, 0)));
+                __m128i uHi = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(u01), _mm_castsi128_ps(u23), _MM_SHUFFLE(3, 1, 3, 1)));
+                __m128i vLo = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(v01), _mm_castsi128_ps(v23), _MM_SHUFFLE(2, 0, 2, 0)));
+                __m128i vHi = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(v01), _mm_castsi128_ps(v23), _MM_SHUFFLE(3, 1, 3, 1)));
+
+                __m128i uSum = _mm_add_epi32(_mm_srai_epi32(_mm_add_epi32(_mm_add_epi32(uLo, uHi), bias128), 8), _mm_set1_epi32(128));
+                __m128i vSum = _mm_add_epi32(_mm_srai_epi32(_mm_add_epi32(_mm_add_epi32(vLo, vHi), bias128), 8), _mm_set1_epi32(128));
+
+                // Interleave U and V into [U0, V0, U1, V1, U2, V2, U3, V3]
+                __m128i uv16 = _mm_unpacklo_epi16(_mm_packs_epi32(uSum, uSum), _mm_packs_epi32(vSum, vSum));
+                __m128i uv8 = _mm_packus_epi16(uv16, uv16);
+                _mm_storel_epi64(reinterpret_cast<__m128i*>(uvRow + k), uv8);
+            }
+            for (; k + 1 < width; k += 2)
+            {
+                const uint8_t* a0 = row + k * 4;
+                const uint8_t* a1 = row2 + k * 4;
+                int b = (a0[0] + a0[4] + a1[0] + a1[4]) >> 2;
+                int g = (a0[1] + a0[5] + a1[1] + a1[5]) >> 2;
+                int r = (a0[2] + a0[6] + a1[2] + a1[6]) >> 2;
+                uvRow[k + 0] = (uint8_t)std::clamp(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, 0, 255);
+                uvRow[k + 1] = (uint8_t)std::clamp(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128, 0, 255);
             }
         }
     }

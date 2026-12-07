@@ -13,8 +13,6 @@ public:
 
     bool EnsureSize(uint32_t width, uint32_t height);
 
-    // Renders a frame into outBgra (width * height * 4 bytes, top-down BGRA) or directly writes NV12/RGB32 into buffer.
-    // sourceBgra may be nullptr for Color/Picture modes (Picture loads from config.activeMediaFile).
     bool RenderFrame(
         const VirtualCamConfig& cfg,
         SourceMode effectiveMode,
@@ -23,6 +21,7 @@ public:
         uint32_t srcHeight,
         uint32_t srcStride,
         bool isSourceFlippedY,
+        uint64_t sourceFrameGen,
         const GUID& outputSubtype,
         uint8_t* outBuffer,
         uint32_t outStride,
@@ -44,6 +43,7 @@ private:
     ComPtr<ID2D1Bitmap1> _rtBitmap;
     ComPtr<ID2D1Bitmap1> _prevFrameBitmap;
     ComPtr<ID2D1Bitmap1> _liveSourceBitmap;
+    ComPtr<ID2D1SolidColorBrush> _reusableBrush;
     uint32_t _liveSrcW = 0;
     uint32_t _liveSrcH = 0;
 
@@ -51,13 +51,27 @@ private:
     uint32_t _height = 0;
 
     std::unordered_map<std::string, ComPtr<ID2D1Bitmap1>> _imageCache;
+    std::unordered_map<std::string, ComPtr<IDWriteTextFormat>> _textFormatCache;
 
     SourceMode _lastMode = SourceMode::Color;
     std::string _lastMediaId;
     ULONGLONG _transitionStartTick = 0;
     bool _transitionActive = false;
 
+    // Static-frame output cache (avoids GPU draw + readback + YUV conversion when output is unchanged)
+    std::vector<uint8_t> _cachedOutput;
+    bool _hasCachedOutput = false;
+    uint64_t _cachedConfigVersion = 0;
+    SourceMode _cachedMode = SourceMode::Color;
+    uint32_t _cachedW = 0;
+    uint32_t _cachedH = 0;
+    bool _cachedNv12 = true;
+    uint32_t _cachedClockSecKey = 0xFFFFFFFFu;
+    uint64_t _cachedSourceGen = 0;
+
     ComPtr<ID2D1Bitmap1> GetOrLoadStoreImage(const std::string& mediaFile);
+    ComPtr<ID2D1SolidColorBrush> GetBrush(const D2D1_COLOR_F& color);
+    ComPtr<IDWriteTextFormat> GetOrCreateTextFormat(const WatermarkLayerConfig& layer, float scaledFont);
     void DrawBitmapWithFit(ID2D1Bitmap* bmp, FitMode fit, float zoom, float panX, float panY,
         bool flipH, bool flipV, int rotateDeg, uint32_t bgColor);
     void DrawWatermarkLayers(const VirtualCamConfig& cfg, SourceMode mode);
