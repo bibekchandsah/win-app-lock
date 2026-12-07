@@ -58,6 +58,7 @@ public sealed partial class CameraPage : Page
         ApplyPreviewMirror();
         if (ViewModel.ShowGrid)
             DrawGrid(force: true);
+        InitVirtualCamUi();
 
         if (_accessSyncTimer == null)
         {
@@ -78,6 +79,7 @@ public sealed partial class CameraPage : Page
     private async void CameraPage_Unloaded(object sender, RoutedEventArgs e)
     {
         _accessSyncTimer?.Stop();
+        CleanupVirtualCamUi();
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         await StopPreviewInternalAsync();
         if (_previewService != null)
@@ -222,23 +224,58 @@ public sealed partial class CameraPage : Page
     // Preview methods
     private async void StartPreview_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.SelectedCamera == null || _previewService == null)
+        await StartSelectedPreviewModeAsync();
+    }
+
+    private async Task StartSelectedPreviewModeAsync()
+    {
+        if (_previewService == null)
             return;
 
-        if (!ViewModel.CameraAccessEnabled)
+        bool previewVirtualCam = PreviewVirtualCamToggle?.IsChecked == true;
+        string? targetDeviceId = ViewModel.SelectedCamera?.Id;
+        Windows.Media.MediaProperties.VideoEncodingProperties? targetFormat = ViewModel.SelectedFormat?.Properties;
+
+        if (previewVirtualCam)
         {
-            ViewModel.PreviewStatus = "Camera access is disabled";
-            return;
+            if (!VCam.IsVirtualCameraRunning)
+            {
+                PushVirtualCamConfig();
+                var (started, msg) = VCam.StartVirtualCamera();
+                if (!started)
+                {
+                    ViewModel.PreviewStatus = msg;
+                    PreviewVirtualCamToggle!.IsChecked = false;
+                    return;
+                }
+                await Task.Delay(250);
+            }
+            targetDeviceId = await ResolveVirtualCameraDeviceIdAsync();
+            targetFormat = null;
+            if (string.IsNullOrEmpty(targetDeviceId))
+            {
+                ViewModel.PreviewStatus = "AppLock Camera is not visible yet. Try again in a moment.";
+                return;
+            }
+        }
+        else
+        {
+            if (ViewModel.SelectedCamera == null)
+                return;
+
+            if (!ViewModel.CameraAccessEnabled)
+            {
+                ViewModel.PreviewStatus = "Camera access is disabled";
+                return;
+            }
         }
 
         try
         {
             await StopPreviewInternalAsync();
-            ViewModel.PreviewStatus = "Starting preview...";
+            ViewModel.PreviewStatus = previewVirtualCam ? "Starting AppLock Camera preview..." : "Starting preview...";
 
-            var success = await _previewService.StartPreviewAsync(
-                ViewModel.SelectedCamera.Id,
-                ViewModel.SelectedFormat?.Properties);
+            var success = await _previewService.StartPreviewAsync(targetDeviceId!, targetFormat);
 
             if (success)
             {

@@ -317,7 +317,7 @@ public sealed class WindowIslandNotificationService : IDisposable
         // 4) Camera: Windows per-app consent records (CameraUsageMonitor shared reader)
         try
         {
-            var camApps = AppLock.Services.RingLight.CameraUsageMonitor.GetActiveCameraAppNames();
+            var camApps = AppLock.Services.RingLight.CameraUsageMonitor.GetActiveCameraAppNames(includeAppLock: true);
             if (camApps.Count > 0)
             {
                 camActive = true;

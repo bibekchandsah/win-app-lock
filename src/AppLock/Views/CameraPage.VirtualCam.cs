@@ -1,0 +1,896 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing.Text;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using AppLock.Camera.Virtual;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Devices.Enumeration;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.System;
+using Windows.UI;
+using WinRT.Interop;
+
+namespace AppLock.Views;
+
+public sealed partial class CameraPage
+{
+    private CancellationTokenSource? _transcodeCts;
+    private bool _isLoadingVirtualCamUi;
+    private WatermarkLayer? _selectedWatermarkLayer;
+    private bool _draggingWatermark;
+    private Windows.Foundation.Point _watermarkDragStart;
+    private double _watermarkStartX;
+    private double _watermarkStartY;
+
+    private VirtualCameraHostService VCam => VirtualCameraHostService.Instance;
+
+    private void InitVirtualCamUi()
+    {
+        bool supported = VirtualCameraHostService.IsWindows11Supported;
+        VirtualCamUnsupportedInfo.IsOpen = !supported;
+        WatermarksUnsupportedInfo.IsOpen = !supported;
+        VirtualCamContentPanel.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+        WatermarksContentPanel.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+
+        VCam.RuntimeStatusChanged -= VirtualCam_RuntimeStatusChanged;
+        VCam.RuntimeStatusChanged += VirtualCam_RuntimeStatusChanged;
+
+        PopulateSystemFonts();
+        RefreshVirtualCamUi();
+    }
+
+    private void CleanupVirtualCamUi()
+    {
+        VCam.RuntimeStatusChanged -= VirtualCam_RuntimeStatusChanged;
+        _transcodeCts?.Cancel();
+    }
+
+    private void VirtualCam_RuntimeStatusChanged(object? sender, VirtualCameraRuntimeStatus e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            VirtualCamStatusLine.Text = VCam.FormatStatusLine();
+        });
+    }
+
+    private void PopulateSystemFonts()
+    {
+        if (LayerFontCombo.Items.Count > 0) return;
+        try
+        {
+            using var fonts = new InstalledFontCollection();
+            foreach (var fam in fonts.Families.OrderBy(f => f.Name))
+                LayerFontCombo.Items.Add(fam.Name);
+        }
+        catch
+        {
+            LayerFontCombo.Items.Add("Segoe UI");
+            LayerFontCombo.Items.Add("Arial");
+            LayerFontCombo.Items.Add("Consolas");
+        }
+    }
+
+    private void RefreshVirtualCamUi()
+    {
+        _isLoadingVirtualCamUi = true;
+        try
+        {
+            bool installed = VCam.IsComSourceInstalled;
+            bool running = VCam.IsVirtualCameraRunning;
+
+            VirtualCamInstallStatusText.Text = installed
+                ? (running ? "AppLock Camera is installed and active" : "AppLock Camera is installed (ready)")
+                : "AppLock Camera driver not installed yet";
+
+            InstallVirtualCamButton.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
+            StartVirtualCamButton.IsEnabled = installed;
+            StartVirtualCamButton.Content = running ? "Stop Virtual Camera" : "Start Virtual Camera";
+            UninstallVirtualCamButton.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
+
+            var st = VCam.State;
+            SrcCameraBtn.IsChecked = st.SourceMode == VirtualCameraSourceMode.Camera;
+            SrcPictureBtn.IsChecked = st.SourceMode == VirtualCameraSourceMode.Picture;
+            SrcVideoBtn.IsChecked = st.SourceMode == VirtualCameraSourceMode.Video;
+            SrcColorBtn.IsChecked = st.SourceMode == VirtualCameraSourceMode.Color;
+
+            MediaLibraryGrid.ItemsSource = null;
+            MediaLibraryGrid.ItemsSource = st.MediaItems.Where(m => !m.IsWatermarkAsset).ToList();
+
+            double usedMb = VCam.Store.GetUsedBytes() / (1024.0 * 1024.0);
+            double capGb = st.LibraryCapBytes / (1024.0 * 1024.0 * 1024.0);
+            MediaLibraryUsageText.Text = $"{usedMb:0.1} MB / {capGb:0.1} GB used";
+
+            SelectComboByTag(FitModeCombo, st.FitMode.ToString());
+            SelectComboByTag(OutputResolutionCombo, $"{st.OutputWidth}x{st.OutputHeight}");
+            SelectComboByTag(OutputFpsCombo, st.OutputFps.ToString());
+            SelectComboByTag(VideoEndCombo, st.VideoEndBehavior.ToString());
+            SelectComboByTag(ColorPresetCombo, st.ColorHex);
+
+            VideoLoopToggle.IsOn = st.VideoLoop;
+            VideoStartBeginningToggle.IsOn = st.StartFromBeginning;
+            VideoPauseResumeBtn.Content = st.VideoPaused ? "Resume" : "Pause";
+            PlaybackSpeedSlider.Value = st.PlaybackSpeed;
+            CrossfadeSlider.Value = st.CrossfadeEnabled ? st.TransitionMs : 0;
+            FallbackMissingToggle.IsOn = st.FallbackToCameraOnMissing;
+            MirrorWatermarksToggle.IsOn = st.MirrorWatermarksWithVideo;
+
+            VirtualCamStatusLine.Text = VCam.FormatStatusLine();
+
+            RefreshWatermarkListAndCanvas();
+        }
+        finally
+        {
+            _isLoadingVirtualCamUi = false;
+        }
+    }
+
+    private static void SelectComboByTag(ComboBox cb, string tag)
+    {
+        foreach (var item in cb.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                cb.SelectedItem = item;
+                return;
+            }
+        }
+        if (cb.Items.Count > 0 && cb.SelectedIndex < 0)
+            cb.SelectedIndex = 0;
+    }
+
+    private void PushVirtualCamConfig()
+    {
+        if (_isLoadingVirtualCamUi) return;
+        VCam.SaveAndPushConfig(
+            physicalCameraDeviceId: ViewModel.SelectedCamera?.Id ?? string.Empty,
+            flipH: ViewModel.PreviewMirror);
+        VirtualCamStatusLine.Text = VCam.FormatStatusLine();
+    }
+
+    private async void InstallVirtualCam_Click(object sender, RoutedEventArgs e)
+    {
+        InstallVirtualCamButton.IsEnabled = false;
+        VirtualCamInstallStatusText.Text = "Installing AppLock Camera...";
+        var (ok, msg) = await VCam.InstallComSourceAsync();
+        InstallVirtualCamButton.IsEnabled = true;
+        if (ok)
+        {
+            PushVirtualCamConfig();
+            VCam.StartVirtualCamera();
+        }
+        RefreshVirtualCamUi();
+        if (!ok || !string.IsNullOrEmpty(msg))
+            VirtualCamInstallStatusText.Text = msg;
+    }
+
+    private void ToggleVirtualCamHost_Click(object sender, RoutedEventArgs e)
+    {
+        if (VCam.IsVirtualCameraRunning)
+        {
+            VCam.StopVirtualCamera();
+        }
+        else
+        {
+            PushVirtualCamConfig();
+            var (ok, msg) = VCam.StartVirtualCamera();
+            RefreshVirtualCamUi();
+            if (!ok) VirtualCamInstallStatusText.Text = msg;
+            return;
+        }
+        RefreshVirtualCamUi();
+    }
+
+    private async void UninstallVirtualCam_Click(object sender, RoutedEventArgs e)
+    {
+        var (_, msg) = await VCam.UninstallComSourceAsync(purgeMedia: false);
+        RefreshVirtualCamUi();
+        VirtualCamInstallStatusText.Text = msg;
+    }
+
+    private void VirtualCamSource_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && Enum.TryParse<VirtualCameraSourceMode>(btn.Tag?.ToString(), out var mode))
+        {
+            VCam.State.SourceMode = mode;
+            if (mode == VirtualCameraSourceMode.Picture &&
+                (VCam.State.FindMedia(VCam.State.ActiveMediaId)?.IsVideo ?? true))
+            {
+                var pic = VCam.State.MediaItems.FirstOrDefault(m => !m.IsVideo && !m.IsWatermarkAsset);
+                if (pic != null) VCam.State.ActiveMediaId = pic.Id;
+            }
+            else if (mode == VirtualCameraSourceMode.Video &&
+                !(VCam.State.FindMedia(VCam.State.ActiveMediaId)?.IsVideo ?? false))
+            {
+                var vid = VCam.State.MediaItems.FirstOrDefault(m => m.IsVideo);
+                if (vid != null) VCam.State.ActiveMediaId = vid.Id;
+            }
+            PushVirtualCamConfig();
+            RefreshVirtualCamUi();
+        }
+    }
+
+    private void PanicPicture_Click(object sender, RoutedEventArgs e)
+    {
+        VCam.PanicSwitchToPicture();
+        RefreshVirtualCamUi();
+    }
+
+    // ── Media Import & Library ───────────────────────────────────────────────
+
+    private async void BrowseMedia_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        foreach (var ext in VirtualCameraStore.SupportedImageExtensions.Concat(VirtualCameraStore.SupportedVideoExtensions))
+            picker.FileTypeFilter.Add(ext);
+
+        if (App.MainWindowInstance != null)
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+
+        var files = await picker.PickMultipleFilesAsync();
+        if (files == null || files.Count == 0) return;
+
+        foreach (var file in files)
+            await ImportMediaPathAsync(file.Path);
+    }
+
+    private void VirtualCamMedia_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+            e.AcceptedOperation = DataPackageOperation.Copy;
+    }
+
+    private async void VirtualCamMedia_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var items = await e.DataView.GetStorageItemsAsync();
+        foreach (var item in items.OfType<StorageFile>())
+            await ImportMediaPathAsync(item.Path);
+    }
+
+    private async Task ImportMediaPathAsync(string path, bool isWatermarkLogo = false)
+    {
+        string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        try
+        {
+            if (VirtualCameraStore.SupportedImageExtensions.Contains(ext))
+            {
+                var media = await VCam.Store.ImportPictureAsync(path, VCam.State.BackgroundColorHex, VCam.State.LibraryCapBytes, isWatermarkLogo);
+                VCam.State.MediaItems.Add(media);
+                if (!isWatermarkLogo)
+                {
+                    VCam.State.ActiveMediaId = media.Id;
+                    if (string.IsNullOrEmpty(VCam.State.FallbackPictureId))
+                        VCam.State.FallbackPictureId = media.Id;
+                    VCam.State.SourceMode = VirtualCameraSourceMode.Picture;
+                }
+                PushVirtualCamConfig();
+                RefreshVirtualCamUi();
+            }
+            else if (VirtualCameraStore.SupportedVideoExtensions.Contains(ext) && !isWatermarkLogo)
+            {
+                _transcodeCts?.Cancel();
+                _transcodeCts = new CancellationTokenSource();
+                TranscodeProgressPanel.Visibility = Visibility.Visible;
+                TranscodeProgressBar.Value = 0;
+                TranscodeStatusText.Text = $"Transcoding {System.IO.Path.GetFileName(path)}...";
+
+                var prog = new Progress<double>(pct => DispatcherQueue.TryEnqueue(() => TranscodeProgressBar.Value = pct));
+                var media = await VCam.Store.ImportVideoAsync(path, VCam.State.OutputFps, VCam.State.LibraryCapBytes, prog, _transcodeCts.Token);
+                VCam.State.MediaItems.Add(media);
+                VCam.State.ActiveMediaId = media.Id;
+                VCam.State.SourceMode = VirtualCameraSourceMode.Video;
+                PushVirtualCamConfig();
+                RefreshVirtualCamUi();
+            }
+            else
+            {
+                ViewModel.PreviewStatus = $"Unsupported file type: {ext}";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ViewModel.PreviewStatus = "Video import cancelled.";
+        }
+        catch (Exception ex)
+        {
+            ViewModel.PreviewStatus = $"Import failed: {ex.Message}";
+        }
+        finally
+        {
+            TranscodeProgressPanel.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void CancelTranscode_Click(object sender, RoutedEventArgs e)
+    {
+        _transcodeCts?.Cancel();
+    }
+
+    private void MediaLibraryGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi) return;
+        if (MediaLibraryGrid.SelectedItem is VirtualCameraMediaItem item)
+        {
+            VCam.State.ActiveMediaId = item.Id;
+            VCam.State.SourceMode = item.IsVideo ? VirtualCameraSourceMode.Video : VirtualCameraSourceMode.Picture;
+            PushVirtualCamConfig();
+            RefreshVirtualCamUi();
+        }
+    }
+
+    private async void RenameMedia_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem item && item.Tag is string id)
+        {
+            var media = VCam.State.FindMedia(id);
+            if (media == null) return;
+            var box = new TextBox { Text = media.Name };
+            var dlg = new ContentDialog
+            {
+                Title = "Rename media",
+                Content = box,
+                PrimaryButtonText = "Save",
+                CloseButtonText = "Cancel",
+                XamlRoot = XamlRoot
+            };
+            if (await dlg.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(box.Text))
+            {
+                media.Name = box.Text.Trim();
+                PushVirtualCamConfig();
+                RefreshVirtualCamUi();
+            }
+        }
+    }
+
+    private async void ReplaceMedia_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem item && item.Tag is string id)
+        {
+            var old = VCam.State.FindMedia(id);
+            if (old == null) return;
+            var picker = new FileOpenPicker();
+            foreach (var ext in old.IsVideo ? VirtualCameraStore.SupportedVideoExtensions : VirtualCameraStore.SupportedImageExtensions)
+                picker.FileTypeFilter.Add(ext);
+            if (App.MainWindowInstance != null)
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+            var file = await picker.PickSingleFileAsync();
+            if (file == null) return;
+
+            VCam.Store.DeleteMediaFile(old);
+            VCam.State.MediaItems.Remove(old);
+            await ImportMediaPathAsync(file.Path);
+        }
+    }
+
+    private void SetFallbackPicture_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem item && item.Tag is string id)
+        {
+            VCam.State.FallbackPictureId = id;
+            PushVirtualCamConfig();
+        }
+    }
+
+    private void DeleteMedia_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem item && item.Tag is string id)
+        {
+            var media = VCam.State.FindMedia(id);
+            if (media == null) return;
+            VCam.Store.DeleteMediaFile(media);
+            VCam.State.MediaItems.Remove(media);
+            if (VCam.State.ActiveMediaId == id) VCam.State.ActiveMediaId = string.Empty;
+            if (VCam.State.FallbackPictureId == id) VCam.State.FallbackPictureId = string.Empty;
+            PushVirtualCamConfig();
+            RefreshVirtualCamUi();
+        }
+    }
+
+    private void DeleteAllMedia_Click(object sender, RoutedEventArgs e)
+    {
+        VCam.Store.DeleteAllMediaCopies(VCam.State);
+        PushVirtualCamConfig();
+        RefreshVirtualCamUi();
+    }
+
+    // ── Options & Video Playback ─────────────────────────────────────────────
+
+    private void VirtualCamOption_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded) return;
+
+        if (FitModeCombo.SelectedItem is ComboBoxItem fit && Enum.TryParse<MediaFitMode>(fit.Tag?.ToString(), out var fm))
+            VCam.State.FitMode = fm;
+
+        if (OutputResolutionCombo.SelectedItem is ComboBoxItem res && res.Tag?.ToString() is string rs)
+        {
+            var parts = rs.Split('x');
+            if (parts.Length == 2 && int.TryParse(parts[0], out int w) && int.TryParse(parts[1], out int h))
+            {
+                VCam.State.OutputWidth = w;
+                VCam.State.OutputHeight = h;
+            }
+        }
+
+        if (OutputFpsCombo.SelectedItem is ComboBoxItem fpsItem && int.TryParse(fpsItem.Tag?.ToString(), out int fps))
+            VCam.State.OutputFps = fps;
+
+        if (VideoEndCombo.SelectedItem is ComboBoxItem endItem && Enum.TryParse<VideoEndBehavior>(endItem.Tag?.ToString(), out var eb))
+            VCam.State.VideoEndBehavior = eb;
+
+        if (ColorPresetCombo.SelectedItem is ComboBoxItem colItem && colItem.Tag is string hex)
+        {
+            VCam.State.ColorHex = hex;
+            VCam.State.BackgroundColorHex = hex;
+        }
+
+        PushVirtualCamConfig();
+    }
+
+    private void VirtualCamToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded) return;
+        VCam.State.VideoLoop = VideoLoopToggle.IsOn;
+        VCam.State.StartFromBeginning = VideoStartBeginningToggle.IsOn;
+        VCam.State.FallbackToCameraOnMissing = FallbackMissingToggle.IsOn;
+        PushVirtualCamConfig();
+    }
+
+    private void VirtualCamSlider_Changed(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded) return;
+        VCam.State.PlaybackSpeed = PlaybackSpeedSlider.Value;
+        VCam.State.TransitionMs = (int)CrossfadeSlider.Value;
+        VCam.State.CrossfadeEnabled = VCam.State.TransitionMs > 0;
+        PushVirtualCamConfig();
+    }
+
+    private void VideoPauseResume_Click(object sender, RoutedEventArgs e)
+    {
+        VCam.State.VideoPaused = !VCam.State.VideoPaused;
+        VideoPauseResumeBtn.Content = VCam.State.VideoPaused ? "Resume" : "Pause";
+        PushVirtualCamConfig();
+    }
+
+    private void VideoRestart_Click(object sender, RoutedEventArgs e)
+    {
+        VCam.State.VideoRestartNonce++;
+        VCam.State.VideoPaused = false;
+        VideoPauseResumeBtn.Content = "Pause";
+        PushVirtualCamConfig();
+    }
+
+    // ── "What Others See" Preview (opens AppLock Camera via MediaCapture) ────
+
+    private async void PreviewVirtualCamToggle_Click(object sender, RoutedEventArgs e)
+    {
+        await StartSelectedPreviewModeAsync();
+    }
+
+    private async void TestVirtualCamOutput_Click(object sender, RoutedEventArgs e)
+    {
+        PreviewVirtualCamToggle.IsChecked = true;
+        await StartSelectedPreviewModeAsync();
+    }
+
+    private async Task<string?> ResolveVirtualCameraDeviceIdAsync()
+    {
+        var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
+        return devices.FirstOrDefault(d => d.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase))?.Id;
+    }
+
+    // ── Watermarks Editor ────────────────────────────────────────────────────
+
+    private void RefreshWatermarkListAndCanvas()
+    {
+        WatermarkUndoBtn.IsEnabled = VCam.CanUndo;
+        WatermarkRedoBtn.IsEnabled = VCam.CanRedo;
+
+        var layers = VCam.State.Layers;
+        WatermarkLayersList.ItemsSource = null;
+        WatermarkLayersList.ItemsSource = layers.ToList();
+
+        if (_selectedWatermarkLayer == null || !layers.Any(l => l.Id == _selectedWatermarkLayer.Id))
+            _selectedWatermarkLayer = layers.FirstOrDefault();
+
+        if (_selectedWatermarkLayer != null)
+            WatermarkLayersList.SelectedItem = layers.FirstOrDefault(l => l.Id == _selectedWatermarkLayer.Id);
+
+        PopulateLayerInspector(_selectedWatermarkLayer);
+        RedrawWatermarkCanvas();
+    }
+
+    private void PopulateLayerInspector(WatermarkLayer? layer)
+    {
+        _isLoadingVirtualCamUi = true;
+        try
+        {
+            LayerInspectorPanel.Opacity = layer != null ? 1.0 : 0.45;
+            LayerInspectorPanel.IsHitTestVisible = layer != null;
+            if (layer == null) return;
+
+            LayerTextBox.IsEnabled = layer.Type != WatermarkLayerType.Image;
+            LayerTextBox.Text = layer.Type == WatermarkLayerType.DateTime ? layer.DateTimeFormat : layer.Text;
+            LayerVisibleCheck.IsChecked = layer.Visible;
+            LayerLockCheck.IsChecked = layer.Locked;
+            LayerFontCombo.SelectedItem = layer.FontFamily;
+            LayerFontSizeSlider.Value = Math.Clamp(layer.FontSize, 10, 96);
+            LayerBoldToggle.IsChecked = layer.Bold;
+            LayerItalicToggle.IsChecked = layer.Italic;
+            LayerPillToggle.IsChecked = layer.PillEnabled;
+            LayerShadowToggle.IsChecked = layer.ShadowEnabled;
+            LayerXSlider.Value = Math.Clamp(layer.XPercent, 0, 100);
+            LayerYSlider.Value = Math.Clamp(layer.YPercent, 0, 100);
+            LayerScaleSlider.Value = Math.Clamp(layer.ScalePercent, 2, 50);
+            LayerRotationSlider.Value = Math.Clamp(layer.RotationDeg, -180, 180);
+            LayerOpacitySlider.Value = Math.Clamp(layer.Opacity, 0.1, 1.0);
+            ApplyCamCheck.IsChecked = layer.ApplyCamera;
+            ApplyPicCheck.IsChecked = layer.ApplyPicture;
+            ApplyVidCheck.IsChecked = layer.ApplyVideo;
+            ApplyColCheck.IsChecked = layer.ApplyColor;
+        }
+        finally
+        {
+            _isLoadingVirtualCamUi = false;
+        }
+    }
+
+    private void AddWatermarkLayer(WatermarkLayer layer)
+    {
+        if (VCam.State.Layers.Count >= 10)
+        {
+            ViewModel.PreviewStatus = "Maximum of 10 watermark layers reached.";
+            return;
+        }
+        VCam.RecordUndoSnapshot();
+        layer.ZOrder = VCam.State.Layers.Count;
+        VCam.State.Layers.Add(layer);
+        _selectedWatermarkLayer = layer;
+        PushVirtualCamConfig();
+        RefreshWatermarkListAndCanvas();
+    }
+
+    private void AddTextWatermark_Click(object sender, RoutedEventArgs e)
+    {
+        AddWatermarkLayer(new WatermarkLayer
+        {
+            Name = $"Text {VCam.State.Layers.Count + 1}",
+            Type = WatermarkLayerType.Text,
+            Text = "AppLock Camera"
+        });
+    }
+
+    private async void AddImageWatermark_Click(object sender, RoutedEventArgs e)
+    {
+        if (VCam.State.Layers.Count >= 10) return;
+        var picker = new FileOpenPicker();
+        foreach (var ext in VirtualCameraStore.SupportedImageExtensions)
+            picker.FileTypeFilter.Add(ext);
+        if (App.MainWindowInstance != null)
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+        var file = await picker.PickSingleFileAsync();
+        if (file == null) return;
+
+        var logo = await VCam.Store.ImportPictureAsync(file.Path, "#00000000", VCam.State.LibraryCapBytes, isWatermarkAsset: true);
+        VCam.State.MediaItems.Add(logo);
+        AddWatermarkLayer(WatermarkPresets.CreateLogoCorner(logo.StoreFileName));
+    }
+
+    private void AddDateTimeWatermark_Click(object sender, RoutedEventArgs e)
+    {
+        AddWatermarkLayer(WatermarkPresets.CreateTimestamp());
+    }
+
+    private void AddPresetWatermark_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem item)
+        {
+            var layer = item.Tag?.ToString() switch
+            {
+                "NameTag" => WatermarkPresets.CreateNameTag(),
+                "Timestamp" => WatermarkPresets.CreateTimestamp(),
+                _ => WatermarkPresets.CreateBeRightBack()
+            };
+            AddWatermarkLayer(layer);
+        }
+    }
+
+    private void WatermarkUndo_Click(object sender, RoutedEventArgs e)
+    {
+        if (VCam.Undo()) RefreshVirtualCamUi();
+    }
+
+    private void WatermarkRedo_Click(object sender, RoutedEventArgs e)
+    {
+        if (VCam.Redo()) RefreshVirtualCamUi();
+    }
+
+    private void MirrorWatermarksToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded) return;
+        VCam.State.MirrorWatermarksWithVideo = MirrorWatermarksToggle.IsOn;
+        PushVirtualCamConfig();
+    }
+
+    private void WatermarkLayersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi) return;
+        _selectedWatermarkLayer = WatermarkLayersList.SelectedItem as WatermarkLayer;
+        PopulateLayerInspector(_selectedWatermarkLayer);
+        RedrawWatermarkCanvas();
+    }
+
+    private void MoveWatermarkUp_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            int idx = VCam.State.Layers.FindIndex(l => l.Id == id);
+            if (idx > 0)
+            {
+                VCam.RecordUndoSnapshot();
+                (VCam.State.Layers[idx - 1], VCam.State.Layers[idx]) = (VCam.State.Layers[idx], VCam.State.Layers[idx - 1]);
+                PushVirtualCamConfig();
+                RefreshWatermarkListAndCanvas();
+            }
+        }
+    }
+
+    private void MoveWatermarkDown_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            int idx = VCam.State.Layers.FindIndex(l => l.Id == id);
+            if (idx >= 0 && idx < VCam.State.Layers.Count - 1)
+            {
+                VCam.RecordUndoSnapshot();
+                (VCam.State.Layers[idx + 1], VCam.State.Layers[idx]) = (VCam.State.Layers[idx], VCam.State.Layers[idx + 1]);
+                PushVirtualCamConfig();
+                RefreshWatermarkListAndCanvas();
+            }
+        }
+    }
+
+    private void DuplicateWatermark_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id && VCam.State.Layers.Count < 10)
+        {
+            var src = VCam.State.Layers.FirstOrDefault(l => l.Id == id);
+            if (src == null) return;
+            var copy = src.Clone(newId: true);
+            copy.Name += " (copy)";
+            copy.XPercent = Math.Min(90, copy.XPercent + 4);
+            copy.YPercent = Math.Min(90, copy.YPercent + 4);
+            AddWatermarkLayer(copy);
+        }
+    }
+
+    private void DeleteWatermark_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            var target = VCam.State.Layers.FirstOrDefault(l => l.Id == id);
+            if (target == null) return;
+            VCam.RecordUndoSnapshot();
+            VCam.State.Layers.Remove(target);
+            if (_selectedWatermarkLayer?.Id == id) _selectedWatermarkLayer = null;
+            PushVirtualCamConfig();
+            RefreshWatermarkListAndCanvas();
+        }
+    }
+
+    private void LayerProperty_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded || _selectedWatermarkLayer == null) return;
+        if (_selectedWatermarkLayer.Type == WatermarkLayerType.DateTime)
+            _selectedWatermarkLayer.DateTimeFormat = LayerTextBox.Text;
+        else
+            _selectedWatermarkLayer.Text = LayerTextBox.Text;
+        PushVirtualCamConfig();
+        RedrawWatermarkCanvas();
+    }
+
+    private void LayerProperty_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded || _selectedWatermarkLayer == null) return;
+        _selectedWatermarkLayer.Visible = LayerVisibleCheck.IsChecked ?? true;
+        _selectedWatermarkLayer.Locked = LayerLockCheck.IsChecked ?? false;
+        _selectedWatermarkLayer.ApplyCamera = ApplyCamCheck.IsChecked ?? true;
+        _selectedWatermarkLayer.ApplyPicture = ApplyPicCheck.IsChecked ?? true;
+        _selectedWatermarkLayer.ApplyVideo = ApplyVidCheck.IsChecked ?? true;
+        _selectedWatermarkLayer.ApplyColor = ApplyColCheck.IsChecked ?? true;
+        PushVirtualCamConfig();
+        RedrawWatermarkCanvas();
+    }
+
+    private void LayerFontCombo_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded || _selectedWatermarkLayer == null) return;
+        if (LayerFontCombo.SelectedItem is string ff)
+        {
+            _selectedWatermarkLayer.FontFamily = ff;
+            PushVirtualCamConfig();
+            RedrawWatermarkCanvas();
+        }
+    }
+
+    private void LayerStyleToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded || _selectedWatermarkLayer == null) return;
+        _selectedWatermarkLayer.Bold = LayerBoldToggle.IsChecked ?? false;
+        _selectedWatermarkLayer.Italic = LayerItalicToggle.IsChecked ?? false;
+        _selectedWatermarkLayer.PillEnabled = LayerPillToggle.IsChecked ?? false;
+        _selectedWatermarkLayer.ShadowEnabled = LayerShadowToggle.IsChecked ?? true;
+        PushVirtualCamConfig();
+        RedrawWatermarkCanvas();
+    }
+
+    private void LayerSlider_Changed(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded || _selectedWatermarkLayer == null) return;
+        _selectedWatermarkLayer.FontSize = LayerFontSizeSlider.Value;
+        _selectedWatermarkLayer.XPercent = LayerXSlider.Value;
+        _selectedWatermarkLayer.YPercent = LayerYSlider.Value;
+        _selectedWatermarkLayer.ScalePercent = LayerScaleSlider.Value;
+        _selectedWatermarkLayer.RotationDeg = LayerRotationSlider.Value;
+        _selectedWatermarkLayer.Opacity = LayerOpacitySlider.Value;
+        PushVirtualCamConfig();
+        RedrawWatermarkCanvas();
+    }
+
+    private void WatermarkEditorCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        RedrawWatermarkCanvas();
+    }
+
+    private void RedrawWatermarkCanvas()
+    {
+        WatermarkEditorCanvas.Children.Clear();
+        double w = WatermarkEditorCanvas.ActualWidth;
+        double h = WatermarkEditorCanvas.ActualHeight;
+        if (w <= 10 || h <= 10) return;
+
+        // Rule-of-thirds & safe-margin guide lines
+        var guideBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255));
+        for (int i = 1; i <= 2; i++)
+        {
+            WatermarkEditorCanvas.Children.Add(new Line { X1 = w * i / 3.0, Y1 = 0, X2 = w * i / 3.0, Y2 = h, Stroke = guideBrush, StrokeThickness = 1 });
+            WatermarkEditorCanvas.Children.Add(new Line { X1 = 0, Y1 = h * i / 3.0, X2 = w, Y2 = h * i / 3.0, Stroke = guideBrush, StrokeThickness = 1 });
+        }
+
+        foreach (var layer in VCam.State.Layers)
+        {
+            if (!layer.Visible) continue;
+            bool selected = _selectedWatermarkLayer?.Id == layer.Id;
+
+            string display = layer.Type switch
+            {
+                WatermarkLayerType.DateTime => DateTime.Now.ToString("HH:mm:ss"),
+                WatermarkLayerType.Image => $"[Logo: {layer.Name}]",
+                _ => layer.Text.Replace("{time}", DateTime.Now.ToString("HH:mm:ss"))
+                               .Replace("{date}", DateTime.Now.ToShortDateString())
+                               .Replace("{computer}", Environment.MachineName)
+            };
+
+            var tb = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(display) ? layer.Name : display,
+                FontSize = Math.Max(10, layer.FontSize * (h / 720.0)),
+                FontWeight = layer.Bold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal,
+                FontStyle = layer.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
+                Foreground = new SolidColorBrush(Colors.White),
+                Opacity = layer.Opacity
+            };
+
+            var itemBorder = new Border
+            {
+                Child = tb,
+                Padding = new Thickness(layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1, layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1),
+                CornerRadius = new CornerRadius(layer.PillCornerRadius),
+                Background = layer.PillEnabled
+                    ? new SolidColorBrush(Color.FromArgb((byte)(layer.PillOpacity * 255), 20, 20, 28))
+                    : new SolidColorBrush(Colors.Transparent),
+                BorderBrush = selected ? new SolidColorBrush(Colors.DeepSkyBlue) : new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
+                BorderThickness = new Thickness(selected ? 1.5 : 0.5),
+                Tag = layer
+            };
+
+            double px = (layer.XPercent / 100.0) * w;
+            double py = (layer.YPercent / 100.0) * h;
+            Canvas.SetLeft(itemBorder, Math.Clamp(px, 0, Math.Max(0, w - 40)));
+            Canvas.SetTop(itemBorder, Math.Clamp(py, 0, Math.Max(0, h - 20)));
+
+            itemBorder.PointerPressed += WatermarkItem_PointerPressed;
+            itemBorder.PointerMoved += WatermarkItem_PointerMoved;
+            itemBorder.PointerReleased += WatermarkItem_PointerReleased;
+
+            WatermarkEditorCanvas.Children.Add(itemBorder);
+        }
+    }
+
+    private void WatermarkItem_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is Border b && b.Tag is WatermarkLayer layer)
+        {
+            _selectedWatermarkLayer = layer;
+            PopulateLayerInspector(layer);
+            if (!layer.Locked)
+            {
+                _draggingWatermark = true;
+                _watermarkDragStart = e.GetCurrentPoint(WatermarkEditorCanvas).Position;
+                _watermarkStartX = layer.XPercent;
+                _watermarkStartY = layer.YPercent;
+                b.CapturePointer(e.Pointer);
+            }
+            e.Handled = true;
+        }
+    }
+
+    private void WatermarkItem_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_draggingWatermark || _selectedWatermarkLayer == null) return;
+        double w = WatermarkEditorCanvas.ActualWidth;
+        double h = WatermarkEditorCanvas.ActualHeight;
+        if (w <= 10 || h <= 10) return;
+
+        var pos = e.GetCurrentPoint(WatermarkEditorCanvas).Position;
+        double nx = Math.Clamp(_watermarkStartX + ((pos.X - _watermarkDragStart.X) / w) * 100.0, 0, 95);
+        double ny = Math.Clamp(_watermarkStartY + ((pos.Y - _watermarkDragStart.Y) / h) * 100.0, 0, 95);
+
+        bool altDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (!altDown)
+        {
+            double[] snaps = [4, 33.3, 50, 66.6, 92];
+            foreach (double s in snaps)
+            {
+                if (Math.Abs(nx - s) < 2.0) { nx = s; break; }
+            }
+            foreach (double s in snaps)
+            {
+                if (Math.Abs(ny - s) < 2.0) { ny = s; break; }
+            }
+        }
+
+        _selectedWatermarkLayer.XPercent = Math.Round(nx, 1);
+        _selectedWatermarkLayer.YPercent = Math.Round(ny, 1);
+        PopulateLayerInspector(_selectedWatermarkLayer);
+        RedrawWatermarkCanvas();
+    }
+
+    private void WatermarkItem_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_draggingWatermark) return;
+        _draggingWatermark = false;
+        if (sender is Border b) b.ReleasePointerCapture(e.Pointer);
+        PushVirtualCamConfig();
+    }
+
+    private void WatermarkCanvas_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_selectedWatermarkLayer == null || _selectedWatermarkLayer.Locked) return;
+        double step = 1.0;
+        switch (e.Key)
+        {
+            case VirtualKey.Left: _selectedWatermarkLayer.XPercent = Math.Max(0, _selectedWatermarkLayer.XPercent - step); break;
+            case VirtualKey.Right: _selectedWatermarkLayer.XPercent = Math.Min(95, _selectedWatermarkLayer.XPercent + step); break;
+            case VirtualKey.Up: _selectedWatermarkLayer.YPercent = Math.Max(0, _selectedWatermarkLayer.YPercent - step); break;
+            case VirtualKey.Down: _selectedWatermarkLayer.YPercent = Math.Min(95, _selectedWatermarkLayer.YPercent + step); break;
+            default: return;
+        }
+        e.Handled = true;
+        PopulateLayerInspector(_selectedWatermarkLayer);
+        PushVirtualCamConfig();
+        RedrawWatermarkCanvas();
+    }
+}

@@ -81,7 +81,8 @@ public class CameraEnumerator
         var name = device.Name.ToLowerInvariant();
         return name.Contains("infrared") ||
                name.Contains("ir camera") ||
-               name.Contains("windows hello");
+               name.Contains("windows hello") ||
+               name.Contains("applock camera");
     }
 
     private string GetDeviceInstancePath(DeviceInformation device)

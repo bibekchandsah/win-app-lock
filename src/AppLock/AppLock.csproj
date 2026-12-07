@@ -111,4 +111,20 @@
     <Message Text="Copied AppLockGuard.exe" Importance="high" Condition="'$(GuardSrc)' != ''" />
   </Target>
 
+  <Target Name="CopyVirtualCamArtifacts" AfterTargets="Build">
+    <PropertyGroup>
+      <VirtualCamDllSrc Condition="Exists('$(MSBuildThisFileDirectory)..\AppLock.VirtualCam\x64\$(Configuration)\AppLockVirtualCam.dll')">$(MSBuildThisFileDirectory)..\AppLock.VirtualCam\x64\$(Configuration)\AppLockVirtualCam.dll</VirtualCamDllSrc>
+      <VirtualCamDllSrc Condition="'$(VirtualCamDllSrc)' == '' and Exists('$(MSBuildThisFileDirectory)..\AppLock.VirtualCam\x64\Debug\AppLockVirtualCam.dll')">$(MSBuildThisFileDirectory)..\AppLock.VirtualCam\x64\Debug\AppLockVirtualCam.dll</VirtualCamDllSrc>
+      <CameraSetupDir Condition="Exists('$(MSBuildThisFileDirectory)..\AppLock.CameraSetup\bin\x64\$(Configuration)\net8.0-windows10.0.19041.0\win-x64\AppLock.CameraSetup.exe')">$(MSBuildThisFileDirectory)..\AppLock.CameraSetup\bin\x64\$(Configuration)\net8.0-windows10.0.19041.0\win-x64\</CameraSetupDir>
+      <CameraSetupDir Condition="'$(CameraSetupDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\AppLock.CameraSetup\bin\x64\Debug\net8.0-windows10.0.19041.0\win-x64\AppLock.CameraSetup.exe')">$(MSBuildThisFileDirectory)..\AppLock.CameraSetup\bin\x64\Debug\net8.0-windows10.0.19041.0\win-x64\</CameraSetupDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(VirtualCamDllSrc)" DestinationFiles="$(OutputPath)AppLockVirtualCam.dll" SkipUnchangedFiles="true" Condition="'$(VirtualCamDllSrc)' != ''" ContinueOnError="true" />
+    <Copy SourceFiles="$(VirtualCamDllSrc)" DestinationFiles="$(TargetDir)AppLockVirtualCam.dll" SkipUnchangedFiles="true" Condition="'$(VirtualCamDllSrc)' != '' and '$(TargetDir)' != ''" ContinueOnError="true" />
+    <ItemGroup Condition="'$(CameraSetupDir)' != ''">
+      <CameraSetupFiles Include="$(CameraSetupDir)AppLock.CameraSetup.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CameraSetupFiles)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="'$(CameraSetupDir)' != ''" ContinueOnError="true" />
+    <Copy SourceFiles="@(CameraSetupFiles)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" Condition="'$(CameraSetupDir)' != '' and '$(TargetDir)' != ''" ContinueOnError="true" />
+  </Target>
+
 </Project>

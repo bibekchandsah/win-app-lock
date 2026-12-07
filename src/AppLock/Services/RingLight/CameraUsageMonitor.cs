@@ -722,13 +722,13 @@ public sealed class CameraUsageMonitor : ICameraUsageSource
     /// <summary>
     /// Apps with an open ConsentStore camera session (<c>Start != 0 &amp;&amp; Stop == 0</c>), newest first.
     /// </summary>
-    public static IReadOnlyList<string> GetActiveCameraAppNames()
+    public static IReadOnlyList<string> GetActiveCameraAppNames(bool includeAppLock = false)
     {
         var names = new List<string>();
         foreach (var entry in ReadActiveCameraEntries())
         {
             var name = FriendlyAppName(entry.RawKey, entry.NonPackaged);
-            if (string.IsNullOrWhiteSpace(name) || IsAppLock(name)) continue;
+            if (string.IsNullOrWhiteSpace(name) || (!includeAppLock && IsAppLock(name))) continue;
             AddAppName(names, name);
         }
         return names;

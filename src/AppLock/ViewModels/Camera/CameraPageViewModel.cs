@@ -577,6 +577,8 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
             var result = await _profileManager.ApplyProfileAsync(SelectedCamera.Id, profile.Id);
             PreviewMirror = profile.PreviewMirror;
             ShowGrid = profile.ShowGrid;
+            if (profile.WatermarkLayers != null)
+                AppLock.Camera.Virtual.VirtualCameraHostService.Instance.ApplyProfileLayers(profile.WatermarkLayers);
             ProfileStatusText = result.GetSummary();
             ProfileModified = false;
 
@@ -611,6 +613,8 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
                 SelectedCamera.Id, SelectedProfile.Id, PreviewMirror, ShowGrid);
             if (updated != null)
             {
+                updated.WatermarkLayers = AppLock.Camera.Virtual.VirtualCameraHostService.Instance.State.Layers
+                    .Select(l => l.Clone()).ToList();
                 ProfileModified = false;
                 ProfileStatusText = $"Profile '{updated.Name}' updated";
             }
@@ -630,6 +634,8 @@ public partial class CameraPageViewModel : ObservableObject, IDisposable
         {
             var profile = await _profileManager.CreateFromCurrentAsync(
                 SelectedCamera.Id, newName, PreviewMirror, ShowGrid);
+            profile.WatermarkLayers = AppLock.Camera.Virtual.VirtualCameraHostService.Instance.State.Layers
+                .Select(l => l.Clone()).ToList();
             Profiles.Add(profile);
             SelectedProfile = profile;
             ProfileModified = false;
