@@ -935,13 +935,49 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <ComboBox x:Name="ColorPresetCombo" Grid.Column="0" Header="Solid color / letterbox background"
-                                                      HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
-                                                <ComboBoxItem Content="Midnight (#1A1B26)" Tag="#FF1A1B26"/>
-                                                <ComboBoxItem Content="Black (#000000)" Tag="#FF000000"/>
-                                                <ComboBoxItem Content="Slate (#334155)" Tag="#FF334155"/>
-                                                <ComboBoxItem Content="Deep Blue (#1E3A8A)" Tag="#FF1E3A8A"/>
-                                            </ComboBox>
+                                            <Grid Grid.Column="0" ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="ColorPresetCombo" Grid.Column="0" Header="Solid color / letterbox background"
+                                                          HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
+                                                    <ComboBoxItem Content="Midnight (#1A1B26)" Tag="#FF1A1B26"/>
+                                                    <ComboBoxItem Content="Black (#000000)" Tag="#FF000000"/>
+                                                    <ComboBoxItem Content="Slate (#334155)" Tag="#FF334155"/>
+                                                    <ComboBoxItem Content="Deep Blue (#1E3A8A)" Tag="#FF1E3A8A"/>
+                                                    <ComboBoxItem x:Name="CustomColorComboItem" Content="Custom color..." Tag="CUSTOM"/>
+                                                </ComboBox>
+                                                <Button x:Name="CustomColorSwatchBtn" Grid.Column="1"
+                                                        Width="64" Height="32" Padding="2" CornerRadius="4"
+                                                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                                        VerticalAlignment="Bottom"
+                                                        ToolTipService.ToolTip="Choose custom color">
+                                                    <Border x:Name="CustomColorSwatch"
+                                                            CornerRadius="3"
+                                                            Width="56" Height="24"
+                                                            BorderThickness="1"
+                                                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                            Background="#FF334155"/>
+                                                    <Button.Flyout>
+                                                        <Flyout x:Name="CustomColorFlyout"
+                                                                Placement="BottomEdgeAlignedRight"
+                                                                Opening="CustomColorFlyout_Opening"
+                                                                Closed="CustomColorFlyout_Closed">
+                                                            <ColorPicker x:Name="VirtualCamColorPicker"
+                                                                         Width="300"
+                                                                         IsAlphaEnabled="False"
+                                                                         IsAlphaSliderVisible="False"
+                                                                         IsAlphaTextInputVisible="False"
+                                                                         IsColorChannelTextInputVisible="False"
+                                                                         IsHexInputVisible="True"
+                                                                         IsMoreButtonVisible="False"
+                                                                         ColorSpectrumShape="Box"
+                                                                         ColorChanged="VirtualCamColorPicker_ColorChanged"/>
+                                                        </Flyout>
+                                                    </Button.Flyout>
+                                                </Button>
+                                            </Grid>
                                             <Slider x:Name="CrossfadeSlider" Grid.Column="1" Header="Source crossfade (ms)"
                                                     Minimum="0" Maximum="500" StepFrequency="50" Value="300"
                                                     ValueChanged="VirtualCamSlider_Changed"/>

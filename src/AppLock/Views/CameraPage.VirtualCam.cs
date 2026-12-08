@@ -28,6 +28,7 @@ public sealed partial class CameraPage
 {
     private CancellationTokenSource? _transcodeCts;
     private bool _isLoadingVirtualCamUi;
+    private long _lastCustomColorPushTick;
     private WatermarkLayer? _selectedWatermarkLayer;
     private bool _draggingWatermark;
     private Windows.Foundation.Point _watermarkDragStart;
@@ -116,7 +117,7 @@ public sealed partial class CameraPage
             SelectComboByTag(OutputResolutionCombo, $"{st.OutputWidth}x{st.OutputHeight}");
             SelectComboByTag(OutputFpsCombo, st.OutputFps.ToString());
             SelectComboByTag(VideoEndCombo, st.VideoEndBehavior.ToString());
-            SelectComboByTag(ColorPresetCombo, st.ColorHex);
+            SelectColorComboOrCustom(st.ColorHex);
 
             VideoLoopToggle.IsOn = st.VideoLoop;
             VideoStartBeginningToggle.IsOn = st.StartFromBeginning;
@@ -465,11 +466,115 @@ public sealed partial class CameraPage
 
         if (ColorPresetCombo.SelectedItem is ComboBoxItem colItem && colItem.Tag is string hex)
         {
-            VCam.State.ColorHex = hex;
-            VCam.State.BackgroundColorHex = hex;
+            if (string.Equals(hex, "CUSTOM", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ReferenceEquals(sender, ColorPresetCombo))
+                {
+                    CustomColorFlyout.ShowAt(CustomColorSwatchBtn);
+                    return;
+                }
+            }
+            else
+            {
+                VCam.State.ColorHex = hex;
+                VCam.State.BackgroundColorHex = hex;
+                CustomColorComboItem.Content = "Custom color...";
+                if (TryParseHexColor(hex, out var presetColor))
+                    CustomColorSwatch.Background = new SolidColorBrush(presetColor);
+            }
         }
 
         PushVirtualCamConfig();
+    }
+
+    private void SelectColorComboOrCustom(string? hex)
+    {
+        var color = TryParseHexColor(hex, out var parsed) ? parsed : Color.FromArgb(255, 0x1A, 0x1B, 0x26);
+        CustomColorSwatch.Background = new SolidColorBrush(color);
+
+        foreach (var item in ColorPresetCombo.Items.OfType<ComboBoxItem>())
+        {
+            var tag = item.Tag?.ToString();
+            if (!string.Equals(tag, "CUSTOM", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(tag, hex, StringComparison.OrdinalIgnoreCase))
+            {
+                CustomColorComboItem.Content = "Custom color...";
+                ColorPresetCombo.SelectedItem = item;
+                return;
+            }
+        }
+
+        CustomColorComboItem.Content = $"Custom (#{color.R:X2}{color.G:X2}{color.B:X2})";
+        ColorPresetCombo.SelectedItem = CustomColorComboItem;
+    }
+
+    private void CustomColorFlyout_Opening(object? sender, object e)
+    {
+        if (TryParseHexColor(VCam.State.ColorHex, out var current))
+        {
+            _isLoadingVirtualCamUi = true;
+            try
+            {
+                VirtualCamColorPicker.Color = current;
+            }
+            finally
+            {
+                _isLoadingVirtualCamUi = false;
+            }
+        }
+    }
+
+    private void VirtualCamColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded) return;
+
+        var c = args.NewColor;
+        string hex = $"#FF{c.R:X2}{c.G:X2}{c.B:X2}";
+        VCam.State.ColorHex = hex;
+        VCam.State.BackgroundColorHex = hex;
+
+        _isLoadingVirtualCamUi = true;
+        try
+        {
+            CustomColorSwatch.Background = new SolidColorBrush(c);
+            CustomColorComboItem.Content = $"Custom (#{c.R:X2}{c.G:X2}{c.B:X2})";
+            ColorPresetCombo.SelectedItem = CustomColorComboItem;
+        }
+        finally
+        {
+            _isLoadingVirtualCamUi = false;
+        }
+
+        long now = Environment.TickCount64;
+        if (now - _lastCustomColorPushTick >= 120)
+        {
+            _lastCustomColorPushTick = now;
+            PushVirtualCamConfig();
+        }
+    }
+
+    private void CustomColorFlyout_Closed(object? sender, object e)
+    {
+        if (!IsLoaded) return;
+        PushVirtualCamConfig();
+    }
+
+    private static bool TryParseHexColor(string? hex, out Color color)
+    {
+        color = default;
+        if (string.IsNullOrWhiteSpace(hex)) return false;
+        var s = hex.Trim().TrimStart('#');
+        if (s.Length == 6) s = "FF" + s;
+        if (s.Length != 8) return false;
+        if (!byte.TryParse(s.Substring(0, 2), System.Globalization.NumberStyles.HexNumber, null, out byte a) ||
+            !byte.TryParse(s.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out byte r) ||
+            !byte.TryParse(s.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, null, out byte g) ||
+            !byte.TryParse(s.Substring(6, 2), System.Globalization.NumberStyles.HexNumber, null, out byte b))
+        {
+            return false;
+        }
+        color = Color.FromArgb(a, r, g, b);
+        return true;
     }
 
     private void VirtualCamToggle_Changed(object sender, RoutedEventArgs e)
