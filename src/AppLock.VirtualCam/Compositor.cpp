@@ -444,11 +444,41 @@ void FrameCompositor::DrawImageLayer(const WatermarkLayerConfig& layer, float ax
     _d2dCtx->SetTransform(prev);
 }
 
+void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float ax, float ay, float targetH)
+{
+    if (!_camOverlayBitmap || _camOverlayW == 0 || _camOverlayH == 0) return;
+
+    float h = std::max(24.0f, targetH);
+    float w = h * ((float)_camOverlayW / (float)_camOverlayH);
+
+    int col = layer.anchor % 3;
+    int row = layer.anchor / 3;
+    float drawX = ax - (col == 0 ? 0.0f : (col == 1 ? w * 0.5f : w));
+    float drawY = ay - (row == 0 ? 0.0f : (row == 1 ? h * 0.5f : h));
+
+    D2D1::Matrix3x2F prev;
+    _d2dCtx->GetTransform(&prev);
+    D2D1::Matrix3x2F m = D2D1::Matrix3x2F::Identity();
+    if (std::abs(layer.rotationDeg) > 0.01f)
+        m = m * D2D1::Matrix3x2F::Rotation(layer.rotationDeg, D2D1::Point2F(drawX + w * 0.5f, drawY + h * 0.5f));
+    _d2dCtx->SetTransform(m * prev);
+
+    D2D1_RECT_F rect = D2D1::RectF(drawX, drawY, drawX + w, drawY + h);
+    _d2dCtx->DrawBitmap(_camOverlayBitmap.Get(), rect, layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
+
+    auto borderBrush = GetBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.45f * layer.opacity));
+    if (borderBrush)
+        _d2dCtx->DrawRectangle(rect, borderBrush.Get(), 1.5f);
+
+    _d2dCtx->SetTransform(prev);
+}
+
 void FrameCompositor::DrawWatermarkLayers(const VirtualCamConfig& cfg, SourceMode mode)
 {
     for (const auto& layer : cfg.layers)
     {
         if (!layer.visible || !layer.AppliesTo(mode)) continue;
+        if (layer.type == LayerType::Camera && mode == SourceMode::Camera) continue;
 
         int col = layer.anchor % 3;
         int row = layer.anchor / 3;
@@ -461,7 +491,8 @@ void FrameCompositor::DrawWatermarkLayers(const VirtualCamConfig& cfg, SourceMod
         float ay = baseY + dirY * (layer.yPercent / 100.0f) * (float)_height;
         float targetH = (layer.scalePercent / 100.0f) * (float)_height;
 
-        if (layer.type == LayerType::Image) DrawImageLayer(layer, ax, ay, targetH);
+        if (layer.type == LayerType::Camera) DrawCameraLayer(layer, ax, ay, targetH);
+        else if (layer.type == LayerType::Image) DrawImageLayer(layer, ax, ay, targetH);
         else DrawTextLayer(layer, ax, ay, targetH);
     }
 }
@@ -478,7 +509,11 @@ bool FrameCompositor::RenderFrame(
     const GUID& outputSubtype,
     uint8_t* outBuffer,
     uint32_t outStride,
-    uint32_t outTotalSize)
+    uint32_t outTotalSize,
+    const uint8_t* camBgra,
+    uint32_t camWidth,
+    uint32_t camHeight,
+    uint32_t camStride)
 {
     if (!_d2dCtx || !_rtBitmap || !outBuffer) return false;
 
@@ -509,7 +544,7 @@ bool FrameCompositor::RenderFrame(
     }
 
     bool isNv12 = (outputSubtype == MFVideoFormat_NV12 && outTotalSize >= _width * _height * 3 / 2);
-    bool isCacheable = !_transitionActive;
+    bool isCacheable = !_transitionActive && (camBgra == nullptr);
 
     bool hasDynamicClock = false;
     for (const auto& l : cfg.layers)
@@ -611,6 +646,27 @@ bool FrameCompositor::RenderFrame(
             _d2dCtx->DrawBitmap(_prevFrameBitmap.Get(),
                 D2D1::RectF(0, 0, (float)_width, (float)_height),
                 prevOpacity, D2D1_INTERPOLATION_MODE_LINEAR);
+        }
+    }
+
+    if (camBgra && camWidth > 0 && camHeight > 0 && camStride >= camWidth * 4)
+    {
+        if (!_camOverlayBitmap || _camOverlayW != camWidth || _camOverlayH != camHeight)
+        {
+            _camOverlayBitmap.Reset();
+            D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+                D2D1_BITMAP_OPTIONS_NONE,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+            if (SUCCEEDED(_d2dCtx->CreateBitmap(D2D1::SizeU(camWidth, camHeight), camBgra, camStride, &bp, &_camOverlayBitmap)))
+            {
+                _camOverlayW = camWidth;
+                _camOverlayH = camHeight;
+            }
+        }
+        else
+        {
+            D2D1_RECT_U r{ 0, 0, camWidth, camHeight };
+            _camOverlayBitmap->CopyFromMemory(&r, camBgra, camStride);
         }
     }
 

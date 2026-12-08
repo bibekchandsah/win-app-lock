@@ -834,6 +834,28 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
             effMode = (_config.fallbackOnMissing == FallbackOnMissing::Camera) ? SourceMode::Camera : SourceMode::Color;
         }
 
+        const uint8_t* camOverlayBgra = nullptr;
+        uint32_t camOverlayW = 0, camOverlayH = 0, camOverlayStride = 0;
+        if (effMode != SourceMode::Camera)
+        {
+            bool needCameraOverlay = false;
+            for (const auto& l : _config.layers)
+            {
+                if (l.visible && l.type == LayerType::Camera && l.AppliesTo(effMode))
+                {
+                    needCameraOverlay = true;
+                    break;
+                }
+            }
+            if (needCameraOverlay && EnsureCameraReader(_config.physicalCameraDeviceId) && PullLatestCameraFrame())
+            {
+                camOverlayBgra = _camFrameBgra.data();
+                camOverlayW = _camW;
+                camOverlayH = _camH;
+                camOverlayStride = _camW * 4;
+            }
+        }
+
         uint32_t outStride = (_subtype == MFVideoFormat_NV12) ? _width : (_width * 4);
         uint32_t outTotal = (_subtype == MFVideoFormat_NV12) ? (_width * _height * 3 / 2) : (_width * _height * 4);
 
@@ -848,7 +870,8 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 
         bool rendered = _compositor.RenderFrame(
             _config, effMode, srcBgra, srcW, srcH, srcStride, false, _sourceFrameGen,
-            _subtype, outPtr, outStride, outTotal);
+            _subtype, outPtr, outStride, outTotal,
+            camOverlayBgra, camOverlayW, camOverlayH, camOverlayStride);
 
         if (!rendered) memset(outPtr, 0, outTotal);
         buffer->Unlock();

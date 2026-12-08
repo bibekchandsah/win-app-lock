@@ -198,6 +198,7 @@ public sealed class VirtualCameraStore
                 {
                     WatermarkLayerType.Image => "image",
                     WatermarkLayerType.DateTime => "datetime",
+                    WatermarkLayerType.Camera => "camera",
                     _ => "text"
                 },
                 visible = l.Visible,

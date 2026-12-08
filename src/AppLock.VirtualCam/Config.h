@@ -28,7 +28,8 @@ enum class LayerType
 {
     Text = 0,
     Image = 1,
-    DateTime = 2
+    DateTime = 2,
+    Camera = 3
 };
 
 enum class FallbackOnMissing

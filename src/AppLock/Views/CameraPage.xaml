@@ -1157,6 +1157,7 @@
                                                         <MenuFlyoutItem Text="Name tag (bottom-left)" Click="AddPresetWatermark_Click" Tag="NameTag"/>
                                                         <MenuFlyoutItem Text="Timestamp (top-left)" Click="AddPresetWatermark_Click" Tag="Timestamp"/>
                                                         <MenuFlyoutItem Text="Be right back caption" Click="AddPresetWatermark_Click" Tag="Brb"/>
+                                                        <MenuFlyoutItem Text="Camera overlay (Picture-in-Picture)" Click="AddPresetWatermark_Click" Tag="Camera"/>
                                                     </MenuFlyout>
                                                 </Button.Flyout>
                                             </Button>

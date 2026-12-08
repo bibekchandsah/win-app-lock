@@ -374,6 +374,7 @@ bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick)
                 auto ts = p->AsString("text");
                 if (ts == "image") l.type = LayerType::Image;
                 else if (ts == "datetime") l.type = LayerType::DateTime;
+                else if (ts == "camera") l.type = LayerType::Camera;
                 else l.type = LayerType::Text;
             }
             if (auto* p = item.Get("visible")) l.visible = p->AsBool(true);

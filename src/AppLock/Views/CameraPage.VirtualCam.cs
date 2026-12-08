@@ -671,7 +671,7 @@ public sealed partial class CameraPage
             LayerInspectorPanel.IsHitTestVisible = layer != null;
             if (layer == null) return;
 
-            LayerTextBox.IsEnabled = layer.Type != WatermarkLayerType.Image;
+            LayerTextBox.IsEnabled = layer.Type != WatermarkLayerType.Image && layer.Type != WatermarkLayerType.Camera;
             LayerTextBox.Text = layer.Type == WatermarkLayerType.DateTime ? layer.DateTimeFormat : layer.Text;
             LayerVisibleCheck.IsChecked = layer.Visible;
             LayerLockCheck.IsChecked = layer.Locked;
@@ -681,14 +681,15 @@ public sealed partial class CameraPage
             LayerItalicToggle.IsChecked = layer.Italic;
             LayerPillToggle.IsChecked = layer.PillEnabled;
             LayerShadowToggle.IsChecked = layer.ShadowEnabled;
-            LayerTextColorBtn.IsEnabled = layer.Type != WatermarkLayerType.Image;
+            LayerTextColorBtn.IsEnabled = layer.Type != WatermarkLayerType.Image && layer.Type != WatermarkLayerType.Camera;
             LayerTextColorSwatch.Background = new SolidColorBrush(TryParseHexColor(layer.ColorHex, out var tc) ? tc : Colors.White);
             LayerXSlider.Value = Math.Clamp(layer.XPercent, 0, 100);
             LayerYSlider.Value = Math.Clamp(layer.YPercent, 0, 100);
             LayerScaleSlider.Value = Math.Clamp(layer.ScalePercent, 2, 50);
             LayerRotationSlider.Value = Math.Clamp(layer.RotationDeg, -180, 180);
             LayerOpacitySlider.Value = Math.Clamp(layer.Opacity, 0.1, 1.0);
-            ApplyCamCheck.IsChecked = layer.ApplyCamera;
+            ApplyCamCheck.IsEnabled = layer.Type != WatermarkLayerType.Camera;
+            ApplyCamCheck.IsChecked = layer.Type != WatermarkLayerType.Camera && layer.ApplyCamera;
             ApplyPicCheck.IsChecked = layer.ApplyPicture;
             ApplyVidCheck.IsChecked = layer.ApplyVideo;
             ApplyColCheck.IsChecked = layer.ApplyColor;
@@ -753,6 +754,7 @@ public sealed partial class CameraPage
             {
                 "NameTag" => WatermarkPresets.CreateNameTag(),
                 "Timestamp" => WatermarkPresets.CreateTimestamp(),
+                "Camera" => WatermarkPresets.CreateCameraOverlay(),
                 _ => WatermarkPresets.CreateBeRightBack()
             };
             AddWatermarkLayer(layer);
@@ -987,10 +989,13 @@ public sealed partial class CameraPage
             if (!layer.Visible) continue;
             bool selected = _selectedWatermarkLayer?.Id == layer.Id;
 
+            bool isCameraPip = layer.Type == WatermarkLayerType.Camera;
+            bool cameraPipInactive = isCameraPip && VCam.State.SourceMode == VirtualCameraSourceMode.Camera;
             string display = layer.Type switch
             {
                 WatermarkLayerType.DateTime => $"{DateTime.Now.ToShortDateString()} {DateTime.Now:HH:mm:ss}",
                 WatermarkLayerType.Image => $"[Logo: {layer.Name}]",
+                WatermarkLayerType.Camera => cameraPipInactive ? "📷 Camera PiP (hidden in Camera mode)" : "📷 Camera PiP (live)",
                 _ => layer.Text.Replace("{time}", DateTime.Now.ToString("HH:mm:ss"))
                                .Replace("{date}", DateTime.Now.ToShortDateString())
                                .Replace("{computer}", Environment.MachineName)
@@ -999,21 +1004,29 @@ public sealed partial class CameraPage
             var tb = new TextBlock
             {
                 Text = string.IsNullOrEmpty(display) ? layer.Name : display,
-                FontSize = Math.Max(10, layer.FontSize * (h / 720.0)),
+                FontSize = isCameraPip ? 11 : Math.Max(10, layer.FontSize * (h / 720.0)),
                 FontWeight = layer.Bold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal,
                 FontStyle = layer.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
                 Foreground = new SolidColorBrush(TryParseHexColor(layer.ColorHex, out var tc) ? tc : Colors.White),
-                Opacity = layer.Opacity
+                Opacity = cameraPipInactive ? 0.35 : layer.Opacity,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
 
+            double pipH = isCameraPip ? Math.Max(28, h * (layer.ScalePercent / 100.0)) : double.NaN;
+            double pipW = isCameraPip ? pipH * (16.0 / 9.0) : double.NaN;
             var itemBorder = new Border
             {
                 Child = tb,
-                Padding = new Thickness(layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1, layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1),
-                CornerRadius = new CornerRadius(layer.PillCornerRadius),
-                Background = layer.PillEnabled
-                    ? new SolidColorBrush(Color.FromArgb((byte)(layer.PillOpacity * 255), 44, 46, 66))
-                    : new SolidColorBrush(Colors.Transparent),
+                Width = pipW,
+                Height = pipH,
+                Padding = isCameraPip ? new Thickness(6, 4, 6, 4) : new Thickness(layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1, layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1),
+                CornerRadius = new CornerRadius(isCameraPip ? 6 : layer.PillCornerRadius),
+                Background = isCameraPip
+                    ? new SolidColorBrush(Color.FromArgb(cameraPipInactive ? (byte)70 : (byte)150, 30, 58, 138))
+                    : (layer.PillEnabled
+                        ? new SolidColorBrush(Color.FromArgb((byte)(layer.PillOpacity * 255), 44, 46, 66))
+                        : new SolidColorBrush(Colors.Transparent)),
                 BorderBrush = selected ? new SolidColorBrush(Colors.DeepSkyBlue) : new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
                 BorderThickness = new Thickness(1.5),
                 ManipulationMode = ManipulationModes.None,

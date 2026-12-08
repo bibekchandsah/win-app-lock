@@ -32,7 +32,8 @@ public enum WatermarkLayerType
 {
     Text = 0,
     Image = 1,
-    DateTime = 2
+    DateTime = 2,
+    Camera = 3
 }
 
 public sealed class VirtualCameraMediaItem
@@ -237,6 +238,23 @@ public static class WatermarkPresets
         ScalePercent = 12.0,
         Opacity = 0.90,
         MediaFile = storeFile
+    };
+
+    public static WatermarkLayer CreateCameraOverlay() => new()
+    {
+        Name = "Camera (PiP)",
+        Type = WatermarkLayerType.Camera,
+        Text = string.Empty,
+        Anchor = 0,
+        XPercent = 72.0,
+        YPercent = 66.0,
+        ScalePercent = 24.0,
+        Opacity = 1.0,
+        ApplyCamera = false,
+        ApplyPicture = true,
+        ApplyVideo = true,
+        ApplyColor = true,
+        PillCornerRadius = 10
     };
 }
 
