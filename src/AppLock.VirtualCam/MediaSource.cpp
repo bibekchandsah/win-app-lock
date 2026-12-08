@@ -335,9 +335,25 @@ void VirtualCameraStream::RefreshConfigIfNeeded()
             _videoEnded = false;
         }
         bool modeChanged = (next.sourceMode != _config.sourceMode);
+        bool camDeviceChanged = (next.physicalCameraDeviceId != _config.physicalCameraDeviceId);
         _config = std::move(next);
+
+        bool needCameraOverlay = false;
+        if (_config.sourceMode != SourceMode::Camera)
+        {
+            for (const auto& l : _config.layers)
+            {
+                if (l.visible && l.type == LayerType::Camera && l.AppliesTo(_config.sourceMode))
+                {
+                    needCameraOverlay = true;
+                    break;
+                }
+            }
+        }
+        bool needCamera = (_config.sourceMode == SourceMode::Camera) || needCameraOverlay;
+
         if (modeChanged || _config.sourceMode != SourceMode::Video) CloseVideoReader();
-        if (modeChanged || _config.sourceMode != SourceMode::Camera) CloseCameraReader();
+        if (!needCamera || camDeviceChanged) CloseCameraReader();
         WriteRuntimeStatus(_state == MF_STREAM_STATE_RUNNING, SourceModeToString(_config.sourceMode), _config.activeMediaFile);
     }
 }

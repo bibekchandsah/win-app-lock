@@ -688,6 +688,8 @@ public sealed partial class CameraPage
             LayerScaleSlider.Value = Math.Clamp(layer.ScalePercent, 2, 50);
             LayerRotationSlider.Value = Math.Clamp(layer.RotationDeg, -180, 180);
             LayerOpacitySlider.Value = Math.Clamp(layer.Opacity, 0.1, 1.0);
+            LayerCornerRadiusSlider.Value = Math.Clamp(layer.PillCornerRadius, 0, 60);
+            LayerCornerRadiusSlider.IsEnabled = layer.Type == WatermarkLayerType.Camera || layer.PillEnabled;
             ApplyCamCheck.IsEnabled = layer.Type != WatermarkLayerType.Camera;
             ApplyCamCheck.IsChecked = layer.Type != WatermarkLayerType.Camera && layer.ApplyCamera;
             ApplyPicCheck.IsChecked = layer.ApplyPicture;
@@ -947,6 +949,7 @@ public sealed partial class CameraPage
         _selectedWatermarkLayer.ScalePercent = LayerScaleSlider.Value;
         _selectedWatermarkLayer.RotationDeg = LayerRotationSlider.Value;
         _selectedWatermarkLayer.Opacity = LayerOpacitySlider.Value;
+        _selectedWatermarkLayer.PillCornerRadius = LayerCornerRadiusSlider.Value;
         PushVirtualCamConfig();
         RedrawWatermarkCanvas();
     }
@@ -1021,7 +1024,7 @@ public sealed partial class CameraPage
                 Width = pipW,
                 Height = pipH,
                 Padding = isCameraPip ? new Thickness(6, 4, 6, 4) : new Thickness(layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1, layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1),
-                CornerRadius = new CornerRadius(isCameraPip ? 6 : layer.PillCornerRadius),
+                CornerRadius = new CornerRadius(isCameraPip ? Math.Min(18, layer.PillCornerRadius * 0.35) : layer.PillCornerRadius),
                 Background = isCameraPip
                     ? new SolidColorBrush(Color.FromArgb(cameraPipInactive ? (byte)70 : (byte)150, 30, 58, 138))
                     : (layer.PillEnabled

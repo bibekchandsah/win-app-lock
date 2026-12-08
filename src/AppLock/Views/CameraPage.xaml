@@ -1341,7 +1341,14 @@
                                                 <Slider x:Name="LayerRotationSlider" Grid.Column="3" Header="Rotate °" Minimum="-180" Maximum="180" Value="0" ValueChanged="LayerSlider_Changed"/>
                                             </Grid>
 
-                                            <Slider x:Name="LayerOpacitySlider" Header="Opacity" Minimum="0.1" Maximum="1.0" StepFrequency="0.05" Value="1.0" ValueChanged="LayerSlider_Changed"/>
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Slider x:Name="LayerOpacitySlider" Grid.Column="0" Header="Opacity" Minimum="0.1" Maximum="1.0" StepFrequency="0.05" Value="1.0" ValueChanged="LayerSlider_Changed"/>
+                                                <Slider x:Name="LayerCornerRadiusSlider" Grid.Column="1" Header="Corner radius" Minimum="0" Maximum="60" StepFrequency="2" Value="8" ValueChanged="LayerSlider_Changed"/>
+                                            </Grid>
 
                                             <StackPanel Orientation="Horizontal" Spacing="10">
                                                 <TextBlock Text="Applies to:" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

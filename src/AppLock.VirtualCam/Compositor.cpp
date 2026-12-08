@@ -464,11 +464,37 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
     _d2dCtx->SetTransform(m * prev);
 
     D2D1_RECT_F rect = D2D1::RectF(drawX, drawY, drawX + w, drawY + h);
-    _d2dCtx->DrawBitmap(_camOverlayBitmap.Get(), rect, layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
-
+    float radius = std::min(layer.pillCornerRadius * ((float)_height / 720.0f), std::min(w, h) * 0.5f);
     auto borderBrush = GetBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.45f * layer.opacity));
-    if (borderBrush)
-        _d2dCtx->DrawRectangle(rect, borderBrush.Get(), 1.5f);
+
+    if (radius > 0.5f && _d2dFactory)
+    {
+        D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rect, radius, radius);
+        ComPtr<ID2D1RoundedRectangleGeometry> clipGeo;
+        if (SUCCEEDED(_d2dFactory->CreateRoundedRectangleGeometry(rr, &clipGeo)))
+        {
+            _d2dCtx->PushLayer(
+                D2D1::LayerParameters1(rect, clipGeo.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    D2D1::IdentityMatrix(), layer.opacity),
+                nullptr);
+            _d2dCtx->DrawBitmap(_camOverlayBitmap.Get(), rect, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
+            _d2dCtx->PopLayer();
+            if (borderBrush)
+                _d2dCtx->DrawRoundedRectangle(rr, borderBrush.Get(), 1.5f);
+        }
+        else
+        {
+            _d2dCtx->DrawBitmap(_camOverlayBitmap.Get(), rect, layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
+            if (borderBrush)
+                _d2dCtx->DrawRectangle(rect, borderBrush.Get(), 1.5f);
+        }
+    }
+    else
+    {
+        _d2dCtx->DrawBitmap(_camOverlayBitmap.Get(), rect, layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
+        if (borderBrush)
+            _d2dCtx->DrawRectangle(rect, borderBrush.Get(), 1.5f);
+    }
 
     _d2dCtx->SetTransform(prev);
 }
