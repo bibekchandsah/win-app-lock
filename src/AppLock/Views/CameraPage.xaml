@@ -659,12 +659,19 @@
                               HorizontalContentAlignment="Stretch"
                               IsExpanded="False">
                         <Expander.Header>
-                            <StackPanel Orientation="Horizontal" Spacing="12" Padding="0,8">
-                                <FontIcon Glyph="&#xE8B2;" FontSize="18"
-                                          Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
-                                <StackPanel Spacing="2">
+                            <StackPanel Orientation="Horizontal" Spacing="14" Padding="0,6">
+                                <Border Width="36" Height="36" CornerRadius="8"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8B2;" FontSize="16"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
                                     <TextBlock Text="Video source (AppLock Camera)"
-                                               Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                               Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                     <TextBlock x:Name="VirtualCamHeaderSummary"
                                                Text="Show your camera, a picture, a video, or a color cover to other apps"
                                                FontSize="12"
@@ -1044,12 +1051,19 @@
                               HorizontalContentAlignment="Stretch"
                               IsExpanded="False">
                         <Expander.Header>
-                            <StackPanel Orientation="Horizontal" Spacing="12" Padding="0,8">
-                                <FontIcon Glyph="&#xE8E9;" FontSize="18"
-                                          Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
-                                <StackPanel Spacing="2">
+                            <StackPanel Orientation="Horizontal" Spacing="14" Padding="0,6">
+                                <Border Width="36" Height="36" CornerRadius="8"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8E9;" FontSize="16"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
                                     <TextBlock Text="Watermarks"
-                                               Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                               Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                     <TextBlock Text="Place text, logo, and live date/time layers anywhere on the virtual camera output (up to 10 layers)"
                                                FontSize="12"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
