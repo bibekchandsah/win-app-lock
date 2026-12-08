@@ -53,6 +53,23 @@ public sealed class VirtualCameraMediaItem
     public string TypeBadge => IsVideo ? "Video" : "Picture";
 
     [JsonIgnore]
+    public string StoreFilePath => string.IsNullOrEmpty(StoreFileName)
+        ? string.Empty
+        : System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "AppLock", "Camera", "store", "media", StoreFileName);
+
+    [JsonIgnore]
+    public Microsoft.UI.Xaml.Visibility PictureThumbVisibility =>
+        !IsVideo && !string.IsNullOrEmpty(StoreFilePath) && System.IO.File.Exists(StoreFilePath)
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    [JsonIgnore]
+    public Microsoft.UI.Xaml.Visibility VideoIconVisibility =>
+        IsVideo ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    [JsonIgnore]
     public string SizeLabel
     {
         get

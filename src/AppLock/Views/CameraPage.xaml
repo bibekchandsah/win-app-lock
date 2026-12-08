@@ -685,240 +685,354 @@
                                      IsOpen="False"
                                      IsClosable="False"/>
 
-                            <StackPanel x:Name="VirtualCamContentPanel" Spacing="14">
-                                <!-- Driver / Setup Banner -->
+                            <StackPanel x:Name="VirtualCamContentPanel" Spacing="12">
+                                <!-- Card 1: Driver Status & Source Switcher -->
                                 <Border x:Name="VirtualCamSetupCard"
                                         Background="{ThemeResource LayerFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="12">
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Spacing="2">
-                                            <TextBlock x:Name="VirtualCamInstallStatusText"
-                                                       Text="Checking AppLock Camera driver..."
-                                                       FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="Registers the Windows 11 virtual camera source inside Frame Server (requires administrator once)."
-                                                       FontSize="11"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                       TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <Button x:Name="InstallVirtualCamButton"
-                                                    Content="Install AppLock Camera"
-                                                    Style="{StaticResource AccentButtonStyle}"
-                                                    Click="InstallVirtualCam_Click"/>
-                                            <Button x:Name="StartVirtualCamButton"
-                                                    Content="Start Virtual Camera"
-                                                    Click="ToggleVirtualCamHost_Click"/>
-                                            <Button x:Name="UninstallVirtualCamButton"
-                                                    Content="Uninstall"
-                                                    Click="UninstallVirtualCam_Click"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <!-- Segmented Source Selector + Panic Button -->
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
-                                        <ToggleButton x:Name="SrcCameraBtn" Content="Camera" Click="VirtualCamSource_Click" Tag="Camera"/>
-                                        <ToggleButton x:Name="SrcPictureBtn" Content="Picture" Click="VirtualCamSource_Click" Tag="Picture"/>
-                                        <ToggleButton x:Name="SrcVideoBtn" Content="Video" Click="VirtualCamSource_Click" Tag="Video"/>
-                                        <ToggleButton x:Name="SrcColorBtn" Content="Color" Click="VirtualCamSource_Click" Tag="Color"/>
-                                    </StackPanel>
-                                    <Button Grid.Column="1"
-                                            x:Name="PanicPictureButton"
-                                            Content="Show picture now"
-                                            ToolTipService.ToolTip="Immediately switch AppLock Camera to your away picture"
-                                            Click="PanicPicture_Click"/>
-                                </Grid>
-
-                                <TextBlock Text="Audio is not part of a camera. A video file's sound is not played. A normalized copy is stored in ProgramData so Windows' camera service can read it."
-                                           FontSize="11"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap"/>
-
-                                <!-- Media Library Header + Browse + Storage -->
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="Media library (drag &amp; drop pictures or videos here)"
-                                                   FontSize="13" FontWeight="SemiBold"/>
-                                        <TextBlock x:Name="MediaLibraryUsageText"
-                                                   Text="0 MB / 2.0 GB used"
-                                                   FontSize="11"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                        <Button Content="Browse…" Click="BrowseMedia_Click"/>
-                                        <Button Content="Delete all copies" Click="DeleteAllMedia_Click"/>
-                                    </StackPanel>
-                                </Grid>
-
-                                <!-- Transcode Progress -->
-                                <Grid x:Name="TranscodeProgressPanel" Visibility="Collapsed" ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="4">
-                                        <TextBlock x:Name="TranscodeStatusText" Text="Importing video..." FontSize="12"/>
-                                        <ProgressBar x:Name="TranscodeProgressBar" Minimum="0" Maximum="100" Value="0"/>
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Content="Cancel" Click="CancelTranscode_Click" VerticalAlignment="Bottom"/>
-                                </Grid>
-
-                                <!-- Media Library GridView -->
-                                <GridView x:Name="MediaLibraryGrid"
-                                          SelectionMode="Single"
-                                          SelectionChanged="MediaLibraryGrid_SelectionChanged"
-                                          MaxHeight="240">
-                                    <GridView.ItemTemplate>
-                                        <DataTemplate x:DataType="vc:VirtualCameraMediaItem">
-                                            <Border Width="168" Padding="8" CornerRadius="6"
-                                                    Background="{ThemeResource LayerFillColorDefaultBrush}"
-                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                    BorderThickness="1">
-                                                <Grid RowSpacing="4">
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                    </Grid.RowDefinitions>
-                                                    <Grid Grid.Row="0" ColumnSpacing="6">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="{x:Bind Name, Mode=OneWay}"
-                                                                   FontSize="12" FontWeight="SemiBold"
-                                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                                        <Button Grid.Column="1" Content="⋯" Padding="6,2" FontSize="12" Tag="{x:Bind Id}">
-                                                            <Button.Flyout>
-                                                                <MenuFlyout>
-                                                                    <MenuFlyoutItem Text="Rename" Click="RenameMedia_Click" Tag="{x:Bind Id}"/>
-                                                                    <MenuFlyoutItem Text="Replace file" Click="ReplaceMedia_Click" Tag="{x:Bind Id}"/>
-                                                                    <MenuFlyoutItem Text="Set as away picture" Click="SetFallbackPicture_Click" Tag="{x:Bind Id}"/>
-                                                                    <MenuFlyoutItem Text="Delete" Click="DeleteMedia_Click" Tag="{x:Bind Id}"/>
-                                                                </MenuFlyout>
-                                                            </Button.Flyout>
-                                                        </Button>
-                                                    </Grid>
-                                                    <TextBlock Grid.Row="1" Text="{x:Bind SizeLabel}"
+                                        CornerRadius="8"
+                                        Padding="14,12">
+                                    <StackPanel Spacing="12">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE714;" FontSize="16"
+                                                          Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                                <StackPanel Spacing="2">
+                                                    <TextBlock x:Name="VirtualCamInstallStatusText"
+                                                               Text="Checking AppLock Camera driver..."
+                                                               FontSize="13" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="Virtual camera source inside Windows Frame Server"
                                                                FontSize="11"
                                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                                </Grid>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <Button x:Name="InstallVirtualCamButton"
+                                                        Content="Install AppLock Camera"
+                                                        Style="{StaticResource AccentButtonStyle}"
+                                                        Click="InstallVirtualCam_Click"/>
+                                                <Button x:Name="StartVirtualCamButton"
+                                                        Content="Start Virtual Camera"
+                                                        Click="ToggleVirtualCamHost_Click"/>
+                                                <Button x:Name="UninstallVirtualCamButton"
+                                                        Content="Uninstall"
+                                                        Click="UninstallVirtualCam_Click"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <MenuFlyoutSeparator/>
+
+                                        <!-- Segmented Source Pill + Quick Panic -->
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    HorizontalAlignment="Left"
+                                                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="8"
+                                                    Padding="4">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <ToggleButton x:Name="SrcCameraBtn" Click="VirtualCamSource_Click" Tag="Camera" Padding="12,6" CornerRadius="6">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <FontIcon Glyph="&#xE722;" FontSize="13"/>
+                                                            <TextBlock Text="Camera" FontSize="12"/>
+                                                        </StackPanel>
+                                                    </ToggleButton>
+                                                    <ToggleButton x:Name="SrcPictureBtn" Click="VirtualCamSource_Click" Tag="Picture" Padding="12,6" CornerRadius="6">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <FontIcon Glyph="&#xEB9F;" FontSize="13"/>
+                                                            <TextBlock Text="Picture" FontSize="12"/>
+                                                        </StackPanel>
+                                                    </ToggleButton>
+                                                    <ToggleButton x:Name="SrcVideoBtn" Click="VirtualCamSource_Click" Tag="Video" Padding="12,6" CornerRadius="6">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <FontIcon Glyph="&#xE714;" FontSize="13"/>
+                                                            <TextBlock Text="Video" FontSize="12"/>
+                                                        </StackPanel>
+                                                    </ToggleButton>
+                                                    <ToggleButton x:Name="SrcColorBtn" Click="VirtualCamSource_Click" Tag="Color" Padding="12,6" CornerRadius="6">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <FontIcon Glyph="&#xE790;" FontSize="13"/>
+                                                            <TextBlock Text="Color" FontSize="12"/>
+                                                        </StackPanel>
+                                                    </ToggleButton>
+                                                </StackPanel>
                                             </Border>
-                                        </DataTemplate>
-                                    </GridView.ItemTemplate>
-                                </GridView>
+                                            <Button Grid.Column="1"
+                                                    x:Name="PanicPictureButton"
+                                                    ToolTipService.ToolTip="Immediately switch AppLock Camera to your away picture"
+                                                    Click="PanicPicture_Click"
+                                                    VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xE8B9;" FontSize="13"/>
+                                                    <TextBlock Text="Show picture now" FontSize="12"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
 
-                                <!-- Fit, Transition & Output Format Options -->
-                                <Grid ColumnSpacing="12" RowSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="FitModeCombo" Grid.Column="0" Header="Fit mode"
-                                              HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
-                                        <ComboBoxItem Content="Fit (letterbox)" Tag="Fit"/>
-                                        <ComboBoxItem Content="Fill (crop)" Tag="Fill"/>
-                                        <ComboBoxItem Content="Stretch" Tag="Stretch"/>
-                                        <ComboBoxItem Content="Center" Tag="Center"/>
-                                    </ComboBox>
-                                    <ComboBox x:Name="OutputResolutionCombo" Grid.Column="1" Header="Output resolution"
-                                              HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
-                                        <ComboBoxItem Content="640 × 480" Tag="640x480"/>
-                                        <ComboBoxItem Content="1280 × 720 (Default)" Tag="1280x720"/>
-                                        <ComboBoxItem Content="1920 × 1080" Tag="1920x1080"/>
-                                    </ComboBox>
-                                    <ComboBox x:Name="OutputFpsCombo" Grid.Column="2" Header="Frame rate"
-                                              HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
-                                        <ComboBoxItem Content="15 fps" Tag="15"/>
-                                        <ComboBoxItem Content="24 fps" Tag="24"/>
-                                        <ComboBoxItem Content="30 fps (Default)" Tag="30"/>
-                                        <ComboBoxItem Content="60 fps" Tag="60"/>
-                                    </ComboBox>
-                                </Grid>
-
-                                <!-- Video playback & transition controls -->
-                                <Grid ColumnSpacing="12" RowSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="8">
-                                        <ToggleSwitch x:Name="VideoLoopToggle" Header="Loop video" IsOn="True" Toggled="VirtualCamToggle_Changed"/>
-                                        <ToggleSwitch x:Name="VideoStartBeginningToggle" Header="Start from beginning on open" IsOn="True" Toggled="VirtualCamToggle_Changed"/>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="VideoPauseResumeBtn" Content="Pause" Click="VideoPauseResume_Click"/>
-                                            <Button Content="Restart" Click="VideoRestart_Click"/>
-                                        </StackPanel>
+                                        <TextBlock Text="Audio is not part of a camera. Normalized copies are stored in ProgramData so Windows Frame Server can read them."
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" Spacing="8">
-                                        <ComboBox x:Name="VideoEndCombo" Header="When video ends"
-                                                  HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
-                                            <ComboBoxItem Content="Hold last frame" Tag="HoldLastFrame"/>
-                                            <ComboBoxItem Content="Switch to real camera" Tag="SwitchToCamera"/>
-                                            <ComboBoxItem Content="Switch to picture" Tag="SwitchToPicture"/>
-                                        </ComboBox>
-                                        <Slider x:Name="PlaybackSpeedSlider" Header="Playback speed"
-                                                Minimum="0.5" Maximum="2.0" StepFrequency="0.25" Value="1.0"
-                                                ValueChanged="VirtualCamSlider_Changed"/>
-                                        <Slider x:Name="CrossfadeSlider" Header="Source crossfade (ms)"
-                                                Minimum="0" Maximum="500" StepFrequency="50" Value="300"
-                                                ValueChanged="VirtualCamSlider_Changed"/>
-                                    </StackPanel>
-                                </Grid>
+                                </Border>
 
-                                <!-- Color cover & Fallback -->
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="ColorPresetCombo" Grid.Column="0" Header="Solid color / letterbox color"
-                                              HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
-                                        <ComboBoxItem Content="Midnight (#1A1B26)" Tag="#FF1A1B26"/>
-                                        <ComboBoxItem Content="Black (#000000)" Tag="#FF000000"/>
-                                        <ComboBoxItem Content="Slate (#334155)" Tag="#FF334155"/>
-                                        <ComboBoxItem Content="Deep Blue (#1E3A8A)" Tag="#FF1E3A8A"/>
-                                    </ComboBox>
-                                    <ToggleSwitch x:Name="FallbackMissingToggle" Grid.Column="1"
-                                                  Header="If media missing, fall back to real camera"
-                                                  Toggled="VirtualCamToggle_Changed"/>
-                                </Grid>
-
-                                <!-- How to use card -->
+                                <!-- Card 2: Media Library -->
                                 <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="12">
+                                        CornerRadius="8"
+                                        Padding="14,12">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="Media library" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="MediaLibraryUsageText"
+                                                           Text="0 MB / 2.0 GB used · Drag &amp; drop pictures or videos here"
+                                                           FontSize="11"
+                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                                <Button Click="BrowseMedia_Click" Style="{StaticResource AccentButtonStyle}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <FontIcon Glyph="&#xE8E5;" FontSize="13"/>
+                                                        <TextBlock Text="Browse…" FontSize="12"/>
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Content="Delete all" Click="DeleteAllMedia_Click"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid x:Name="TranscodeProgressPanel" Visibility="Collapsed" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="4">
+                                                <TextBlock x:Name="TranscodeStatusText" Text="Importing video..." FontSize="12"/>
+                                                <ProgressBar x:Name="TranscodeProgressBar" Minimum="0" Maximum="100" Value="0"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="Cancel" Click="CancelTranscode_Click" VerticalAlignment="Bottom"/>
+                                        </Grid>
+
+                                        <GridView x:Name="MediaLibraryGrid"
+                                                  SelectionMode="Single"
+                                                  SelectionChanged="MediaLibraryGrid_SelectionChanged"
+                                                  MaxHeight="260">
+                                            <GridView.ItemTemplate>
+                                                <DataTemplate x:DataType="vc:VirtualCameraMediaItem">
+                                                    <Border Width="178" CornerRadius="8"
+                                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                            BorderThickness="1"
+                                                            Padding="8">
+                                                        <StackPanel Spacing="6">
+                                                            <Border Height="76" CornerRadius="6" Background="#FF14151E">
+                                                                <Grid>
+                                                                    <Image Source="{x:Bind StoreFilePath, Mode=OneWay}"
+                                                                           Stretch="UniformToFill"
+                                                                           Visibility="{x:Bind PictureThumbVisibility, Mode=OneWay}"/>
+                                                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                                Spacing="2"
+                                                                                Visibility="{x:Bind VideoIconVisibility, Mode=OneWay}">
+                                                                        <FontIcon Glyph="&#xE714;" FontSize="22" Foreground="White"/>
+                                                                        <TextBlock Text="VIDEO" FontSize="9" FontWeight="SemiBold"
+                                                                                   Foreground="#CCFFFFFF" HorizontalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Grid>
+                                                            </Border>
+                                                            <Grid ColumnSpacing="4">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{x:Bind Name, Mode=OneWay}"
+                                                                               FontSize="12" FontWeight="SemiBold"
+                                                                               TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{x:Bind SizeLabel}"
+                                                                               FontSize="10"
+                                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                                </StackPanel>
+                                                                <Button Grid.Column="1" Content="⋯" Padding="6,2" FontSize="12"
+                                                                        Background="Transparent" BorderThickness="0" Tag="{x:Bind Id}">
+                                                                    <Button.Flyout>
+                                                                        <MenuFlyout>
+                                                                            <MenuFlyoutItem Text="Rename" Click="RenameMedia_Click" Tag="{x:Bind Id}"/>
+                                                                            <MenuFlyoutItem Text="Replace file" Click="ReplaceMedia_Click" Tag="{x:Bind Id}"/>
+                                                                            <MenuFlyoutItem Text="Set as away picture" Click="SetFallbackPicture_Click" Tag="{x:Bind Id}"/>
+                                                                            <MenuFlyoutItem Text="Delete" Click="DeleteMedia_Click" Tag="{x:Bind Id}"/>
+                                                                        </MenuFlyout>
+                                                                    </Button.Flyout>
+                                                                </Button>
+                                                            </Grid>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </GridView.ItemTemplate>
+                                        </GridView>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 3: Output & Appearance -->
+                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,12">
+                                    <StackPanel Spacing="12">
+                                        <TextBlock Text="Output &amp; appearance" FontSize="13" FontWeight="SemiBold"/>
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="FitModeCombo" Grid.Column="0" Header="Fit mode"
+                                                      HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
+                                                <ComboBoxItem Content="Fit (letterbox)" Tag="Fit"/>
+                                                <ComboBoxItem Content="Fill (crop)" Tag="Fill"/>
+                                                <ComboBoxItem Content="Stretch" Tag="Stretch"/>
+                                                <ComboBoxItem Content="Center" Tag="Center"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="OutputResolutionCombo" Grid.Column="1" Header="Output resolution"
+                                                      HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
+                                                <ComboBoxItem Content="640 × 480" Tag="640x480"/>
+                                                <ComboBoxItem Content="1280 × 720 (Default)" Tag="1280x720"/>
+                                                <ComboBoxItem Content="1920 × 1080" Tag="1920x1080"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="OutputFpsCombo" Grid.Column="2" Header="Frame rate"
+                                                      HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
+                                                <ComboBoxItem Content="15 fps" Tag="15"/>
+                                                <ComboBoxItem Content="24 fps" Tag="24"/>
+                                                <ComboBoxItem Content="30 fps (Default)" Tag="30"/>
+                                                <ComboBoxItem Content="60 fps" Tag="60"/>
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="ColorPresetCombo" Grid.Column="0" Header="Solid color / letterbox background"
+                                                      HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
+                                                <ComboBoxItem Content="Midnight (#1A1B26)" Tag="#FF1A1B26"/>
+                                                <ComboBoxItem Content="Black (#000000)" Tag="#FF000000"/>
+                                                <ComboBoxItem Content="Slate (#334155)" Tag="#FF334155"/>
+                                                <ComboBoxItem Content="Deep Blue (#1E3A8A)" Tag="#FF1E3A8A"/>
+                                            </ComboBox>
+                                            <Slider x:Name="CrossfadeSlider" Grid.Column="1" Header="Source crossfade (ms)"
+                                                    Minimum="0" Maximum="500" StepFrequency="50" Value="300"
+                                                    ValueChanged="VirtualCamSlider_Changed"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 4: Video Playback & Fallback -->
+                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,12">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Video playback &amp; fallback"
+                                                       FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                                <Button x:Name="VideoPauseResumeBtn" Content="Pause" Click="VideoPauseResume_Click"/>
+                                                <Button Click="VideoRestart_Click">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <FontIcon Glyph="&#xE72C;" FontSize="12"/>
+                                                        <TextBlock Text="Restart" FontSize="12"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="16">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Spacing="8">
+                                                <Grid>
+                                                    <TextBlock Text="Loop video" FontSize="12" VerticalAlignment="Center"/>
+                                                    <ToggleSwitch x:Name="VideoLoopToggle" HorizontalAlignment="Right" MinWidth="0"
+                                                                  OffContent="" OnContent="" IsOn="True" Toggled="VirtualCamToggle_Changed"/>
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="Start from beginning on open" FontSize="12" VerticalAlignment="Center"/>
+                                                    <ToggleSwitch x:Name="VideoStartBeginningToggle" HorizontalAlignment="Right" MinWidth="0"
+                                                                  OffContent="" OnContent="" IsOn="True" Toggled="VirtualCamToggle_Changed"/>
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock Text="Fall back to real camera if missing" FontSize="12" VerticalAlignment="Center"/>
+                                                    <ToggleSwitch x:Name="FallbackMissingToggle" HorizontalAlignment="Right" MinWidth="0"
+                                                                  OffContent="" OnContent="" Toggled="VirtualCamToggle_Changed"/>
+                                                </Grid>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Spacing="8">
+                                                <ComboBox x:Name="VideoEndCombo" Header="When video ends"
+                                                          HorizontalAlignment="Stretch" SelectionChanged="VirtualCamOption_Changed">
+                                                    <ComboBoxItem Content="Hold last frame" Tag="HoldLastFrame"/>
+                                                    <ComboBoxItem Content="Switch to real camera" Tag="SwitchToCamera"/>
+                                                    <ComboBoxItem Content="Switch to picture" Tag="SwitchToPicture"/>
+                                                </ComboBox>
+                                                <Slider x:Name="PlaybackSpeedSlider" Header="Playback speed"
+                                                        Minimum="0.5" Maximum="2.0" StepFrequency="0.25" Value="1.0"
+                                                        ValueChanged="VirtualCamSlider_Changed"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 5: How to use -->
+                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,12">
                                     <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Spacing="4">
-                                            <TextBlock Text="How to use AppLock Camera" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="In Zoom, Microsoft Teams, Google Meet, Chrome/Edge, or OBS, open Camera / Video settings and select &quot;AppLock Camera&quot;. Apps must pick AppLock Camera themselves; some apps only accept physical cameras, and antivirus software may inspect the signed virtual camera DLL."
-                                                       FontSize="11"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                       TextWrapping="Wrap"/>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                            <FontIcon Glyph="&#xE946;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Text="How to use AppLock Camera" FontSize="13" FontWeight="SemiBold"/>
+                                                <TextBlock Text="Select &quot;AppLock Camera&quot; in Zoom, Teams, Google Meet, Chrome/Edge, or OBS. Some apps only accept physical cameras."
+                                                           FontSize="11"
+                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                           TextWrapping="Wrap"/>
+                                            </StackPanel>
                                         </StackPanel>
-                                        <Button Grid.Column="1" Content="Test output" Click="TestVirtualCamOutput_Click" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Click="TestVirtualCamOutput_Click" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon Glyph="&#xE768;" FontSize="12"/>
+                                                <TextBlock Text="Test output" FontSize="12"/>
+                                            </StackPanel>
+                                        </Button>
                                     </Grid>
                                 </Border>
                             </StackPanel>
@@ -952,141 +1066,198 @@
                                      IsClosable="False"/>
 
                             <StackPanel x:Name="WatermarksContentPanel" Spacing="12">
-                                <!-- Toolbar -->
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="+ Text" Click="AddTextWatermark_Click"/>
-                                    <Button Content="+ Image / Logo" Click="AddImageWatermark_Click"/>
-                                    <Button Content="+ Date / Time" Click="AddDateTimeWatermark_Click"/>
-                                    <Button Content="Presets">
-                                        <Button.Flyout>
-                                            <MenuFlyout>
-                                                <MenuFlyoutItem Text="Name tag (bottom-left)" Click="AddPresetWatermark_Click" Tag="NameTag"/>
-                                                <MenuFlyoutItem Text="Timestamp (top-left)" Click="AddPresetWatermark_Click" Tag="Timestamp"/>
-                                                <MenuFlyoutItem Text="Be right back caption" Click="AddPresetWatermark_Click" Tag="Brb"/>
-                                            </MenuFlyout>
-                                        </Button.Flyout>
-                                    </Button>
-                                    <Button x:Name="WatermarkUndoBtn" Content="Undo" Click="WatermarkUndo_Click" IsEnabled="False"/>
-                                    <Button x:Name="WatermarkRedoBtn" Content="Redo" Click="WatermarkRedo_Click" IsEnabled="False"/>
-                                    <ToggleSwitch x:Name="MirrorWatermarksToggle"
-                                                  Header="" OnContent="Mirror with video" OffContent="Keep text upright"
-                                                  Toggled="MirrorWatermarksToggle_Toggled"/>
-                                </StackPanel>
-
-                                <!-- On-canvas interactive editor (16:9 lightweight canvas) -->
-                                <Border Background="#FF14151E"
+                                <!-- Toolbar Card -->
+                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                         BorderThickness="1"
-                                        CornerRadius="6"
-                                        Height="270"
-                                        HorizontalAlignment="Stretch"
-                                        KeyDown="WatermarkCanvas_KeyDown"
-                                        IsTabStop="True">
-                                    <Canvas x:Name="WatermarkEditorCanvas"
-                                            Background="Transparent"
-                                            SizeChanged="WatermarkEditorCanvas_SizeChanged"/>
+                                        CornerRadius="8"
+                                        Padding="10,8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button Click="AddTextWatermark_Click" Padding="10,6">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xE8D2;" FontSize="13"/>
+                                                    <TextBlock Text="Text"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Click="AddImageWatermark_Click" Padding="10,6">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xEB9F;" FontSize="13"/>
+                                                    <TextBlock Text="Image / Logo"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Click="AddDateTimeWatermark_Click" Padding="10,6">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xE787;" FontSize="13"/>
+                                                    <TextBlock Text="Date / Time"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Padding="10,6">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xE734;" FontSize="13"/>
+                                                    <TextBlock Text="Presets"/>
+                                                    <FontIcon Glyph="&#xE70D;" FontSize="10" Margin="2,1,0,0"/>
+                                                </StackPanel>
+                                                <Button.Flyout>
+                                                    <MenuFlyout>
+                                                        <MenuFlyoutItem Text="Name tag (bottom-left)" Click="AddPresetWatermark_Click" Tag="NameTag"/>
+                                                        <MenuFlyoutItem Text="Timestamp (top-left)" Click="AddPresetWatermark_Click" Tag="Timestamp"/>
+                                                        <MenuFlyoutItem Text="Be right back caption" Click="AddPresetWatermark_Click" Tag="Brb"/>
+                                                    </MenuFlyout>
+                                                </Button.Flyout>
+                                            </Button>
+                                            <AppBarSeparator Margin="2,2"/>
+                                            <Button x:Name="WatermarkUndoBtn" Click="WatermarkUndo_Click" IsEnabled="False" Padding="8,6" ToolTipService.ToolTip="Undo">
+                                                <FontIcon Glyph="&#xE7A7;" FontSize="13"/>
+                                            </Button>
+                                            <Button x:Name="WatermarkRedoBtn" Click="WatermarkRedo_Click" IsEnabled="False" Padding="8,6" ToolTipService.ToolTip="Redo">
+                                                <FontIcon Glyph="&#xE7A6;" FontSize="13"/>
+                                            </Button>
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="MirrorWatermarksToggle"
+                                                      Grid.Column="1"
+                                                      Header="" OnContent="Mirror with video" OffContent="Keep text upright"
+                                                      MinWidth="0" VerticalAlignment="Center"
+                                                      Toggled="MirrorWatermarksToggle_Toggled"/>
+                                    </Grid>
                                 </Border>
-                                <TextBlock Text="Drag layers on the canvas to position (hold Alt to disable snap). Use arrow keys to nudge the selected layer."
-                                           FontSize="11"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                                <!-- On-canvas interactive editor Card (16:9 lightweight canvas) -->
+                                <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="10">
+                                    <StackPanel Spacing="8">
+                                        <Border Background="#FF14151E"
+                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Height="270"
+                                                HorizontalAlignment="Stretch"
+                                                KeyDown="WatermarkCanvas_KeyDown"
+                                                IsTabStop="True">
+                                            <Canvas x:Name="WatermarkEditorCanvas"
+                                                    Background="Transparent"
+                                                    SizeChanged="WatermarkEditorCanvas_SizeChanged"/>
+                                        </Border>
+                                        <TextBlock Text="Drag layers on the canvas to position (hold Alt to disable snap). Use arrow keys to nudge the selected layer."
+                                                   FontSize="11.5"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
 
                                 <!-- Layer list + properties -->
-                                <Grid ColumnSpacing="14">
+                                <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="260"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <StackPanel Grid.Column="0" Spacing="6">
-                                        <TextBlock Text="Layers (max 10)" FontSize="12" FontWeight="SemiBold"/>
-                                        <ListView x:Name="WatermarkLayersList"
-                                                  MaxHeight="260"
-                                                  SelectionMode="Single"
-                                                  SelectionChanged="WatermarkLayersList_SelectionChanged">
-                                            <ListView.ItemTemplate>
-                                                <DataTemplate x:DataType="vc:WatermarkLayer">
-                                                    <Grid ColumnSpacing="6" Padding="2,4">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="{x:Bind Name, Mode=OneWay}"
-                                                                   FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
-                                                            <Button Content="↑" Padding="4,1" FontSize="11" Click="MoveWatermarkUp_Click" Tag="{x:Bind Id}"/>
-                                                            <Button Content="↓" Padding="4,1" FontSize="11" Click="MoveWatermarkDown_Click" Tag="{x:Bind Id}"/>
-                                                            <Button Content="⧉" Padding="4,1" FontSize="11" Click="DuplicateWatermark_Click" Tag="{x:Bind Id}"/>
-                                                            <Button Content="✕" Padding="4,1" FontSize="11" Click="DeleteWatermark_Click" Tag="{x:Bind Id}"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ListView.ItemTemplate>
-                                        </ListView>
-                                    </StackPanel>
+                                    <!-- Layers Card -->
+                                    <Border Grid.Column="0"
+                                            Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="10">
+                                        <StackPanel Spacing="8">
+                                            <TextBlock Text="Layers (max 10)" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <ListView x:Name="WatermarkLayersList"
+                                                      MaxHeight="260"
+                                                      SelectionMode="Single"
+                                                      SelectionChanged="WatermarkLayersList_SelectionChanged">
+                                                <ListView.ItemTemplate>
+                                                    <DataTemplate x:DataType="vc:WatermarkLayer">
+                                                        <Grid ColumnSpacing="6" Padding="2,4">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0" Text="{x:Bind Name, Mode=OneWay}"
+                                                                       FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+                                                                <Button Content="↑" Padding="4,1" FontSize="11" Click="MoveWatermarkUp_Click" Tag="{x:Bind Id}" ToolTipService.ToolTip="Move up"/>
+                                                                <Button Content="↓" Padding="4,1" FontSize="11" Click="MoveWatermarkDown_Click" Tag="{x:Bind Id}" ToolTipService.ToolTip="Move down"/>
+                                                                <Button Content="⧉" Padding="4,1" FontSize="11" Click="DuplicateWatermark_Click" Tag="{x:Bind Id}" ToolTipService.ToolTip="Duplicate"/>
+                                                                <Button Content="✕" Padding="4,1" FontSize="11" Click="DeleteWatermark_Click" Tag="{x:Bind Id}" ToolTipService.ToolTip="Delete"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ListView.ItemTemplate>
+                                            </ListView>
+                                        </StackPanel>
+                                    </Border>
 
-                                    <!-- Selected Layer Inspector -->
-                                    <StackPanel x:Name="LayerInspectorPanel" Grid.Column="1" Spacing="8" IsHitTestVisible="True">
-                                        <TextBlock Text="Selected layer properties" FontSize="12" FontWeight="SemiBold"/>
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBox x:Name="LayerTextBox" Grid.Column="0" Header="Text / tokens: {time}, {date}, {computer}"
-                                                     TextChanged="LayerProperty_TextChanged"/>
-                                            <CheckBox x:Name="LayerVisibleCheck" Grid.Column="1" Content="Visible" IsChecked="True"
-                                                      Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed" VerticalAlignment="Bottom"/>
-                                            <CheckBox x:Name="LayerLockCheck" Grid.Column="2" Content="Lock" IsChecked="False"
-                                                      Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed" VerticalAlignment="Bottom"/>
-                                        </Grid>
+                                    <!-- Selected Layer Inspector Card -->
+                                    <Border Grid.Column="1"
+                                            Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12">
+                                        <StackPanel x:Name="LayerInspectorPanel" Spacing="10" IsHitTestVisible="True">
+                                            <TextBlock Text="Selected layer properties" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox x:Name="LayerTextBox" Grid.Column="0" Header="Text / tokens: {time}, {date}, {computer}"
+                                                         TextChanged="LayerProperty_TextChanged"/>
+                                                <CheckBox x:Name="LayerVisibleCheck" Grid.Column="1" Content="Visible" IsChecked="True"
+                                                          Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+                                                <CheckBox x:Name="LayerLockCheck" Grid.Column="2" Content="Lock" IsChecked="False"
+                                                          Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+                                            </Grid>
 
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="100"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <ComboBox x:Name="LayerFontCombo" Grid.Column="0" Header="System font"
-                                                      HorizontalAlignment="Stretch" SelectionChanged="LayerFontCombo_Changed"/>
-                                            <Slider x:Name="LayerFontSizeSlider" Grid.Column="1" Header="Size"
-                                                    Minimum="10" Maximum="96" Value="28" ValueChanged="LayerSlider_Changed"/>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
-                                                <ToggleButton x:Name="LayerBoldToggle" Content="B" FontWeight="Bold" Click="LayerStyleToggle_Click"/>
-                                                <ToggleButton x:Name="LayerItalicToggle" Content="I" FontStyle="Italic" Click="LayerStyleToggle_Click"/>
-                                                <ToggleButton x:Name="LayerPillToggle" Content="Pill" Click="LayerStyleToggle_Click"/>
-                                                <ToggleButton x:Name="LayerShadowToggle" Content="Shadow" Click="LayerStyleToggle_Click"/>
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="LayerFontCombo" Grid.Column="0" Header="System font"
+                                                          HorizontalAlignment="Stretch" SelectionChanged="LayerFontCombo_Changed"/>
+                                                <Slider x:Name="LayerFontSizeSlider" Grid.Column="1" Header="Size"
+                                                        Minimum="10" Maximum="96" Value="28" ValueChanged="LayerSlider_Changed"/>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
+                                                    <ToggleButton x:Name="LayerBoldToggle" Content="B" FontWeight="Bold" Click="LayerStyleToggle_Click" ToolTipService.ToolTip="Bold"/>
+                                                    <ToggleButton x:Name="LayerItalicToggle" Content="I" FontStyle="Italic" Click="LayerStyleToggle_Click" ToolTipService.ToolTip="Italic"/>
+                                                    <ToggleButton x:Name="LayerPillToggle" Content="Pill" Click="LayerStyleToggle_Click"/>
+                                                    <ToggleButton x:Name="LayerShadowToggle" Content="Shadow" Click="LayerStyleToggle_Click"/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Slider x:Name="LayerXSlider" Grid.Column="0" Header="X %" Minimum="0" Maximum="100" Value="4" ValueChanged="LayerSlider_Changed"/>
+                                                <Slider x:Name="LayerYSlider" Grid.Column="1" Header="Y %" Minimum="0" Maximum="100" Value="5" ValueChanged="LayerSlider_Changed"/>
+                                                <Slider x:Name="LayerScaleSlider" Grid.Column="2" Header="Scale %" Minimum="2" Maximum="50" Value="10" ValueChanged="LayerSlider_Changed"/>
+                                                <Slider x:Name="LayerRotationSlider" Grid.Column="3" Header="Rotate °" Minimum="-180" Maximum="180" Value="0" ValueChanged="LayerSlider_Changed"/>
+                                            </Grid>
+
+                                            <Slider x:Name="LayerOpacitySlider" Header="Opacity" Minimum="0.1" Maximum="1.0" StepFrequency="0.05" Value="1.0" ValueChanged="LayerSlider_Changed"/>
+
+                                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                                <TextBlock Text="Applies to:" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <CheckBox x:Name="ApplyCamCheck" Content="Camera" IsChecked="True" MinWidth="0" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
+                                                <CheckBox x:Name="ApplyPicCheck" Content="Picture" IsChecked="True" MinWidth="0" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
+                                                <CheckBox x:Name="ApplyVidCheck" Content="Video" IsChecked="True" MinWidth="0" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
+                                                <CheckBox x:Name="ApplyColCheck" Content="Color" IsChecked="True" MinWidth="0" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
                                             </StackPanel>
-                                        </Grid>
-
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Slider x:Name="LayerXSlider" Grid.Column="0" Header="X %" Minimum="0" Maximum="100" Value="4" ValueChanged="LayerSlider_Changed"/>
-                                            <Slider x:Name="LayerYSlider" Grid.Column="1" Header="Y %" Minimum="0" Maximum="100" Value="5" ValueChanged="LayerSlider_Changed"/>
-                                            <Slider x:Name="LayerScaleSlider" Grid.Column="2" Header="Scale %" Minimum="2" Maximum="50" Value="10" ValueChanged="LayerSlider_Changed"/>
-                                            <Slider x:Name="LayerRotationSlider" Grid.Column="3" Header="Rotate °" Minimum="-180" Maximum="180" Value="0" ValueChanged="LayerSlider_Changed"/>
-                                        </Grid>
-
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Slider x:Name="LayerOpacitySlider" Grid.Column="0" Header="Opacity" Minimum="0.1" Maximum="1.0" StepFrequency="0.05" Value="1.0" ValueChanged="LayerSlider_Changed"/>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
-                                                <TextBlock Text="Applies to:" VerticalAlignment="Center" FontSize="12"/>
-                                                <CheckBox x:Name="ApplyCamCheck" Content="Camera" IsChecked="True" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
-                                                <CheckBox x:Name="ApplyPicCheck" Content="Picture" IsChecked="True" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
-                                                <CheckBox x:Name="ApplyVidCheck" Content="Video" IsChecked="True" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
-                                                <CheckBox x:Name="ApplyColCheck" Content="Color" IsChecked="True" Checked="LayerProperty_Changed" Unchecked="LayerProperty_Changed"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </Grid>
                             </StackPanel>
                         </StackPanel>
