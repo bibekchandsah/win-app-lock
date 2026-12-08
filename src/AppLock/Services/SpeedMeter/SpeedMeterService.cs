@@ -23,6 +23,7 @@ public sealed class SpeedMeterService : IDisposable
     private readonly UsageStore _usage = new();
     private readonly TopAppsProvider _topApps = new();
     private readonly HashSet<string> _warningsFired = new();
+    private string _warnSignature = string.Empty;
 
     private bool _metered;
     private bool _vpn;
@@ -148,8 +149,20 @@ public sealed class SpeedMeterService : IDisposable
         _systemStats.TrackCpu = settings.ShowCpu || (warn && settings.WarnCpuPercent > 0);
         _systemStats.TrackRam = settings.ShowRam || (warn && settings.WarnRamPercent > 0);
         _systemStats.TrackDisk = settings.ShowDisk || (warn && settings.WarnDiskPercent > 0);
-        _systemStats.TrackGpu = settings.ShowGpu || settings.ShowTopApps;
+        _systemStats.TrackGpu = settings.ShowGpu || settings.ShowTopApps || (warn && settings.WarnGpuPercent > 0);
         _systemStats.TrackBattery = settings.ShowBattery || settings.BatteryAlerts;
+
+        // Re-arm the warnings when the thresholds or the toggle change. A metric that was already
+        // announced at the old limit stayed quiet until it dropped below 90% of the new one — which
+        // for a low limit like 5% almost never happens — so lowering a threshold looked like the
+        // warning had stopped working.
+        var warnSignature = $"{settings.WarnNotifications}|{settings.WarnCpuPercent}|{settings.WarnRamPercent}|" +
+                            $"{settings.WarnDiskPercent}|{settings.WarnGpuPercent}|{settings.WarnDownMbps}|{settings.WarnUpMbps}";
+        if (!string.Equals(warnSignature, _warnSignature, StringComparison.Ordinal))
+        {
+            _warnSignature = warnSignature;
+            _warningsFired.Clear();
+        }
 
         _connectivity.ApplySettings();
 
@@ -168,7 +181,7 @@ public sealed class SpeedMeterService : IDisposable
         _systemStats.TrackCpu = settings.ShowCpu || (warn && settings.WarnCpuPercent > 0);
         _systemStats.TrackRam = settings.ShowRam || (warn && settings.WarnRamPercent > 0);
         _systemStats.TrackDisk = settings.ShowDisk || (warn && settings.WarnDiskPercent > 0);
-        _systemStats.TrackGpu = settings.ShowGpu || settings.ShowTopApps;
+        _systemStats.TrackGpu = settings.ShowGpu || settings.ShowTopApps || (warn && settings.WarnGpuPercent > 0);
         _systemStats.TrackBattery = settings.ShowBattery || settings.BatteryAlerts;
 
         _widget?.PreviewAppearance(settings);
@@ -644,6 +657,7 @@ public sealed class SpeedMeterService : IDisposable
         CheckPercent("cpu",  stats.CpuPercent,  settings.WarnCpuPercent,  "CPU",      topApps.Cpu?.Name,  excluded);
         CheckPercent("ram",  stats.RamPercent,  settings.WarnRamPercent,  "RAM",      topApps.Ram?.Name,  excluded);
         CheckPercent("disk", stats.DiskPercent, settings.WarnDiskPercent, "disk",     topApps.Disk?.Name, excluded);
+        CheckPercent("gpu",  stats.GpuPercent,  settings.WarnGpuPercent,  "GPU",      topApps.Gpu?.Name,  excluded);
 
         await CheckSpeedAsync("down", sample.BytesDownPerSec, settings.WarnDownMbps, settings.Units, "download", isDownload: true,  excluded);
         await CheckSpeedAsync("up",   sample.BytesUpPerSec,  settings.WarnUpMbps,   settings.Units, "upload",   isDownload: false, excluded);
@@ -663,10 +677,12 @@ public sealed class SpeedMeterService : IDisposable
             return;
         }
 
-        if (!_warningsFired.Add(id)) return;
-
-        // Skip the toast if the responsible app is on the exclusion list
+        // An exempt app must not swallow the warning: leave it unannounced so the next window, which
+        // may belong to another app, can still alert. Marking it fired here silenced high CPU and
+        // RAM alerts for the rest of the session, because the mark only clears below 90% of the limit.
         if (IsAppExcluded(app, excluded)) return;
+
+        if (!_warningsFired.Add(id)) return;
 
         var title = string.IsNullOrWhiteSpace(app)
             ? $"High {label} usage"
@@ -735,7 +751,8 @@ public sealed class SpeedMeterService : IDisposable
         if (previousAc is { } wasOnAc && wasOnAc != onAc)
         {
             ShowWarning(onAc ? "Charger connected" : "Running on battery",
-                onAc ? $"Charging · {percent}%" : $"{percent}% remaining");
+                onAc ? $"Charging · {percent}%" : $"{percent}% remaining",
+                new[] { onAc ? BatteryChargingBadge : BatteryBadge });
         }
 
         if (previous is not { } before) return;
@@ -752,7 +769,8 @@ public sealed class SpeedMeterService : IDisposable
             if (reached != int.MinValue)
             {
                 ShowWarning($"Battery charged {reached}%",
-                    $"{percent}% and charging — unplug whenever you like");
+                    $"{percent}% and charging — unplug whenever you like",
+                    new[] { BatteryChargingBadge });
             }
         }
         else
@@ -767,13 +785,17 @@ public sealed class SpeedMeterService : IDisposable
             if (reached != int.MaxValue)
             {
                 ShowWarning($"Battery discharged to {reached}%",
-                    $"{percent}% remaining — plug in the charger");
+                    $"{percent}% remaining — plug in the charger",
+                    new[] { BatteryBadge });
             }
         }
     }
 
-    private void ShowWarning(string title, string subtitle)
-        => _dispatcher.TryEnqueue(() => _toasts.ShowWarning(title, subtitle));
+    private static readonly CustomNotificationBadge BatteryBadge = new("Battery", "\uE83F");
+    private static readonly CustomNotificationBadge BatteryChargingBadge = new("Charging", "\uE83E");
+
+    private void ShowWarning(string title, string subtitle, IReadOnlyList<CustomNotificationBadge>? badges = null)
+        => _dispatcher.TryEnqueue(() => _toasts.ShowWarning(title, subtitle, badges));
 
     /// <summary>
     /// Resource-warning overload: routes CPU / RAM / disk / GPU / network speed alerts

@@ -692,13 +692,14 @@ public sealed partial class CustomNotificationWindow : Window
     }
 
     /// <summary>
-    /// How a new banner appears: slide down from above with a fade (the default), a plain fade, or
-    /// nothing at all. Only the content animates; the window's own alpha stays the user's opacity
-    /// setting (ApplyLayeredOpacity).
+    /// How a new banner appears: slide in from an edge with a fade (the default), grow into place,
+    /// a plain fade, or nothing at all. "Auto" slides in from the edge the banner is anchored to.
+    /// Only the content animates; the window's own alpha stays the user's opacity setting
+    /// (ApplyLayeredOpacity).
     /// </summary>
     private void AnimateIn()
     {
-        var mode = _settings.Animation;
+        var mode = ResolveAnimation();
         if (string.Equals(mode, "None", StringComparison.OrdinalIgnoreCase)) return;
 
         var storyboard = new Storyboard();
@@ -714,26 +715,96 @@ public sealed partial class CustomNotificationWindow : Window
         Storyboard.SetTargetProperty(fade, "Opacity");
         storyboard.Children.Add(fade);
 
-        if (!string.Equals(mode, "Fade", StringComparison.OrdinalIgnoreCase))
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        if (string.Equals(mode, "Zoom", StringComparison.OrdinalIgnoreCase))
         {
-            // "Slide from top": the card travels down a little into its resting place.
-            var slideOffset = new TranslateTransform { Y = -24 };
+            // Grow into place from slightly smaller: a banner anchored in the middle of the screen
+            // has no edge to slide from, and this still gives it a direction.
+            RootGrid.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+            var scale = new ScaleTransform { ScaleX = 0.92, ScaleY = 0.92 };
+            RootGrid.RenderTransform = scale;
+
+            foreach (var property in new[] { "ScaleX", "ScaleY" })
+            {
+                var grow = new DoubleAnimation
+                {
+                    From = 0.92,
+                    To = 1,
+                    Duration = TimeSpan.FromMilliseconds(240),
+                    EasingFunction = easing
+                };
+
+                Storyboard.SetTarget(grow, scale);
+                Storyboard.SetTargetProperty(grow, property);
+                storyboard.Children.Add(grow);
+            }
+        }
+        else if (!string.Equals(mode, "Fade", StringComparison.OrdinalIgnoreCase) &&
+                 TryGetSlideOffset(mode, out var offsetX, out var offsetY))
+        {
+            // The card travels a little into its resting place from the chosen edge.
+            var slideOffset = new TranslateTransform { X = offsetX, Y = offsetY };
             RootGrid.RenderTransform = slideOffset;
 
-            var slide = new DoubleAnimation
-            {
-                From = -24,
-                To = 0,
-                Duration = TimeSpan.FromMilliseconds(260),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-
-            Storyboard.SetTarget(slide, slideOffset);
-            Storyboard.SetTargetProperty(slide, "Y");
-            storyboard.Children.Add(slide);
+            if (offsetY != 0) storyboard.Children.Add(SlideBack(slideOffset, "Y", offsetY, easing));
+            if (offsetX != 0) storyboard.Children.Add(SlideBack(slideOffset, "X", offsetX, easing));
         }
 
         storyboard.Begin();
+    }
+
+    /// <summary>"Auto" turns into the slide that matches the banner's anchor edge.</summary>
+    private string ResolveAnimation()
+    {
+        var mode = _settings.Animation ?? string.Empty;
+
+        if (!string.Equals(mode, "Auto", StringComparison.OrdinalIgnoreCase)) return mode;
+
+        return _settings.Anchor switch
+        {
+            "TopLeft" or "TopCenter" or "TopRight" => "SlideTop",
+            "BottomLeft" or "BottomCenter" or "BottomRight" => "SlideBottom",
+            "MiddleLeft" => "SlideLeft",
+            "MiddleRight" => "SlideRight",
+            _ => "Zoom"
+        };
+    }
+
+    /// <summary>
+    /// Offset the slide starts from. Unknown values keep the original slide from above, so a setting
+    /// written by an older build still animates.
+    /// </summary>
+    private static bool TryGetSlideOffset(string mode, out double offsetX, out double offsetY)
+    {
+        const double distance = 26;
+
+        switch (mode.ToUpperInvariant())
+        {
+            case "SLIDELEFT":
+                offsetX = -distance; offsetY = 0; return true;
+            case "SLIDERIGHT":
+                offsetX = distance; offsetY = 0; return true;
+            case "SLIDEBOTTOM":
+                offsetX = 0; offsetY = distance; return true;
+            default:
+                offsetX = 0; offsetY = -distance; return true;
+        }
+    }
+
+    private static DoubleAnimation SlideBack(TranslateTransform target, string property, double from, EasingFunctionBase easing)
+    {
+        var slide = new DoubleAnimation
+        {
+            From = from,
+            To = 0,
+            Duration = TimeSpan.FromMilliseconds(260),
+            EasingFunction = easing
+        };
+
+        Storyboard.SetTarget(slide, target);
+        Storyboard.SetTargetProperty(slide, property);
+        return slide;
     }
 
     private void StartDismissTimer()

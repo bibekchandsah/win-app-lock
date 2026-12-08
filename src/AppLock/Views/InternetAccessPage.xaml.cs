@@ -199,7 +199,13 @@ public sealed partial class InternetAccessPage : Page
         UpdateNetworkDevicesVisibility();
     }
 
-    private void ListeningPortsTabButton_Click(object sender, RoutedEventArgs e)
+    private void ListeningPortsTabButton_Click(object sender, RoutedEventArgs e) => ShowListeningPortsTab();
+
+    /// <summary>
+    /// Shows the Active connections tab and starts its refresh. Also used by the Port Watch baseline
+    /// dialog's Review button, which otherwise applied a filter to a list the user could not see.
+    /// </summary>
+    private void ShowListeningPortsTab()
     {
         AppsTabContent.Visibility = Visibility.Collapsed;
         ActiveConnectionsTabContent.Visibility = Visibility.Collapsed;
@@ -1340,7 +1346,11 @@ public sealed partial class InternetAccessPage : Page
             }
             else if (res == ContentDialogResult.Secondary)
             {
+                // "Review" means "show me these ports": open the Active connections tab first, then
+                // narrow it to the ports that are reachable from the network.
+                ShowListeningPortsTab();
                 _listeningPortsViewModel.SelectedFilter = "Reachable";
+                _listeningPortsViewModel.ApplyFilter();
                 UpdatePortFilterChipStyles("Reachable");
             }
         }

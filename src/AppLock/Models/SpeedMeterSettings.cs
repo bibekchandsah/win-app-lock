@@ -53,6 +53,7 @@ public class SpeedMeterSettings
     public int WarnCpuPercent { get; set; } = 85;
     public int WarnRamPercent { get; set; } = 85;
     public int WarnDiskPercent { get; set; } = 85;
+    public int WarnGpuPercent { get; set; } = 85;
     public int WarnDownMbps { get; set; } = 0;              // 0 = off
     public int WarnUpMbps { get; set; } = 0;                // 0 = off
     public bool WarnNotifications { get; set; } = true;

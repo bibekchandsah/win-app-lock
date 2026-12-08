@@ -45,7 +45,12 @@ public sealed partial class CustomNotificationPage : Page
         AddComboItem(ThemeCombo, "Light", "Light");
         AddComboItem(ThemeCombo, "Dark", "Dark");
 
+        AddComboItem(AnimationCombo, "Auto", "Auto (nearest edge)");
         AddComboItem(AnimationCombo, "SlideTop", "Slide from top");
+        AddComboItem(AnimationCombo, "SlideBottom", "Slide from bottom");
+        AddComboItem(AnimationCombo, "SlideLeft", "Slide from left");
+        AddComboItem(AnimationCombo, "SlideRight", "Slide from right");
+        AddComboItem(AnimationCombo, "Zoom", "Zoom and fade");
         AddComboItem(AnimationCombo, "Fade", "Fade");
         AddComboItem(AnimationCombo, "None", "None");
 

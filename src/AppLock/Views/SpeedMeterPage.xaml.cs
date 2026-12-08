@@ -71,6 +71,8 @@ public sealed partial class SpeedMeterPage : Page
         WarnCpuBox.Maximum = 100;
         WarnRamBox.Minimum = 0;
         WarnRamBox.Maximum = 100;
+        WarnGpuBox.Minimum = 0;
+        WarnGpuBox.Maximum = 100;
 
         DurationBox.Minimum = 2;
         DurationBox.Maximum = 15;
@@ -245,6 +247,7 @@ public sealed partial class SpeedMeterPage : Page
         WarnCpuBox.Value = Math.Clamp(Settings.WarnCpuPercent, 0, 100);
         WarnRamBox.Value = Math.Clamp(Settings.WarnRamPercent, 0, 100);
         WarnDiskBox.Value = Math.Clamp(Settings.WarnDiskPercent, 0, 100);
+        WarnGpuBox.Value = Math.Clamp(Settings.WarnGpuPercent, 0, 100);
         WarnDownBox.Value = Math.Clamp(Settings.WarnDownMbps, 0, 100_000);
         WarnUpBox.Value = Math.Clamp(Settings.WarnUpMbps, 0, 100_000);
         WarnToastsToggle.IsOn = Settings.WarnNotifications;
@@ -849,6 +852,7 @@ public sealed partial class SpeedMeterPage : Page
         if (!double.IsNaN(WarnCpuBox.Value)) Settings.WarnCpuPercent = (int)Math.Clamp(WarnCpuBox.Value, 0, 100);
         if (!double.IsNaN(WarnRamBox.Value)) Settings.WarnRamPercent = (int)Math.Clamp(WarnRamBox.Value, 0, 100);
         if (!double.IsNaN(WarnDiskBox.Value)) Settings.WarnDiskPercent = (int)Math.Clamp(WarnDiskBox.Value, 0, 100);
+        if (!double.IsNaN(WarnGpuBox.Value)) Settings.WarnGpuPercent = (int)Math.Clamp(WarnGpuBox.Value, 0, 100);
         if (!double.IsNaN(WarnDownBox.Value)) Settings.WarnDownMbps = (int)Math.Clamp(WarnDownBox.Value, 0, 100_000);
         if (!double.IsNaN(WarnUpBox.Value)) Settings.WarnUpMbps = (int)Math.Clamp(WarnUpBox.Value, 0, 100_000);
 

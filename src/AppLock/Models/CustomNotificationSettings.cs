@@ -20,7 +20,10 @@ public class CustomNotificationSettings
     /// </summary>
     public string Style { get; set; } = "AppLockToast";
 
-    /// <summary>SlideTop|Fade|None — how a new banner appears.</summary>
+    /// <summary>
+    /// How a new banner appears: Auto (slide in from the edge it is anchored to), SlideTop,
+    /// SlideBottom, SlideLeft, SlideRight, Zoom, Fade or None.
+    /// </summary>
     public string Animation { get; set; } = "SlideTop";
 
     /// <summary>Severity|App|Custom — the icon shown left of the title.</summary>

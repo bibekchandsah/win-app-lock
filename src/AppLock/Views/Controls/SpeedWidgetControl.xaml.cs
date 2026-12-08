@@ -576,7 +576,7 @@ public sealed partial class SpeedWidgetControl : UserControl
         }
 
         SetRow("disk", stats?.DiskPercent, settings.WarnDiskPercent, $"{stats?.DiskPercent ?? 0:F0}%");
-        SetRow("gpu", stats?.GpuPercent, 101, $"{stats?.GpuPercent ?? 0:F0}%");
+        SetRow("gpu", stats?.GpuPercent, settings.WarnGpuPercent, $"{stats?.GpuPercent ?? 0:F0}%");
         SetRow("battery", stats?.BatteryPercent, 101, $"{stats?.BatteryPercent ?? 0}%");
 
         SetTodayRow();

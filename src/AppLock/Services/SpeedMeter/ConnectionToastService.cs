@@ -23,6 +23,10 @@ public sealed class ConnectionToastService
     private const string RestoredGlyph = "\uE73E";
     private const string WarningGlyph = "\uE7BA";
 
+    // Chips under the message, like the metric chips the resource warnings carry.
+    private static readonly CustomNotificationBadge OfflineBadge = new("Offline", LostGlyph);
+    private static readonly CustomNotificationBadge OnlineBadge = new("Online", "\uE701");
+
     private readonly DispatcherQueue _dispatcher;
     private bool _shutdown;
     private readonly List<ConnectionToastWindow> _open = new();
@@ -84,6 +88,7 @@ public sealed class ConnectionToastService
                 subtitle,
                 lost ? NotificationSeverity.Warning : NotificationSeverity.Success,
                 iconBadgeGlyph: lost ? LostGlyph : RestoredGlyph,
+                badges: new[] { lost ? OfflineBadge : OnlineBadge },
                 appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
             return;
         }
@@ -144,7 +149,7 @@ public sealed class ConnectionToastService
     }
 
     /// <summary>A cap warning; it is its own event, so the lost/restored toggles do not gate it.</summary>
-    public void ShowWarning(string title, string subtitle)
+    public void ShowWarning(string title, string subtitle, IReadOnlyList<CustomNotificationBadge>? badges = null)
     {
         if (_shutdown) return;
 
@@ -166,6 +171,7 @@ public sealed class ConnectionToastService
                 subtitle,
                 NotificationSeverity.Warning,
                 iconBadgeGlyph: WarningGlyph,
+                badges: badges,
                 appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
             return;
         }
@@ -250,9 +256,9 @@ public sealed class ConnectionToastService
 
         var badges = new List<CustomNotificationBadge>();
         if (metrics.Contains("cpu")) badges.Add(new CustomNotificationBadge("CPU", "\uE950"));
-        if (metrics.Contains("ram")) badges.Add(new CustomNotificationBadge("RAM", "\uE7F4"));
+        if (metrics.Contains("ram")) badges.Add(new CustomNotificationBadge("RAM", "\uEEA0"));
         if (metrics.Contains("disk")) badges.Add(new CustomNotificationBadge("Disk", "\uEDA2"));
-        if (metrics.Contains("gpu")) badges.Add(new CustomNotificationBadge("GPU", "\uE7F8"));
+        if (metrics.Contains("gpu")) badges.Add(new CustomNotificationBadge("GPU", "\uE964"));
         if (metrics.Contains("wifi")) badges.Add(new CustomNotificationBadge("Wi-Fi", "\uE701"));
         if (metrics.Contains("down")) badges.Add(new CustomNotificationBadge("Download", "\uE896"));
         if (metrics.Contains("up")) badges.Add(new CustomNotificationBadge("Upload", "\uE898"));

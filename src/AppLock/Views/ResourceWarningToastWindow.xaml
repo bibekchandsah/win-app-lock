@@ -105,7 +105,7 @@
                             </Border>
                             <Border x:Name="RamBadge"   Visibility="Collapsed" Background="#18FF8C00" CornerRadius="4" Padding="4,2">
                                 <StackPanel Orientation="Horizontal" Spacing="3">
-                                    <FontIcon Glyph="&#xE7F4;" FontSize="9" Foreground="#FFFF8C00"/>
+                                    <FontIcon Glyph="&#xEEA0;" FontSize="9" Foreground="#FFFF8C00"/>
                                     <TextBlock Text="RAM" FontSize="9" FontWeight="SemiBold" Foreground="#FFFF8C00"/>
                                 </StackPanel>
                             </Border>
@@ -117,7 +117,7 @@
                             </Border>
                             <Border x:Name="GpuBadge"   Visibility="Collapsed" Background="#1800B7C3" CornerRadius="4" Padding="4,2">
                                 <StackPanel Orientation="Horizontal" Spacing="3">
-                                    <FontIcon Glyph="&#xE7F8;" FontSize="9" Foreground="#FF00B7C3"/>
+                                    <FontIcon Glyph="&#xE964;" FontSize="9" Foreground="#FF00B7C3"/>
                                     <TextBlock Text="GPU" FontSize="9" FontWeight="SemiBold" Foreground="#FF00B7C3"/>
                                 </StackPanel>
                             </Border>

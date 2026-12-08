@@ -938,7 +938,7 @@
                                 <StackPanel Spacing="2" VerticalAlignment="Center">
                                     <TextBlock Text="Notify when a warning is crossed" FontSize="13"
                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                    <TextBlock Text="A toast names the app that is using the most CPU, RAM, disk, download or upload"
+                                    <TextBlock Text="A toast names the app that is using the most CPU, RAM, GPU, disk, download or upload"
                                                FontSize="11"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                TextWrapping="Wrap"/>
@@ -973,6 +973,9 @@
                                 <NumberBox x:Name="WarnUpBox" Grid.Row="1" Grid.Column="1"
                                            Header="Warn upload above Mbps" SpinButtonPlacementMode="Inline"
                                            ValueChanged="WarnBox_ValueChanged"/>
+                                <NumberBox x:Name="WarnGpuBox" Grid.Row="1" Grid.Column="2"
+                                           Header="Warn GPU above %" SpinButtonPlacementMode="Inline"
+                                           ValueChanged="WarnBox_ValueChanged"/>
                             </Grid>
 
                             <!-- Excluded apps: suppress all warnings when the top app matches -->
@@ -980,7 +983,7 @@
                                 <TextBlock Text="Suppress warnings for these apps"
                                            FontSize="12"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock Text="Warnings for CPU, RAM, disk, download and upload are skipped when the top app exactly matches any name in this list (e.g. chrome, Discord)"
+                                <TextBlock Text="Warnings for CPU, RAM, GPU, disk, download and upload are skipped when the top app exactly matches any name in this list (e.g. chrome, Discord)"
                                            FontSize="11"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            TextWrapping="Wrap"/>

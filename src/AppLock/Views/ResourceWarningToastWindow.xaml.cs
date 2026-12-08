@@ -127,9 +127,9 @@ public sealed partial class ResourceWarningToastWindow : Window
     {
         if (m == null) return "\uE950";           // processor
         if (m.Contains("cpu"))  return "\uE950";  // processor
-        if (m.Contains("ram"))  return "\uE7F4";  // RAM
+        if (m.Contains("ram"))  return "\uEEA0";  // RAM
         if (m.Contains("disk")) return "\uEDA2";  // hard drive
-        if (m.Contains("gpu"))  return "\uE7F8";  // GPU
+        if (m.Contains("gpu"))  return "\uE964";  // Graphics card
         if (m.Contains("wifi")) return "\uE701";  // wifi
         if (m.Contains("down")) return "\uE896";  // download
         if (m.Contains("up"))   return "\uE898";  // upload

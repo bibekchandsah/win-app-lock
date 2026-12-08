@@ -15,13 +15,14 @@
     watchAuth,
     type SessionUser,
   } from './lib/auth';
-  import { onValue, ref } from 'firebase/database';
+  import { onValue, ref, remove } from 'firebase/database';
   import { ENVELOPE_VERSION, fromUtf8, openEnvelope, sealString } from './lib/crypto';
   import {
     deviceNamePath,
     subscribeDevices,
     toDeviceSummaries,
     type DeviceRecord,
+    type DeviceSummary,
   } from './lib/devices';
   import {
     idleExpired,
@@ -196,6 +197,8 @@
   let devices = $state<Record<string, DeviceRecord>>({});
   let now = $state(Date.now());
   let selectedId = $state<string | null>(null);
+  // The PC whose Delete button was pressed once; the row then shows the confirmation.
+  let pendingRemoveId = $state<string | null>(null);
   let live = $state<LiveState>({});
   let perf = $state<PerfSample[]>([]);
   let results = $state<Record<string, CommandResult>>({});
@@ -803,6 +806,7 @@
   // A device that was unlinked while selected simply closes its panel.
   $effect(() => {
     if (selectedId && !summaries.some((device) => device.id === selectedId)) selectedId = null;
+    if (pendingRemoveId && !summaries.some((device) => device.id === pendingRemoveId)) pendingRemoveId = null;
     if (!selectedId && pcNav.some((item) => item.id === section)) section = 'devices';
   });
 
@@ -914,6 +918,28 @@
     // Picking a PC from the list or the switcher opens its dashboard; choosing a PC while already on
     // an account page returns to the device view.
     if (!pcNav.some((item) => item.id === section)) section = 'overview';
+  }
+
+  /**
+   * Unlinks a PC by removing its device entry from this account. Its dashboard, presence and sealed
+   * name go with it; a PC that is still signed in to Sync writes its entry back on the next sync.
+   */
+  async function removeDevice(device: DeviceSummary): Promise<void> {
+    const services = firebase;
+    const account = user;
+    if (!services || !account) return;
+
+    pendingRemoveId = null;
+    busy = true;
+
+    try {
+      await remove(ref(services.db, `users/${account.uid}/devices/${device.id}`));
+      message = `${device.name} was removed from this account.`;
+    } catch (failure) {
+      error = failure instanceof Error ? failure.message : 'That PC could not be removed.';
+    } finally {
+      busy = false;
+    }
   }
 
   function percent(value: number): number {
@@ -2031,6 +2057,45 @@
           {#if accountMenuOpen}
             <div class="account-card">
               <p class="account-email" title={user.email}>{user.email}</p>
+
+              <div class="account-unlock">
+                {#if keys}
+                  <p class="account-unlock-state">Encrypted names, notes and lists are unlocked in this tab.</p>
+                  <button type="button" class="ghost" onclick={lockNow}>Lock now</button>
+                {:else if !slotsChecked}
+                  <p class="account-unlock-state">Checking this account's key slots…</p>
+                {:else if !slotBundle}
+                  <p class="account-unlock-state">
+                    Set the Sync passphrase in AppLock › Settings › Sync on the PC to unlock encrypted data
+                    here.
+                  </p>
+                {:else}
+                  <label class="field" for="profile-passphrase">Sync passphrase</label>
+                  <input
+                    id="profile-passphrase"
+                    type="password"
+                    bind:value={passphrase}
+                    autocomplete="off"
+                    enterkeyhint="go"
+                    onkeydown={(event) => {
+                      if (event.key !== 'Enter' || unlocking || passphrase.length === 0) return;
+                      event.preventDefault();
+                      void unlock();
+                    }}
+                  />
+                  <button
+                    type="button"
+                    class="primary"
+                    disabled={unlocking || passphrase.length === 0}
+                    onclick={() => void unlock()}
+                  >
+                    Unlock
+                  </button>
+                  {#if unlocking}<p class="account-unlock-state">Deriving the key…</p>{/if}
+                  {#if unlockError}<p class="notice">{unlockError}</p>{/if}
+                {/if}
+              </div>
+
               <button
                 type="button"
                 class="danger-button account-signout"
@@ -2257,7 +2322,7 @@
         {:else}
           <ul class="devices">
             {#each summaries as device (device.id)}
-              <li>
+              <li class="device-line">
                 <button
                   type="button"
                   class="device"
@@ -2297,6 +2362,36 @@
                     </svg>
                   </span>
                 </button>
+
+                {#if pendingRemoveId === device.id}
+                  <div class="device-confirm">
+                    <span class="device-confirm-text">Remove this PC?</span>
+                    <button
+                      type="button"
+                      class="danger-button"
+                      disabled={busy}
+                      onclick={() => void removeDevice(device)}
+                    >
+                      Remove
+                    </button>
+                    <button type="button" class="ghost" onclick={() => (pendingRemoveId = null)}>
+                      Cancel
+                    </button>
+                  </div>
+                {:else}
+                  <span class="device-action">
+                    <button
+                      type="button"
+                      class="ghost device-delete"
+                      disabled={busy}
+                      title="Remove this PC from the account"
+                      aria-label={`Delete ${device.name}`}
+                      onclick={() => (pendingRemoveId = device.id)}
+                    >
+                      Delete
+                    </button>
+                  </span>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -4678,6 +4773,32 @@
     color: var(--text-muted);
   }
 
+  .account-unlock {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .account-unlock .field {
+    margin: 0;
+  }
+
+  .account-unlock input {
+    width: 100%;
+    min-width: 0;
+    border-radius: 10px;
+  }
+
+  .account-unlock-state {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+  }
+
   .account-signout {
     width: 100%;
     transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
@@ -5995,6 +6116,86 @@
 
   .devices li {
     list-style: none;
+  }
+
+  .device-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .device-line .device {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* The Delete action stays out of the way until the row is hovered or focused, then slides in
+     from the right the way a swipe action does on Android. */
+  .device-action {
+    flex: none;
+    display: flex;
+    align-items: center;
+    width: 0;
+    opacity: 0;
+    transform: translateX(18px);
+    overflow: hidden;
+    transition:
+      width 200ms cubic-bezier(0.22, 0.61, 0.36, 1),
+      opacity 140ms ease,
+      transform 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  .device-line:hover .device-action,
+  .device-line:focus-within .device-action {
+    width: 84px;
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .device-delete {
+    flex: none;
+    width: 84px;
+    border-radius: 12px;
+    white-space: nowrap;
+  }
+
+  .device-confirm {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 104px;
+  }
+
+  .device-confirm .danger-button,
+  .device-confirm .ghost {
+    border-radius: 12px;
+  }
+
+  /* No hover on touch screens, so the action is always available there. */
+  @media (hover: none) {
+    .device-action {
+      width: 84px;
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .device-action {
+      transition: none;
+    }
+  }
+
+  .device-confirm-text {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
+  }
+
+  .device-confirm .danger-button,
+  .device-confirm .ghost {
+    width: 100%;
   }
 
   .device {
