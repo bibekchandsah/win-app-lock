@@ -24,6 +24,7 @@ public sealed class ConnectionToastService
     private const string WarningGlyph = "\uE7BA";
 
     private readonly DispatcherQueue _dispatcher;
+    private bool _shutdown;
     private readonly List<ConnectionToastWindow> _open = new();
     private readonly List<ResourceWarningToastWindow> _openWarnings = new();
 
@@ -56,6 +57,8 @@ public sealed class ConnectionToastService
 
     public void Show(bool lost, string subtitle)
     {
+        if (_shutdown) return;
+
         var alerts = ServiceContainer.Settings.SpeedMeter.Alerts;
 
         if (!lost && !alerts.NotifyRestored) return;
@@ -80,7 +83,8 @@ public sealed class ConnectionToastService
                 title,
                 subtitle,
                 lost ? NotificationSeverity.Warning : NotificationSeverity.Success,
-                iconBadgeGlyph: lost ? LostGlyph : RestoredGlyph);
+                iconBadgeGlyph: lost ? LostGlyph : RestoredGlyph,
+                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
             return;
         }
 
@@ -142,6 +146,8 @@ public sealed class ConnectionToastService
     /// <summary>A cap warning; it is its own event, so the lost/restored toggles do not gate it.</summary>
     public void ShowWarning(string title, string subtitle)
     {
+        if (_shutdown) return;
+
         var alerts = ServiceContainer.Settings.SpeedMeter.Alerts;
 
         if (alerts.SuppressInFullscreen && FullscreenDetector.IsFullscreenAppActive()) return;
@@ -155,7 +161,12 @@ public sealed class ConnectionToastService
 
         if (UsesCustomNotification)
         {
-            CustomNotificationService.Show(title, subtitle, NotificationSeverity.Warning, iconBadgeGlyph: WarningGlyph);
+            CustomNotificationService.Show(
+                title,
+                subtitle,
+                NotificationSeverity.Warning,
+                iconBadgeGlyph: WarningGlyph,
+                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
             return;
         }
 
@@ -186,6 +197,8 @@ public sealed class ConnectionToastService
         string? appPath,
         IReadOnlySet<string>? metrics)
     {
+        if (_shutdown) return;
+
         var alerts = ServiceContainer.Settings.SpeedMeter.Alerts;
 
         if (alerts.SuppressInFullscreen && FullscreenDetector.IsFullscreenAppActive()) return;
@@ -207,7 +220,8 @@ public sealed class ConnectionToastService
                 badges: BuildMetricBadges(metrics),
                 actions: string.IsNullOrWhiteSpace(appName)
                     ? null
-                    : new[] { new CustomNotificationAction("Ignore app", () => IgnoreWarningsFor(appName), "\uE711") });
+                    : new[] { new CustomNotificationAction("Ignore app", () => IgnoreWarningsFor(appName), "\uE711") },
+                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
             return;
         }
 
@@ -226,17 +240,22 @@ public sealed class ConnectionToastService
         PlaySound(lost: true);
     }
 
-    /// <summary>Metric chips for the exceeded resources, as the resource warning toast shows them.</summary>
+    /// <summary>
+    /// Metric chips for the exceeded resources, as the resource warning toast shows them: the same
+    /// glyph the toast puts on its app icon, then the metric name.
+    /// </summary>
     private static List<CustomNotificationBadge>? BuildMetricBadges(IReadOnlySet<string>? metrics)
     {
         if (metrics is null || metrics.Count == 0) return null;
 
         var badges = new List<CustomNotificationBadge>();
-        if (metrics.Contains("cpu")) badges.Add(new CustomNotificationBadge("CPU"));
-        if (metrics.Contains("ram")) badges.Add(new CustomNotificationBadge("RAM"));
-        if (metrics.Contains("disk")) badges.Add(new CustomNotificationBadge("Disk"));
-        if (metrics.Contains("gpu")) badges.Add(new CustomNotificationBadge("GPU"));
-        if (metrics.Contains("wifi")) badges.Add(new CustomNotificationBadge("Wi-Fi"));
+        if (metrics.Contains("cpu")) badges.Add(new CustomNotificationBadge("CPU", "\uE950"));
+        if (metrics.Contains("ram")) badges.Add(new CustomNotificationBadge("RAM", "\uE7F4"));
+        if (metrics.Contains("disk")) badges.Add(new CustomNotificationBadge("Disk", "\uEDA2"));
+        if (metrics.Contains("gpu")) badges.Add(new CustomNotificationBadge("GPU", "\uE7F8"));
+        if (metrics.Contains("wifi")) badges.Add(new CustomNotificationBadge("Wi-Fi", "\uE701"));
+        if (metrics.Contains("down")) badges.Add(new CustomNotificationBadge("Download", "\uE896"));
+        if (metrics.Contains("up")) badges.Add(new CustomNotificationBadge("Upload", "\uE898"));
 
         return badges.Count > 0 ? badges : null;
     }
@@ -268,6 +287,17 @@ public sealed class ConnectionToastService
             : "Preview · offline for 2 min 14 s";
 
         Show(lost, subtitle);
+    }
+
+    /// <summary>
+    /// Stops new alerts and closes the open ones. Called once while the app exits, so a warning
+    /// that was queued on the dispatcher cannot create a toast after the shutdown sweep; such a
+    /// toast is its own top-level window and keeps the process alive after Application.Exit().
+    /// </summary>
+    public void Shutdown()
+    {
+        _shutdown = true;
+        CloseAll();
     }
 
     public void CloseAll()

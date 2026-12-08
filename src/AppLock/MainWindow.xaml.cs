@@ -2732,10 +2732,13 @@ public sealed partial class MainWindow : Window
     }
 
     private int _actualCloseDone;
+    private static int _actualCloseFinished;
 
     private void ExitApplicationCleanly()
     {
         _isExplicitExit = true;
+
+        try { AppLock.Services.LogService.LogAction("app", "exit requested"); } catch { }
 
         // Run native/service teardown on one fresh dispatcher turn (outside any ContentDialog continuation),
         // then yield to Low priority so secondary WinUI windows (Window Island, Speed Widget, Tray) finish
@@ -2744,12 +2747,64 @@ public sealed partial class MainWindow : Window
         // DLL_PROCESS_DETACH with 0xC0000409 ("overrun of a stack-based buffer").
         DispatcherQueue.TryEnqueue(() =>
         {
-            MainWindow_ActualClose();
+            // Teardown must never be able to skip the exit below: a throw here used to leave the
+            // process alive with no window left to reach it (a ghost AppLock.exe in Task Manager).
+            try
+            {
+                MainWindow_ActualClose();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MainWindow] Shutdown error: {ex.Message}");
+                try { AppLock.Services.LogService.LogAction("app", $"shutdown error: {ex.Message}"); } catch { }
+            }
+
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
+                // A notification queued while the services were stopping can only be created now,
+                // after the first sweep. Close it again: an open banner outlives Exit() and keeps
+                // AppLock.exe in Task Manager.
+                try { AppLock.Services.CustomNotificationService.BeginShutdown(); } catch { }
+                try { ServiceContainer.SpeedMeterService?.ToastService.Shutdown(); } catch { }
+
                 try { this.Close(); } catch { }
-                try { Microsoft.UI.Xaml.Application.Current.Exit(); } catch { }
+                try { Microsoft.UI.Xaml.Application.Current.Exit(); }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[MainWindow] Application.Exit failed: {ex.Message}");
+                    try { AppLock.Services.LogService.LogAction("app", $"Application.Exit failed: {ex.Message}"); } catch { }
+                }
+
+                ArmExitFallback();
             });
+        });
+    }
+
+    /// <summary>
+    /// Last resort for the exit WinUI occasionally does not finish: if the process is still alive a
+    /// few seconds after Exit(), end it, so AppLock never lingers in Task Manager with no window to
+    /// reach. Safe only because MainWindow_ActualClose has already run its native cleanup; forcing
+    /// the exit before that is what produced the "stack-based buffer overrun" error in the past.
+    /// </summary>
+    private static void ArmExitFallback()
+    {
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(6));
+
+                // Teardown never finished: leave it to the ProcessExit safety net instead.
+                if (Volatile.Read(ref _actualCloseFinished) == 0) return;
+
+                try { AppLock.Services.LogService.LogAction("app", "exit fallback: the process was still running, terminating"); } catch { }
+
+                Environment.Exit(0);
+            }
+            catch
+            {
+                // Already shutting down; nothing left to do.
+            }
         });
     }
 
@@ -2804,6 +2859,17 @@ public sealed partial class MainWindow : Window
             System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Shutdown error: {ex.Message}");
         }
 
+        // Its watch loop posts alerts to the dispatcher; stop it before the windows are closed so
+        // a late alert cannot create one.
+        try
+        {
+            ServiceContainer.PortWatchService?.Stop();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[PortWatch] Shutdown error: {ex.Message}");
+        }
+
         try
         {
             AppLock.WindowIsland.Host.WindowIslandHost.Instance.Shutdown();
@@ -2815,10 +2881,11 @@ public sealed partial class MainWindow : Window
 
         // AppLock's own notification banners are separate top-level windows as well: close them
         // while XAML is still alive, or an on-screen banner keeps the process running after
-        // Application.Exit() and AppLock stays in Task Manager with no window to reach.
+        // Application.Exit() and AppLock stays in Task Manager with no window to reach. BeginShutdown
+        // also refuses the notifications that were already queued when the services stopped.
         try
         {
-            CustomNotificationService.CloseAll();
+            CustomNotificationService.BeginShutdown();
         }
         catch (Exception ex)
         {
@@ -2855,6 +2922,9 @@ public sealed partial class MainWindow : Window
         // Nothing left for the ProcessExit safety net to do; it must not run native cleanup again
         // while the CLR and AppLockHook.dll are detaching.
         Interlocked.Exchange(ref _finalCleanupDone, 1);
+
+        // Tells the exit fallback that the native teardown really finished.
+        Interlocked.Exchange(ref _actualCloseFinished, 1);
     }
 
     public void Show()

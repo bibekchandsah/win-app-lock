@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AppLock.Services;
+using AppLock.Services.SpeedMeter;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -98,6 +99,8 @@ public sealed partial class ResourceWarningToastWindow : Window
             if (metrics.Contains("disk")) { DiskBadge.Visibility = Visibility.Visible; any = true; }
             if (metrics.Contains("gpu"))  { GpuBadge.Visibility  = Visibility.Visible; any = true; }
             if (metrics.Contains("wifi")) { WifiBadge.Visibility = Visibility.Visible; any = true; }
+            if (metrics.Contains("down")) { DownBadge.Visibility = Visibility.Visible; any = true; }
+            if (metrics.Contains("up"))   { UpBadge.Visibility   = Visibility.Visible; any = true; }
         }
         if (any) BadgeRow.Visibility = Visibility.Visible;
 
@@ -128,6 +131,8 @@ public sealed partial class ResourceWarningToastWindow : Window
         if (m.Contains("disk")) return "\uEDA2";  // hard drive
         if (m.Contains("gpu"))  return "\uE7F8";  // GPU
         if (m.Contains("wifi")) return "\uE701";  // wifi
+        if (m.Contains("down")) return "\uE896";  // download
+        if (m.Contains("up"))   return "\uE898";  // upload
         return "\uE783";                           // alert
     }
 
@@ -189,8 +194,8 @@ public sealed partial class ResourceWarningToastWindow : Window
         var work   = area.WorkArea;
         const int margin = 16;
 
-        // Resource warnings use the speed meter alert anchor, falling back to BottomRight.
-        var anchor = ServiceContainer.Settings?.SpeedMeter?.Alerts?.Anchor ?? "BottomRight";
+        // Resource warnings use the speed meter alert anchor; "Custom" keeps the banner's own.
+        var anchor = SpeedMeterAlertAppearance.Anchor(ServiceContainer.Settings?.SpeedMeter?.Alerts);
 
         int x = anchor switch
         {

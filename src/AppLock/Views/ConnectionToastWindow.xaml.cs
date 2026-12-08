@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using AppLock.Models;
+using AppLock.Services.SpeedMeter;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -159,17 +160,19 @@ public sealed partial class ConnectionToastWindow : Window
         var work = area.WorkArea;
         var margin = Math.Clamp(_alerts.MarginPx, 0, 200);
 
-        // Stack successive toasts away from their anchor edge.
+        // Stack successive toasts away from their anchor edge. "Custom" position means the one
+        // chosen in Others → Custom Notification.
         var offset = _stackIndex * (height + 8);
+        var anchor = SpeedMeterAlertAppearance.Anchor(_alerts);
 
-        int x = _alerts.Anchor switch
+        int x = anchor switch
         {
             "TopLeft" or "MiddleLeft" or "BottomLeft" => work.X + margin,
             "TopRight" or "MiddleRight" or "BottomRight" => work.X + work.Width - width - margin,
             _ => work.X + (work.Width - width) / 2
         };
 
-        int y = _alerts.Anchor switch
+        int y = anchor switch
         {
             "TopLeft" or "TopCenter" or "TopRight" => work.Y + margin + offset,
             "BottomLeft" or "BottomCenter" or "BottomRight" => work.Y + work.Height - height - margin - offset,
@@ -270,7 +273,7 @@ public sealed partial class ConnectionToastWindow : Window
     /// <summary>Fade or slide-fade the card in; "None" keeps it static.</summary>
     private void AnimateIn()
     {
-        var mode = _alerts.Animation;
+        var mode = SpeedMeterAlertAppearance.Animation(_alerts);
         if (string.Equals(mode, "None", StringComparison.OrdinalIgnoreCase)) return;
 
         var storyboard = new Storyboard();

@@ -20,6 +20,10 @@ public static class CustomNotificationService
     private static readonly List<CustomNotificationWindow> s_active = new();
     private static bool s_nativeRegistered;
 
+    // Set once the app starts exiting. A banner created after the shutdown sweep would appear on
+    // screen after Application.Exit() and keep the process alive, so late shows are dropped.
+    private static volatile bool s_shuttingDown;
+
     private const int QUNS_BUSY = 2;
     private const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
     private const int QUNS_PRESENTATION_MODE = 4;
@@ -206,6 +210,19 @@ public static class CustomNotificationService
     }
 
     /// <summary>
+    /// Final step of the app's shutdown: closes the banners on screen and refuses every notification
+    /// from then on. A warning already queued on the dispatcher — the speed meter's sampling thread
+    /// posts them that way — could otherwise create a banner after CloseAll(), and that banner then
+    /// outlives Application.Exit() and leaves AppLock listed in Task Manager with no window to
+    /// reach. Idempotent; must be called on the UI thread.
+    /// </summary>
+    public static void BeginShutdown()
+    {
+        s_shuttingDown = true;
+        CloseAll();
+    }
+
+    /// <summary>
     /// Windows' own toast, used when the Style setting is "Windows". The shell draws it, so the
     /// banner's theme, opacity, border, position, animation and grouping do not apply to it.
     /// </summary>
@@ -259,6 +276,9 @@ public static class CustomNotificationService
         string? appName = null,
         CustomNotificationSettings? appearance = null)
     {
+        // The app is exiting: nothing new may appear on screen.
+        if (s_shuttingDown) return;
+
         // A caller with its own position, theme or sound (Port Watch) passes a copy of the settings;
         // everything it does not change still comes from the page the user configured.
         var settings = appearance ?? Settings;
@@ -276,6 +296,9 @@ public static class CustomNotificationService
 
         void ShowNow()
         {
+            // A show queued from another thread can land after BeginShutdown cleared the list.
+            if (s_shuttingDown) return;
+
             try
             {
                 if (settings.SoundEnabled)

@@ -353,6 +353,7 @@ public sealed partial class SpeedMeterPage : Page
         AddComboItem(AnchorCombo, "BottomLeft", "Bottom left");
         AddComboItem(AnchorCombo, "BottomCenter", "Bottom center");
         AddComboItem(AnchorCombo, "BottomRight", "Bottom right");
+        AddComboItem(AnchorCombo, SpeedMeterAlertAppearance.FollowCustom, "Follow custom notification");
 
         AddComboItem(ToastThemeCombo, "FollowSystem", "Follow system");
         AddComboItem(ToastThemeCombo, "Dark", "Dark");
@@ -362,6 +363,7 @@ public sealed partial class SpeedMeterPage : Page
         AddComboItem(AnimationCombo, "SlideTop", "Slide from top");
         AddComboItem(AnimationCombo, "Fade", "Fade");
         AddComboItem(AnimationCombo, "None", "None");
+        AddComboItem(AnimationCombo, SpeedMeterAlertAppearance.FollowCustom, "Follow custom notification");
 
         foreach (var interval in new[] { "0.5", "1", "2" })
         {

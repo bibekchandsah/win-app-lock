@@ -127,6 +127,18 @@
                                     <TextBlock Text="Net" FontSize="9" FontWeight="SemiBold" Foreground="#FF54A020"/>
                                 </StackPanel>
                             </Border>
+                            <Border x:Name="DownBadge"  Visibility="Collapsed" Background="#180078D4" CornerRadius="4" Padding="4,2">
+                                <StackPanel Orientation="Horizontal" Spacing="3">
+                                    <FontIcon Glyph="&#xE896;" FontSize="9" Foreground="#FF0078D4"/>
+                                    <TextBlock Text="Down" FontSize="9" FontWeight="SemiBold" Foreground="#FF0078D4"/>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="UpBadge"    Visibility="Collapsed" Background="#188764B8" CornerRadius="4" Padding="4,2">
+                                <StackPanel Orientation="Horizontal" Spacing="3">
+                                    <FontIcon Glyph="&#xE898;" FontSize="9" Foreground="#FF8764B8"/>
+                                    <TextBlock Text="Up" FontSize="9" FontWeight="SemiBold" Foreground="#FF8764B8"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </StackPanel>
 
