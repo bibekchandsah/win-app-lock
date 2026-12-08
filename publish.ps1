@@ -35,6 +35,21 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+Write-Host "`n1b. Building Native AppLockVirtualCam.dll (Release x64)..." -ForegroundColor Cyan
+msbuild src\AppLock.VirtualCam\AppLock.VirtualCam.vcxproj /p:Configuration=Release /p:Platform=x64 /v:minimal /nologo
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "AppLockVirtualCam build failed!" -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
+Write-Host "`n1c. Publishing AppLock.CameraSetup.exe (Self-Contained Single-File x64)..." -ForegroundColor Cyan
+$camSetupPubDir = "$PSScriptRoot\src\AppLock.CameraSetup\bin\publish\win-x64"
+dotnet publish src\AppLock.CameraSetup\AppLock.CameraSetup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$camSetupPubDir" -v q
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "AppLock.CameraSetup publish failed!" -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
 Write-Host "`n2. Publishing AppLock..." -ForegroundColor Cyan
 if (Test-Path $OutputDir) {
     Remove-Item $OutputDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -52,6 +67,22 @@ if ($LASTEXITCODE -eq 0) {
         Copy-Item $hookDllSrc -Destination "$OutputDir\AppLockHook.dll" -Force
         & icacls.exe "$OutputDir\AppLockHook.dll" /grant "*S-1-15-2-1:(RX)" 2>$null | Out-Null
         Write-Host "Copied AppLockHook.dll to publish directory." -ForegroundColor Green
+    }
+
+    # Ensure AppLockVirtualCam.dll and AppLock.CameraSetup.exe are in the publish directory
+    $vcamDllSrc = "src\AppLock.VirtualCam\x64\Release\AppLockVirtualCam.dll"
+    if (Test-Path $vcamDllSrc) {
+        Copy-Item $vcamDllSrc -Destination "$OutputDir\AppLockVirtualCam.dll" -Force
+        Write-Host "Copied AppLockVirtualCam.dll to publish directory." -ForegroundColor Green
+    }
+    $camSetupExeSrc = Join-Path $camSetupPubDir "AppLock.CameraSetup.exe"
+    if (Test-Path $camSetupExeSrc) {
+        Copy-Item $camSetupExeSrc -Destination "$OutputDir\AppLock.CameraSetup.exe" -Force
+        Write-Host "Copied standalone AppLock.CameraSetup.exe to publish directory." -ForegroundColor Green
+    }
+    if (Test-Path "docs\camera-recovery.md") {
+        New-Item -ItemType Directory -Force -Path "$OutputDir\docs" | Out-Null
+        Copy-Item "docs\camera-recovery.md" -Destination "$OutputDir\docs\camera-recovery.md" -Force
     }
 
     # Ensure AppLockGuard.exe is copied

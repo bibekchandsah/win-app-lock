@@ -677,6 +677,7 @@ dotnet build -c Release
 .\src\AppLock\bin\x64\Release\net8.0-windows10.0.19041.0\AppLock.exe
 
 publish: ./publish.ps1
+(skip .pdb files and any .old.* temp files if you want a smaller zip)
 
 & "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" "d:\programming exercise\winUI\win app lock\src\AppLock.VirtualCam\AppLock.VirtualCam.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:minimal; if ($LASTEXITCODE -eq 0) { dotnet build "d:\programming exercise\winUI\win app lock\src\AppLock.CameraSetup\AppLock.CameraSetup.csproj" -c Release -r win-x64 --no-self-contained -v q }
 
