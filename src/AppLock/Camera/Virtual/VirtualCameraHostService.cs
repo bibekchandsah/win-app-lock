@@ -98,6 +98,20 @@ public sealed class VirtualCameraHostService : IDisposable
         return Marshal.GetDelegateForFunctionPointer<TDelegate>(fn);
     }
 
+    public Task<(bool Success, string Message)> StartVirtualCameraAsync()
+        => Task.Run(() => StartVirtualCamera());
+
+    public Task StopVirtualCameraAsync()
+        => Task.Run(() => StopVirtualCamera());
+
+    // Windows' Frame Server keeps the previous AppLock Camera device node around for a
+    // moment after a stop, an install or an app restart. Starting while that node is
+    // still being torn down returns MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED.
+    private const int MfEVideoRecordingDeviceInvalidated = unchecked((int)0xC00D3EA2);
+    private const int MfEInvalidRequest = unchecked((int)0xC00D36B2);
+
+    private const int MaxStartAttempts = 4;
+
     public (bool Success, string Message) StartVirtualCamera()
     {
         if (!IsWindows11Supported)
@@ -110,34 +124,72 @@ public sealed class VirtualCameraHostService : IDisposable
             if (_vcamPtr != nint.Zero)
                 return (true, "AppLock Camera is active.");
 
+            int lastHr = 0;
             try
             {
                 MFStartup(0x00020070, 0);
-                // MFVirtualCameraType_SoftwareCameraSource = 0, Lifetime_Session = 0, Access_CurrentUser = 0
-                int hr = MFCreateVirtualCamera(0, 0, 0, VirtualCameraName, SourceClsid, nint.Zero, 0, out nint ptr);
-                if (hr < 0 || ptr == nint.Zero)
-                    return (false, $"MFCreateVirtualCamera failed (0x{hr:X8}).");
 
-                // IMFVirtualCamera::Start is slot 36 (3 IUnknown + 30 IMFAttributes + AddDeviceSourceInfo(33), AddProperty(34), AddRegistryEntry(35))
-                var startFn = GetVtableSlot<FnStart>(ptr, 36);
-                hr = startFn(ptr, nint.Zero);
-                if (hr < 0)
+                for (int attempt = 1; attempt <= MaxStartAttempts; attempt++)
                 {
-                    GetVtableSlot<FnRelease>(ptr, 2)(ptr);
-                    return (false, $"IMFVirtualCamera::Start failed (0x{hr:X8}).");
-                }
+                    if (attempt > 1)
+                        Thread.Sleep(250 * (attempt - 1));
 
-                _vcamPtr = ptr;
+                    // MFVirtualCameraType_SoftwareCameraSource = 0, Lifetime_Session = 0, Access_CurrentUser = 0
+                    int hr = MFCreateVirtualCamera(0, 0, 0, VirtualCameraName, SourceClsid, nint.Zero, 0, out nint ptr);
+                    if (hr < 0 || ptr == nint.Zero)
+                    {
+                        lastHr = hr;
+                        continue;
+                    }
+
+                    // IMFVirtualCamera::Start is slot 36 (3 IUnknown + 30 IMFAttributes + AddDeviceSourceInfo(33), AddProperty(34), AddRegistryEntry(35))
+                    hr = GetVtableSlot<FnStart>(ptr, 36)(ptr, nint.Zero);
+                    if (hr >= 0)
+                    {
+                        _vcamPtr = ptr;
+                        lastHr = 0;
+                        break;
+                    }
+
+                    lastHr = hr;
+                    // Shut the failed camera down before dropping it, otherwise the
+                    // half-created node stays behind and the next start fails the same way.
+                    TeardownCamera(ptr);
+
+                    // Another AppLock window (or an app) is using the camera: retrying cannot help.
+                    if (hr == MfEInvalidRequest)
+                        break;
+                }
             }
             catch (Exception ex)
             {
                 return (false, ex.Message);
             }
+
+            if (_vcamPtr == nint.Zero)
+                return (false, DescribeStartFailure(lastHr));
         }
 
         StateChanged?.Invoke(this, EventArgs.Empty);
         return (true, "AppLock Camera is active.");
     }
+
+    private static void TeardownCamera(nint ptr)
+    {
+        if (ptr == nint.Zero) return;
+        try { GetVtableSlot<FnNoArg>(ptr, 37)(ptr); } catch { }   // Stop
+        try { GetVtableSlot<FnNoArg>(ptr, 43)(ptr); } catch { }   // Shutdown
+        try { GetVtableSlot<FnRelease>(ptr, 2)(ptr); } catch { }  // Release
+    }
+
+    private static string DescribeStartFailure(int hr) => hr switch
+    {
+        MfEVideoRecordingDeviceInvalidated =>
+            "AppLock Camera could not start because Windows' camera service is still releasing the previous session. Close any app using AppLock Camera, then try again.",
+        MfEInvalidRequest =>
+            "AppLock Camera is already in use by another app or another AppLock window. Close it and try again.",
+        _ => $"IMFVirtualCamera::Start failed (0x{hr:X8})."
+    };
 
     public void StopVirtualCamera()
     {

@@ -168,39 +168,65 @@ public sealed partial class CameraPage
     {
         InstallVirtualCamButton.IsEnabled = false;
         VirtualCamInstallStatusText.Text = "Installing AppLock Camera...";
-        var (ok, msg) = await VCam.InstallComSourceAsync();
-        InstallVirtualCamButton.IsEnabled = true;
-        if (ok)
+        try
         {
-            PushVirtualCamConfig();
-            VCam.StartVirtualCamera();
-            await ViewModel.LoadAsync();
+            await StopPreviewInternalAsync();
+            await VCam.StopVirtualCameraAsync();
+            var (ok, msg) = await VCam.InstallComSourceAsync();
+            if (ok)
+            {
+                PushVirtualCamConfig();
+                var (started, startMsg) = await VCam.StartVirtualCameraAsync();
+                if (!started) msg = startMsg;
+                await ViewModel.LoadAsync();
+            }
+            RefreshVirtualCamUi();
+            if (!ok || !string.IsNullOrEmpty(msg))
+                VirtualCamInstallStatusText.Text = msg;
         }
-        RefreshVirtualCamUi();
-        if (!ok || !string.IsNullOrEmpty(msg))
-            VirtualCamInstallStatusText.Text = msg;
+        finally
+        {
+            InstallVirtualCamButton.IsEnabled = true;
+        }
     }
 
     private async void ToggleVirtualCamHost_Click(object sender, RoutedEventArgs e)
     {
-        if (VCam.IsVirtualCameraRunning)
+        StartVirtualCamButton.IsEnabled = false;
+        try
         {
-            VCam.StopVirtualCamera();
-            RefreshVirtualCamUi();
-            await ViewModel.LoadAsync();
+            if (VCam.IsVirtualCameraRunning)
+            {
+                // Close the "what others see" preview first: stopping the camera while the
+                // preview still holds the device invalidates it for the next start.
+                if (PreviewVirtualCamToggle?.IsChecked == true)
+                {
+                    await StopPreviewInternalAsync();
+                    PreviewVirtualCamToggle.IsChecked = false;
+                }
+                await VCam.StopVirtualCameraAsync();
+                RefreshVirtualCamUi();
+                await ViewModel.LoadAsync();
+            }
+            else
+            {
+                PushVirtualCamConfig();
+                var (ok, msg) = await VCam.StartVirtualCameraAsync();
+                if (ok) await ViewModel.LoadAsync();
+                RefreshVirtualCamUi();
+                if (!ok) VirtualCamInstallStatusText.Text = msg;
+            }
         }
-        else
+        finally
         {
-            PushVirtualCamConfig();
-            var (ok, msg) = VCam.StartVirtualCamera();
-            if (ok) await ViewModel.LoadAsync();
-            RefreshVirtualCamUi();
-            if (!ok) VirtualCamInstallStatusText.Text = msg;
+            StartVirtualCamButton.IsEnabled = true;
         }
     }
 
     private async void UninstallVirtualCam_Click(object sender, RoutedEventArgs e)
     {
+        await StopPreviewInternalAsync();
+        await VCam.StopVirtualCameraAsync();
         var (_, msg) = await VCam.UninstallComSourceAsync(purgeMedia: false);
         RefreshVirtualCamUi();
         VirtualCamInstallStatusText.Text = msg;
@@ -494,8 +520,15 @@ public sealed partial class CameraPage
 
     private async Task<string?> ResolveVirtualCameraDeviceIdAsync()
     {
-        var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
-        return devices.FirstOrDefault(d => d.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase))?.Id;
+        // The device node appears a moment after Start, so poll instead of checking once.
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
+            var match = devices.FirstOrDefault(d => d.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase));
+            if (match != null) return match.Id;
+            await Task.Delay(200);
+        }
+        return null;
     }
 
     // ── Watermarks Editor ────────────────────────────────────────────────────

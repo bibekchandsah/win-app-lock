@@ -241,7 +241,7 @@ public sealed partial class CameraPage : Page
             if (!VCam.IsVirtualCameraRunning)
             {
                 PushVirtualCamConfig();
-                var (started, msg) = VCam.StartVirtualCamera();
+                var (started, msg) = await VCam.StartVirtualCameraAsync();
                 if (!started)
                 {
                     ViewModel.PreviewStatus = msg;
@@ -288,6 +288,24 @@ public sealed partial class CameraPage : Page
                     ?? mediaCapture?.FrameSources.Values.FirstOrDefault();
                 if (frameSource != null)
                 {
+                    if (isVirtualCam)
+                    {
+                        try
+                        {
+                            uint reqW = (uint)VCam.State.OutputWidth;
+                            uint reqH = (uint)VCam.State.OutputHeight;
+                            double reqFps = VCam.State.OutputFps;
+                            var bestFmt = frameSource.SupportedFormats
+                                .Where(f => f.VideoFormat.Width == reqW && f.VideoFormat.Height == reqH)
+                                .OrderBy(f => Math.Abs((f.FrameRate.Denominator > 0 ? (double)f.FrameRate.Numerator / f.FrameRate.Denominator : 30) - reqFps))
+                                .FirstOrDefault()
+                                ?? frameSource.SupportedFormats.FirstOrDefault(f => f.VideoFormat.Width == reqW && f.VideoFormat.Height == reqH);
+                            if (bestFmt != null)
+                                await frameSource.SetFormatAsync(bestFmt);
+                        }
+                        catch { }
+                    }
+
                     ViewModel.PreviewRunning = true;
                     ViewModel.PreviewStatus = "Preview running";
 

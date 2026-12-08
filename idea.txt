@@ -606,18 +606,22 @@ fixed - notification review button isn't working
 
 
 in some pc when user is clicking in task bar then only island is shown and when user has minimized all apps Window
-icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
 camera page: enable/diable, brightness, focus mode, zoom, flash, camera white balance, flip,
 let user add custom api keys for login and in web too 
 let user should get default api credentinals form api through vercel
 add key logger
 auto screenshot in 5s, 10s, 30s, 1min, 5min, 10min, custom duration
-when notification is shown then though app is terminated, it's  not getting fully terminated it's still running and can be seen in task manager 
-override the speed meter custom notification
-add more animation in custom notification from the notification page > animation
-port watch baseline - review button isn't working
-add "delete" button in my pc page
-in profile add the input box to unlock the encrypted data
+
+fixed - icon difference, cpu, ram, disk, gpu, bandwith instead of green check icon
+fixed - when notification is shown then though app is terminated, it's  not getting fully terminated it's still running and can be seen in task manager 
+fixed - override the speed meter custom notification
+fixed - add more animation in custom notification from the notification page > animation
+fixed - port watch baseline - review button isn't working
+fixed - add "delete" button in my pc page
+fixed - in profile add the input box to unlock the encrypted data
+video and camera 
+
+show the name of app to which is using high GPU and add "ignoe app" in GPU warning too same like it's for cpu, ram, disk
 
 
 

@@ -38,9 +38,48 @@ namespace
         return "Color";
     }
 
-    void TraceVcam(const char* msg, HRESULT hr = S_OK)
+    void SelectBestCameraNativeType(IMFSourceReader* reader, uint32_t targetW, uint32_t targetH, uint32_t targetFps)
     {
-        VCamLog(msg, hr);
+        if (!reader) return;
+        ComPtr<IMFMediaType> bestType;
+        int bestScore = INT_MIN;
+
+        for (DWORD idx = 0; idx < 128; ++idx)
+        {
+            ComPtr<IMFMediaType> nt;
+            if (FAILED(reader->GetNativeMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, idx, &nt)) || !nt)
+                break;
+
+            UINT32 w = 0, h = 0, num = 0, den = 1;
+            GUID sub = GUID_NULL;
+            nt->GetGUID(MF_MT_SUBTYPE, &sub);
+            MFGetAttributeSize(nt.Get(), MF_MT_FRAME_SIZE, &w, &h);
+            MFGetAttributeRatio(nt.Get(), MF_MT_FRAME_RATE, &num, &den);
+            double fps = (den > 0) ? (double)num / den : 30.0;
+            if (w == 0 || h == 0) continue;
+
+            // Score native types: match or stay near target resolution, prefer >= 24fps, prefer NV12/YUY2 over heavy MJPG
+            int score = 0;
+            if (w == targetW && h == targetH) score += 2000;
+            else if (w >= targetW && h >= targetH) score += 1000 - (int)((w - targetW) + (h - targetH)) / 4;
+            else score += 500 - (int)((targetW - w) + (targetH - h)) / 4;
+
+            if (fps >= targetFps) score += 600;
+            else if (fps >= 24.0) score += 300;
+            else score -= 400;
+
+            if (sub == MFVideoFormat_NV12 || sub == MFVideoFormat_RGB32) score += 150;
+            else if (sub == MFVideoFormat_YUY2) score += 100;
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestType = nt;
+            }
+        }
+
+        if (bestType)
+            reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, bestType.Get());
     }
 }
 
@@ -51,6 +90,13 @@ VirtualCameraStream::VirtualCameraStream(VirtualCameraSource* parent, IMFStreamD
 {
     g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
     MFCreateEventQueue(&_eventQueue);
+    QueryPerformanceFrequency(&_qpcFreq);
+    if (_qpcFreq.QuadPart <= 0) _qpcFreq.QuadPart = 10000000LL;
+
+    _hPacingTimer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (!_hPacingTimer)
+        _hPacingTimer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+    _videoNeedFrameEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 }
 
 VirtualCameraStream::~VirtualCameraStream()
@@ -58,6 +104,8 @@ VirtualCameraStream::~VirtualCameraStream()
     CloseVideoReader();
     CloseCameraReader();
     _compositor.Shutdown();
+    if (_hPacingTimer) { CloseHandle(_hPacingTimer); _hPacingTimer = nullptr; }
+    if (_videoNeedFrameEvent) { CloseHandle(_videoNeedFrameEvent); _videoNeedFrameEvent = nullptr; }
     g_dllRefCount.fetch_sub(1, std::memory_order_relaxed);
 }
 
@@ -132,6 +180,7 @@ STDMETHODIMP VirtualCameraStream::SetStreamState(MF_STREAM_STATE value)
     if (value == MF_STREAM_STATE_RUNNING)
     {
         _compositor.EnsureSize(_width, _height);
+        _nextFrameQpc = 0;
     }
     else if (value == MF_STREAM_STATE_STOPPED)
     {
@@ -158,7 +207,6 @@ STDMETHODIMP VirtualCameraStream::GetService(REFGUID, REFIID, LPVOID* ppvObject)
 
 HRESULT VirtualCameraStream::Start(IMFMediaType* activeType)
 {
-    VCamLog("Stream::Start enter");
     std::lock_guard<std::mutex> lock(_lock);
     if (_shutdown) return MF_E_SHUTDOWN;
 
@@ -175,13 +223,14 @@ HRESULT VirtualCameraStream::Start(IMFMediaType* activeType)
         _subtype = (sub == MFVideoFormat_RGB32) ? MFVideoFormat_RGB32 : MFVideoFormat_NV12;
     }
 
-    bool compOk = _compositor.Initialize(_width, _height);
-    TraceVcam("Stream::Start compositor init", compOk ? S_OK : E_FAIL);
+    _compositor.Initialize(_width, _height);
     _lastConfigTick = 0;
+    _lastConfigCheckTick = 0;
     RefreshConfigIfNeeded();
     _pts = 0;
-    _lastFrameTick = 0;
+    _nextFrameQpc = 0;
     _videoEnded = false;
+    _videoStartPts = -1;
     _state = MF_STREAM_STATE_RUNNING;
 
     WriteRuntimeStatus(true, SourceModeToString(_config.sourceMode), _config.activeMediaFile);
@@ -233,6 +282,43 @@ HRESULT VirtualCameraStream::Shutdown()
     return S_OK;
 }
 
+void VirtualCameraStream::WaitForNextFrameDeadline(uint32_t targetFps)
+{
+    LARGE_INTEGER nowQpc{};
+    QueryPerformanceCounter(&nowQpc);
+    LONGLONG intervalQpc = std::max<LONGLONG>(1LL, _qpcFreq.QuadPart / std::max(1u, targetFps));
+
+    if (_nextFrameQpc == 0)
+    {
+        _nextFrameQpc = nowQpc.QuadPart + intervalQpc;
+        return;
+    }
+
+    LONGLONG remainingQpc = _nextFrameQpc - nowQpc.QuadPart;
+    if (remainingQpc > 0)
+    {
+        LONGLONG wait100ns = (remainingQpc * 10000000LL) / _qpcFreq.QuadPart;
+        if (wait100ns > 1500 && _hPacingTimer)
+        {
+            LARGE_INTEGER due{};
+            due.QuadPart = -wait100ns;
+            if (SetWaitableTimer(_hPacingTimer, &due, 0, nullptr, nullptr, FALSE))
+                WaitForSingleObject(_hPacingTimer, 200);
+        }
+        else if (wait100ns >= 10000)
+        {
+            Sleep((DWORD)(wait100ns / 10000));
+        }
+    }
+
+    QueryPerformanceCounter(&nowQpc);
+    // Advance fixed deadline without drift; snap forward if behind by > 2 frame intervals
+    if (nowQpc.QuadPart - _nextFrameQpc > intervalQpc * 2)
+        _nextFrameQpc = nowQpc.QuadPart + intervalQpc;
+    else
+        _nextFrameQpc += intervalQpc;
+}
+
 void VirtualCameraStream::RefreshConfigIfNeeded()
 {
     ULONGLONG now = GetTickCount64();
@@ -258,16 +344,45 @@ void VirtualCameraStream::RefreshConfigIfNeeded()
 
 void VirtualCameraStream::CloseVideoReader()
 {
+    _videoThreadStop.store(true, std::memory_order_release);
+    if (_videoNeedFrameEvent) SetEvent(_videoNeedFrameEvent);
+    if (_videoThread.joinable())
+        _videoThread.join();
+
     _videoReader.Reset();
     _openVideoFile.clear();
     _videoFrameBgra.clear();
+    {
+        std::lock_guard<std::mutex> lk(_videoSwapLock);
+        _videoNextBgra.clear();
+        _videoNextReady = false;
+        _videoNextEos = false;
+    }
+    _videoStartPts = -1;
+    _lastVideoPts = 0;
+    _wasVideoPaused = false;
 }
 
 void VirtualCameraStream::CloseCameraReader()
 {
+    _camThreadStop.store(true, std::memory_order_release);
+    if (_physCameraSource)
+    {
+        try { _physCameraSource->Shutdown(); } catch (...) {}
+    }
+    if (_camThread.joinable())
+        _camThread.join();
+
     _camReader.Reset();
+    _physCameraSource.Reset();
     _openCamId.clear();
     _camFrameBgra.clear();
+    {
+        std::lock_guard<std::mutex> lk(_camSwapLock);
+        _camLatestBgra.clear();
+        _camLatestGen = 0;
+    }
+    _camConsumedGen = 0;
 }
 
 bool VirtualCameraStream::EnsureVideoReader(const std::string& mediaFile)
@@ -277,88 +392,271 @@ bool VirtualCameraStream::EnsureVideoReader(const std::string& mediaFile)
     std::wstring path = ResolveMediaPathInStore(mediaFile);
     if (path.empty()) return false;
 
-    ComPtr<IMFAttributes> attrs;
-    MFCreateAttributes(&attrs, 2);
-    if (attrs)
+    for (int pass = 0; pass < 2; ++pass)
     {
-        attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
-        attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+        ComPtr<IMFAttributes> attrs;
+        MFCreateAttributes(&attrs, 3);
+        if (attrs)
+        {
+            attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+            attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+            if (pass == 0 && _compositor.GetDxgiManager())
+                attrs->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, _compositor.GetDxgiManager());
+        }
+
+        ComPtr<IMFSourceReader> reader;
+        if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), attrs.Get(), &reader)))
+            continue;
+
+        ComPtr<IMFMediaType> outType;
+        MFCreateMediaType(&outType);
+        outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+        outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+        if (FAILED(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outType.Get())))
+            continue;
+
+        ComPtr<IMFMediaType> actual;
+        if (SUCCEEDED(reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &actual)))
+            MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &_videoW, &_videoH);
+
+        _videoReader = reader;
+        _openVideoFile = mediaFile;
+        _videoEnded = false;
+        _videoStartPts = -1;
+        _lastVideoPts = 0;
+        _wasVideoPaused = false;
+        _videoLoopFlag = _config.videoLoop;
+        _videoEndBehavior = _config.videoEndBehavior;
+        _videoThreadStop.store(false, std::memory_order_release);
+        _videoThread = std::thread(&VirtualCameraStream::VideoDecodeWorker, this);
+        if (_videoNeedFrameEvent) SetEvent(_videoNeedFrameEvent);
+        return true;
     }
+    return false;
+}
 
-    ComPtr<IMFSourceReader> reader;
-    if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), attrs.Get(), &reader))) return false;
+void VirtualCameraStream::VideoDecodeWorker()
+{
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::vector<uint8_t> scratch;
+    while (!_videoThreadStop.load(std::memory_order_acquire))
+    {
+        bool alreadyFull = false;
+        {
+            std::lock_guard<std::mutex> lk(_videoSwapLock);
+            alreadyFull = _videoNextReady || _videoNextEos;
+        }
+        if (alreadyFull)
+        {
+            if (_videoNeedFrameEvent) WaitForSingleObject(_videoNeedFrameEvent, 50);
+            else Sleep(5);
+            continue;
+        }
 
-    ComPtr<IMFMediaType> outType;
-    MFCreateMediaType(&outType);
-    outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-    outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-    if (FAILED(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outType.Get())))
-        return false;
+        ComPtr<IMFSourceReader> reader = _videoReader;
+        if (!reader) break;
 
-    ComPtr<IMFMediaType> actual;
-    if (SUCCEEDED(reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &actual)))
-        MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &_videoW, &_videoH);
+        DWORD streamIdx = 0, flags = 0;
+        LONGLONG ts = 0;
+        ComPtr<IMFSample> sample;
+        HRESULT hr = reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
 
-    _videoReader = reader;
-    _openVideoFile = mediaFile;
-    _videoEnded = false;
-    _lastVideoSampleTick = 0;
-    return true;
+        if (SUCCEEDED(hr) && (flags & MF_SOURCE_READERF_ENDOFSTREAM))
+        {
+            if (_videoLoopFlag)
+            {
+                PROPVARIANT pos{};
+                pos.vt = VT_I8;
+                pos.hVal.QuadPart = 0;
+                reader->SetCurrentPosition(GUID_NULL, pos);
+                hr = reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
+                ts = -ts - 1; // signal loop wrap with negative encoded flag or handle below
+                if (SUCCEEDED(hr) && sample)
+                {
+                    // mark wrap so ReadNextVideoFrame re-anchors QPC timeline cleanly
+                    ts = -1;
+                }
+            }
+            else
+            {
+                std::lock_guard<std::mutex> lk(_videoSwapLock);
+                _videoNextEos = true;
+                continue;
+            }
+        }
+
+        if (FAILED(hr) || !sample)
+        {
+            Sleep(5);
+            continue;
+        }
+
+        ComPtr<IMFMediaBuffer> buf;
+        if (FAILED(sample->ConvertToContiguousBuffer(&buf))) continue;
+        BYTE* ptr = nullptr;
+        DWORD len = 0;
+        if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _videoW > 0 && _videoH > 0)
+        {
+            size_t need = (size_t)_videoW * _videoH * 4;
+            if (len >= need)
+            {
+                if (scratch.size() != need) scratch.resize(need);
+                memcpy(scratch.data(), ptr, need);
+                std::lock_guard<std::mutex> lk(_videoSwapLock);
+                _videoNextBgra.swap(scratch);
+                _videoNextPts = ts;
+                _videoNextReady = true;
+            }
+            buf->Unlock();
+        }
+    }
+    CoUninitialize();
 }
 
 bool VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop, VideoEndBehavior endBehavior, SourceMode& effectiveMode)
 {
     if (!_videoReader) return false;
-    if (paused && !_videoFrameBgra.empty()) return true;
-    if (_videoEnded && endBehavior == VideoEndBehavior::HoldLastFrame && !_videoFrameBgra.empty()) return true;
+    _videoLoopFlag = loop;
+    _videoEndBehavior = endBehavior;
+    float clampedSpeed = std::clamp(speed, 0.5f, 2.0f);
 
-    ULONGLONG now = GetTickCount64();
-    uint32_t frameIntervalMs = (uint32_t)std::max(8.0f, 1000.0f / ((float)_fps * std::clamp(speed, 0.5f, 2.0f)));
-    if (_lastVideoSampleTick != 0 && (now - _lastVideoSampleTick) < frameIntervalMs && !_videoFrameBgra.empty())
+    if (paused && !_videoFrameBgra.empty())
+    {
+        _wasVideoPaused = true;
+        return true;
+    }
+    if (_videoEnded && endBehavior == VideoEndBehavior::HoldLastFrame && !_videoFrameBgra.empty())
         return true;
 
-    DWORD streamIdx = 0, flags = 0;
-    LONGLONG ts = 0;
-    ComPtr<IMFSample> sample;
-    HRESULT hr = _videoReader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
-    if (SUCCEEDED(hr) && (flags & MF_SOURCE_READERF_ENDOFSTREAM))
+    LARGE_INTEGER nowQpc{};
+    QueryPerformanceCounter(&nowQpc);
+
+    if (_wasVideoPaused || clampedSpeed != _lastVideoSpeed)
     {
-        if (loop)
+        _wasVideoPaused = false;
+        _lastVideoSpeed = clampedSpeed;
+        if (_videoStartPts >= 0)
         {
-            PROPVARIANT pos{};
-            pos.vt = VT_I8;
-            pos.hVal.QuadPart = 0;
-            _videoReader->SetCurrentPosition(GUID_NULL, pos);
-            hr = _videoReader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
-        }
-        else
-        {
-            _videoEnded = true;
-            if (endBehavior == VideoEndBehavior::SwitchToCamera) { effectiveMode = SourceMode::Camera; return false; }
-            if (endBehavior == VideoEndBehavior::SwitchToPicture) { effectiveMode = SourceMode::Picture; return false; }
-            return !_videoFrameBgra.empty();
+            _videoStartPts = _lastVideoPts;
+            _videoStartQpc = nowQpc.QuadPart;
         }
     }
 
-    if (FAILED(hr) || !sample) return !_videoFrameBgra.empty();
-
-    ComPtr<IMFMediaBuffer> buf;
-    if (FAILED(sample->ConvertToContiguousBuffer(&buf))) return !_videoFrameBgra.empty();
-    BYTE* ptr = nullptr;
-    DWORD len = 0;
-    if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _videoW > 0 && _videoH > 0)
+    LONGLONG targetPts = 0;
+    if (_videoStartPts >= 0)
     {
-        size_t need = (size_t)_videoW * _videoH * 4;
-        if (len >= need)
+        LONGLONG elapsedQpc = nowQpc.QuadPart - _videoStartQpc;
+        LONGLONG elapsed100ns = (LONGLONG)(((double)elapsedQpc * 10000000.0 / (double)_qpcFreq.QuadPart) * clampedSpeed);
+        targetPts = _videoStartPts + elapsed100ns;
+        if (!_videoFrameBgra.empty() && _lastVideoPts >= targetPts)
+            return true;
+    }
+
+    bool grabbed = false;
+    bool eos = false;
+    {
+        std::lock_guard<std::mutex> lk(_videoSwapLock);
+        if (_videoNextReady)
         {
-            _videoFrameBgra.resize(need);
-            memcpy(_videoFrameBgra.data(), ptr, need);
-            _lastVideoSampleTick = now;
-            ++_sourceFrameGen;
+            _videoFrameBgra.swap(_videoNextBgra);
+            if (_videoNextPts < 0)
+            {
+                _videoStartPts = 0;
+                _videoStartQpc = nowQpc.QuadPart;
+                _lastVideoPts = 0;
+            }
+            else
+            {
+                if (_videoStartPts < 0)
+                {
+                    _videoStartPts = _videoNextPts;
+                    _videoStartQpc = nowQpc.QuadPart;
+                }
+                _lastVideoPts = _videoNextPts;
+            }
+            _videoNextReady = false;
+            grabbed = true;
         }
-        buf->Unlock();
+        else if (_videoNextEos)
+        {
+            eos = true;
+        }
+    }
+
+    if (grabbed)
+    {
+        ++_sourceFrameGen;
+        if (_videoNeedFrameEvent) SetEvent(_videoNeedFrameEvent);
+    }
+    else if (eos)
+    {
+        _videoEnded = true;
+        if (endBehavior == VideoEndBehavior::SwitchToCamera) { effectiveMode = SourceMode::Camera; return false; }
+        if (endBehavior == VideoEndBehavior::SwitchToPicture) { effectiveMode = SourceMode::Picture; return false; }
+    }
+    else if (_videoFrameBgra.empty())
+    {
+        // First frame still decoding on worker: brief yield once so startup frame isn't blank
+        for (int wait = 0; wait < 20 && _videoFrameBgra.empty(); ++wait)
+        {
+            Sleep(2);
+            std::lock_guard<std::mutex> lk(_videoSwapLock);
+            if (_videoNextReady)
+            {
+                _videoFrameBgra.swap(_videoNextBgra);
+                _videoStartPts = std::max(0LL, _videoNextPts);
+                _videoStartQpc = nowQpc.QuadPart;
+                _lastVideoPts = _videoStartPts;
+                _videoNextReady = false;
+                ++_sourceFrameGen;
+                if (_videoNeedFrameEvent) SetEvent(_videoNeedFrameEvent);
+                break;
+            }
+        }
     }
     return !_videoFrameBgra.empty();
+}
+
+void VirtualCameraStream::CameraCaptureWorker()
+{
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::vector<uint8_t> scratch;
+    while (!_camThreadStop.load(std::memory_order_acquire))
+    {
+        ComPtr<IMFSourceReader> reader = _camReader;
+        if (!reader) break;
+
+        DWORD streamIdx = 0, flags = 0;
+        LONGLONG ts = 0;
+        ComPtr<IMFSample> sample;
+        HRESULT hr = reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
+        if (_camThreadStop.load(std::memory_order_acquire)) break;
+        if (FAILED(hr))
+        {
+            Sleep(5);
+            continue;
+        }
+        if (!sample) continue;
+
+        ComPtr<IMFMediaBuffer> buf;
+        if (FAILED(sample->ConvertToContiguousBuffer(&buf))) continue;
+        BYTE* ptr = nullptr;
+        DWORD len = 0;
+        if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _camW > 0 && _camH > 0)
+        {
+            size_t need = (size_t)_camW * _camH * 4;
+            if (len >= need)
+            {
+                if (scratch.size() != need) scratch.resize(need);
+                memcpy(scratch.data(), ptr, need);
+                std::lock_guard<std::mutex> lk(_camSwapLock);
+                _camLatestBgra.swap(scratch);
+                ++_camLatestGen;
+            }
+            buf->Unlock();
+        }
+    }
+    CoUninitialize();
 }
 
 bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
@@ -417,6 +715,9 @@ bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
     if (FAILED(MFCreateSourceReaderFromMediaSource(physSource.Get(), rAttrs.Get(), &reader)))
         return false;
 
+    // Pick best-matching native camera stream resolution & fps before requesting RGB32
+    SelectBestCameraNativeType(reader.Get(), _width, _height, _fps);
+
     ComPtr<IMFMediaType> outType;
     MFCreateMediaType(&outType);
     outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
@@ -428,34 +729,22 @@ bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
     if (SUCCEEDED(reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &actual)))
         MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &_camW, &_camH);
 
+    _physCameraSource = physSource;
     _camReader = reader;
     _openCamId = deviceId;
+    _camThreadStop.store(false, std::memory_order_release);
+    _camThread = std::thread(&VirtualCameraStream::CameraCaptureWorker, this);
     return true;
 }
 
-bool VirtualCameraStream::ReadNextCameraFrame()
+bool VirtualCameraStream::PullLatestCameraFrame()
 {
-    if (!_camReader) return false;
-    DWORD streamIdx = 0, flags = 0;
-    LONGLONG ts = 0;
-    ComPtr<IMFSample> sample;
-    HRESULT hr = _camReader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
-    if (FAILED(hr) || !sample) return !_camFrameBgra.empty();
-
-    ComPtr<IMFMediaBuffer> buf;
-    if (FAILED(sample->ConvertToContiguousBuffer(&buf))) return !_camFrameBgra.empty();
-    BYTE* ptr = nullptr;
-    DWORD len = 0;
-    if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _camW > 0 && _camH > 0)
+    std::lock_guard<std::mutex> lk(_camSwapLock);
+    if (_camLatestGen != _camConsumedGen && !_camLatestBgra.empty())
     {
-        size_t need = (size_t)_camW * _camH * 4;
-        if (len >= need)
-        {
-            _camFrameBgra.resize(need);
-            memcpy(_camFrameBgra.data(), ptr, need);
-            ++_sourceFrameGen;
-        }
-        buf->Unlock();
+        _camFrameBgra.swap(_camLatestBgra);
+        _camConsumedGen = _camLatestGen;
+        ++_sourceFrameGen;
     }
     return !_camFrameBgra.empty();
 }
@@ -468,17 +757,8 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         if (_shutdown) return MF_E_SHUTDOWN;
         if (_state != MF_STREAM_STATE_RUNNING) return MF_E_INVALIDREQUEST;
 
-        // Pace to target FPS
-        uint32_t targetFps = std::clamp(_config.outputFps > 0 ? _config.outputFps : _fps, 15u, 60u);
-        uint32_t frameMs = 1000u / std::min(targetFps, _fps);
-        ULONGLONG now = GetTickCount64();
-        if (_lastFrameTick != 0 && (now - _lastFrameTick) < frameMs)
-        {
-            Sleep((DWORD)(frameMs - (now - _lastFrameTick)));
-        }
-        _lastFrameTick = GetTickCount64();
-
         RefreshConfigIfNeeded();
+        uint32_t targetFps = std::clamp(_config.outputFps > 0 ? _config.outputFps : _fps, 15u, 60u);
         _compositor.EnsureSize(_width, _height);
 
         SourceMode effMode = _config.sourceMode;
@@ -503,7 +783,7 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 
         if (effMode == SourceMode::Camera)
         {
-            if (EnsureCameraReader(_config.physicalCameraDeviceId) && ReadNextCameraFrame())
+            if (EnsureCameraReader(_config.physicalCameraDeviceId) && PullLatestCameraFrame())
             {
                 srcBgra = _camFrameBgra.data();
                 srcW = _camW;
@@ -542,7 +822,10 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         if (FAILED(hr)) return hr;
         sample->AddBuffer(buffer.Get());
 
-        LONGLONG dur = 10000000LL / _fps;
+        // Render first inside frame budget, then sleep strictly until the exact deadline so output cadence is jitter-free
+        WaitForNextFrameDeadline(targetFps);
+
+        LONGLONG dur = 10000000LL / targetFps;
         LONGLONG sysTime = MFGetSystemTime();
         sample->SetSampleTime(sysTime);
         sample->SetSampleDuration(dur);
@@ -580,7 +863,7 @@ HRESULT VirtualCameraSource::Initialize()
     if (FAILED(hr)) return hr;
     _sourceAttributes->SetGUID(MF_DEVICESTREAM_STREAM_CATEGORY, PINNAME_VIDEO_CAPTURE);
 
-    hr = MFCreateAttributes(&_streamAttributes, 2);
+    hr = MFCreateAttributes(&_streamAttributes, 4);
     if (FAILED(hr)) return hr;
     _streamAttributes->SetGUID(MF_DEVICESTREAM_STREAM_CATEGORY, PINNAME_VIDEO_CAPTURE);
     _streamAttributes->SetUINT32(MF_DEVICESTREAM_STREAM_ID, 0);
@@ -591,7 +874,9 @@ HRESULT VirtualCameraSource::Initialize()
     struct Mode { uint32_t w, h, fps; };
     const Mode modes[] = {
         { 1280, 720, 30 },
+        { 1280, 720, 60 },
         { 1920, 1080, 30 },
+        { 1920, 1080, 60 },
         { 640, 480, 30 },
         { 640, 360, 30 },
         { 1280, 720, 15 }
@@ -694,7 +979,6 @@ STDMETHODIMP VirtualCameraSource::CreatePresentationDescriptor(IMFPresentationDe
 
 STDMETHODIMP VirtualCameraSource::Start(IMFPresentationDescriptor* pPresentationDescriptor, const GUID*, const PROPVARIANT* pvarStartPosition)
 {
-    VCamLog("Source::Start enter");
     try
     {
         std::lock_guard<std::mutex> lock(_lock);
@@ -717,7 +1001,6 @@ STDMETHODIMP VirtualCameraSource::Start(IMFPresentationDescriptor* pPresentation
             _started ? MEUpdatedStream : MENewStream,
             GUID_NULL, S_OK, static_cast<IMFMediaStream*>(_stream.Get()));
         _started = true;
-        TraceVcam("Source::Start");
 
         HRESULT hr = _stream->Start(activeType.Get());
         if (FAILED(hr)) return hr;
@@ -734,7 +1017,6 @@ STDMETHODIMP VirtualCameraSource::Start(IMFPresentationDescriptor* pPresentation
 
 STDMETHODIMP VirtualCameraSource::Stop()
 {
-    VCamLog("Source::Stop");
     try
     {
         std::lock_guard<std::mutex> lock(_lock);
@@ -765,7 +1047,6 @@ STDMETHODIMP VirtualCameraSource::Pause()
 
 STDMETHODIMP VirtualCameraSource::Shutdown()
 {
-    VCamLog("Source::Shutdown");
     try
     {
         std::lock_guard<std::mutex> lock(_lock);

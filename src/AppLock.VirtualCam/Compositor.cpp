@@ -1,4 +1,5 @@
 #include "Compositor.h"
+#include <d3d11_4.h>
 #include <dxgi1_2.h>
 #include <emmintrin.h>
 
@@ -15,18 +16,31 @@ bool FrameCompositor::Initialize(uint32_t width, uint32_t height)
         D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
         D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
     };
-    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
         levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, &_d3dDevice, nullptr, &_d3dContext);
     if (FAILED(hr))
     {
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags,
+        flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
+            levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, &_d3dDevice, nullptr, &_d3dContext);
+    }
+    if (FAILED(hr))
+    {
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, &_d3dDevice, nullptr, &_d3dContext);
     }
     if (FAILED(hr)) return false;
 
+    ComPtr<ID3D11Multithread> mt;
+    if (SUCCEEDED(_d3dDevice.As(&mt)) && mt)
+        mt->SetMultithreadProtected(TRUE);
+
+    if (SUCCEEDED(MFCreateDXGIDeviceManager(&_dxgiResetToken, &_dxgiManager)) && _dxgiManager)
+        _dxgiManager->ResetDevice(_d3dDevice.Get(), _dxgiResetToken);
+
     D2D1_FACTORY_OPTIONS opts{};
-    hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &opts,
+    hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, __uuidof(ID2D1Factory1), &opts,
         reinterpret_cast<void**>(_d2dFactory.GetAddressOf()));
     if (FAILED(hr)) return false;
 
@@ -62,6 +76,7 @@ void FrameCompositor::Shutdown()
     _d2dFactory.Reset();
     _dwriteFactory.Reset();
     _wicFactory.Reset();
+    _dxgiManager.Reset();
     _d3dContext.Reset();
     _d3dDevice.Reset();
     _cachedOutput.clear();

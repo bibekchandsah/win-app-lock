@@ -28,10 +28,13 @@ public:
         uint32_t outTotalSize);
 
     void InvalidateMediaCache();
+    IMFDXGIDeviceManager* GetDxgiManager() const { return _dxgiManager.Get(); }
 
 private:
     ComPtr<ID3D11Device> _d3dDevice;
     ComPtr<ID3D11DeviceContext> _d3dContext;
+    ComPtr<IMFDXGIDeviceManager> _dxgiManager;
+    UINT _dxgiResetToken = 0;
     ComPtr<ID2D1Factory1> _d2dFactory;
     ComPtr<ID2D1Device> _d2dDevice;
     ComPtr<ID2D1DeviceContext> _d2dCtx;

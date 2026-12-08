@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "Config.h"
 #include "Compositor.h"
+#include <thread>
 
 class VirtualCameraSource;
 
@@ -54,7 +55,11 @@ private:
     uint32_t _fps = 30;
     GUID _subtype = MFVideoFormat_NV12;
     LONGLONG _pts = 0;
-    ULONGLONG _lastFrameTick = 0;
+
+    // High-resolution QPC frame pacer
+    LARGE_INTEGER _qpcFreq{};
+    LONGLONG _nextFrameQpc = 0;
+    HANDLE _hPacingTimer = nullptr;
 
     VirtualCamConfig _config;
     uint64_t _lastConfigTick = 0;
@@ -63,28 +68,54 @@ private:
 
     FrameCompositor _compositor;
 
-    // Video file reader (only open in Video mode)
+    // Video file reader (decoded ahead on background worker thread, QPC PTS-synced)
     ComPtr<IMFSourceReader> _videoReader;
     std::string _openVideoFile;
     uint32_t _videoW = 0, _videoH = 0;
     std::vector<uint8_t> _videoFrameBgra;
     bool _videoEnded = false;
-    ULONGLONG _lastVideoSampleTick = 0;
+    LONGLONG _videoStartQpc = 0;
+    LONGLONG _videoStartPts = -1;
+    LONGLONG _lastVideoPts = 0;
+    float _lastVideoSpeed = 1.0f;
+    bool _wasVideoPaused = false;
 
-    // Physical camera reader (only open in Camera mode)
+    std::thread _videoThread;
+    std::atomic<bool> _videoThreadStop{ false };
+    std::mutex _videoSwapLock;
+    HANDLE _videoNeedFrameEvent = nullptr;
+    std::vector<uint8_t> _videoNextBgra;
+    LONGLONG _videoNextPts = 0;
+    bool _videoNextReady = false;
+    bool _videoNextEos = false;
+    bool _videoLoopFlag = true;
+    VideoEndBehavior _videoEndBehavior = VideoEndBehavior::HoldLastFrame;
+
+    // Physical camera reader (runs continuously on async worker thread only in Camera mode)
+    ComPtr<IMFMediaSource> _physCameraSource;
     ComPtr<IMFSourceReader> _camReader;
     std::wstring _openCamId;
     uint32_t _camW = 0, _camH = 0;
     std::vector<uint8_t> _camFrameBgra;
+    std::thread _camThread;
+    std::atomic<bool> _camThreadStop{ false };
+    std::mutex _camSwapLock;
+    std::vector<uint8_t> _camLatestBgra;
+    uint64_t _camLatestGen = 0;
+    uint64_t _camConsumedGen = 0;
+
     uint64_t _sourceFrameGen = 1;
 
+    void WaitForNextFrameDeadline(uint32_t targetFps);
     void RefreshConfigIfNeeded();
     void CloseVideoReader();
     void CloseCameraReader();
     bool EnsureVideoReader(const std::string& mediaFile);
+    void VideoDecodeWorker();
     bool ReadNextVideoFrame(bool paused, float speed, bool loop, VideoEndBehavior endBehavior, SourceMode& effectiveMode);
     bool EnsureCameraReader(const std::wstring& deviceId);
-    bool ReadNextCameraFrame();
+    void CameraCaptureWorker();
+    bool PullLatestCameraFrame();
 };
 
 class VirtualCameraSource : public IMFMediaSourceEx, public IMFGetService

@@ -60,20 +60,10 @@ internal static class Program
         Directory.CreateDirectory(InstallDir);
         ApplyInstallDirAcl(InstallDir);
 
-        // Clean up any previously deferred .old DLLs if unlocked
-        bool locked = false;
+        // Clean up any previously deferred .old DLLs if unlocked (never stop FrameServer; avoids STOP_PENDING deadlock)
         foreach (var old in Directory.EnumerateFiles(InstallDir, "AppLockVirtualCam*.old"))
         {
-            try { File.Delete(old); } catch { locked = true; }
-        }
-
-        if (locked)
-        {
-            StopFrameServerService();
-            foreach (var old in Directory.EnumerateFiles(InstallDir, "AppLockVirtualCam*.old"))
-            {
-                try { File.Delete(old); } catch { }
-            }
+            try { File.Delete(old); } catch { }
         }
 
         try
@@ -82,31 +72,23 @@ internal static class Program
         }
         catch (IOException)
         {
-            // FrameServer has the previous DLL mapped in memory — stop FrameServer cleanly so it unloads
-            StopFrameServerService();
+            // FrameServer has the previous DLL mapped in memory; rename aside (valid on Windows) or install side-by-side
+            string stale = Path.Combine(InstallDir, $"AppLockVirtualCam_{Guid.NewGuid():N}.old");
             try
             {
+                File.Move(InstalledDllPath, stale);
+                MoveFileEx(stale, null, MOVEFILE_DELAY_UNTIL_REBOOT);
                 File.Copy(sourceDll, InstalledDllPath, overwrite: true);
             }
             catch
             {
-                string stale = Path.Combine(InstallDir, $"AppLockVirtualCam_{Guid.NewGuid():N}.old");
-                try
-                {
-                    File.Move(InstalledDllPath, stale);
-                    MoveFileEx(stale, null, MOVEFILE_DELAY_UNTIL_REBOOT);
-                    File.Copy(sourceDll, InstalledDllPath, overwrite: true);
-                }
-                catch
-                {
-                    string altPath = Path.Combine(InstallDir, $"AppLockVirtualCam_{DateTime.UtcNow:yyyyMMddHHmmss}.dll");
-                    File.Copy(sourceDll, altPath, overwrite: true);
-                    ApplyInstallDirAcl(altPath, isFile: true);
-                    RegisterClsid(altPath);
-                    ApplyStoreAndLogDirs();
-                    Console.WriteLine("AppLock Camera COM source (side-by-side) and store installed successfully.");
-                    return 0;
-                }
+                string altPath = Path.Combine(InstallDir, $"AppLockVirtualCam_{DateTime.UtcNow:yyyyMMddHHmmss}.dll");
+                File.Copy(sourceDll, altPath, overwrite: true);
+                ApplyInstallDirAcl(altPath, isFile: true);
+                RegisterClsid(altPath);
+                ApplyStoreAndLogDirs();
+                Console.WriteLine("AppLock Camera COM source (side-by-side) and store installed successfully.");
+                return 0;
             }
         }
         ApplyInstallDirAcl(InstalledDllPath, isFile: true);
@@ -152,19 +134,21 @@ internal static class Program
 
         if (Directory.Exists(InstallDir))
         {
-            bool needStop = false;
             foreach (var f in Directory.EnumerateFiles(InstallDir, "AppLockVirtualCam*"))
             {
                 try { File.Delete(f); }
-                catch { needStop = true; }
-            }
-            if (needStop)
-            {
-                StopFrameServerService();
-                foreach (var f in Directory.EnumerateFiles(InstallDir, "AppLockVirtualCam*"))
+                catch
                 {
-                    try { File.Delete(f); }
-                    catch { MoveFileEx(f, null, MOVEFILE_DELAY_UNTIL_REBOOT); }
+                    try
+                    {
+                        string stale = f + $".{Guid.NewGuid():N}.old";
+                        File.Move(f, stale);
+                        MoveFileEx(stale, null, MOVEFILE_DELAY_UNTIL_REBOOT);
+                    }
+                    catch
+                    {
+                        MoveFileEx(f, null, MOVEFILE_DELAY_UNTIL_REBOOT);
+                    }
                 }
             }
         }
@@ -249,35 +233,5 @@ internal static class Program
         sec.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify, inh, PropagationFlags.None, AccessControlType.Allow));
 
         new DirectoryInfo(dirPath).SetAccessControl(sec);
-    }
-
-    private static void StopFrameServerService()
-    {
-        try
-        {
-            using var p1 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "sc.exe",
-                Arguments = "stop FrameServerMonitor",
-                CreateNoWindow = true,
-                UseShellExecute = false
-            });
-            p1?.WaitForExit(3000);
-        }
-        catch { }
-
-        try
-        {
-            using var p2 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "sc.exe",
-                Arguments = "stop FrameServer",
-                CreateNoWindow = true,
-                UseShellExecute = false
-            });
-            p2?.WaitForExit(5000);
-            Thread.Sleep(500);
-        }
-        catch { }
     }
 }
