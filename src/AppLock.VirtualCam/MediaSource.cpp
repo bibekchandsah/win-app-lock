@@ -646,9 +646,9 @@ void VirtualCameraStream::CameraCaptureWorker(std::shared_ptr<CameraWorkerContex
         if (FAILED(sample->ConvertToContiguousBuffer(&buf))) continue;
         BYTE* ptr = nullptr;
         DWORD len = 0;
-        if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _camW > 0 && _camH > 0)
+        if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && ctx->width > 0 && ctx->height > 0)
         {
-            size_t need = (size_t)_camWCache * _camHCache * 4;
+            size_t need = (size_t)ctx->width * ctx->height * 4;
             if (len >= need)
             {
                 if (scratch.size() != need) scratch.resize(need);
@@ -662,14 +662,14 @@ void VirtualCameraStream::CameraCaptureWorker(std::shared_ptr<CameraWorkerContex
     }
 
     // Release the device from this thread; the stream may already be gone.
-    reader.Reset();
+    ctx->reader.Reset();
     if (ctx->source) { try { ctx->source->Shutdown(); } catch (...) {} }
     CoUninitialize();
 }
 
 bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
 {
-    if (_camReader && _openCamId == deviceId) return true;
+    if (_cam && _cam->deviceId == deviceId) return true;
 
     // A physical camera open can take a second or two. If it fails (busy, unplugged),
     // do not retry on every single sample: that used to stall the Frame Server pipeline.
@@ -740,17 +740,20 @@ bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
     if (FAILED(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outType.Get())))
         return false;
 
+    uint32_t camW = 0, camH = 0;
     ComPtr<IMFMediaType> actual;
     if (SUCCEEDED(reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &actual)))
-        MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &_camW, &_camH);
+        MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &camW, &camH);
 
-    _camW = _camWCache;
-    _camH = _camHCache;
+    _camW = camW;
+    _camH = camH;
 
     auto ctx = std::make_shared<CameraWorkerContext>();
     ctx->source = physSource;
     ctx->reader = reader;
     ctx->deviceId = deviceId;
+    ctx->width = camW;
+    ctx->height = camH;
     ctx->thread = std::thread(&VirtualCameraStream::CameraCaptureWorker, ctx);
     _cam = ctx;
     _nextCameraAttemptTick = 0;

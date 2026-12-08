@@ -36,6 +36,14 @@ if ($vsPath) {
     Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
     Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation
 
+    Write-Host "Building Virtual Camera native DLL (Release|x64)..." -ForegroundColor Green
+    msbuild "src\AppLock.VirtualCam\AppLock.VirtualCam.vcxproj" /p:Configuration=Release /p:Platform=x64 /v:minimal /nologo
+    if ($LASTEXITCODE -ne 0) { Write-Host "`nAppLock.VirtualCam build failed" -ForegroundColor Red; exit $LASTEXITCODE }
+
+    Write-Host "Building CameraSetup elevated helper (Release|win-x64)..." -ForegroundColor Green
+    dotnet build "src\AppLock.CameraSetup\AppLock.CameraSetup.csproj" -c Release -r win-x64 --no-self-contained -v q
+    if ($LASTEXITCODE -ne 0) { Write-Host "`nAppLock.CameraSetup build failed" -ForegroundColor Red; exit $LASTEXITCODE }
+
     Write-Host "Building with MSBuild..." -ForegroundColor Green
     msbuild AppLock.sln /p:Configuration=Release /p:Platform=x64 /t:Restore,Build /v:minimal /nologo $args
 

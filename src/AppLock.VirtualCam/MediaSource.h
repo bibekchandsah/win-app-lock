@@ -14,6 +14,8 @@ struct CameraWorkerContext
     ComPtr<IMFMediaSource> source;
     ComPtr<IMFSourceReader> reader;
     std::wstring deviceId;
+    uint32_t width = 0;
+    uint32_t height = 0;
     std::thread thread;
     std::atomic<bool> stop{ false };
     std::mutex swapLock;
