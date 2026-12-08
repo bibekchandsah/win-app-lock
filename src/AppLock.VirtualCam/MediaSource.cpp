@@ -365,23 +365,22 @@ void VirtualCameraStream::CloseVideoReader()
 
 void VirtualCameraStream::CloseCameraReader()
 {
-    _camThreadStop.store(true, std::memory_order_release);
-    if (_physCameraSource)
+    auto ctx = std::move(_cam);
+    _cam.reset();
+    if (ctx)
     {
-        try { _physCameraSource->Shutdown(); } catch (...) {}
+        ctx->stop.store(true, std::memory_order_release);
+        // Best effort: ask the device to stop so a pending ReadSample returns sooner.
+        if (ctx->source) { try { ctx->source->Shutdown(); } catch (...) {} }
+        // Never join here. This runs on the Frame Server request path, and a ReadSample
+        // that is blocked inside Media Foundation would otherwise freeze the pipeline
+        // (and the app's preview) until the app is restarted. The worker owns its own
+        // Media Foundation objects through the shared context and cleans up on exit.
+        if (ctx->thread.joinable())
+            ctx->thread.detach();
     }
-    if (_camThread.joinable())
-        _camThread.join();
 
-    _camReader.Reset();
-    _physCameraSource.Reset();
-    _openCamId.clear();
     _camFrameBgra.clear();
-    {
-        std::lock_guard<std::mutex> lk(_camSwapLock);
-        _camLatestBgra.clear();
-        _camLatestGen = 0;
-    }
     _camConsumedGen = 0;
 }
 
@@ -513,9 +512,9 @@ void VirtualCameraStream::VideoDecodeWorker()
     CoUninitialize();
 }
 
-bool VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop, VideoEndBehavior endBehavior, SourceMode& effectiveMode)
+VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop, VideoEndBehavior endBehavior, SourceMode& effectiveMode)
 {
-    if (!_videoReader) return false;
+    if (!_videoReader) return VideoReadResult::Missing;
     _videoLoopFlag = loop;
     _videoEndBehavior = endBehavior;
     float clampedSpeed = std::clamp(speed, 0.5f, 2.0f);
@@ -523,10 +522,10 @@ bool VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop
     if (paused && !_videoFrameBgra.empty())
     {
         _wasVideoPaused = true;
-        return true;
+        return VideoReadResult::Ready;
     }
     if (_videoEnded && endBehavior == VideoEndBehavior::HoldLastFrame && !_videoFrameBgra.empty())
-        return true;
+        return VideoReadResult::Ready;
 
     LARGE_INTEGER nowQpc{};
     QueryPerformanceCounter(&nowQpc);
@@ -549,7 +548,7 @@ bool VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop
         LONGLONG elapsed100ns = (LONGLONG)(((double)elapsedQpc * 10000000.0 / (double)_qpcFreq.QuadPart) * clampedSpeed);
         targetPts = _videoStartPts + elapsed100ns;
         if (!_videoFrameBgra.empty() && _lastVideoPts >= targetPts)
-            return true;
+            return VideoReadResult::Ready;
     }
 
     bool grabbed = false;
@@ -591,13 +590,16 @@ bool VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop
     else if (eos)
     {
         _videoEnded = true;
-        if (endBehavior == VideoEndBehavior::SwitchToCamera) { effectiveMode = SourceMode::Camera; return false; }
-        if (endBehavior == VideoEndBehavior::SwitchToPicture) { effectiveMode = SourceMode::Picture; return false; }
+        if (endBehavior == VideoEndBehavior::SwitchToCamera) { effectiveMode = SourceMode::Camera; return VideoReadResult::Missing; }
+        if (endBehavior == VideoEndBehavior::SwitchToPicture) { effectiveMode = SourceMode::Picture; return VideoReadResult::Missing; }
+        return _videoFrameBgra.empty() ? VideoReadResult::Missing : VideoReadResult::Ready;
     }
     else if (_videoFrameBgra.empty())
     {
-        // First frame still decoding on worker: brief yield once so startup frame isn't blank
-        for (int wait = 0; wait < 20 && _videoFrameBgra.empty(); ++wait)
+        // Decoder is still opening/seeking: give it one short window, then report Pending.
+        // (Falling back to the physical camera here is what used to open and close the
+        // real camera every few frames while a video was starting up.)
+        for (int wait = 0; wait < 4 && _videoFrameBgra.empty(); ++wait)
         {
             Sleep(2);
             std::lock_guard<std::mutex> lk(_videoSwapLock);
@@ -613,24 +615,26 @@ bool VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed, bool loop
                 break;
             }
         }
+        if (_videoFrameBgra.empty())
+            return VideoReadResult::Pending;
     }
-    return !_videoFrameBgra.empty();
+    return _videoFrameBgra.empty() ? VideoReadResult::Pending : VideoReadResult::Ready;
 }
 
-void VirtualCameraStream::CameraCaptureWorker()
+void VirtualCameraStream::CameraCaptureWorker(std::shared_ptr<CameraWorkerContext> ctx)
 {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     std::vector<uint8_t> scratch;
-    while (!_camThreadStop.load(std::memory_order_acquire))
+    while (!ctx->stop.load(std::memory_order_acquire))
     {
-        ComPtr<IMFSourceReader> reader = _camReader;
+        ComPtr<IMFSourceReader> reader = ctx->reader;
         if (!reader) break;
 
         DWORD streamIdx = 0, flags = 0;
         LONGLONG ts = 0;
         ComPtr<IMFSample> sample;
         HRESULT hr = reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
-        if (_camThreadStop.load(std::memory_order_acquire)) break;
+        if (ctx->stop.load(std::memory_order_acquire)) break;
         if (FAILED(hr))
         {
             Sleep(5);
@@ -644,24 +648,35 @@ void VirtualCameraStream::CameraCaptureWorker()
         DWORD len = 0;
         if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _camW > 0 && _camH > 0)
         {
-            size_t need = (size_t)_camW * _camH * 4;
+            size_t need = (size_t)_camWCache * _camHCache * 4;
             if (len >= need)
             {
                 if (scratch.size() != need) scratch.resize(need);
                 memcpy(scratch.data(), ptr, need);
-                std::lock_guard<std::mutex> lk(_camSwapLock);
-                _camLatestBgra.swap(scratch);
-                ++_camLatestGen;
+                std::lock_guard<std::mutex> lk(ctx->swapLock);
+                ctx->latestBgra.swap(scratch);
+                ++ctx->latestGen;
             }
             buf->Unlock();
         }
     }
+
+    // Release the device from this thread; the stream may already be gone.
+    reader.Reset();
+    if (ctx->source) { try { ctx->source->Shutdown(); } catch (...) {} }
     CoUninitialize();
 }
 
 bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
 {
     if (_camReader && _openCamId == deviceId) return true;
+
+    // A physical camera open can take a second or two. If it fails (busy, unplugged),
+    // do not retry on every single sample: that used to stall the Frame Server pipeline.
+    ULONGLONG nowTick = GetTickCount64();
+    if (_nextCameraAttemptTick != 0 && nowTick < _nextCameraAttemptTick) return false;
+    _nextCameraAttemptTick = nowTick + 2000;
+
     CloseCameraReader();
 
     ComPtr<IMFAttributes> enumAttrs;
@@ -729,21 +744,28 @@ bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
     if (SUCCEEDED(reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &actual)))
         MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &_camW, &_camH);
 
-    _physCameraSource = physSource;
-    _camReader = reader;
-    _openCamId = deviceId;
-    _camThreadStop.store(false, std::memory_order_release);
-    _camThread = std::thread(&VirtualCameraStream::CameraCaptureWorker, this);
+    _camW = _camWCache;
+    _camH = _camHCache;
+
+    auto ctx = std::make_shared<CameraWorkerContext>();
+    ctx->source = physSource;
+    ctx->reader = reader;
+    ctx->deviceId = deviceId;
+    ctx->thread = std::thread(&VirtualCameraStream::CameraCaptureWorker, ctx);
+    _cam = ctx;
+    _nextCameraAttemptTick = 0;
     return true;
 }
 
 bool VirtualCameraStream::PullLatestCameraFrame()
 {
-    std::lock_guard<std::mutex> lk(_camSwapLock);
-    if (_camLatestGen != _camConsumedGen && !_camLatestBgra.empty())
+    auto ctx = _cam;
+    if (!ctx) return !_camFrameBgra.empty();
+    std::lock_guard<std::mutex> lk(ctx->swapLock);
+    if (ctx->latestGen != _camConsumedGen && !ctx->latestBgra.empty())
     {
-        _camFrameBgra.swap(_camLatestBgra);
-        _camConsumedGen = _camLatestGen;
+        _camFrameBgra.swap(ctx->latestBgra);
+        _camConsumedGen = ctx->latestGen;
         ++_sourceFrameGen;
     }
     return !_camFrameBgra.empty();
@@ -753,7 +775,7 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 {
     try
     {
-        std::lock_guard<std::mutex> lock(_lock);
+        std::unique_lock<std::mutex> lock(_lock);
         if (_shutdown) return MF_E_SHUTDOWN;
         if (_state != MF_STREAM_STATE_RUNNING) return MF_E_INVALIDREQUEST;
 
@@ -767,17 +789,29 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 
         if (effMode == SourceMode::Video)
         {
-            if (EnsureVideoReader(_config.activeMediaFile) &&
-                ReadNextVideoFrame(_config.videoPaused, _config.playbackSpeed, _config.videoLoop, _config.videoEndBehavior, effMode))
-            {
-                srcBgra = _videoFrameBgra.data();
-                srcW = _videoW;
-                srcH = _videoH;
-                srcStride = _videoW * 4;
-            }
-            else if (effMode == SourceMode::Video)
+            if (!EnsureVideoReader(_config.activeMediaFile))
             {
                 effMode = (_config.fallbackOnMissing == FallbackOnMissing::Camera) ? SourceMode::Camera : SourceMode::Color;
+            }
+            else
+            {
+                switch (ReadNextVideoFrame(_config.videoPaused, _config.playbackSpeed, _config.videoLoop, _config.videoEndBehavior, effMode))
+                {
+                case VideoReadResult::Ready:
+                    srcBgra = _videoFrameBgra.data();
+                    srcW = _videoW;
+                    srcH = _videoH;
+                    srcStride = _videoW * 4;
+                    break;
+                case VideoReadResult::Pending:
+                    // Keep rendering the last frame (or the crossfade/cover) instead of
+                    // spinning up the physical camera for a decoder that is still warming up.
+                    break;
+                case VideoReadResult::Missing:
+                    if (effMode == SourceMode::Video)
+                        effMode = (_config.fallbackOnMissing == FallbackOnMissing::Camera) ? SourceMode::Camera : SourceMode::Color;
+                    break;
+                }
             }
         }
 
@@ -822,7 +856,10 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         if (FAILED(hr)) return hr;
         sample->AddBuffer(buffer.Get());
 
-        // Render first inside frame budget, then sleep strictly until the exact deadline so output cadence is jitter-free
+        // Render first inside frame budget, then wait until the exact deadline so output
+        // cadence is jitter-free. The lock is released first: Stop, Shutdown and config
+        // changes must never sit behind a frame interval (that is what froze the pipeline).
+        lock.unlock();
         WaitForNextFrameDeadline(targetFps);
 
         LONGLONG dur = 10000000LL / targetFps;

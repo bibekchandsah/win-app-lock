@@ -6,6 +6,31 @@
 
 class VirtualCameraSource;
 
+// Physical-camera capture state. Owned by both the stream and its worker thread so the
+// worker can never touch a destroyed stream, and so closing the camera never has to wait
+// on a ReadSample that is blocked inside Media Foundation.
+struct CameraWorkerContext
+{
+    ComPtr<IMFMediaSource> source;
+    ComPtr<IMFSourceReader> reader;
+    std::wstring deviceId;
+    std::thread thread;
+    std::atomic<bool> stop{ false };
+    std::mutex swapLock;
+    std::vector<uint8_t> latestBgra;
+    uint64_t latestGen = 0;
+};
+
+// Result of asking the video reader for the next frame. "Pending" means the decoder
+// has not produced a frame yet (opening, seeking or looping); that is not a failure and
+// must not make the source fall back to the physical camera.
+enum class VideoReadResult
+{
+    Ready,   // effectiveMode still Video and a frame can be rendered (new or last good one)
+    Pending, // decoder still warming up; render the last frame and try again next sample
+    Missing  // video really is unavailable/ended; caller applies the configured fallback
+};
+
 class VirtualCameraStream : public IMFMediaStream2, public IMFGetService
 {
 public:
@@ -91,18 +116,12 @@ private:
     bool _videoLoopFlag = true;
     VideoEndBehavior _videoEndBehavior = VideoEndBehavior::HoldLastFrame;
 
-    // Physical camera reader (runs continuously on async worker thread only in Camera mode)
-    ComPtr<IMFMediaSource> _physCameraSource;
-    ComPtr<IMFSourceReader> _camReader;
-    std::wstring _openCamId;
+    // Physical camera reader (runs continuously on its own thread only in Camera mode)
+    std::shared_ptr<CameraWorkerContext> _cam;
     uint32_t _camW = 0, _camH = 0;
     std::vector<uint8_t> _camFrameBgra;
-    std::thread _camThread;
-    std::atomic<bool> _camThreadStop{ false };
-    std::mutex _camSwapLock;
-    std::vector<uint8_t> _camLatestBgra;
-    uint64_t _camLatestGen = 0;
     uint64_t _camConsumedGen = 0;
+    ULONGLONG _nextCameraAttemptTick = 0; // throttle for failed physical-camera opens
 
     uint64_t _sourceFrameGen = 1;
 
@@ -112,9 +131,9 @@ private:
     void CloseCameraReader();
     bool EnsureVideoReader(const std::string& mediaFile);
     void VideoDecodeWorker();
-    bool ReadNextVideoFrame(bool paused, float speed, bool loop, VideoEndBehavior endBehavior, SourceMode& effectiveMode);
+    VideoReadResult ReadNextVideoFrame(bool paused, float speed, bool loop, VideoEndBehavior endBehavior, SourceMode& effectiveMode);
     bool EnsureCameraReader(const std::wstring& deviceId);
-    void CameraCaptureWorker();
+    static void CameraCaptureWorker(std::shared_ptr<CameraWorkerContext> ctx);
     bool PullLatestCameraFrame();
 };
 

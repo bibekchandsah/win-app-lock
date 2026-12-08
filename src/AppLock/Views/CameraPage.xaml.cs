@@ -288,23 +288,11 @@ public sealed partial class CameraPage : Page
                     ?? mediaCapture?.FrameSources.Values.FirstOrDefault();
                 if (frameSource != null)
                 {
-                    if (isVirtualCam)
-                    {
-                        try
-                        {
-                            uint reqW = (uint)VCam.State.OutputWidth;
-                            uint reqH = (uint)VCam.State.OutputHeight;
-                            double reqFps = VCam.State.OutputFps;
-                            var bestFmt = frameSource.SupportedFormats
-                                .Where(f => f.VideoFormat.Width == reqW && f.VideoFormat.Height == reqH)
-                                .OrderBy(f => Math.Abs((f.FrameRate.Denominator > 0 ? (double)f.FrameRate.Numerator / f.FrameRate.Denominator : 30) - reqFps))
-                                .FirstOrDefault()
-                                ?? frameSource.SupportedFormats.FirstOrDefault(f => f.VideoFormat.Width == reqW && f.VideoFormat.Height == reqH);
-                            if (bestFmt != null)
-                                await frameSource.SetFormatAsync(bestFmt);
-                        }
-                        catch { }
-                    }
+                    // The virtual camera renders at the size the consumer negotiates when the
+                    // stream starts; asking MediaCapture to switch that size mid-session leaves
+                    // the pipeline waiting for 1080p frames while the source still sends 720p
+                    // buffers, which shows up as a black preview. Keep the source's own format
+                    // and let the frame reader convert it (FrameReader_FrameArrived handles NV12).
 
                     ViewModel.PreviewRunning = true;
                     ViewModel.PreviewStatus = "Preview running";
