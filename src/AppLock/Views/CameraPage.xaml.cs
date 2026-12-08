@@ -233,6 +233,7 @@ public sealed partial class CameraPage : Page
             return;
 
         bool previewVirtualCam = PreviewVirtualCamToggle?.IsChecked == true;
+        ApplyPreviewMirror();
         string? targetDeviceId = ViewModel.SelectedCamera?.Id;
         Windows.Media.MediaProperties.VideoEncodingProperties? targetFormat = ViewModel.SelectedFormat?.Properties;
 
@@ -529,7 +530,9 @@ public sealed partial class CameraPage : Page
 
     private void ApplyPreviewMirror()
     {
-        var scaleX = ViewModel.PreviewMirror ? -1 : 1;
+        bool isVirtualCamPreview = PreviewVirtualCamToggle?.IsChecked == true ||
+            (ViewModel.SelectedCamera?.Name.Contains(AppLock.Camera.Virtual.VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase) == true);
+        var scaleX = (ViewModel.PreviewMirror && !isVirtualCamPreview) ? -1 : 1;
         if (PreviewImage != null)
         {
             PreviewImage.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);

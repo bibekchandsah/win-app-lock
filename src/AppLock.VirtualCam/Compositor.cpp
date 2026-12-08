@@ -405,12 +405,12 @@ void FrameCompositor::DrawTextLayer(const WatermarkLayerConfig& layer, float ax,
     {
         auto shadowBrush = GetBrush(D2D1::ColorF(0, 0, 0, 0.55f * layer.opacity));
         if (shadowBrush)
-            _d2dCtx->DrawTextLayout(D2D1::Point2F(drawX + 1.5f, drawY + 1.5f), layout.Get(), shadowBrush.Get());
+            _d2dCtx->DrawTextLayout(D2D1::Point2F(drawX - tm.left + 1.5f, drawY + 1.5f), layout.Get(), shadowBrush.Get());
     }
 
     auto brush = GetBrush(ArgbToD2D(layer.colorArgb, layer.opacity));
     if (brush)
-        _d2dCtx->DrawTextLayout(D2D1::Point2F(drawX, drawY), layout.Get(), brush.Get());
+        _d2dCtx->DrawTextLayout(D2D1::Point2F(drawX - tm.left, drawY), layout.Get(), brush.Get());
 
     _d2dCtx->SetTransform(prev);
 }

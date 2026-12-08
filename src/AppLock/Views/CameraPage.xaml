@@ -1168,11 +1168,22 @@
                                                 <FontIcon Glyph="&#xE7A6;" FontSize="13"/>
                                             </Button>
                                         </StackPanel>
-                                        <ToggleSwitch x:Name="MirrorWatermarksToggle"
-                                                      Grid.Column="1"
-                                                      Header="" OnContent="Mirror with video" OffContent="Keep text upright"
-                                                      MinWidth="0" VerticalAlignment="Center"
-                                                      Toggled="MirrorWatermarksToggle_Toggled"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ToggleButton x:Name="WatermarkFlipHToggle" Click="WatermarkFlip_Click"
+                                                          Padding="10,6" ToolTipService.ToolTip="Flip video horizontally">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xE758;" FontSize="13"/>
+                                                    <TextBlock Text="Flip H"/>
+                                                </StackPanel>
+                                            </ToggleButton>
+                                            <ToggleButton x:Name="WatermarkFlipVToggle" Click="WatermarkFlip_Click"
+                                                          Padding="10,6" ToolTipService.ToolTip="Flip video vertically">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xE74A;" FontSize="13"/>
+                                                    <TextBlock Text="Flip V"/>
+                                                </StackPanel>
+                                            </ToggleButton>
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
 
@@ -1286,6 +1297,33 @@
                                                     <ToggleButton x:Name="LayerItalicToggle" Content="I" FontStyle="Italic" Click="LayerStyleToggle_Click" ToolTipService.ToolTip="Italic"/>
                                                     <ToggleButton x:Name="LayerPillToggle" Content="Pill" Click="LayerStyleToggle_Click"/>
                                                     <ToggleButton x:Name="LayerShadowToggle" Content="Shadow" Click="LayerStyleToggle_Click"/>
+                                                    <Button x:Name="LayerTextColorBtn"
+                                                            Width="44" Height="32" Padding="2" CornerRadius="4"
+                                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                                            ToolTipService.ToolTip="Text color">
+                                                        <Border x:Name="LayerTextColorSwatch"
+                                                                CornerRadius="3" Width="36" Height="24"
+                                                                BorderThickness="1"
+                                                                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                                Background="#FFFFFFFF"/>
+                                                        <Button.Flyout>
+                                                            <Flyout x:Name="LayerTextColorFlyout"
+                                                                    Placement="BottomEdgeAlignedRight"
+                                                                    Opening="LayerTextColorFlyout_Opening"
+                                                                    Closed="LayerTextColorFlyout_Closed">
+                                                                <ColorPicker x:Name="LayerTextColorPicker"
+                                                                             Width="300"
+                                                                             IsAlphaEnabled="False"
+                                                                             IsAlphaSliderVisible="False"
+                                                                             IsAlphaTextInputVisible="False"
+                                                                             IsColorChannelTextInputVisible="False"
+                                                                             IsHexInputVisible="True"
+                                                                             IsMoreButtonVisible="False"
+                                                                             ColorSpectrumShape="Box"
+                                                                             ColorChanged="LayerTextColorPicker_ColorChanged"/>
+                                                            </Flyout>
+                                                        </Button.Flyout>
+                                                    </Button>
                                                 </StackPanel>
                                             </Grid>
 

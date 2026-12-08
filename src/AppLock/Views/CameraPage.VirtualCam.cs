@@ -127,7 +127,8 @@ public sealed partial class CameraPage
             PlaybackSpeedSlider.Value = st.PlaybackSpeed;
             CrossfadeSlider.Value = st.CrossfadeEnabled ? st.TransitionMs : 0;
             FallbackMissingToggle.IsOn = st.FallbackToCameraOnMissing;
-            MirrorWatermarksToggle.IsOn = st.MirrorWatermarksWithVideo;
+            WatermarkFlipHToggle.IsChecked = st.FlipHorizontal;
+            WatermarkFlipVToggle.IsChecked = st.FlipVertical;
 
             VirtualCamStatusLine.Text = VCam.FormatStatusLine();
 
@@ -161,9 +162,11 @@ public sealed partial class CameraPage
             ? ViewModel.SelectedCamera
             : ViewModel.Cameras.FirstOrDefault(c => !c.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase));
 
+        VCam.State.MirrorWatermarksWithVideo = false;
         VCam.SaveAndPushConfig(
             physicalCameraDeviceId: physCam?.Id ?? string.Empty,
-            flipH: ViewModel.PreviewMirror);
+            flipH: VCam.State.FlipHorizontal,
+            flipV: VCam.State.FlipVertical);
         VirtualCamStatusLine.Text = VCam.FormatStatusLine();
     }
 
@@ -678,6 +681,8 @@ public sealed partial class CameraPage
             LayerItalicToggle.IsChecked = layer.Italic;
             LayerPillToggle.IsChecked = layer.PillEnabled;
             LayerShadowToggle.IsChecked = layer.ShadowEnabled;
+            LayerTextColorBtn.IsEnabled = layer.Type != WatermarkLayerType.Image;
+            LayerTextColorSwatch.Background = new SolidColorBrush(TryParseHexColor(layer.ColorHex, out var tc) ? tc : Colors.White);
             LayerXSlider.Value = Math.Clamp(layer.XPercent, 0, 100);
             LayerYSlider.Value = Math.Clamp(layer.YPercent, 0, 100);
             LayerScaleSlider.Value = Math.Clamp(layer.ScalePercent, 2, 50);
@@ -764,10 +769,11 @@ public sealed partial class CameraPage
         if (VCam.Redo()) RefreshVirtualCamUi();
     }
 
-    private void MirrorWatermarksToggle_Toggled(object sender, RoutedEventArgs e)
+    private void WatermarkFlip_Click(object sender, RoutedEventArgs e)
     {
         if (_isLoadingVirtualCamUi || !IsLoaded) return;
-        VCam.State.MirrorWatermarksWithVideo = MirrorWatermarksToggle.IsOn;
+        VCam.State.FlipHorizontal = WatermarkFlipHToggle.IsChecked == true;
+        VCam.State.FlipVertical = WatermarkFlipVToggle.IsChecked == true;
         PushVirtualCamConfig();
     }
 
@@ -883,6 +889,53 @@ public sealed partial class CameraPage
         RedrawWatermarkCanvas();
     }
 
+    private void LayerTextColorFlyout_Opening(object? sender, object e)
+    {
+        if (_selectedWatermarkLayer == null) return;
+        var current = TryParseHexColor(_selectedWatermarkLayer.ColorHex, out var c) ? c : Colors.White;
+        _isLoadingVirtualCamUi = true;
+        try
+        {
+            LayerTextColorPicker.Color = current;
+        }
+        finally
+        {
+            _isLoadingVirtualCamUi = false;
+        }
+    }
+
+    private void LayerTextColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded || _selectedWatermarkLayer == null) return;
+        var c = args.NewColor;
+        string hex = $"#FF{c.R:X2}{c.G:X2}{c.B:X2}";
+        _selectedWatermarkLayer.ColorHex = hex;
+        var brush = new SolidColorBrush(c);
+        LayerTextColorSwatch.Background = brush;
+
+        foreach (var child in WatermarkEditorCanvas.Children)
+        {
+            if (child is Border b && ReferenceEquals(b.Tag, _selectedWatermarkLayer) && b.Child is TextBlock tb)
+            {
+                tb.Foreground = brush;
+                break;
+            }
+        }
+
+        long now = Environment.TickCount64;
+        if (now - _lastCustomColorPushTick >= 50)
+        {
+            _lastCustomColorPushTick = now;
+            PushVirtualCamConfig();
+        }
+    }
+
+    private void LayerTextColorFlyout_Closed(object? sender, object e)
+    {
+        if (!IsLoaded || _selectedWatermarkLayer == null) return;
+        PushVirtualCamConfig();
+    }
+
     private void LayerSlider_Changed(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (_isLoadingVirtualCamUi || _draggingWatermark || !IsLoaded || _selectedWatermarkLayer == null) return;
@@ -894,6 +947,18 @@ public sealed partial class CameraPage
         _selectedWatermarkLayer.Opacity = LayerOpacitySlider.Value;
         PushVirtualCamConfig();
         RedrawWatermarkCanvas();
+    }
+
+    private static void NormalizeLayerAnchorToTopLeft(WatermarkLayer layer)
+    {
+        if (layer.Anchor == 0) return;
+        int col = layer.Anchor % 3;
+        int row = layer.Anchor / 3;
+        if (col == 1) layer.XPercent = Math.Round(Math.Clamp(38.0 + layer.XPercent, 0, 95), 1);
+        else if (col == 2) layer.XPercent = Math.Round(Math.Clamp(82.0 - layer.XPercent, 0, 95), 1);
+        if (row == 1) layer.YPercent = Math.Round(Math.Clamp(44.0 + layer.YPercent, 0, 95), 1);
+        else if (row == 2) layer.YPercent = Math.Round(Math.Clamp(92.0 - layer.YPercent, 0, 95), 1);
+        layer.Anchor = 0;
     }
 
     private void WatermarkEditorCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -918,12 +983,13 @@ public sealed partial class CameraPage
 
         foreach (var layer in VCam.State.Layers)
         {
+            NormalizeLayerAnchorToTopLeft(layer);
             if (!layer.Visible) continue;
             bool selected = _selectedWatermarkLayer?.Id == layer.Id;
 
             string display = layer.Type switch
             {
-                WatermarkLayerType.DateTime => DateTime.Now.ToString("HH:mm:ss"),
+                WatermarkLayerType.DateTime => $"{DateTime.Now.ToShortDateString()} {DateTime.Now:HH:mm:ss}",
                 WatermarkLayerType.Image => $"[Logo: {layer.Name}]",
                 _ => layer.Text.Replace("{time}", DateTime.Now.ToString("HH:mm:ss"))
                                .Replace("{date}", DateTime.Now.ToShortDateString())
@@ -936,7 +1002,7 @@ public sealed partial class CameraPage
                 FontSize = Math.Max(10, layer.FontSize * (h / 720.0)),
                 FontWeight = layer.Bold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal,
                 FontStyle = layer.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
-                Foreground = new SolidColorBrush(Colors.White),
+                Foreground = new SolidColorBrush(TryParseHexColor(layer.ColorHex, out var tc) ? tc : Colors.White),
                 Opacity = layer.Opacity
             };
 
@@ -946,7 +1012,7 @@ public sealed partial class CameraPage
                 Padding = new Thickness(layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1, layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1),
                 CornerRadius = new CornerRadius(layer.PillCornerRadius),
                 Background = layer.PillEnabled
-                    ? new SolidColorBrush(Color.FromArgb((byte)(layer.PillOpacity * 255), 20, 20, 28))
+                    ? new SolidColorBrush(Color.FromArgb((byte)(layer.PillOpacity * 255), 44, 46, 66))
                     : new SolidColorBrush(Colors.Transparent),
                 BorderBrush = selected ? new SolidColorBrush(Colors.DeepSkyBlue) : new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
                 BorderThickness = new Thickness(1.5),

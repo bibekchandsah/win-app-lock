@@ -96,7 +96,7 @@ public sealed class WatermarkLayer
     public int ZOrder { get; set; } = 0;
 
     /// <summary>0..8 (TopLeft..BottomRight)</summary>
-    public int Anchor { get; set; } = 6; // BottomLeft
+    public int Anchor { get; set; } = 0; // TopLeft
     public double XPercent { get; set; } = 4.0;
     public double YPercent { get; set; } = 5.0;
     public double ScalePercent { get; set; } = 8.0;
@@ -119,8 +119,8 @@ public sealed class WatermarkLayer
     public double OutlineWidth { get; set; } = 0.0;
     public bool ShadowEnabled { get; set; } = true;
     public bool PillEnabled { get; set; } = true;
-    public string PillColorHex { get; set; } = "#FF000000";
-    public double PillOpacity { get; set; } = 0.60;
+    public string PillColorHex { get; set; } = "#FF27293D";
+    public double PillOpacity { get; set; } = 0.72;
     public double PillPadding { get; set; } = 10.0;
     public double PillCornerRadius { get; set; } = 8.0;
     public int Alignment { get; set; } = 0; // 0=Left, 1=Center, 2=Right
@@ -177,33 +177,34 @@ public static class WatermarkPresets
     {
         Name = "Name tag (bottom-left)",
         Type = WatermarkLayerType.Text,
-        Anchor = 6,
+        Anchor = 0,
         XPercent = 4.0,
-        YPercent = 5.0,
+        YPercent = 88.0,
         Text = text,
         FontFamily = "Segoe UI",
         FontSize = 24,
         Bold = true,
         PillEnabled = true,
-        PillColorHex = "#FF18181B",
-        PillOpacity = 0.72,
+        PillColorHex = "#FF27293D",
+        PillOpacity = 0.78,
         PillCornerRadius = 8
     };
 
     public static WatermarkLayer CreateTimestamp() => new()
     {
-        Name = "Timestamp (top-left)",
-        Type = WatermarkLayerType.DateTime,
+        Name = "Date & Time (top-left)",
+        Type = WatermarkLayerType.Text,
         Anchor = 0,
         XPercent = 4.0,
         YPercent = 4.0,
-        DateTimeFormat = "HH:mm:ss",
+        Text = "{date} {time}",
+        DateTimeFormat = "{date} {time}",
         Use24Hour = true,
         FontFamily = "Segoe UI",
         FontSize = 22,
         PillEnabled = true,
-        PillColorHex = "#FF18181B",
-        PillOpacity = 0.65,
+        PillColorHex = "#FF27293D",
+        PillOpacity = 0.72,
         PillCornerRadius = 6
     };
 
@@ -211,17 +212,17 @@ public static class WatermarkPresets
     {
         Name = "Be right back caption",
         Type = WatermarkLayerType.Text,
-        Anchor = 4, // Center
-        XPercent = 0.0,
-        YPercent = 0.0,
+        Anchor = 0,
+        XPercent = 38.0,
+        YPercent = 44.0,
         Text = "Be right back",
         FontFamily = "Segoe UI",
         FontSize = 40,
         Bold = true,
-        Alignment = 1,
+        Alignment = 0,
         PillEnabled = true,
-        PillColorHex = "#FF11111B",
-        PillOpacity = 0.78,
+        PillColorHex = "#FF27293D",
+        PillOpacity = 0.82,
         PillPadding = 16,
         PillCornerRadius = 12
     };
@@ -230,8 +231,8 @@ public static class WatermarkPresets
     {
         Name = "Logo (top-right)",
         Type = WatermarkLayerType.Image,
-        Anchor = 2,
-        XPercent = 4.0,
+        Anchor = 0,
+        XPercent = 82.0,
         YPercent = 4.0,
         ScalePercent = 12.0,
         Opacity = 0.90,
@@ -265,6 +266,8 @@ public sealed class VirtualCameraState
     public int OutputFps { get; set; } = 30;
 
     public bool MirrorWatermarksWithVideo { get; set; } = false;
+    public bool FlipHorizontal { get; set; } = false;
+    public bool FlipVertical { get; set; } = false;
     public bool FallbackToCameraOnMissing { get; set; } = false;
     public long LibraryCapBytes { get; set; } = 2L * 1024 * 1024 * 1024; // 2 GB
 

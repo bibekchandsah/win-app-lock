@@ -624,7 +624,13 @@ video and camera
 show the name of app to which is using high GPU and add "ignoe app" in GPU warning too same like it's for cpu, ram, disk
 search in the title bar is asking for applock thought it's not set
 
-
+Layering and mirroring
+<Grid>
+    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEB52;"
+              Foreground="#C72335" />
+    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEB51;" />
+</Grid>
+	e77a	Unpin
 
 
 
