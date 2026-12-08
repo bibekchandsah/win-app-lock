@@ -29,6 +29,8 @@ public sealed partial class CameraPage
     private CancellationTokenSource? _transcodeCts;
     private bool _isLoadingVirtualCamUi;
     private long _lastCustomColorPushTick;
+    private long _lastWatermarkDragPushTick;
+    private Border? _draggingBorder;
     private WatermarkLayer? _selectedWatermarkLayer;
     private bool _draggingWatermark;
     private Windows.Foundation.Point _watermarkDragStart;
@@ -771,7 +773,7 @@ public sealed partial class CameraPage
 
     private void WatermarkLayersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isLoadingVirtualCamUi) return;
+        if (_isLoadingVirtualCamUi || _draggingWatermark) return;
         _selectedWatermarkLayer = WatermarkLayersList.SelectedItem as WatermarkLayer;
         PopulateLayerInspector(_selectedWatermarkLayer);
         RedrawWatermarkCanvas();
@@ -883,7 +885,7 @@ public sealed partial class CameraPage
 
     private void LayerSlider_Changed(object sender, RangeBaseValueChangedEventArgs e)
     {
-        if (_isLoadingVirtualCamUi || !IsLoaded || _selectedWatermarkLayer == null) return;
+        if (_isLoadingVirtualCamUi || _draggingWatermark || !IsLoaded || _selectedWatermarkLayer == null) return;
         _selectedWatermarkLayer.FontSize = LayerFontSizeSlider.Value;
         _selectedWatermarkLayer.XPercent = LayerXSlider.Value;
         _selectedWatermarkLayer.YPercent = LayerYSlider.Value;
@@ -947,7 +949,8 @@ public sealed partial class CameraPage
                     ? new SolidColorBrush(Color.FromArgb((byte)(layer.PillOpacity * 255), 20, 20, 28))
                     : new SolidColorBrush(Colors.Transparent),
                 BorderBrush = selected ? new SolidColorBrush(Colors.DeepSkyBlue) : new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
-                BorderThickness = new Thickness(selected ? 1.5 : 0.5),
+                BorderThickness = new Thickness(1.5),
+                ManipulationMode = ManipulationModes.None,
                 Tag = layer
             };
 
@@ -957,10 +960,22 @@ public sealed partial class CameraPage
             Canvas.SetTop(itemBorder, Math.Clamp(py, 0, Math.Max(0, h - 20)));
 
             itemBorder.PointerPressed += WatermarkItem_PointerPressed;
-            itemBorder.PointerMoved += WatermarkItem_PointerMoved;
-            itemBorder.PointerReleased += WatermarkItem_PointerReleased;
 
             WatermarkEditorCanvas.Children.Add(itemBorder);
+        }
+    }
+
+    private void UpdateWatermarkSelectionVisuals()
+    {
+        var selectedBrush = new SolidColorBrush(Colors.DeepSkyBlue);
+        var defaultBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255));
+        foreach (var child in WatermarkEditorCanvas.Children)
+        {
+            if (child is Border b && b.Tag is WatermarkLayer l)
+            {
+                bool sel = _selectedWatermarkLayer?.Id == l.Id;
+                b.BorderBrush = sel ? selectedBrush : defaultBrush;
+            }
         }
     }
 
@@ -968,23 +983,40 @@ public sealed partial class CameraPage
     {
         if (sender is Border b && b.Tag is WatermarkLayer layer)
         {
-            _selectedWatermarkLayer = layer;
-            PopulateLayerInspector(layer);
             if (!layer.Locked)
             {
                 _draggingWatermark = true;
+                _draggingBorder = b;
                 _watermarkDragStart = e.GetCurrentPoint(WatermarkEditorCanvas).Position;
                 _watermarkStartX = layer.XPercent;
                 _watermarkStartY = layer.YPercent;
-                b.CapturePointer(e.Pointer);
+                WatermarkEditorCanvas.CapturePointer(e.Pointer);
             }
+
+            bool selectionChanged = _selectedWatermarkLayer?.Id != layer.Id;
+            _selectedWatermarkLayer = layer;
+            if (selectionChanged)
+            {
+                UpdateWatermarkSelectionVisuals();
+                PopulateLayerInspector(layer);
+                _isLoadingVirtualCamUi = true;
+                try
+                {
+                    WatermarkLayersList.SelectedItem = layer;
+                }
+                finally
+                {
+                    _isLoadingVirtualCamUi = false;
+                }
+            }
+
             e.Handled = true;
         }
     }
 
-    private void WatermarkItem_PointerMoved(object sender, PointerRoutedEventArgs e)
+    private void WatermarkCanvas_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (!_draggingWatermark || _selectedWatermarkLayer == null) return;
+        if (!_draggingWatermark || _selectedWatermarkLayer == null || _draggingBorder == null) return;
         double w = WatermarkEditorCanvas.ActualWidth;
         double h = WatermarkEditorCanvas.ActualHeight;
         if (w <= 10 || h <= 10) return;
@@ -1007,18 +1039,52 @@ public sealed partial class CameraPage
             }
         }
 
-        _selectedWatermarkLayer.XPercent = Math.Round(nx, 1);
-        _selectedWatermarkLayer.YPercent = Math.Round(ny, 1);
-        PopulateLayerInspector(_selectedWatermarkLayer);
-        RedrawWatermarkCanvas();
+        double rx = Math.Round(nx, 1);
+        double ry = Math.Round(ny, 1);
+        _selectedWatermarkLayer.XPercent = rx;
+        _selectedWatermarkLayer.YPercent = ry;
+
+        if (_draggingBorder.Parent == null)
+        {
+            _draggingBorder = WatermarkEditorCanvas.Children
+                .OfType<Border>()
+                .FirstOrDefault(b => ReferenceEquals(b.Tag, _selectedWatermarkLayer));
+            if (_draggingBorder == null) return;
+        }
+
+        double maxLeft = Math.Max(0, w - Math.Max(40, _draggingBorder.ActualWidth));
+        double maxTop = Math.Max(0, h - Math.Max(20, _draggingBorder.ActualHeight));
+        Canvas.SetLeft(_draggingBorder, Math.Clamp((rx / 100.0) * w, 0, maxLeft));
+        Canvas.SetTop(_draggingBorder, Math.Clamp((ry / 100.0) * h, 0, maxTop));
+
+        _isLoadingVirtualCamUi = true;
+        try
+        {
+            LayerXSlider.Value = rx;
+            LayerYSlider.Value = ry;
+        }
+        finally
+        {
+            _isLoadingVirtualCamUi = false;
+        }
+
+        long now = Environment.TickCount64;
+        if (now - _lastWatermarkDragPushTick >= 50)
+        {
+            _lastWatermarkDragPushTick = now;
+            PushVirtualCamConfig();
+        }
+        e.Handled = true;
     }
 
-    private void WatermarkItem_PointerReleased(object sender, PointerRoutedEventArgs e)
+    private void WatermarkCanvas_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (!_draggingWatermark) return;
         _draggingWatermark = false;
-        if (sender is Border b) b.ReleasePointerCapture(e.Pointer);
+        _draggingBorder = null;
+        try { WatermarkEditorCanvas.ReleasePointerCapture(e.Pointer); } catch { }
         PushVirtualCamConfig();
+        e.Handled = true;
     }
 
     private void WatermarkCanvas_KeyDown(object sender, KeyRoutedEventArgs e)

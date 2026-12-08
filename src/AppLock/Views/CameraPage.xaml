@@ -1193,6 +1193,11 @@
                                                 IsTabStop="True">
                                             <Canvas x:Name="WatermarkEditorCanvas"
                                                     Background="Transparent"
+                                                    ManipulationMode="None"
+                                                    PointerMoved="WatermarkCanvas_PointerMoved"
+                                                    PointerReleased="WatermarkCanvas_PointerReleased"
+                                                    PointerCaptureLost="WatermarkCanvas_PointerReleased"
+                                                    PointerCanceled="WatermarkCanvas_PointerReleased"
                                                     SizeChanged="WatermarkEditorCanvas_SizeChanged"/>
                                         </Border>
                                         <TextBlock Text="Drag layers on the canvas to position (hold Alt to disable snap). Use arrow keys to nudge the selected layer."
