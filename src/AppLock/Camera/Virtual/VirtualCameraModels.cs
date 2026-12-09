@@ -61,13 +61,29 @@ public sealed class VirtualCameraMediaItem
             "AppLock", "Camera", "store", "media", StoreFileName);
 
     [JsonIgnore]
+    public string VideoThumbFilePath => IsVideo && !string.IsNullOrEmpty(Id)
+        ? System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "AppLock", "Camera", "store", "thumbs", $"{Id}.jpg")
+        : string.Empty;
+
+    [JsonIgnore]
+    public string ThumbnailPath => IsVideo ? VideoThumbFilePath : StoreFilePath;
+
+    [JsonIgnore]
     public Microsoft.UI.Xaml.Visibility PictureThumbVisibility =>
-        !IsVideo && !string.IsNullOrEmpty(StoreFilePath) && System.IO.File.Exists(StoreFilePath)
+        !string.IsNullOrEmpty(ThumbnailPath) && System.IO.File.Exists(ThumbnailPath)
             ? Microsoft.UI.Xaml.Visibility.Visible
             : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     [JsonIgnore]
     public Microsoft.UI.Xaml.Visibility VideoIconVisibility =>
+        IsVideo && (string.IsNullOrEmpty(VideoThumbFilePath) || !System.IO.File.Exists(VideoThumbFilePath))
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    [JsonIgnore]
+    public Microsoft.UI.Xaml.Visibility VideoBadgeVisibility =>
         IsVideo ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     [JsonIgnore]
@@ -274,6 +290,8 @@ public sealed class VirtualCameraState
     public bool StartFromBeginning { get; set; } = true;
     public bool VideoPaused { get; set; } = false;
     public int VideoRestartNonce { get; set; } = 0;
+    public double VideoSeekSeconds { get; set; } = 0.0;
+    public int VideoSeekNonce { get; set; } = 0;
     public double PlaybackSpeed { get; set; } = 1.0;
 
     public bool CrossfadeEnabled { get; set; } = true;
@@ -301,5 +319,6 @@ public sealed class VirtualCameraRuntimeStatus
     public bool Active { get; set; }
     public string SourceMode { get; set; } = "Color";
     public string MediaName { get; set; } = string.Empty;
+    public double VideoPositionSeconds { get; set; } = 0.0;
     public int Pid { get; set; }
 }

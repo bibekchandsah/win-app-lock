@@ -63,7 +63,7 @@ public sealed class VirtualCameraHostService : IDisposable
     private VirtualCameraHostService()
     {
         State = _store.LoadState();
-        _statusTimer = new Timer(_ => PollStatus(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        _statusTimer = new Timer(_ => PollStatus(), null, TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(300));
     }
 
     // ── MFCreateVirtualCamera P/Invoke ───────────────────────────────────────
@@ -434,7 +434,7 @@ public sealed class VirtualCameraHostService : IDisposable
         try
         {
             var st = _store.ReadRuntimeStatus();
-            string summary = $"{st.Active}|{st.SourceMode}|{st.MediaName}";
+            string summary = $"{st.Active}|{st.SourceMode}|{st.MediaName}|{st.VideoPositionSeconds:0.0}";
             if (summary != _lastStatusSummary)
             {
                 _lastStatusSummary = summary;

@@ -849,7 +849,7 @@
                                                         <StackPanel Spacing="6">
                                                             <Border Height="76" CornerRadius="6" Background="#FF14151E">
                                                                 <Grid>
-                                                                    <Image Source="{x:Bind StoreFilePath, Mode=OneWay}"
+                                                                    <Image Source="{x:Bind ThumbnailPath, Mode=OneWay}"
                                                                            Stretch="UniformToFill"
                                                                            Visibility="{x:Bind PictureThumbVisibility, Mode=OneWay}"/>
                                                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -859,6 +859,11 @@
                                                                         <TextBlock Text="VIDEO" FontSize="9" FontWeight="SemiBold"
                                                                                    Foreground="#CCFFFFFF" HorizontalAlignment="Center"/>
                                                                     </StackPanel>
+                                                                    <Border Background="#CC11131A" CornerRadius="4" Padding="5,2"
+                                                                            HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4"
+                                                                            Visibility="{x:Bind VideoBadgeVisibility, Mode=OneWay}">
+                                                                        <TextBlock Text="VIDEO" FontSize="9" FontWeight="SemiBold" Foreground="White"/>
+                                                                    </Border>
                                                                 </Grid>
                                                             </Border>
                                                             <Grid ColumnSpacing="4">
@@ -891,6 +896,24 @@
                                                 </DataTemplate>
                                             </GridView.ItemTemplate>
                                         </GridView>
+
+                                        <Grid x:Name="VideoSeekPanel" ColumnSpacing="10" Visibility="Collapsed" Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="VideoPositionText" Grid.Column="0" Text="0:00"
+                                                       FontSize="11.5" FontFamily="Consolas" VerticalAlignment="Center"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <Slider x:Name="VideoSeekSlider" Grid.Column="1" Minimum="0" Maximum="100" StepFrequency="0.25"
+                                                    Value="0" IsThumbToolTipEnabled="False"
+                                                    ValueChanged="VideoSeekSlider_ValueChanged"
+                                                    PointerCaptureLost="VideoSeekSlider_PointerCaptureLost"/>
+                                            <TextBlock x:Name="VideoDurationText" Grid.Column="2" Text="0:00"
+                                                       FontSize="11.5" FontFamily="Consolas" VerticalAlignment="Center"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
 

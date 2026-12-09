@@ -30,6 +30,9 @@ public sealed partial class CameraPage
     private bool _isLoadingVirtualCamUi;
     private long _lastCustomColorPushTick;
     private long _lastWatermarkDragPushTick;
+    private long _lastVideoSeekPushTick;
+    private bool _isSeekingVideo;
+    private bool _isGeneratingVideoThumbs;
     private Border? _draggingBorder;
     private WatermarkLayer? _selectedWatermarkLayer;
     private bool _draggingWatermark;
@@ -67,6 +70,23 @@ public sealed partial class CameraPage
         DispatcherQueue.TryEnqueue(() =>
         {
             VirtualCamStatusLine.Text = VCam.FormatStatusLine();
+            if ((!_isSeekingVideo || (Environment.TickCount64 - _lastVideoSeekPushTick > 400)) &&
+                VCam.State.SourceMode == VirtualCameraSourceMode.Video && VideoSeekSlider != null)
+            {
+                _isSeekingVideo = false;
+                double max = VideoSeekSlider.Maximum;
+                double pos = Math.Clamp(e.VideoPositionSeconds, 0, max);
+                _isLoadingVirtualCamUi = true;
+                try
+                {
+                    VideoSeekSlider.Value = pos;
+                    VideoPositionText.Text = FormatDurationShort(pos);
+                }
+                finally
+                {
+                    _isLoadingVirtualCamUi = false;
+                }
+            }
         });
     }
 
@@ -133,8 +153,10 @@ public sealed partial class CameraPage
             WatermarkFlipVToggle.IsChecked = st.FlipVertical;
 
             VirtualCamStatusLine.Text = VCam.FormatStatusLine();
+            UpdateVideoSeekPanel();
 
             RefreshWatermarkListAndCanvas();
+            _ = EnsureMissingVideoThumbnailsAsync();
         }
         finally
         {
@@ -602,6 +624,85 @@ public sealed partial class CameraPage
         VCam.State.PlaybackSpeed = PlaybackSpeedSlider.Value;
         VCam.State.TransitionMs = (int)CrossfadeSlider.Value;
         VCam.State.CrossfadeEnabled = VCam.State.TransitionMs > 0;
+        PushVirtualCamConfig();
+    }
+
+    private void UpdateVideoSeekPanel()
+    {
+        if (VideoSeekPanel == null) return;
+        var st = VCam.State;
+        var activeVid = st.FindMedia(st.ActiveMediaId);
+        bool show = st.SourceMode == VirtualCameraSourceMode.Video && activeVid != null && activeVid.IsVideo && activeVid.DurationSeconds > 0.1;
+        VideoSeekPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show || activeVid == null) return;
+
+        VideoSeekSlider.Maximum = Math.Max(1.0, activeVid.DurationSeconds);
+        VideoSeekSlider.Value = Math.Clamp(st.VideoSeekSeconds, 0, VideoSeekSlider.Maximum);
+        VideoPositionText.Text = FormatDurationShort(VideoSeekSlider.Value);
+        VideoDurationText.Text = FormatDurationShort(activeVid.DurationSeconds);
+    }
+
+    private static string FormatDurationShort(double seconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return ts.TotalHours >= 1 ? ts.ToString(@"h\:mm\:ss") : ts.ToString(@"m\:ss");
+    }
+
+    private async Task EnsureMissingVideoThumbnailsAsync()
+    {
+        if (_isGeneratingVideoThumbs) return;
+        var videos = VCam.State.MediaItems
+            .Where(m => m.IsVideo && !m.IsWatermarkAsset && !File.Exists(m.VideoThumbFilePath))
+            .ToList();
+        if (videos.Count == 0) return;
+
+        _isGeneratingVideoThumbs = true;
+        try
+        {
+            bool anyCreated = false;
+            foreach (var v in videos)
+            {
+                if (await VCam.Store.EnsureVideoThumbnailAsync(v))
+                    anyCreated = true;
+            }
+            if (anyCreated)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    MediaLibraryGrid.ItemsSource = null;
+                    MediaLibraryGrid.ItemsSource = VCam.State.MediaItems.Where(m => !m.IsWatermarkAsset).ToList();
+                });
+            }
+        }
+        finally
+        {
+            _isGeneratingVideoThumbs = false;
+        }
+    }
+
+    private void VideoSeekSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi || !IsLoaded) return;
+        _isSeekingVideo = true;
+        double sec = Math.Round(e.NewValue, 2);
+        VideoPositionText.Text = FormatDurationShort(sec);
+        VCam.State.VideoSeekSeconds = sec;
+
+        long now = Environment.TickCount64;
+        if (now - _lastVideoSeekPushTick >= 120)
+        {
+            _lastVideoSeekPushTick = now;
+            VCam.State.VideoSeekNonce++;
+            PushVirtualCamConfig();
+        }
+    }
+
+    private void VideoSeekSlider_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _isSeekingVideo = false;
+        VCam.State.VideoSeekSeconds = Math.Round(VideoSeekSlider.Value, 2);
+        VCam.State.VideoSeekNonce++;
         PushVirtualCamConfig();
     }
 

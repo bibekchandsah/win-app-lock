@@ -334,6 +334,19 @@ void VirtualCameraStream::RefreshConfigIfNeeded()
             CloseVideoReader();
             _videoEnded = false;
         }
+        if (next.videoSeekNonce != _lastSeekNonce)
+        {
+            _lastSeekNonce = next.videoSeekNonce;
+            _pendingSeekHns.store((LONGLONG)std::max(0.0, next.videoSeekSeconds * 10000000.0), std::memory_order_release);
+            _videoEnded = false;
+            _videoStartPts = -1;
+            {
+                std::lock_guard<std::mutex> lk(_videoSwapLock);
+                _videoNextReady = false;
+                _videoNextEos = false;
+            }
+            if (_videoNeedFrameEvent) SetEvent(_videoNeedFrameEvent);
+        }
         bool modeChanged = (next.sourceMode != _config.sourceMode);
         bool camDeviceChanged = (next.physicalCameraDeviceId != _config.physicalCameraDeviceId);
         _config = std::move(next);
@@ -354,7 +367,7 @@ void VirtualCameraStream::RefreshConfigIfNeeded()
 
         if (modeChanged || _config.sourceMode != SourceMode::Video) CloseVideoReader();
         if (!needCamera || camDeviceChanged) CloseCameraReader();
-        WriteRuntimeStatus(_state == MF_STREAM_STATE_RUNNING, SourceModeToString(_config.sourceMode), _config.activeMediaFile);
+        WriteRuntimeStatus(_state == MF_STREAM_STATE_RUNNING, SourceModeToString(_config.sourceMode), _config.activeMediaFile, (double)_lastVideoPts / 10000000.0);
     }
 }
 
@@ -471,6 +484,16 @@ void VirtualCameraStream::VideoDecodeWorker()
         ComPtr<IMFSourceReader> reader = _videoReader;
         if (!reader) break;
 
+        LONGLONG seekTarget = _pendingSeekHns.exchange(-1, std::memory_order_acq_rel);
+        if (seekTarget >= 0)
+        {
+            PROPVARIANT pos{};
+            pos.vt = VT_I8;
+            pos.hVal.QuadPart = seekTarget;
+            reader->SetCurrentPosition(GUID_NULL, pos);
+            reader->Flush((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+        }
+
         DWORD streamIdx = 0, flags = 0;
         LONGLONG ts = 0;
         ComPtr<IMFSample> sample;
@@ -535,7 +558,7 @@ VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed
     _videoEndBehavior = endBehavior;
     float clampedSpeed = std::clamp(speed, 0.5f, 2.0f);
 
-    if (paused && !_videoFrameBgra.empty())
+    if (paused && _videoStartPts >= 0 && !_videoFrameBgra.empty())
     {
         _wasVideoPaused = true;
         return VideoReadResult::Ready;
@@ -602,6 +625,12 @@ VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed
     {
         ++_sourceFrameGen;
         if (_videoNeedFrameEvent) SetEvent(_videoNeedFrameEvent);
+        ULONGLONG stTick = GetTickCount64();
+        if (stTick - _lastStatusWriteTick >= 250)
+        {
+            _lastStatusWriteTick = stTick;
+            WriteRuntimeStatus(_state == MF_STREAM_STATE_RUNNING, SourceModeToString(_config.sourceMode), _config.activeMediaFile, (double)_lastVideoPts / 10000000.0);
+        }
     }
     else if (eos)
     {

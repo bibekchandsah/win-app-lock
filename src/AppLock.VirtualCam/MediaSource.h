@@ -92,6 +92,8 @@ private:
     uint64_t _lastConfigTick = 0;
     ULONGLONG _lastConfigCheckTick = 0;
     uint64_t _lastRestartNonce = 0;
+    uint64_t _lastSeekNonce = 0;
+    ULONGLONG _lastStatusWriteTick = 0;
 
     FrameCompositor _compositor;
 
@@ -109,6 +111,7 @@ private:
 
     std::thread _videoThread;
     std::atomic<bool> _videoThreadStop{ false };
+    std::atomic<LONGLONG> _pendingSeekHns{ -1 };
     std::mutex _videoSwapLock;
     HANDLE _videoNeedFrameEvent = nullptr;
     std::vector<uint8_t> _videoNextBgra;

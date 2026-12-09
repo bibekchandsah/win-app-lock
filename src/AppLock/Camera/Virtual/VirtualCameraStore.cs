@@ -172,6 +172,8 @@ public sealed class VirtualCameraStore
             startFromBeginning = state.StartFromBeginning,
             videoPaused = state.VideoPaused,
             videoRestartNonce = state.VideoRestartNonce,
+            videoSeekSeconds = state.VideoSeekSeconds,
+            videoSeekNonce = state.VideoSeekNonce,
             playbackSpeed = Math.Clamp(state.PlaybackSpeed, 0.5, 2.0),
             crossfadeEnabled = state.CrossfadeEnabled,
             transitionMs = Math.Clamp(state.TransitionMs, 0, 500),
@@ -421,7 +423,7 @@ public sealed class VirtualCameraStore
                 throw new InvalidOperationException("Imported video exceeds the media library storage cap.");
             }
 
-            return new VirtualCameraMediaItem
+            var vidItem = new VirtualCameraMediaItem
             {
                 Id = id,
                 Name = Path.GetFileNameWithoutExtension(sourcePath),
@@ -433,6 +435,8 @@ public sealed class VirtualCameraStore
                 DurationSeconds = props.Duration.TotalSeconds,
                 FileSizeBytes = fi.Exists ? fi.Length : 0
             };
+            await EnsureVideoThumbnailAsync(vidItem);
+            return vidItem;
         }
         catch
         {
@@ -441,10 +445,43 @@ public sealed class VirtualCameraStore
         }
     }
 
+    public string ThumbsDirectory => Path.Combine(StoreDirectory, "thumbs");
+
+    public async Task<bool> EnsureVideoThumbnailAsync(VirtualCameraMediaItem item)
+    {
+        if (!item.IsVideo || string.IsNullOrEmpty(item.Id)) return false;
+        string thumbPath = item.VideoThumbFilePath;
+        if (File.Exists(thumbPath)) return true;
+        string videoPath = item.StoreFilePath;
+        if (string.IsNullOrEmpty(videoPath) || !File.Exists(videoPath)) return false;
+
+        try
+        {
+            Directory.CreateDirectory(ThumbsDirectory);
+            var sf = await StorageFile.GetFileFromPathAsync(videoPath);
+            using var thumb = await sf.GetThumbnailAsync(
+                Windows.Storage.FileProperties.ThumbnailMode.VideosView,
+                320,
+                Windows.Storage.FileProperties.ThumbnailOptions.UseCurrentScale);
+            if (thumb == null || thumb.Size == 0) return false;
+
+            using var inStream = thumb.AsStreamForRead();
+            using var outStream = File.Create(thumbPath);
+            await inStream.CopyToAsync(outStream);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public void DeleteMediaFile(VirtualCameraMediaItem item)
     {
-        if (string.IsNullOrEmpty(item.StoreFileName)) return;
-        TryDeleteFile(Path.Combine(MediaDirectory, item.StoreFileName));
+        if (!string.IsNullOrEmpty(item.StoreFileName))
+            TryDeleteFile(Path.Combine(MediaDirectory, item.StoreFileName));
+        if (!string.IsNullOrEmpty(item.VideoThumbFilePath))
+            TryDeleteFile(item.VideoThumbFilePath);
     }
 
     public void DeleteAllMediaCopies(VirtualCameraState state)
@@ -452,6 +489,11 @@ public sealed class VirtualCameraStore
         if (Directory.Exists(MediaDirectory))
         {
             foreach (var f in Directory.EnumerateFiles(MediaDirectory))
+                TryDeleteFile(f);
+        }
+        if (Directory.Exists(ThumbsDirectory))
+        {
+            foreach (var f in Directory.EnumerateFiles(ThumbsDirectory))
                 TryDeleteFile(f);
         }
         state.MediaItems.Clear();

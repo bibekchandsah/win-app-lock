@@ -114,6 +114,8 @@ struct VirtualCamConfig
     bool startFromBeginning = true;
     bool videoPaused = false;
     uint64_t videoRestartNonce = 0;
+    double videoSeekSeconds = 0.0;
+    uint64_t videoSeekNonce = 0;
     float playbackSpeed = 1.0f;
 
     bool crossfadeEnabled = true;
@@ -141,4 +143,4 @@ struct VirtualCamConfig
 
 bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick);
 std::wstring ResolveMediaPathInStore(const std::string& mediaFile);
-void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName);
+void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName, double videoPosSeconds = 0.0);

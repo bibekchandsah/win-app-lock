@@ -331,6 +331,8 @@ bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick)
     if (auto* v = root.Get("startFromBeginning")) cfg.startFromBeginning = v->AsBool(true);
     if (auto* v = root.Get("videoPaused")) cfg.videoPaused = v->AsBool(false);
     if (auto* v = root.Get("videoRestartNonce")) cfg.videoRestartNonce = (uint64_t)std::max(0, v->AsInt(0));
+    if (auto* v = root.Get("videoSeekSeconds")) cfg.videoSeekSeconds = std::max(0.0, v->AsDouble(0.0));
+    if (auto* v = root.Get("videoSeekNonce")) cfg.videoSeekNonce = (uint64_t)std::max(0, v->AsInt(0));
     if (auto* v = root.Get("playbackSpeed")) cfg.playbackSpeed = std::clamp((float)v->AsDouble(1.0), 0.5f, 2.0f);
 
     if (auto* v = root.Get("crossfadeEnabled")) cfg.crossfadeEnabled = v->AsBool(true);
@@ -432,7 +434,7 @@ bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick)
     return true;
 }
 
-void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName)
+void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName, double videoPosSeconds)
 {
     try
     {
@@ -448,7 +450,8 @@ void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::s
             if (c == '"' || c == '\\') ss << '\\' << c;
             else if ((unsigned char)c >= 0x20) ss << c;
         }
-        ss << "\",\"pid\":" << GetCurrentProcessId() << "}";
+        ss << "\",\"videoPositionSeconds\":" << videoPosSeconds
+           << ",\"pid\":" << GetCurrentProcessId() << "}";
         std::string payload = ss.str();
 
         HANDLE h = CreateFileW(tmpPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
