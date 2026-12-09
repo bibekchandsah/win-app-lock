@@ -448,8 +448,10 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
 {
     if (!_camOverlayBitmap || _camOverlayW == 0 || _camOverlayH == 0) return;
 
+    bool isCircle = layer.pillCornerRadius >= 180.0f;
     float h = std::max(24.0f, targetH);
-    float w = h * ((float)_camOverlayW / (float)_camOverlayH);
+    float srcAspect = (float)_camOverlayW / (float)_camOverlayH;
+    float w = isCircle ? h : (h * srcAspect);
 
     int col = layer.anchor % 3;
     int row = layer.anchor / 3;
@@ -464,21 +466,28 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
     _d2dCtx->SetTransform(m * prev);
 
     D2D1_RECT_F rect = D2D1::RectF(drawX, drawY, drawX + w, drawY + h);
-    float radius = std::min(layer.pillCornerRadius * ((float)_height / 720.0f), std::min(w, h) * 0.5f);
+    float radius = isCircle
+        ? (std::min(w, h) * 0.5f)
+        : std::min(layer.pillCornerRadius * ((float)_height / 720.0f), std::min(w, h) * 0.5f);
     auto borderBrush = GetBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.45f * layer.opacity));
 
-    if (radius > 0.5f && _d2dFactory)
+    if (radius > 0.5f)
     {
         D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rect, radius, radius);
-        ComPtr<ID2D1RoundedRectangleGeometry> clipGeo;
-        if (SUCCEEDED(_d2dFactory->CreateRoundedRectangleGeometry(rr, &clipGeo)))
+        D2D1_BITMAP_BRUSH_PROPERTIES1 bbp = D2D1::BitmapBrushProperties1(
+            D2D1_EXTEND_MODE_CLAMP,
+            D2D1_EXTEND_MODE_CLAMP,
+            D2D1_INTERPOLATION_MODE_LINEAR);
+        float scale = h / (float)_camOverlayH;
+        float offsetX = isCircle ? (drawX - ((float)_camOverlayW * scale - w) * 0.5f) : drawX;
+        D2D1_BRUSH_PROPERTIES bp = D2D1::BrushProperties(
+            layer.opacity,
+            D2D1::Matrix3x2F::Scale(isCircle ? scale : (w / (float)_camOverlayW), scale) *
+            D2D1::Matrix3x2F::Translation(offsetX, drawY));
+        ComPtr<ID2D1BitmapBrush1> camBrush;
+        if (SUCCEEDED(_d2dCtx->CreateBitmapBrush(_camOverlayBitmap.Get(), &bbp, &bp, &camBrush)))
         {
-            _d2dCtx->PushLayer(
-                D2D1::LayerParameters1(rect, clipGeo.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                    D2D1::IdentityMatrix(), layer.opacity),
-                nullptr);
-            _d2dCtx->DrawBitmap(_camOverlayBitmap.Get(), rect, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
-            _d2dCtx->PopLayer();
+            _d2dCtx->FillRoundedRectangle(rr, camBrush.Get());
             if (borderBrush)
                 _d2dCtx->DrawRoundedRectangle(rr, borderBrush.Get(), 1.5f);
         }
@@ -682,7 +691,7 @@ bool FrameCompositor::RenderFrame(
             _camOverlayBitmap.Reset();
             D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
                 D2D1_BITMAP_OPTIONS_NONE,
-                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
             if (SUCCEEDED(_d2dCtx->CreateBitmap(D2D1::SizeU(camWidth, camHeight), camBgra, camStride, &bp, &_camOverlayBitmap)))
             {
                 _camOverlayW = camWidth;

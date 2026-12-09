@@ -408,7 +408,7 @@ bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick)
             if (auto* p = item.Get("pillColorHex")) l.pillColorArgb = ParseHexColor(p->AsString(), 0xAA000000u);
             if (auto* p = item.Get("pillOpacity")) l.pillOpacity = std::clamp((float)p->AsDouble(0.65), 0.0f, 1.0f);
             if (auto* p = item.Get("pillPadding")) l.pillPadding = std::clamp((float)p->AsDouble(8.0), 0.0f, 48.0f);
-            if (auto* p = item.Get("pillCornerRadius")) l.pillCornerRadius = std::clamp((float)p->AsDouble(6.0), 0.0f, 120.0f);
+            if (auto* p = item.Get("pillCornerRadius")) l.pillCornerRadius = std::clamp((float)p->AsDouble(6.0), 0.0f, 300.0f);
             if (auto* p = item.Get("alignment")) l.alignment = std::clamp(p->AsInt(0), 0, 2);
             if (auto* p = item.Get("dateTimeFormat")) l.dateTimeFormat = Utf8ToWide(p->AsString("HH:mm:ss"));
             if (auto* p = item.Get("use24Hour")) l.use24Hour = p->AsBool(true);

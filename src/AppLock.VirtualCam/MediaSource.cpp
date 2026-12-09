@@ -668,7 +668,11 @@ void VirtualCameraStream::CameraCaptureWorker(std::shared_ptr<CameraWorkerContex
             if (len >= need)
             {
                 if (scratch.size() != need) scratch.resize(need);
-                memcpy(scratch.data(), ptr, need);
+                const uint32_t* s32 = reinterpret_cast<const uint32_t*>(ptr);
+                uint32_t* d32 = reinterpret_cast<uint32_t*>(scratch.data());
+                size_t pxCount = need / 4;
+                for (size_t i = 0; i < pxCount; ++i)
+                    d32[i] = s32[i] | 0xFF000000u;
                 std::lock_guard<std::mutex> lk(ctx->swapLock);
                 ctx->latestBgra.swap(scratch);
                 ++ctx->latestGen;
