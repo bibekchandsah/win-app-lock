@@ -109,7 +109,9 @@ public sealed class VirtualCameraStore
         try
         {
             if (!File.Exists(StatusFilePath)) return new VirtualCameraRuntimeStatus();
-            var json = File.ReadAllText(StatusFilePath);
+            using var fs = new FileStream(StatusFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs);
+            var json = sr.ReadToEnd();
             return JsonSerializer.Deserialize<VirtualCameraRuntimeStatus>(json, JsonOpts) ?? new VirtualCameraRuntimeStatus();
         }
         catch

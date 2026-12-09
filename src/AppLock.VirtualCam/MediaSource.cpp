@@ -1,4 +1,5 @@
 #include "MediaSource.h"
+#include <emmintrin.h>
 
 namespace
 {
@@ -466,6 +467,7 @@ bool VirtualCameraStream::EnsureVideoReader(const std::string& mediaFile)
 void VirtualCameraStream::VideoDecodeWorker()
 {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     std::vector<uint8_t> scratch;
     while (!_videoThreadStop.load(std::memory_order_acquire))
     {
@@ -525,7 +527,14 @@ void VirtualCameraStream::VideoDecodeWorker()
 
         if (FAILED(hr) || !sample)
         {
-            Sleep(5);
+            Sleep(2);
+            continue;
+        }
+
+        // During >1x playback speed (or catch-up), skip copying frames that are already behind targetPts
+        LONGLONG wantPts = _targetVideoPts.load(std::memory_order_acquire);
+        if (wantPts >= 0 && ts >= 0 && ts + 200000LL < wantPts)
+        {
             continue;
         }
 
@@ -586,8 +595,13 @@ VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed
         LONGLONG elapsedQpc = nowQpc.QuadPart - _videoStartQpc;
         LONGLONG elapsed100ns = (LONGLONG)(((double)elapsedQpc * 10000000.0 / (double)_qpcFreq.QuadPart) * clampedSpeed);
         targetPts = _videoStartPts + elapsed100ns;
+        _targetVideoPts.store(targetPts, std::memory_order_release);
         if (!_videoFrameBgra.empty() && _lastVideoPts >= targetPts)
             return VideoReadResult::Ready;
+    }
+    else
+    {
+        _targetVideoPts.store(-1, std::memory_order_release);
     }
 
     bool grabbed = false;
@@ -625,12 +639,10 @@ VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed
     {
         ++_sourceFrameGen;
         if (_videoNeedFrameEvent) SetEvent(_videoNeedFrameEvent);
-        ULONGLONG stTick = GetTickCount64();
-        if (stTick - _lastStatusWriteTick >= 250)
-        {
-            _lastStatusWriteTick = stTick;
-            WriteRuntimeStatus(_state == MF_STREAM_STATE_RUNNING, SourceModeToString(_config.sourceMode), _config.activeMediaFile, (double)_lastVideoPts / 10000000.0);
-        }
+    }
+    else if (!eos && _videoNeedFrameEvent)
+    {
+        SetEvent(_videoNeedFrameEvent);
     }
     else if (eos)
     {
@@ -697,11 +709,18 @@ void VirtualCameraStream::CameraCaptureWorker(std::shared_ptr<CameraWorkerContex
             if (len >= need)
             {
                 if (scratch.size() != need) scratch.resize(need);
-                const uint32_t* s32 = reinterpret_cast<const uint32_t*>(ptr);
-                uint32_t* d32 = reinterpret_cast<uint32_t*>(scratch.data());
-                size_t pxCount = need / 4;
-                for (size_t i = 0; i < pxCount; ++i)
-                    d32[i] = s32[i] | 0xFF000000u;
+                const uint8_t* srcBytes = ptr;
+                uint8_t* dstBytes = scratch.data();
+                size_t i = 0;
+                const __m128i alphaMask = _mm_set1_epi32((int)0xFF000000u);
+                for (; i + 16 <= need; i += 16)
+                {
+                    __m128i px = _mm_loadu_si128(reinterpret_cast<const __m128i*>(srcBytes + i));
+                    px = _mm_or_si128(px, alphaMask);
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(dstBytes + i), px);
+                }
+                for (; i + 4 <= need; i += 4)
+                    *reinterpret_cast<uint32_t*>(dstBytes + i) = *reinterpret_cast<const uint32_t*>(srcBytes + i) | 0xFF000000u;
                 std::lock_guard<std::mutex> lk(ctx->swapLock);
                 ctx->latestBgra.swap(scratch);
                 ++ctx->latestGen;
@@ -920,7 +939,7 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         bool rendered = _compositor.RenderFrame(
             _config, effMode, srcBgra, srcW, srcH, srcStride, false, _sourceFrameGen,
             _subtype, outPtr, outStride, outTotal,
-            camOverlayBgra, camOverlayW, camOverlayH, camOverlayStride);
+            camOverlayBgra, camOverlayW, camOverlayH, camOverlayStride, _camConsumedGen);
 
         if (!rendered) memset(outPtr, 0, outTotal);
         buffer->Unlock();
@@ -930,6 +949,11 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         hr = MFCreateSample(&sample);
         if (FAILED(hr)) return hr;
         sample->AddBuffer(buffer.Get());
+
+        SourceMode deliveredMode = effMode;
+        std::string deliveredFile = _config.activeMediaFile;
+        double deliveredVideoPos = (double)_lastVideoPts / 10000000.0;
+        bool shouldWriteVideoPos = (deliveredMode == SourceMode::Video);
 
         // Render first inside frame budget, then wait until the exact deadline so output
         // cadence is jitter-free. The lock is released first: Stop, Shutdown and config
@@ -945,7 +969,17 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 
         if (pToken) sample->SetUnknown(MFSampleExtension_Token, pToken);
 
-        return _eventQueue->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
+        HRESULT qhr = _eventQueue->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
+        if (shouldWriteVideoPos)
+        {
+            ULONGLONG stTick = GetTickCount64();
+            if (stTick - _lastStatusWriteTick >= 500)
+            {
+                _lastStatusWriteTick = stTick;
+                WriteRuntimeStatus(true, SourceModeToString(deliveredMode), deliveredFile, deliveredVideoPos);
+            }
+        }
+        return qhr;
     }
     catch (...)
     {

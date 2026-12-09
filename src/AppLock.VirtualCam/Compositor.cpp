@@ -214,8 +214,19 @@ ComPtr<ID2D1Bitmap1> FrameCompositor::GetOrLoadStoreImage(const std::string& med
         WICBitmapDitherTypeNone, nullptr, 0.0f, WICBitmapPaletteTypeCustom)))
         return nullptr;
 
+    UINT imgW = 0, imgH = 0;
+    if (FAILED(conv->GetSize(&imgW, &imgH)) || imgW == 0 || imgH == 0)
+        return nullptr;
+
+    std::vector<uint8_t> pixels((size_t)imgW * imgH * 4);
+    if (FAILED(conv->CopyPixels(nullptr, imgW * 4, (UINT)pixels.size(), pixels.data())))
+        return nullptr;
+
+    D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_NONE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
     ComPtr<ID2D1Bitmap1> bmp;
-    if (FAILED(_d2dCtx->CreateBitmapFromWicBitmap(conv.Get(), nullptr, &bmp)))
+    if (FAILED(_d2dCtx->CreateBitmap(D2D1::SizeU(imgW, imgH), pixels.data(), imgW * 4, &bp, &bmp)))
         return nullptr;
 
     if (_imageCache.size() > 24) _imageCache.clear();
@@ -422,8 +433,9 @@ void FrameCompositor::DrawImageLayer(const WatermarkLayerConfig& layer, float ax
     D2D1_SIZE_F sz = bmp->GetSize();
     if (sz.width <= 0 || sz.height <= 0) return;
 
+    bool isCircle = layer.pillCornerRadius >= 180.0f;
     float h = std::max(8.0f, targetH);
-    float w = h * (sz.width / sz.height);
+    float w = isCircle ? h : (h * (sz.width / sz.height));
 
     int col = layer.anchor % 3;
     int row = layer.anchor / 3;
@@ -439,8 +451,38 @@ void FrameCompositor::DrawImageLayer(const WatermarkLayerConfig& layer, float ax
         m = m * D2D1::Matrix3x2F::Rotation(layer.rotationDeg, D2D1::Point2F(drawX + w * 0.5f, drawY + h * 0.5f));
     _d2dCtx->SetTransform(m * prev);
 
-    _d2dCtx->DrawBitmap(bmp.Get(), D2D1::RectF(drawX, drawY, drawX + w, drawY + h),
-        layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
+    D2D1_RECT_F rect = D2D1::RectF(drawX, drawY, drawX + w, drawY + h);
+    float radius = isCircle
+        ? (std::min(w, h) * 0.5f)
+        : (std::min(w, h) * 0.5f * std::clamp(layer.pillCornerRadius / 180.0f, 0.0f, 1.0f));
+
+    if (radius > 0.5f)
+    {
+        D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rect, radius, radius);
+        float scaleY = h / sz.height;
+        float scaleX = isCircle ? scaleY : (w / sz.width);
+        float padX = isCircle ? ((sz.width * scaleX - w) * 0.5f) : 0.0f;
+        D2D1_BITMAP_BRUSH_PROPERTIES1 bbp = D2D1::BitmapBrushProperties1(
+            D2D1_EXTEND_MODE_CLAMP,
+            D2D1_EXTEND_MODE_CLAMP,
+            D2D1_INTERPOLATION_MODE_LINEAR);
+        D2D1_BRUSH_PROPERTIES bp = D2D1::BrushProperties(
+            layer.opacity,
+            D2D1::Matrix3x2F::Scale(scaleX, scaleY) * D2D1::Matrix3x2F::Translation(drawX - padX, drawY));
+        ComPtr<ID2D1BitmapBrush1> imgBrush;
+        if (SUCCEEDED(_d2dCtx->CreateBitmapBrush(bmp.Get(), &bbp, &bp, &imgBrush)))
+        {
+            _d2dCtx->FillRoundedRectangle(rr, imgBrush.Get());
+        }
+        else
+        {
+            _d2dCtx->DrawBitmap(bmp.Get(), rect, layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
+        }
+    }
+    else
+    {
+        _d2dCtx->DrawBitmap(bmp.Get(), rect, layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
+    }
     _d2dCtx->SetTransform(prev);
 }
 
@@ -468,16 +510,12 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
     D2D1_RECT_F rect = D2D1::RectF(drawX, drawY, drawX + w, drawY + h);
     float radius = isCircle
         ? (std::min(w, h) * 0.5f)
-        : std::min(layer.pillCornerRadius * ((float)_height / 720.0f), std::min(w, h) * 0.5f);
+        : (std::min(w, h) * 0.5f * std::clamp(layer.pillCornerRadius / 180.0f, 0.0f, 1.0f));
     auto borderBrush = GetBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.45f * layer.opacity));
 
     if (radius > 0.5f)
     {
         D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rect, radius, radius);
-        D2D1_BITMAP_BRUSH_PROPERTIES1 bbp = D2D1::BitmapBrushProperties1(
-            D2D1_EXTEND_MODE_CLAMP,
-            D2D1_EXTEND_MODE_CLAMP,
-            D2D1_INTERPOLATION_MODE_LINEAR);
         float scaleY = h / (float)_camOverlayH;
         float scaleX = isCircle ? scaleY : (w / (float)_camOverlayW);
         float padX = isCircle ? (((float)_camOverlayW * scaleX - w) * 0.5f) : 0.0f;
@@ -485,10 +523,23 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
         D2D1::Matrix3x2F brushMat = D2D1::Matrix3x2F::Scale(mirrorCamH ? -scaleX : scaleX, flipV ? -scaleY : scaleY) *
             D2D1::Matrix3x2F::Translation(mirrorCamH ? (drawX + w + padX) : (drawX - padX), flipV ? (drawY + h) : drawY);
         D2D1_BRUSH_PROPERTIES bp = D2D1::BrushProperties(layer.opacity, brushMat);
-        ComPtr<ID2D1BitmapBrush1> camBrush;
-        if (SUCCEEDED(_d2dCtx->CreateBitmapBrush(_camOverlayBitmap.Get(), &bbp, &bp, &camBrush)))
+        if (!_camOverlayBrush)
         {
-            _d2dCtx->FillRoundedRectangle(rr, camBrush.Get());
+            D2D1_BITMAP_BRUSH_PROPERTIES1 bbp = D2D1::BitmapBrushProperties1(
+                D2D1_EXTEND_MODE_CLAMP,
+                D2D1_EXTEND_MODE_CLAMP,
+                D2D1_INTERPOLATION_MODE_LINEAR);
+            _d2dCtx->CreateBitmapBrush(_camOverlayBitmap.Get(), &bbp, &bp, &_camOverlayBrush);
+        }
+        else
+        {
+            _camOverlayBrush->SetOpacity(layer.opacity);
+            _camOverlayBrush->SetTransform(brushMat);
+        }
+
+        if (_camOverlayBrush)
+        {
+            _d2dCtx->FillRoundedRectangle(rr, _camOverlayBrush.Get());
             if (borderBrush)
                 _d2dCtx->DrawRoundedRectangle(rr, borderBrush.Get(), 1.5f);
         }
@@ -556,7 +607,8 @@ bool FrameCompositor::RenderFrame(
     const uint8_t* camBgra,
     uint32_t camWidth,
     uint32_t camHeight,
-    uint32_t camStride)
+    uint32_t camStride,
+    uint64_t camFrameGen)
 {
     if (!_d2dCtx || !_rtBitmap || !outBuffer) return false;
 
@@ -651,12 +703,14 @@ bool FrameCompositor::RenderFrame(
             {
                 _liveSrcW = srcWidth;
                 _liveSrcH = srcHeight;
+                _uploadedLiveGen = sourceFrameGen;
             }
         }
-        else
+        else if (sourceFrameGen == 0 || sourceFrameGen != _uploadedLiveGen)
         {
             D2D1_RECT_U r{ 0, 0, srcWidth, srcHeight };
             _liveSourceBitmap->CopyFromMemory(&r, sourceBgra, srcStride);
+            _uploadedLiveGen = sourceFrameGen;
         }
 
         if (_liveSourceBitmap)
@@ -696,6 +750,7 @@ bool FrameCompositor::RenderFrame(
     {
         if (!_camOverlayBitmap || _camOverlayW != camWidth || _camOverlayH != camHeight)
         {
+            _camOverlayBrush.Reset();
             _camOverlayBitmap.Reset();
             D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
                 D2D1_BITMAP_OPTIONS_NONE,
@@ -704,12 +759,14 @@ bool FrameCompositor::RenderFrame(
             {
                 _camOverlayW = camWidth;
                 _camOverlayH = camHeight;
+                _uploadedCamGen = camFrameGen;
             }
         }
-        else
+        else if (camFrameGen == 0 || camFrameGen != _uploadedCamGen)
         {
             D2D1_RECT_U r{ 0, 0, camWidth, camHeight };
             _camOverlayBitmap->CopyFromMemory(&r, camBgra, camStride);
+            _uploadedCamGen = camFrameGen;
         }
     }
 

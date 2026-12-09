@@ -29,7 +29,8 @@ public:
         const uint8_t* camBgra = nullptr,
         uint32_t camWidth = 0,
         uint32_t camHeight = 0,
-        uint32_t camStride = 0);
+        uint32_t camStride = 0,
+        uint64_t camFrameGen = 0);
 
     void InvalidateMediaCache();
     IMFDXGIDeviceManager* GetDxgiManager() const { return _dxgiManager.Get(); }
@@ -51,11 +52,14 @@ private:
     ComPtr<ID2D1Bitmap1> _prevFrameBitmap;
     ComPtr<ID2D1Bitmap1> _liveSourceBitmap;
     ComPtr<ID2D1Bitmap1> _camOverlayBitmap;
+    ComPtr<ID2D1BitmapBrush1> _camOverlayBrush;
     ComPtr<ID2D1SolidColorBrush> _reusableBrush;
     uint32_t _liveSrcW = 0;
     uint32_t _liveSrcH = 0;
+    uint64_t _uploadedLiveGen = 0;
     uint32_t _camOverlayW = 0;
     uint32_t _camOverlayH = 0;
+    uint64_t _uploadedCamGen = 0;
 
     uint32_t _width = 0;
     uint32_t _height = 0;
