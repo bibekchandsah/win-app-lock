@@ -13,7 +13,7 @@ public sealed class CameraProfile
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public string Name { get; set; } = "Untitled Profile";
     public Dictionary<CameraProperty, PropertyValue> Values { get; set; } = new();
-    public bool PreviewMirror { get; set; }
+    public bool PreviewMirror { get; set; } = true;
     public bool ShowGrid { get; set; }
     public List<WatermarkLayer> WatermarkLayers { get; set; } = new();
     public bool IsPreset { get; set; }

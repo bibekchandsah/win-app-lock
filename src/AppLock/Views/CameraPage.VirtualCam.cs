@@ -52,6 +52,8 @@ public sealed partial class CameraPage
 
         PopulateSystemFonts();
         RefreshVirtualCamUi();
+        if (VCam.IsVirtualCameraRunning)
+            PushVirtualCamConfig();
     }
 
     private void CleanupVirtualCamUi()

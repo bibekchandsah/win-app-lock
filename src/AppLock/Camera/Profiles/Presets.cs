@@ -26,6 +26,7 @@ public static class Presets
             Id = "preset-natural",
             Name = "Natural (defaults)",
             IsPreset = true,
+            PreviewMirror = true,
             Values = new Dictionary<CameraProperty, PropertyValue>
             {
                 // Uses camera defaults, so values are set to common default ranges

@@ -96,6 +96,7 @@ public sealed partial class CameraPage : Page
     {
         if (e.PropertyName == nameof(ViewModel.SelectedCamera))
         {
+            ApplyPreviewMirror();
             _ = LoadFormatsAsync();
         }
         else if (e.PropertyName == nameof(ViewModel.PreviewMirror))
