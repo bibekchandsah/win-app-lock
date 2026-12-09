@@ -87,7 +87,7 @@ private:
     void DrawWatermarkLayers(const VirtualCamConfig& cfg, SourceMode mode);
     void DrawTextLayer(const WatermarkLayerConfig& layer, float cx, float cy, float targetH);
     void DrawImageLayer(const WatermarkLayerConfig& layer, float cx, float cy, float targetH);
-    void DrawCameraLayer(const WatermarkLayerConfig& layer, float cx, float cy, float targetH);
+    void DrawCameraLayer(const WatermarkLayerConfig& layer, float cx, float cy, float targetH, bool flipH, bool flipV);
 
     static D2D1_COLOR_F ArgbToD2D(uint32_t argb, float opacityMult = 1.0f);
     static void ConvertBgraToNv12(const uint8_t* bgra, uint32_t bgraStride, uint8_t* nv12, uint32_t width, uint32_t height);

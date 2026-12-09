@@ -520,12 +520,14 @@ public sealed partial class CameraPage : Page
     {
         ViewModel.PreviewMirror = true;
         ApplyPreviewMirror();
+        PushVirtualCamConfig();
     }
 
     private void MirrorToggle_Unchecked(object sender, RoutedEventArgs e)
     {
         ViewModel.PreviewMirror = false;
         ApplyPreviewMirror();
+        PushVirtualCamConfig();
     }
 
     private void ApplyPreviewMirror()

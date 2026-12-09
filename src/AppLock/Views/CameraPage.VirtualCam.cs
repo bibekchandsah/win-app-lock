@@ -162,10 +162,13 @@ public sealed partial class CameraPage
             ? ViewModel.SelectedCamera
             : ViewModel.Cameras.FirstOrDefault(c => !c.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase));
 
+        bool effectiveFlipH = VCam.State.SourceMode == VirtualCameraSourceMode.Camera
+            ? (ViewModel.PreviewMirror ^ VCam.State.FlipHorizontal)
+            : VCam.State.FlipHorizontal;
         VCam.State.MirrorWatermarksWithVideo = false;
         VCam.SaveAndPushConfig(
             physicalCameraDeviceId: physCam?.Id ?? string.Empty,
-            flipH: VCam.State.FlipHorizontal,
+            flipH: effectiveFlipH,
             flipV: VCam.State.FlipVertical);
         VirtualCamStatusLine.Text = VCam.FormatStatusLine();
     }

@@ -444,7 +444,7 @@ void FrameCompositor::DrawImageLayer(const WatermarkLayerConfig& layer, float ax
     _d2dCtx->SetTransform(prev);
 }
 
-void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float ax, float ay, float targetH)
+void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float ax, float ay, float targetH, bool flipH, bool flipV)
 {
     if (!_camOverlayBitmap || _camOverlayW == 0 || _camOverlayH == 0) return;
 
@@ -478,12 +478,13 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
             D2D1_EXTEND_MODE_CLAMP,
             D2D1_EXTEND_MODE_CLAMP,
             D2D1_INTERPOLATION_MODE_LINEAR);
-        float scale = h / (float)_camOverlayH;
-        float offsetX = isCircle ? (drawX - ((float)_camOverlayW * scale - w) * 0.5f) : drawX;
-        D2D1_BRUSH_PROPERTIES bp = D2D1::BrushProperties(
-            layer.opacity,
-            D2D1::Matrix3x2F::Scale(isCircle ? scale : (w / (float)_camOverlayW), scale) *
-            D2D1::Matrix3x2F::Translation(offsetX, drawY));
+        float scaleY = h / (float)_camOverlayH;
+        float scaleX = isCircle ? scaleY : (w / (float)_camOverlayW);
+        float padX = isCircle ? (((float)_camOverlayW * scaleX - w) * 0.5f) : 0.0f;
+        bool mirrorCamH = (!layer.imageFlipH) ^ flipH;
+        D2D1::Matrix3x2F brushMat = D2D1::Matrix3x2F::Scale(mirrorCamH ? -scaleX : scaleX, flipV ? -scaleY : scaleY) *
+            D2D1::Matrix3x2F::Translation(mirrorCamH ? (drawX + w + padX) : (drawX - padX), flipV ? (drawY + h) : drawY);
+        D2D1_BRUSH_PROPERTIES bp = D2D1::BrushProperties(layer.opacity, brushMat);
         ComPtr<ID2D1BitmapBrush1> camBrush;
         if (SUCCEEDED(_d2dCtx->CreateBitmapBrush(_camOverlayBitmap.Get(), &bbp, &bp, &camBrush)))
         {
@@ -500,6 +501,13 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
     }
     else
     {
+        bool mirrorCamH = (!layer.imageFlipH) ^ flipH;
+        if (mirrorCamH || flipV)
+        {
+            D2D1::Matrix3x2F cur;
+            _d2dCtx->GetTransform(&cur);
+            _d2dCtx->SetTransform(D2D1::Matrix3x2F::Scale(mirrorCamH ? -1.0f : 1.0f, flipV ? -1.0f : 1.0f, D2D1::Point2F(drawX + w * 0.5f, drawY + h * 0.5f)) * cur);
+        }
         _d2dCtx->DrawBitmap(_camOverlayBitmap.Get(), rect, layer.opacity, D2D1_INTERPOLATION_MODE_LINEAR);
         if (borderBrush)
             _d2dCtx->DrawRectangle(rect, borderBrush.Get(), 1.5f);
@@ -526,7 +534,7 @@ void FrameCompositor::DrawWatermarkLayers(const VirtualCamConfig& cfg, SourceMod
         float ay = baseY + dirY * (layer.yPercent / 100.0f) * (float)_height;
         float targetH = (layer.scalePercent / 100.0f) * (float)_height;
 
-        if (layer.type == LayerType::Camera) DrawCameraLayer(layer, ax, ay, targetH);
+        if (layer.type == LayerType::Camera) DrawCameraLayer(layer, ax, ay, targetH, cfg.flipH, cfg.flipV);
         else if (layer.type == LayerType::Image) DrawImageLayer(layer, ax, ay, targetH);
         else DrawTextLayer(layer, ax, ay, targetH);
     }
