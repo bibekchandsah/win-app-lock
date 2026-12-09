@@ -82,6 +82,7 @@ private:
     uint32_t _fps = 30;
     GUID _subtype = MFVideoFormat_NV12;
     LONGLONG _pts = 0;
+    LONGLONG _timeBaseSysTime = 0; // monotonic sample-time base, set on every stream start
 
     // High-resolution QPC frame pacer
     LARGE_INTEGER _qpcFreq{};
@@ -101,6 +102,15 @@ private:
     ComPtr<IMFSourceReader> _videoReader;
     std::string _openVideoFile;
     uint32_t _videoW = 0, _videoH = 0;
+    GUID _videoSubtype = MFVideoFormat_RGB32; // NV12 when the decoder can deliver it
+    uint32_t _videoStride = 0;                // row pitch of the decoded frame
+    bool _videoUsingDxgi = false;             // decoder hands out GPU textures, not CPU frames
+    bool _videoForceSoftware = false;         // set by the worker when the GPU path fails
+    bool _videoDxgiDisabled = false;          // hardware decode given up for this session
+    int _videoGpuFailures = 0;
+    int _videoWrapFailures = 0;      // failed restarts of a looping video
+    LONGLONG _videoDuration100ns = 0; // file duration, used to restart a loop early
+    ULONGLONG _videoLastWrapTick = 0;  // when the loop last restarted
     std::vector<uint8_t> _videoFrameBgra;
     bool _videoEnded = false;
     LONGLONG _videoStartQpc = 0;
@@ -113,6 +123,7 @@ private:
     std::atomic<bool> _videoThreadStop{ false };
     std::atomic<LONGLONG> _pendingSeekHns{ -1 };
     std::atomic<LONGLONG> _targetVideoPts{ -1 };
+    int _videoSkipStreak = 0; // worker thread only: caps skip bursts when decode is slow
     std::mutex _videoSwapLock;
     HANDLE _videoNeedFrameEvent = nullptr;
     std::vector<uint8_t> _videoNextBgra;

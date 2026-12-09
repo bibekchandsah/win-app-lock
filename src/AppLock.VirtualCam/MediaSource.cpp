@@ -27,6 +27,105 @@ namespace
         return hr;
     }
 
+    // Down-scale while decoding when the media is bigger than the stream output. Media
+    // Foundation then does YUV->RGB and the scaling in one pass (hardware video processor
+    // when available) instead of us converting a full 4K frame to BGRA on the CPU and
+    // letting the compositor scale it afterwards. Aspect ratio is kept, never upscales.
+    bool ComputeDecodeSize(uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dstH, uint32_t& outW, uint32_t& outH)
+    {
+        if (srcW < 2 || srcH < 2 || dstW < 2 || dstH < 2) return false;
+        double scale = std::min(1.0, std::min((double)dstW / (double)srcW, (double)dstH / (double)srcH));
+        if (scale >= 0.999) return false;
+        uint32_t w = (uint32_t)((double)srcW * scale) & ~1u;
+        uint32_t h = (uint32_t)((double)srcH * scale) & ~1u;
+        if (w < 16 || h < 16) return false;
+        outW = w;
+        outH = h;
+        return true;
+    }
+
+    // NV12 (Y plane + interleaved UV) to BGRA. Media Foundation's YUV->RGB32 stage costs
+    // about 16 ms per 1080p frame here, this loop about 4 ms, so decoding to NV12 and
+    // converting ourselves is much cheaper. Chroma is fetched once per 2x2 block.
+    void ConvertNv12ToBgra(const uint8_t* yPlane, uint32_t yStride, const uint8_t* uvPlane, uint32_t uvStride,
+        uint8_t* bgra, uint32_t bgraStride, uint32_t width, uint32_t height)
+    {
+        for (uint32_t y = 0; y < height; ++y)
+        {
+            const uint8_t* yRow = yPlane + (size_t)y * yStride;
+            const uint8_t* uvRow = uvPlane + (size_t)(y >> 1) * uvStride;
+            uint8_t* dst = bgra + (size_t)y * bgraStride;
+
+            for (uint32_t x = 0; x < width; x += 2)
+            {
+                int u = (int)uvRow[(x >> 1) * 2 + 0] - 128;
+                int v = (int)uvRow[(x >> 1) * 2 + 1] - 128;
+                int rAdd = (409 * v + 128) >> 8;
+                int gAdd = (-100 * u - 208 * v + 128) >> 8;
+                int bAdd = (516 * u + 128) >> 8;
+
+                for (uint32_t k = 0; k < 2 && x + k < width; ++k)
+                {
+                    int c = 298 * ((int)yRow[x + k] - 16) + 128;
+                    int r = (c + (rAdd << 8)) >> 8;
+                    int g = (c + (gAdd << 8)) >> 8;
+                    int b = (c + (bAdd << 8)) >> 8;
+                    uint8_t* p = dst + (size_t)(x + k) * 4;
+                    p[0] = (uint8_t)(b < 0 ? 0 : (b > 255 ? 255 : b));
+                    p[1] = (uint8_t)(g < 0 ? 0 : (g > 255 ? 255 : g));
+                    p[2] = (uint8_t)(r < 0 ? 0 : (r > 255 ? 255 : r));
+                    p[3] = 0xFF;
+                }
+            }
+        }
+    }
+
+    HRESULT SetPlainRgb32Output(IMFSourceReader* reader)
+    {
+        if (!reader) return E_POINTER;
+        ComPtr<IMFMediaType> outType;
+        HRESULT hr = MFCreateMediaType(&outType);
+        if (FAILED(hr)) return hr;
+        outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+        outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+        return reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outType.Get());
+    }
+
+    // Asks the reader for RGB32 at the best size for the stream, falling back to the
+    // source's own size when the decoder cannot scale on the fly.
+    HRESULT SetScaledOutput(IMFSourceReader* reader, const GUID& subtype, uint32_t dstW, uint32_t dstH)
+    {
+        if (!reader) return E_POINTER;
+
+        ComPtr<IMFMediaType> outType;
+        HRESULT hr = MFCreateMediaType(&outType);
+        if (FAILED(hr)) return hr;
+        outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+        outType->SetGUID(MF_MT_SUBTYPE, subtype);
+
+        bool sized = false;
+        ComPtr<IMFMediaType> nativeType;
+        UINT32 srcW = 0, srcH = 0, decW = 0, decH = 0;
+        if (SUCCEEDED(reader->GetNativeMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &nativeType)) &&
+            SUCCEEDED(MFGetAttributeSize(nativeType.Get(), MF_MT_FRAME_SIZE, &srcW, &srcH)) &&
+            ComputeDecodeSize(srcW, srcH, dstW, dstH, decW, decH))
+        {
+            MFSetAttributeSize(outType.Get(), MF_MT_FRAME_SIZE, decW, decH);
+            sized = true;
+        }
+
+        hr = reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outType.Get());
+        if (FAILED(hr) && sized)
+        {
+            ComPtr<IMFMediaType> plain;
+            MFCreateMediaType(&plain);
+            plain->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+            plain->SetGUID(MF_MT_SUBTYPE, subtype);
+            hr = reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, plain.Get());
+        }
+        return hr;
+    }
+
     std::string SourceModeToString(SourceMode m)
     {
         switch (m)
@@ -229,6 +328,7 @@ HRESULT VirtualCameraStream::Start(IMFMediaType* activeType)
     _lastConfigCheckTick = 0;
     RefreshConfigIfNeeded();
     _pts = 0;
+    _timeBaseSysTime = MFGetSystemTime();
     _nextFrameQpc = 0;
     _videoEnded = false;
     _videoStartPts = -1;
@@ -350,7 +450,10 @@ void VirtualCameraStream::RefreshConfigIfNeeded()
         }
         bool modeChanged = (next.sourceMode != _config.sourceMode);
         bool camDeviceChanged = (next.physicalCameraDeviceId != _config.physicalCameraDeviceId);
+        bool outputSizeChanged = (next.outputWidth != _config.outputWidth || next.outputHeight != _config.outputHeight);
         _config = std::move(next);
+        // A new output size means the decode target changed: reopen on the next sample.
+        if (outputSizeChanged && _config.sourceMode == SourceMode::Video) CloseVideoReader();
 
         bool needCameraOverlay = false;
         if (_config.sourceMode != SourceMode::Camera)
@@ -416,37 +519,86 @@ void VirtualCameraStream::CloseCameraReader()
 
 bool VirtualCameraStream::EnsureVideoReader(const std::string& mediaFile)
 {
+    if (_videoForceSoftware && _videoReader)
+    {
+        // The GPU converter failed: stop using hardware decode for this session.
+        _videoDxgiDisabled = true;
+        _videoForceSoftware = false;
+        CloseVideoReader();
+        VCamLog("video: GPU decode failed, falling back to software", S_FALSE);
+    }
     if (_videoReader && _openVideoFile == mediaFile) return true;
     CloseVideoReader();
     std::wstring path = ResolveMediaPathInStore(mediaFile);
     if (path.empty()) return false;
 
-    for (int pass = 0; pass < 2; ++pass)
+    // Decode preference, best first:
+    //  0. GPU decode: the reader gives DXGI surfaces (NV12), the GPU converts to BGRA
+    //  1. software decode, scaled to the stream size, RGB32
+    //  2. software decode at the source's own size, RGB32 (highest CPU use)
+    IMFDXGIDeviceManager* decodeManager = _videoDxgiDisabled ? nullptr : _compositor.GetDecodeDxgiManager();
+    const bool canUseDxgi = (decodeManager != nullptr);
+    for (int pass = 0; pass < 3; ++pass)
     {
+        const bool useDxgi = (pass == 0 && canUseDxgi);
         ComPtr<IMFAttributes> attrs;
-        MFCreateAttributes(&attrs, 3);
+        MFCreateAttributes(&attrs, 4);
         if (attrs)
         {
-            attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
-            attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
-            if (pass == 0 && _compositor.GetDxgiManager())
-                attrs->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, _compositor.GetDxgiManager());
+            if (useDxgi)
+            {
+                // Only the device manager here: the reader then hands out GPU textures.
+                // Asking it for CPU frames at the same time is rejected (E_INVALIDARG).
+                attrs->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, decodeManager);
+            }
+            else
+            {
+                attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+                attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+            }
         }
 
         ComPtr<IMFSourceReader> reader;
         if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), attrs.Get(), &reader)))
             continue;
 
-        ComPtr<IMFMediaType> outType;
-        MFCreateMediaType(&outType);
-        outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-        if (FAILED(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outType.Get())))
+        // Measured on this machine: MF's YUV->RGB32 stage (~16 ms/frame at 1080p) is still
+        // cheaper than decoding NV12 and converting in our own code (42 ms/frame total),
+        // so RGB32 stays. Scaling is still requested to cut the conversion area.
+        // Decode at most at the configured output size. The Frame Server advertises the
+        // size its consumer picked (often 1920x1080), and converting 1080p frames while
+        // the user selected 640x480 wastes most of the Frame Server CPU.
+        uint32_t targetW = _width, targetH = _height;
+        if (_config.outputWidth > 0 && (uint32_t)_config.outputWidth < targetW) targetW = (uint32_t)_config.outputWidth;
+        if (_config.outputHeight > 0 && (uint32_t)_config.outputHeight < targetH) targetH = (uint32_t)_config.outputHeight;
+        HRESULT typeHr = E_FAIL;
+        if (useDxgi) typeHr = SetScaledOutput(reader.Get(), MFVideoFormat_NV12, targetW, targetH);
+        else if (pass == 1) typeHr = SetScaledOutput(reader.Get(), MFVideoFormat_RGB32, targetW, targetH);
+        else typeHr = SetPlainRgb32Output(reader.Get());
+        if (FAILED(typeHr))
             continue;
 
         ComPtr<IMFMediaType> actual;
         if (SUCCEEDED(reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &actual)))
+        {
             MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &_videoW, &_videoH);
+            actual->GetGUID(MF_MT_SUBTYPE, &_videoSubtype);
+            UINT32 stride = 0;
+            if (FAILED(actual->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride)) || stride < _videoW)
+                stride = _videoW;
+            _videoStride = stride;
+        }
+        _videoUsingDxgi = useDxgi;
+        _videoDuration100ns = 0;
+        {
+            PROPVARIANT dur{};
+            PropVariantInit(&dur);
+            if (SUCCEEDED(reader->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &dur)) &&
+                dur.vt == VT_UI8)
+                _videoDuration100ns = (LONGLONG)dur.uhVal.QuadPart;
+            PropVariantClear(&dur);
+        }
+        VCamLog("video open: GPU decode (DXGI surfaces)", useDxgi ? S_OK : S_FALSE);
 
         _videoReader = reader;
         _openVideoFile = mediaFile;
@@ -509,12 +661,30 @@ void VirtualCameraStream::VideoDecodeWorker()
                 pos.vt = VT_I8;
                 pos.hVal.QuadPart = 0;
                 reader->SetCurrentPosition(GUID_NULL, pos);
+                // A reader that already reported end of stream often needs a flush before
+                // it decodes again. Without it the seek was ignored, every ReadSample
+                // returned end of stream at once and the video stayed on frame 0 for ever.
+                reader->Flush((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+                sample.Reset();
                 hr = reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &streamIdx, &flags, &ts, &sample);
-                ts = -ts - 1; // signal loop wrap with negative encoded flag or handle below
-                if (SUCCEEDED(hr) && sample)
+                if (SUCCEEDED(hr) && sample && !(flags & MF_SOURCE_READERF_ENDOFSTREAM))
                 {
+                    _videoWrapFailures = 0;
                     // mark wrap so ReadNextVideoFrame re-anchors QPC timeline cleanly
                     ts = -1;
+                }
+                else
+                {
+                    // Keep trying, but do not spin for ever on a file that will not restart.
+                    if (++_videoWrapFailures >= 15)
+                    {
+                        VCamLog("video: loop restart failed, holding last frame", S_FALSE);
+                        std::lock_guard<std::mutex> lk(_videoSwapLock);
+                        _videoNextEos = true;
+                        continue;
+                    }
+                    Sleep(10);
+                    continue;
                 }
             }
             else
@@ -531,30 +701,88 @@ void VirtualCameraStream::VideoDecodeWorker()
             continue;
         }
 
-        // During >1x playback speed (or catch-up), skip copying frames that are already behind targetPts
+        // During >1x playback speed (or catch-up), skip frames that are already behind
+        // targetPts. The burst is capped: when the decoder is slower than the video
+        // (a 60 fps file on a machine that decodes 35 fps) the target used to run away
+        // and every decoded frame was dropped for ever: frozen picture, 100% CPU and
+        // the file read nonstop. Now a frame is always delivered after a short burst.
         LONGLONG wantPts = _targetVideoPts.load(std::memory_order_acquire);
-        if (wantPts >= 0 && ts >= 0 && ts + 200000LL < wantPts)
+        if (wantPts >= 0 && ts >= 0 && ts + 200000LL < wantPts && _videoSkipStreak < 12)
         {
+            ++_videoSkipStreak;
             continue;
         }
+        _videoSkipStreak = 0;
 
-        ComPtr<IMFMediaBuffer> buf;
-        if (FAILED(sample->ConvertToContiguousBuffer(&buf))) continue;
-        BYTE* ptr = nullptr;
-        DWORD len = 0;
-        if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _videoW > 0 && _videoH > 0)
+        // Loop before the end of stream. A hardware decoder that already reported end of
+        // stream needed about 5 s before it decoded again, so the looping video sat on
+        // frame 0 each time. Restarting the reader just before the end avoids that state.
+        bool wrappedNow = false;
+        const ULONGLONG nowTick = GetTickCount64();
+        const bool wrappedRecently = (_videoLastWrapTick != 0 && nowTick - _videoLastWrapTick < 1000);
+        if (_videoLoopFlag && !wrappedRecently && _videoDuration100ns > 0 && ts >= 0 &&
+            ts + 2000000LL >= _videoDuration100ns)
         {
-            size_t need = (size_t)_videoW * _videoH * 4;
-            if (len >= need)
+            PROPVARIANT pos{};
+            pos.vt = VT_I8;
+            pos.hVal.QuadPart = 0;
+            reader->SetCurrentPosition(GUID_NULL, pos);
+            reader->Flush((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+            wrappedNow = true;
+            _videoLastWrapTick = nowTick;
+        }
+        if (wrappedNow) ts = -1; // the request path re-anchors its clock on this frame
+
+        if (_videoUsingDxgi)
+        {
+            // GPU decode: the sample holds a DXGI texture; the video processor converts it.
+            ComPtr<IMFMediaBuffer> dxgiSurface;
+            ComPtr<IMFDXGIBuffer> dxgiBuffer;
+            ComPtr<ID3D11Texture2D> texture;
+            UINT subresource = 0;
+            const bool converted =
+                SUCCEEDED(sample->GetBufferByIndex(0, &dxgiSurface)) && dxgiSurface &&
+                SUCCEEDED(dxgiSurface.As(&dxgiBuffer)) && dxgiBuffer &&
+                SUCCEEDED(dxgiBuffer->GetResource(IID_PPV_ARGS(&texture))) && texture &&
+                SUCCEEDED(dxgiBuffer->GetSubresourceIndex(&subresource)) &&
+                _videoW > 0 && _videoH > 0 &&
+                _compositor.ConvertNv12TextureToBgra(texture.Get(), subresource, _videoW, _videoH, scratch);
+            if (converted)
             {
-                if (scratch.size() != need) scratch.resize(need);
-                memcpy(scratch.data(), ptr, need);
+                _videoGpuFailures = 0;
                 std::lock_guard<std::mutex> lk(_videoSwapLock);
                 _videoNextBgra.swap(scratch);
                 _videoNextPts = ts;
                 _videoNextReady = true;
             }
-            buf->Unlock();
+            else if (++_videoGpuFailures >= 8)
+            {
+                // The GPU path keeps failing: let the request path reopen in software
+                // instead of showing a still picture for ever.
+                _videoForceSoftware = true;
+                break;
+            }
+        }
+        else
+        {
+            ComPtr<IMFMediaBuffer> buf;
+            if (FAILED(sample->ConvertToContiguousBuffer(&buf))) continue;
+            BYTE* ptr = nullptr;
+            DWORD len = 0;
+            if (SUCCEEDED(buf->Lock(&ptr, nullptr, &len)) && ptr && _videoW > 0 && _videoH > 0)
+            {
+                size_t need = (size_t)_videoW * _videoH * 4;
+                if (len >= need)
+                {
+                    if (scratch.size() != need) scratch.resize(need);
+                    memcpy(scratch.data(), ptr, need);
+                    std::lock_guard<std::mutex> lk(_videoSwapLock);
+                    _videoNextBgra.swap(scratch);
+                    _videoNextPts = ts;
+                    _videoNextReady = true;
+                }
+                buf->Unlock();
+            }
         }
     }
     CoUninitialize();
@@ -595,6 +823,18 @@ VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed
         LONGLONG elapsedQpc = nowQpc.QuadPart - _videoStartQpc;
         LONGLONG elapsed100ns = (LONGLONG)(((double)elapsedQpc * 10000000.0 / (double)_qpcFreq.QuadPart) * clampedSpeed);
         targetPts = _videoStartPts + elapsed100ns;
+
+        // If the decoder cannot keep real time, move the anchor to the last delivered
+        // frame instead of letting the target drift further away. Without this the gap
+        // only grows (slow codec or disk) and playback freezes while the CPU stays busy.
+        if (clampedSpeed <= 1.05f && !_videoFrameBgra.empty() &&
+            _lastVideoPts + 1500000LL < targetPts)
+        {
+            _videoStartPts = _lastVideoPts;
+            _videoStartQpc = nowQpc.QuadPart;
+            targetPts = _lastVideoPts;
+        }
+
         _targetVideoPts.store(targetPts, std::memory_order_release);
         if (!_videoFrameBgra.empty() && _lastVideoPts >= targetPts)
             return VideoReadResult::Ready;
@@ -608,7 +848,22 @@ VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed
     bool eos = false;
     {
         std::lock_guard<std::mutex> lk(_videoSwapLock);
-        if (_videoNextReady)
+        // Only take a decoded frame when it is due. Without this check a fast (GPU)
+        // decoder pushed frames out as soon as they were ready and the video played
+        // at whatever speed the decoder managed instead of its own frame rate.
+        const LONGLONG dueTolerance = 100000LL; // 10 ms early is acceptable
+        bool due = (_videoStartPts < 0) || (_videoNextPts < 0) || (_videoNextPts <= targetPts + dueTolerance);
+        // The reader can restart at a point that is ahead of our clock (seek, loop
+        // restart, decoder re-init). The frame is then never "due", the decoder waits
+        // behind a full buffer and the picture stands still for seconds. Take that frame
+        // and move the clock to it.
+        bool reAnchor = false;
+        if (!due && _videoNextPts > targetPts + 400000LL)
+        {
+            due = true;
+            reAnchor = true;
+        }
+        if (_videoNextReady && due)
         {
             _videoFrameBgra.swap(_videoNextBgra);
             if (_videoNextPts < 0)
@@ -625,6 +880,11 @@ VideoReadResult VirtualCameraStream::ReadNextVideoFrame(bool paused, float speed
                     _videoStartQpc = nowQpc.QuadPart;
                 }
                 _lastVideoPts = _videoNextPts;
+                if (reAnchor)
+                {
+                    _videoStartPts = _lastVideoPts;
+                    _videoStartQpc = nowQpc.QuadPart;
+                }
             }
             _videoNextReady = false;
             grabbed = true;
@@ -801,11 +1061,9 @@ bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
     // Pick best-matching native camera stream resolution & fps before requesting RGB32
     SelectBestCameraNativeType(reader.Get(), _width, _height, _fps);
 
-    ComPtr<IMFMediaType> outType;
-    MFCreateMediaType(&outType);
-    outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-    outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-    if (FAILED(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outType.Get())))
+    // Convert and scale to the stream size in one step instead of copying full-size
+    // camera frames to BGRA on the CPU for every frame.
+    if (FAILED(SetScaledOutput(reader.Get(), MFVideoFormat_RGB32, _width, _height)))
         return false;
 
     uint32_t camW = 0, camH = 0;
@@ -961,8 +1219,10 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         lock.unlock();
         WaitForNextFrameDeadline(targetFps);
 
+        // Monotonic time base: timestamps advance by exactly one frame interval, so the
+        // consumer's cadence does not inherit MFGetSystemTime() jitter.
         LONGLONG dur = 10000000LL / targetFps;
-        LONGLONG sysTime = MFGetSystemTime();
+        LONGLONG sysTime = _timeBaseSysTime + _pts;
         sample->SetSampleTime(sysTime);
         sample->SetSampleDuration(dur);
         _pts += dur;

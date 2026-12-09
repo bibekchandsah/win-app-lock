@@ -77,12 +77,159 @@ void FrameCompositor::Shutdown()
     _dwriteFactory.Reset();
     _wicFactory.Reset();
     _dxgiManager.Reset();
+    _videoProc.Reset();
+    _videoEnum.Reset();
+    _videoProcOutView.Reset();
+    _videoProcOut.Reset();
+    _videoProcStaging.Reset();
+    _videoContext.Reset();
+    _videoDevice.Reset();
+    _videoProcW = 0;
+    _videoProcH = 0;
+    _decodeManager.Reset();
+    _decodeContext.Reset();
+    _decodeDevice.Reset();
     _d3dContext.Reset();
     _d3dDevice.Reset();
     _cachedOutput.clear();
     _hasCachedOutput = false;
     _width = 0;
     _height = 0;
+}
+
+bool FrameCompositor::EnsureDecodeDevice()
+{
+    if (_decodeManager && _decodeDevice && _decodeContext) return true;
+
+    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    static const D3D_FEATURE_LEVEL levels[] = {
+        D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
+    };
+    D3D_FEATURE_LEVEL got{};
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels,
+        (UINT)ARRAYSIZE(levels), D3D11_SDK_VERSION, &device, &got, &context);
+    if (FAILED(hr)) return false;
+
+    ComPtr<ID3D10Multithread> mt;
+    if (SUCCEEDED(device.As(&mt))) mt->SetMultithreadProtected(TRUE);
+
+    ComPtr<IMFDXGIDeviceManager> manager;
+    UINT resetToken = 0;
+    if (FAILED(MFCreateDXGIDeviceManager(&resetToken, &manager))) return false;
+    if (FAILED(manager->ResetDevice(device.Get(), resetToken))) return false;
+
+    _decodeDevice = device;
+    _decodeContext = context;
+    _decodeManager = manager;
+    return true;
+}
+
+IMFDXGIDeviceManager* FrameCompositor::GetDecodeDxgiManager()
+{
+    if (!EnsureDecodeDevice()) return nullptr;
+    return _decodeManager.Get();
+}
+
+bool FrameCompositor::ConvertNv12TextureToBgra(ID3D11Texture2D* texture, uint32_t subresource,
+    uint32_t width, uint32_t height, std::vector<uint8_t>& outBgra)
+{
+    if (!EnsureDecodeDevice() || !texture || width == 0 || height == 0) return false;
+
+    if (!_videoDevice && FAILED(_decodeDevice.As(&_videoDevice))) return false;
+    if (!_videoContext && FAILED(_decodeContext.As(&_videoContext))) return false;
+    if (!_videoDevice || !_videoContext) return false;
+
+    if (!_videoProc || _videoProcW != width || _videoProcH != height)
+    {
+        _videoProc.Reset();
+        _videoEnum.Reset();
+        _videoProcOutView.Reset();
+        _videoProcOut.Reset();
+        _videoProcStaging.Reset();
+
+        D3D11_VIDEO_PROCESSOR_CONTENT_DESC cd{};
+        cd.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+        cd.InputWidth = width;
+        cd.InputHeight = height;
+        cd.OutputWidth = width;
+        cd.OutputHeight = height;
+        cd.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+        if (FAILED(_videoDevice->CreateVideoProcessorEnumerator(&cd, &_videoEnum))) return false;
+        if (FAILED(_videoDevice->CreateVideoProcessor(_videoEnum.Get(), 0, &_videoProc))) return false;
+
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = width;
+        td.Height = height;
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(_decodeDevice->CreateTexture2D(&td, nullptr, &_videoProcOut))) return false;
+
+        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovd{};
+        ovd.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+        ovd.Texture2D.MipSlice = 0;
+        if (FAILED(_videoDevice->CreateVideoProcessorOutputView(_videoProcOut.Get(), _videoEnum.Get(), &ovd, &_videoProcOutView)))
+            return false;
+
+        td.BindFlags = 0;
+        td.Usage = D3D11_USAGE_STAGING;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(_decodeDevice->CreateTexture2D(&td, nullptr, &_videoProcStaging))) return false;
+
+        // Studio-range BT.709 in, full-range RGB out (matches what the CPU path produced).
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE inCs{};
+        inCs.Usage = 0;
+        inCs.RGB_Range = 0;
+        inCs.YCbCr_Matrix = 1;
+        inCs.YCbCr_xvYCC = 0;
+        inCs.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+        _videoContext->VideoProcessorSetStreamColorSpace(_videoProc.Get(), 0, &inCs);
+
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE outCs{};
+        outCs.Usage = 0;
+        outCs.RGB_Range = 0;
+        outCs.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
+        _videoContext->VideoProcessorSetOutputColorSpace(_videoProc.Get(), &outCs);
+
+        _videoProcW = width;
+        _videoProcH = height;
+    }
+
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
+    ivd.FourCC = 0;
+    ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+    ivd.Texture2D.MipSlice = 0;
+    ivd.Texture2D.ArraySlice = subresource;
+
+    ComPtr<ID3D11VideoProcessorInputView> inView;
+    if (FAILED(_videoDevice->CreateVideoProcessorInputView(texture, _videoEnum.Get(), &ivd, &inView)))
+        return false;
+
+    D3D11_VIDEO_PROCESSOR_STREAM stream{};
+    stream.Enable = TRUE;
+    stream.OutputIndex = 0;
+    stream.InputFrameOrField = 0;
+    stream.pInputSurface = inView.Get();
+    if (FAILED(_videoContext->VideoProcessorBlt(_videoProc.Get(), _videoProcOutView.Get(), 0, 1, &stream)))
+        return false;
+
+    _decodeContext->CopyResource(_videoProcStaging.Get(), _videoProcOut.Get());
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(_decodeContext->Map(_videoProcStaging.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
+        return false;
+
+    outBgra.resize((size_t)width * height * 4);
+    const uint8_t* src = static_cast<const uint8_t*>(mapped.pData);
+    for (uint32_t y = 0; y < height; ++y)
+        memcpy(outBgra.data() + (size_t)y * width * 4, src + (size_t)y * mapped.RowPitch, (size_t)width * 4);
+    _decodeContext->Unmap(_videoProcStaging.Get(), 0);
+    return true;
 }
 
 void FrameCompositor::InvalidateMediaCache()

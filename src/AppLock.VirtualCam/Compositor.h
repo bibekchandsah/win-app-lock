@@ -35,6 +35,18 @@ public:
     void InvalidateMediaCache();
     IMFDXGIDeviceManager* GetDxgiManager() const { return _dxgiManager.Get(); }
 
+    // The decoder gets its own D3D device and device manager. Sharing the drawing device
+    // made the Frame Server request thread and the decode thread fight over one D3D
+    // context: the request thread then sat inside the draw call and never returned (the
+    // preview and the app froze).
+    IMFDXGIDeviceManager* GetDecodeDxgiManager();
+    bool EnsureDecodeDevice();
+
+    // Hardware decode path: an NV12 texture straight from the decoder (DXGI surface) is
+    // converted to BGRA by the GPU video processor, so the CPU only copies the result.
+    bool ConvertNv12TextureToBgra(ID3D11Texture2D* texture, uint32_t subresource,
+        uint32_t width, uint32_t height, std::vector<uint8_t>& outBgra);
+
 private:
     ComPtr<ID3D11Device> _d3dDevice;
     ComPtr<ID3D11DeviceContext> _d3dContext;
@@ -45,6 +57,20 @@ private:
     ComPtr<ID2D1DeviceContext> _d2dCtx;
     ComPtr<IDWriteFactory> _dwriteFactory;
     ComPtr<IWICImagingFactory> _wicFactory;
+
+    ComPtr<ID3D11Device> _decodeDevice;
+    ComPtr<ID3D11DeviceContext> _decodeContext;
+    ComPtr<IMFDXGIDeviceManager> _decodeManager;
+
+    ComPtr<ID3D11VideoDevice> _videoDevice;
+    ComPtr<ID3D11VideoContext> _videoContext;
+    ComPtr<ID3D11VideoProcessorEnumerator> _videoEnum;
+    ComPtr<ID3D11VideoProcessor> _videoProc;
+    ComPtr<ID3D11VideoProcessorOutputView> _videoProcOutView;
+    ComPtr<ID3D11Texture2D> _videoProcOut;
+    ComPtr<ID3D11Texture2D> _videoProcStaging;
+    uint32_t _videoProcW = 0;
+    uint32_t _videoProcH = 0;
 
     ComPtr<ID3D11Texture2D> _rtTex;
     ComPtr<ID3D11Texture2D> _stagingTex;
