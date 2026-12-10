@@ -36,6 +36,32 @@
                 </StackPanel>
             </Button>
 
+            <!-- Face Lock Button -->
+            <Button x:Name="FaceLockButton"
+                    Click="FaceLockButton_Click"
+                    HorizontalAlignment="Stretch"
+                    CornerRadius="4"
+                    Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE8B4;" FontSize="16"/>
+                    <TextBlock x:Name="FaceLockButtonText" Text="Use Face Lock"/>
+                </StackPanel>
+            </Button>
+
+            <!-- Face Lock Cooldown/Disabled Message -->
+            <Border x:Name="FaceLockStatusBorder"
+                    Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                    BorderBrush="{ThemeResource SystemFillColorCautionBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="12,8"
+                    Visibility="Collapsed">
+                <TextBlock x:Name="FaceLockStatusText"
+                           TextWrapping="Wrap"
+                           FontSize="12"
+                           Foreground="{ThemeResource SystemFillColorCautionBrush}"/>
+            </Border>
+
             <HyperlinkButton x:Name="ForgotPasswordButton"
                              Content="Forgot password? Reset via security question"
                              Click="ForgotPasswordButton_Click"
