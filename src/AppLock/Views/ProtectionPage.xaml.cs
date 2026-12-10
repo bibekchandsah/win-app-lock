@@ -341,7 +341,8 @@ public sealed partial class ProtectionPage : Page
             // Verify password before changing state
             var dialog = new AuthDialog(ServiceContainer.AuthService)
             {
-                XamlRoot = xamlRoot
+                XamlRoot = xamlRoot,
+                Context = AppLock.Models.AuthContext.ProtectionChange
             };
 
             await dialog.ShowAsync();

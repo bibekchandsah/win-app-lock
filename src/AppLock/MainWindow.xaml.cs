@@ -660,7 +660,8 @@ public sealed partial class MainWindow : Window
                 {
                     XamlRoot = ContentFrame.XamlRoot ?? Content?.XamlRoot,
                     Title = "AppLock is locked",
-                    IntroText = "Enter your AppLock password to unlock."
+                    IntroText = "Enter your AppLock password to unlock.",
+                    Context = AppLock.Models.AuthContext.AppLockScreen
                 };
 
                 try
@@ -2010,7 +2011,8 @@ public sealed partial class MainWindow : Window
             var dialog = new AuthDialog(ServiceContainer.AuthService)
             {
                 Title = enable ? "Enable Protection" : "Disable Protection",
-                XamlRoot = Content?.XamlRoot
+                XamlRoot = Content?.XamlRoot,
+                Context = AppLock.Models.AuthContext.ProtectionChange
             };
 
             await dialog.ShowAsync();
@@ -2118,7 +2120,8 @@ public sealed partial class MainWindow : Window
                 Title = "Exit AppLock",
                 PrimaryButtonText = "Exit AppLock",
                 CloseButtonText = "Minimize to Tray",
-                XamlRoot = Content?.XamlRoot
+                XamlRoot = Content?.XamlRoot,
+                Context = AppLock.Models.AuthContext.ProtectionChange
             };
 
             await dialog.ShowAsync();

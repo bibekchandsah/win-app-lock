@@ -60,6 +60,9 @@ public sealed partial class FaceLockPage : Page
         // Load activity log
         RefreshActivityLog();
 
+        // Load per-app opt-in list
+        LoadPerAppOptIn();
+
         _isLoading = false;
     }
 
@@ -500,6 +503,75 @@ public sealed partial class FaceLockPage : Page
     {
         if (_isLoading) return;
         ServiceContainer.Settings.FaceLock.Sensitivity = (FaceSensitivity)SensitivityComboBox.SelectedIndex;
+        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+    }
+
+    // ── Per-App Opt-In ─────────────────────────────────────────────────────────
+
+    private void LoadPerAppOptIn()
+    {
+        OptInAppsPanel.Children.Clear();
+
+        // Get all protected apps from Settings.LockRules
+        var protectedApps = ServiceContainer.Settings.LockRules
+            .Where(r => r.Type == LockRuleType.ProcessName && !string.IsNullOrWhiteSpace(r.DisplayName))
+            .OrderBy(r => r.DisplayName)
+            .ToList();
+        
+        if (!protectedApps.Any())
+        {
+            NoProtectedAppsText.Visibility = Visibility.Visible;
+            OptInAppsPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        NoProtectedAppsText.Visibility = Visibility.Collapsed;
+        OptInAppsPanel.Visibility = Visibility.Visible;
+
+        var settings = ServiceContainer.Settings.FaceLock;
+
+        foreach (var app in protectedApps)
+        {
+            var checkBox = new CheckBox
+            {
+                Content = app.DisplayName,
+                IsChecked = settings.OptedInAppIds.Contains(app.Id.ToString()),
+                Tag = app.Id.ToString(),
+                Margin = new Thickness(0, 4, 0, 4)
+            };
+
+            checkBox.Checked += OptInCheckBox_Changed;
+            checkBox.Unchecked += OptInCheckBox_Changed;
+
+            OptInAppsPanel.Children.Add(checkBox);
+        }
+
+        // Show the card if Face Lock is enabled
+        if (settings.Enabled && settings.Backend != FaceLockBackend.None)
+        {
+            PerAppOptInCard.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OptInCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox checkBox || checkBox.Tag is not string appId)
+            return;
+
+        var settings = ServiceContainer.Settings.FaceLock;
+
+        if (checkBox.IsChecked == true)
+        {
+            if (!settings.OptedInAppIds.Contains(appId))
+            {
+                settings.OptedInAppIds.Add(appId);
+            }
+        }
+        else
+        {
+            settings.OptedInAppIds.Remove(appId);
+        }
+
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
     }
 

@@ -35,7 +35,8 @@ public static class BitLockerSecurityGate
         {
             var authDialog = new AuthDialog(ServiceContainer.AuthService)
             {
-                XamlRoot = xamlRoot
+                XamlRoot = xamlRoot,
+                Context = AppLock.Models.AuthContext.BitLocker
             };
 
             await authDialog.ShowAsync();

@@ -449,7 +449,8 @@ public sealed partial class WebFilterPage : Page
         {
             XamlRoot = XamlRoot ?? this.Content?.XamlRoot,
             RequestedTheme = GetCurrentActualTheme(),
-            IntroText = prompt
+            IntroText = prompt,
+            Context = AppLock.Models.AuthContext.General
         };
         await dialog.ShowAsync();
         return dialog.IsAuthenticated;

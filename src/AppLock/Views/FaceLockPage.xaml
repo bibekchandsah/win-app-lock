@@ -348,6 +348,37 @@
                 </StackPanel>
             </Border>
 
+            <!-- Per-App Opt-In -->
+            <Border 
+                x:Name="PerAppOptInCard"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16"
+                Visibility="Collapsed">
+                <StackPanel Spacing="12">
+                    <TextBlock 
+                        Text="Apps that accept Face Lock" 
+                        Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    
+                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                        Choose which blocked apps can be unlocked with Face Lock. Only apps you check here will show the Face Lock option when blocked.
+                    </TextBlock>
+
+                    <StackPanel x:Name="OptInAppsPanel" Spacing="4">
+                        <!-- Dynamically populated with app checkboxes -->
+                    </StackPanel>
+
+                    <TextBlock 
+                        x:Name="NoProtectedAppsText"
+                        Text="No protected apps configured yet. Add apps in the Protection page."
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        FontStyle="Italic"
+                        Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
             <!-- Privacy Card -->
             <Border 
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

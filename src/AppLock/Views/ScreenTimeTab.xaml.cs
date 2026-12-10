@@ -760,7 +760,8 @@ public sealed partial class ScreenTimeTab : UserControl
             var dialog = new AuthDialog(ServiceContainer.AuthService)
             {
                 XamlRoot = XamlRoot,
-                RequestedTheme = ServiceContainer.CurrentTheme
+                RequestedTheme = ServiceContainer.CurrentTheme,
+                Context = AppLock.Models.AuthContext.General
             };
             await dialog.ShowAsync();
             return dialog.IsAuthenticated;
