@@ -700,6 +700,8 @@ publish: ./publish.ps1
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"; $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1; & $msbuild "d:\programming exercise\winUI\win app lock\src\AppLock.VirtualCam\AppLock.VirtualCam.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /nologo /v:minimal; $p = Get-Process AppLock -ErrorAction SilentlyContinue | Select-Object -First 1; Set-Location "d:\programming exercise\winUI\win app lock\src\AppLock"; if ($p -and $p.Path -like "*bin\x64\Debug*") { dotnet build -c Debug -p:Platform=x64 -p:OutDir="d:\programming exercise\winUI\win app lock\src\AppLock\bin-verify2\" 2>&1 | Select-String "error |warning CS|Error\(s\)|Warning\(s\)|Build succeeded|failed" } else { dotnet build -c Debug -p:Platform=x64 2>&1 | Select-String "error |warning CS|Error\(s\)|Warning\(s\)|Build succeeded|failed" }
 
+cd "D:/programming exercise/winUI/win app lock" && "/c/Program Files/Microsoft Visual Studio/18/Community/MSBuild/Current/Bin/MSBuild.exe" src/AppLock/AppLock.csproj -p:Configuration=Release -p:Platform=x64 -v:m -nologo > /tmp/app14.log 2>&1; echo "APP_EXIT=$?"; grep -E " error |XamlCompiler error" /tmp/app14.log | sed 's/\[D:.*//' | sort -u | head -6; cd src/AppLock/bin/x64/Release/net8.0-windows10.0.19041.0 && ls -l --time-style=+%H:%M AppLock.exe
+
 
 ### fix long build duration issue:
 Open PowerShell and run:

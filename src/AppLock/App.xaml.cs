@@ -70,6 +70,10 @@ public partial class App : Application
         AppLock.Services.ProcessProtectionService.ProtectCurrentProcess();
         AppLock.Services.ProcessProtectionService.StartWatchdog();
 
+        // Publish every virtual camera at startup. They use system lifetime, so other apps
+        // (WhatsApp, browsers, meeting apps) can open them even when AppLock is closed.
+        _ = AppLock.Camera.Virtual.VirtualCameraHostService.Instance.PublishAllCamerasAsync();
+
         // Start clipboard monitor if enabled
         if (AppLock.Services.ServiceContainer.Settings.Clipboard.Enabled)
         {

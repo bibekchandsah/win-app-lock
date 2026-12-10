@@ -768,6 +768,22 @@
                                                     Margin="0,0,0,2"/>
                                         </Grid>
 
+                                        <!-- Windows adds "(Windows Virtual Camera)" to every software camera.
+                                             The user can hide it, so some apps see a normal name. -->
+                                        <ToggleSwitch x:Name="VirtualCamSuffixToggle"
+                                                      Header="Show &quot;(Windows Virtual Camera)&quot; in the camera name"
+                                                      OnContent="Shown"
+                                                      OffContent="Hidden"
+                                                      Toggled="VirtualCamSuffixToggle_Toggled"/>
+
+                                        <!-- Not every app accepts a Windows software camera. -->
+                                        <InfoBar x:Name="VirtualCamAppSupportInfo"
+                                                  Title="Some apps cannot use a virtual camera"
+                                                  Message="WhatsApp Desktop is one example: it shows &quot;Your camera is unavailable&quot; even when the camera works. Hide the Windows text with the switch above and try again. If the app still fails, test the camera in the Windows Camera app or in a browser."
+                                                  Severity="Warning"
+                                                  IsOpen="True"
+                                                  IsClosable="False"/>
+
                                         <!-- Segmented Source Pill + Quick Panic -->
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>

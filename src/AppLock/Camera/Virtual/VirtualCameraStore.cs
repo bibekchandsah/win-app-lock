@@ -32,6 +32,7 @@ public sealed class VirtualCameraStore
     public string MediaDirectory { get; }
     public string LibraryFilePath { get; }
     public string CamerasFilePath { get; }
+    public string AppearanceFilePath { get; }
 
     /// <summary>Camera whose config/status/state files this store reads and writes. Empty = built-in camera.</summary>
     public string ActiveCameraId { get; set; } = string.Empty;
@@ -49,6 +50,7 @@ public sealed class VirtualCameraStore
         MediaDirectory = Path.Combine(StoreDirectory, "media");
         LibraryFilePath = Path.Combine(StoreDirectory, "library.json");
         CamerasFilePath = Path.Combine(StoreDirectory, "cameras.json");
+        AppearanceFilePath = Path.Combine(StoreDirectory, "appearance.json");
 
         Directory.CreateDirectory(StoreDirectory);
         Directory.CreateDirectory(MediaDirectory);
@@ -106,6 +108,32 @@ public sealed class VirtualCameraStore
             list.Insert(0, new VirtualCameraDevice());
 
         return list.OrderByDescending(c => c.IsDefault).ToList();
+    }
+
+    /// <summary>True when camera names keep the "(Windows Virtual Camera)" part Windows adds.</summary>
+    public bool LoadShowVirtualCameraSuffix()
+    {
+        try
+        {
+            if (!File.Exists(AppearanceFilePath)) return true;
+            using var doc = JsonDocument.Parse(File.ReadAllText(AppearanceFilePath));
+            if (doc.RootElement.TryGetProperty("showWindowsVirtualCameraSuffix", out var v) &&
+                (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False))
+                return v.GetBoolean();
+        }
+        catch { }
+        return true;
+    }
+
+    public void SaveShowVirtualCameraSuffix(bool value)
+    {
+        try
+        {
+            Directory.CreateDirectory(StoreDirectory);
+            AtomicWrite(AppearanceFilePath,
+                JsonSerializer.Serialize(new { showWindowsVirtualCameraSuffix = value }, JsonOpts));
+        }
+        catch { }
     }
 
     public void SaveCameras(IEnumerable<VirtualCameraDevice> cameras)

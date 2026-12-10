@@ -64,6 +64,12 @@ public sealed class VirtualCameraHostService : IDisposable
             deviceName.StartsWith(c.Name, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// True = camera names keep the "(Windows Virtual Camera)" text that Windows adds.
+    /// False = names show only the user's own text.
+    /// </summary>
+    public bool ShowVirtualCameraSuffix { get; private set; } = true;
+
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
 
@@ -77,6 +83,7 @@ public sealed class VirtualCameraHostService : IDisposable
         _store.ActiveCameraId = ActiveCameraId;
         State = _store.LoadState(ActiveCameraId);
         _states[ActiveCameraId] = State;
+        ShowVirtualCameraSuffix = _store.LoadShowVirtualCameraSuffix();
         _statusTimer = new Timer(_ => PollStatus(), null, TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(300));
     }
 
@@ -120,6 +127,9 @@ public sealed class VirtualCameraHostService : IDisposable
         _store.SaveCameras(_cameras);
         _store.SaveState(new VirtualCameraState(), id);
         SetActiveCamera(id);
+
+        // Publish it at once so Windows and other apps see the new camera.
+        await Task.Run(() => StartVirtualCamera(id));
         return (true, $"Virtual camera \"{name}\" created.");
     }
 
@@ -235,6 +245,13 @@ public sealed class VirtualCameraHostService : IDisposable
     public Task StopVirtualCameraAsync()
         => Task.Run(() => StopVirtualCamera());
 
+    // MFVirtualCameraType_SoftwareCameraSource = 0, MFVirtualCameraAccess_CurrentUser = 0.
+    private const int VirtualCameraTypeSoftwareSource = 0;
+    private const int VirtualCameraAccessCurrentUser = 0;
+    // System lifetime: the camera stays registered after this process closes, so every app
+    // (WhatsApp, browsers, meeting apps) can open it even when AppLock is not running.
+    private const int VirtualCameraLifetimeSystem = 1;
+
     // Windows' Frame Server keeps the previous AppLock Camera device node around for a
     // moment after a stop, an install or an app restart. Starting while that node is
     // still being torn down returns MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED.
@@ -268,8 +285,9 @@ public sealed class VirtualCameraHostService : IDisposable
                     if (attempt > 1)
                         Thread.Sleep(250 * (attempt - 1));
 
-                    // MFVirtualCameraType_SoftwareCameraSource = 0, Lifetime_Session = 0, Access_CurrentUser = 0
-                    int hr = MFCreateVirtualCamera(0, 0, 0, camera.Name, camera.Clsid, nint.Zero, 0, out nint ptr);
+                    int hr = MFCreateVirtualCamera(
+                        VirtualCameraTypeSoftwareSource, VirtualCameraLifetimeSystem,
+                        VirtualCameraAccessCurrentUser, camera.Name, camera.Clsid, nint.Zero, 0, out nint ptr);
                     if (hr < 0 || ptr == nint.Zero)
                     {
                         lastHr = hr;
@@ -326,6 +344,7 @@ public sealed class VirtualCameraHostService : IDisposable
     {
         if (ptr == nint.Zero) return;
         try { GetVtableSlot<FnNoArg>(ptr, 37)(ptr); } catch { }   // Stop
+        try { GetVtableSlot<FnNoArg>(ptr, 38)(ptr); } catch { }   // Remove
         try { GetVtableSlot<FnNoArg>(ptr, 43)(ptr); } catch { }   // Shutdown
         try { GetVtableSlot<FnRelease>(ptr, 2)(ptr); } catch { }  // Release
     }
@@ -348,6 +367,9 @@ public sealed class VirtualCameraHostService : IDisposable
             try
             {
                 GetVtableSlot<FnNoArg>(ptr, 37)(ptr); // Stop
+                // System lifetime: a camera only disappears after Remove, so the stop
+                // button must delete the device or it would stay in every app's list.
+                GetVtableSlot<FnNoArg>(ptr, 38)(ptr); // Remove
                 GetVtableSlot<FnNoArg>(ptr, 43)(ptr); // Shutdown
                 GetVtableSlot<FnRelease>(ptr, 2)(ptr); // Release
             }
@@ -364,6 +386,53 @@ public sealed class VirtualCameraHostService : IDisposable
     {
         foreach (var id in _running.Keys.ToList())
             StopVirtualCamera(id);
+    }
+
+    /// <summary>
+    /// Publishes every installed camera so Windows lists it for all apps, also after AppLock
+    /// closes. Cameras use system lifetime, so they stay until the user stops or deletes them.
+    /// </summary>
+    public async Task PublishAllCamerasAsync()
+    {
+        // Cameras that Windows already lists keep their device node, so a restart must not
+        // create them again: that would reset a display name the user chose.
+        var published = new List<string>();
+        try
+        {
+            var devices = await Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(
+                Windows.Devices.Enumeration.DeviceClass.VideoCapture);
+            foreach (var d in devices) published.Add(d.Name);
+        }
+        catch { }
+
+        foreach (var camera in _cameras.ToList())
+        {
+            bool exists = published.Any(n => n.StartsWith(camera.Name, StringComparison.OrdinalIgnoreCase));
+            if (exists) continue;
+            try { await Task.Run(() => StartVirtualCamera(camera.Id)); } catch { }
+        }
+    }
+
+    /// <summary>Shows or hides the "(Windows Virtual Camera)" part of every camera name.</summary>
+    public async Task<(bool Success, string Message)> SetVirtualCameraSuffixAsync(bool show)
+    {
+        ShowVirtualCameraSuffix = show;
+        _store.SaveShowVirtualCameraSuffix(show);
+
+        // One elevated run for every camera, so the user sees a single admin prompt.
+        var spec = string.Join(";", _cameras.Select(c =>
+        {
+            string plain = c.Name.Replace("\"", string.Empty).Trim();
+            string display = show ? plain + " (Windows Virtual Camera)" : plain;
+            return $"{c.Clsid}|{plain}|{display}";
+        }));
+        var (allOk, lastMessage) = await RunSetupAsync($"--set-display-names \"{spec}\"");
+
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        if (!allOk) return (false, lastMessage);
+        return (true, show
+            ? "Camera names show \"(Windows Virtual Camera)\" again."
+            : "Camera names no longer show \"(Windows Virtual Camera)\".");
     }
 
     public async Task<(bool Success, string Message)> InstallComSourceAsync()

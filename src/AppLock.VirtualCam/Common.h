@@ -142,14 +142,24 @@ inline void VCamLog(const char* msg, HRESULT hr = S_OK)
             nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h != INVALID_HANDLE_VALUE)
         {
-            char buf[512]{};
-            int n = sprintf_s(buf, "[%lu/%lu] %s (0x%08X)\r\n",
+            SYSTEMTIME st{};
+            GetLocalTime(&st);
+            char buf[640]{};
+            int n = sprintf_s(buf, "[%02u:%02u:%02u.%03u] [%lu/%lu] %s (0x%08X)\r\n",
+                st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
                 GetCurrentProcessId(), GetCurrentThreadId(), msg, (unsigned int)hr);
             if (n > 0) { DWORD w = 0; WriteFile(h, buf, (DWORD)n, &w, nullptr); }
             CloseHandle(h);
         }
     }
     catch (...) {}
+}
+
+inline void VCamLogW(const std::wstring& msg, HRESULT hr = S_OK)
+{
+    char narrow[480]{};
+    WideCharToMultiByte(CP_UTF8, 0, msg.c_str(), -1, narrow, sizeof(narrow), nullptr, nullptr);
+    VCamLog(narrow, hr);
 }
 
 inline bool IsValidMediaId(const std::string& id)

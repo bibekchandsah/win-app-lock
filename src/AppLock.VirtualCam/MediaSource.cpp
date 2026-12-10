@@ -18,13 +18,49 @@ namespace
         if (SUCCEEDED(hr)) hr = mt->SetUINT32(MF_DEVICESTREAM_ATTRIBUTE_FRAMESOURCE_TYPES, MFFrameSourceTypes_Color);
         if (SUCCEEDED(hr))
         {
-            uint32_t stride = (subtype == MFVideoFormat_NV12) ? w : w * 4;
-            uint32_t sampleSize = (subtype == MFVideoFormat_NV12) ? (w * h * 3 / 2) : (w * h * 4);
+            uint32_t stride = w;
+            uint32_t sampleSize = w * h * 3 / 2;
+            if (subtype == MFVideoFormat_YUY2) { stride = w * 2; sampleSize = w * h * 2; }
+            else if (subtype == MFVideoFormat_RGB32) { stride = w * 4; sampleSize = w * h * 4; }
             mt->SetUINT32(MF_MT_DEFAULT_STRIDE, stride);
             mt->SetUINT32(MF_MT_SAMPLE_SIZE, sampleSize);
         }
         if (SUCCEEDED(hr)) *ppType = mt.Detach();
         return hr;
+    }
+
+    void ConvertNv12ToI420(const uint8_t* src, uint8_t* dst, uint32_t w, uint32_t h)
+    {
+        const size_t ySize = (size_t)w * h;
+        memcpy(dst, src, ySize);
+        const uint8_t* srcUv = src + ySize;
+        uint8_t* dstU = dst + ySize;
+        uint8_t* dstV = dstU + ySize / 4;
+        const size_t pairs = ySize / 4;
+        for (size_t i = 0; i < pairs; ++i)
+        {
+            dstU[i] = srcUv[i * 2];
+            dstV[i] = srcUv[i * 2 + 1];
+        }
+    }
+
+    void ConvertNv12ToYuy2(const uint8_t* src, uint8_t* dst, uint32_t w, uint32_t h)
+    {
+        const uint8_t* yPlane = src;
+        const uint8_t* uvPlane = src + (size_t)w * h;
+        for (uint32_t y = 0; y < h; ++y)
+        {
+            const uint8_t* yRow = yPlane + (size_t)y * w;
+            const uint8_t* uvRow = uvPlane + (size_t)(y / 2) * w;
+            uint8_t* outRow = dst + (size_t)y * w * 2;
+            for (uint32_t x = 0; x < w; x += 2)
+            {
+                outRow[x * 2 + 0] = yRow[x];
+                outRow[x * 2 + 1] = uvRow[x];
+                outRow[x * 2 + 2] = yRow[x + 1];
+                outRow[x * 2 + 3] = uvRow[x + 1];
+            }
+        }
     }
 
     // Down-scale while decoding when the media is bigger than the stream output. Media
@@ -322,8 +358,17 @@ HRESULT VirtualCameraStream::Start(IMFMediaType* activeType)
         _width = w > 0 ? w : 1280;
         _height = h > 0 ? h : 720;
         _fps = (den > 0 && num > 0) ? std::clamp(num / den, 1u, 60u) : 30;
-        _subtype = (sub == MFVideoFormat_RGB32) ? MFVideoFormat_RGB32 : MFVideoFormat_NV12;
+        if (sub == MFVideoFormat_RGB32) _subtype = MFVideoFormat_RGB32;
+        else if (sub == MFVideoFormat_I420) _subtype = MFVideoFormat_I420;
+        else if (sub == MFVideoFormat_YUY2) _subtype = MFVideoFormat_YUY2;
+        else _subtype = MFVideoFormat_NV12;
     }
+
+    // The negotiated type shows what the requesting app asked for.
+    VCamLogW(L"Stream::Start camera=" + (_selfName.empty() ? std::wstring(L"(default)") : _selfName) +
+        L" type=" + std::wstring(_subtype == MFVideoFormat_RGB32 ? L"RGB32" : L"NV12") +
+        L" " + std::to_wstring(_width) + L"x" + std::to_wstring(_height) +
+        L"@" + std::to_wstring(_fps));
 
     _compositor.Initialize(_width, _height);
     _lastConfigTick = 0;
@@ -348,6 +393,7 @@ HRESULT VirtualCameraStream::Stop()
 {
     std::lock_guard<std::mutex> lock(_lock);
     if (_shutdown) return MF_E_SHUTDOWN;
+    VCamLogW(L"Stream::Stop camera=" + (_selfName.empty() ? std::wstring(L"(default)") : _selfName));
     _state = MF_STREAM_STATE_STOPPED;
     CloseVideoReader();
     CloseCameraReader();
@@ -1106,6 +1152,12 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
 {
     try
     {
+        static std::atomic<uint32_t> sampleCount{ 0 };
+        uint32_t sampleIndex = sampleCount.fetch_add(1, std::memory_order_relaxed);
+        if (sampleIndex < 3 || sampleIndex % 300 == 0)
+            VCamLogW(L"RequestSample #" + std::to_wstring(sampleIndex + 1) +
+                L" camera=" + (_selfName.empty() ? std::wstring(L"(default)") : _selfName));
+
         std::unique_lock<std::mutex> lock(_lock);
         if (_shutdown) return MF_E_SHUTDOWN;
         if (_state != MF_STREAM_STATE_RUNNING) return MF_E_INVALIDREQUEST;
@@ -1184,8 +1236,15 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
             }
         }
 
-        uint32_t outStride = (_subtype == MFVideoFormat_NV12) ? _width : (_width * 4);
-        uint32_t outTotal = (_subtype == MFVideoFormat_NV12) ? (_width * _height * 3 / 2) : (_width * _height * 4);
+        bool isRgb = (_subtype == MFVideoFormat_RGB32);
+        bool isYuy2 = (_subtype == MFVideoFormat_YUY2);
+        // I420 and NV12 share the 12-bit size; the compositor always renders NV12 and the
+        // plane layout is converted below when the app asked for another 4:2:0 format.
+        bool needsConvert = !isRgb && (_subtype != MFVideoFormat_NV12);
+
+        uint32_t outStride = isRgb ? (_width * 4) : (isYuy2 ? (_width * 2) : _width);
+        uint32_t outTotal = isRgb ? (_width * _height * 4)
+            : (isYuy2 ? (_width * _height * 2) : (_width * _height * 3 / 2));
 
         ComPtr<IMFMediaBuffer> buffer;
         HRESULT hr = MFCreateMemoryBuffer(outTotal, &buffer);
@@ -1196,12 +1255,30 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
         hr = buffer->Lock(&outPtr, &maxLen, nullptr);
         if (FAILED(hr)) return hr;
 
+        std::vector<uint8_t> nv12Scratch;
+        uint8_t* renderPtr = outPtr;
+        if (needsConvert)
+        {
+            nv12Scratch.resize((size_t)_width * _height * 3 / 2);
+            renderPtr = nv12Scratch.data();
+        }
+
+        uint32_t renderStride = isRgb ? (_width * 4) : _width;
+        uint32_t renderTotal = isRgb ? (_width * _height * 4) : (_width * _height * 3 / 2);
+        if (needsConvert) { renderStride = _width; renderTotal = _width * _height * 3 / 2; }
+
         bool rendered = _compositor.RenderFrame(
             _config, effMode, srcBgra, srcW, srcH, srcStride, false, _sourceFrameGen,
-            _subtype, outPtr, outStride, outTotal,
+            needsConvert ? MFVideoFormat_NV12 : _subtype, renderPtr, renderStride, renderTotal,
             camOverlayBgra, camOverlayW, camOverlayH, camOverlayStride, _camConsumedGen);
 
-        if (!rendered) memset(outPtr, 0, outTotal);
+        if (!rendered) memset(renderPtr, 0, renderTotal);
+
+        if (needsConvert)
+        {
+            if (isYuy2) ConvertNv12ToYuy2(renderPtr, outPtr, _width, _height);
+            else ConvertNv12ToI420(renderPtr, outPtr, _width, _height);
+        }
         buffer->Unlock();
         buffer->SetCurrentLength(outTotal);
 
@@ -1291,12 +1368,16 @@ HRESULT VirtualCameraSource::Initialize(const CameraIdentity& identity)
         { 1280, 720, 15 }
     };
 
+    // Real cameras offer NV12, I420, YUY2 and RGB32. Some call apps ask for I420 or YUY2
+    // first and report the camera as unavailable when it offers neither.
     for (const auto& m : modes)
     {
-        IMFMediaType* nv12 = nullptr;
-        if (SUCCEEDED(CreateVideoMediaType(MFVideoFormat_NV12, m.w, m.h, m.fps, &nv12))) types.push_back(nv12);
-        IMFMediaType* rgb = nullptr;
-        if (SUCCEEDED(CreateVideoMediaType(MFVideoFormat_RGB32, m.w, m.h, m.fps, &rgb))) types.push_back(rgb);
+        const GUID order[] = { MFVideoFormat_NV12, MFVideoFormat_I420, MFVideoFormat_YUY2, MFVideoFormat_RGB32 };
+        for (const GUID& sub : order)
+        {
+            IMFMediaType* t = nullptr;
+            if (SUCCEEDED(CreateVideoMediaType(sub, m.w, m.h, m.fps, &t))) types.push_back(t);
+        }
     }
 
     ComPtr<IMFStreamDescriptor> sd;

@@ -159,6 +159,14 @@ public sealed partial class CameraPage
             InstallVirtualCamButton.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
             StartVirtualCamButton.IsEnabled = installed;
             StartVirtualCamButton.Content = running ? "Stop Virtual Camera" : "Start Virtual Camera";
+
+            if (VirtualCamSuffixToggle != null && VirtualCamSuffixToggle.IsOn != VCam.ShowVirtualCameraSuffix)
+            {
+                bool previous = _isLoadingVirtualCamUi;
+                _isLoadingVirtualCamUi = true;
+                try { VirtualCamSuffixToggle.IsOn = VCam.ShowVirtualCameraSuffix; }
+                finally { _isLoadingVirtualCamUi = previous; }
+            }
             UninstallVirtualCamButton.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
 
             var st = VCam.State;
@@ -407,6 +415,35 @@ public sealed partial class CameraPage
             VirtualCamInstallStatusText.Text = $"Settings not saved: {ex.Message}";
         }
         VirtualCamStatusLine.Text = VCam.FormatStatusLine();
+    }
+
+    private async void VirtualCamSuffixToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingVirtualCamUi) return;
+        bool show = VirtualCamSuffixToggle.IsOn;
+        VirtualCamSuffixToggle.IsEnabled = false;
+        try
+        {
+            var (ok, msg) = await VCam.SetVirtualCameraSuffixAsync(show);
+            VirtualCamInstallStatusText.Text = msg;
+            if (!ok)
+            {
+                bool previous = _isLoadingVirtualCamUi;
+                _isLoadingVirtualCamUi = true;
+                try { VirtualCamSuffixToggle.IsOn = !show; }
+                finally { _isLoadingVirtualCamUi = previous; }
+            }
+            RefreshVirtualCamUi();
+        }
+        catch (Exception ex)
+        {
+            LogCameraUi("display name change failed: " + ex);
+            VirtualCamInstallStatusText.Text = $"Name not changed: {ex.Message}";
+        }
+        finally
+        {
+            VirtualCamSuffixToggle.IsEnabled = true;
+        }
     }
 
     private async void InstallVirtualCam_Click(object sender, RoutedEventArgs e)

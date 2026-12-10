@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Text;
 using System.Security.Principal;
 using Microsoft.Win32;
 
@@ -73,6 +74,28 @@ internal static class Program
                 return RenameCamera(args[renameIndex + 1], args[renameIndex + 2]);
             }
 
+            int displayIndex = Array.FindIndex(args, a => a.Equals("--set-display-name", StringComparison.OrdinalIgnoreCase));
+            if (displayIndex >= 0)
+            {
+                if (args.Length < displayIndex + 4)
+                {
+                    Console.Error.WriteLine("Usage: AppLock.CameraSetup.exe --set-display-name <clsid> <baseName> <displayName>");
+                    return 3;
+                }
+                return SetDisplayName(args[displayIndex + 1], args[displayIndex + 2], args[displayIndex + 3]);
+            }
+
+            int namesIndex = Array.FindIndex(args, a => a.Equals("--set-display-names", StringComparison.OrdinalIgnoreCase));
+            if (namesIndex >= 0)
+            {
+                if (args.Length < namesIndex + 2)
+                {
+                    Console.Error.WriteLine("Usage: AppLock.CameraSetup.exe --set-display-names \"<clsid>|<baseName>|<displayName>;...\"");
+                    return 3;
+                }
+                return SetDisplayNames(args[namesIndex + 1]);
+            }
+
             return Install(sourceDll);
         }
         catch (Exception ex)
@@ -95,6 +118,92 @@ internal static class Program
     }
 
     private static string CameraStoreDir(string cameraId) => Path.Combine(StoreDir, "cameras", cameraId);
+
+    // ── Camera display name ──────────────────────────────────────────────────
+    // Windows shows every software camera as "<name> (Windows Virtual Camera)". Writing
+    // the device's FriendlyName overrides that text, so the user can choose to hide the
+    // suffix. Only an elevated process may write it.
+
+    [DllImport("mfplat.dll", PreserveSig = true)]
+    private static extern int MFStartup(uint version, uint flags);
+
+    [DllImport("mfsensorgroup.dll", PreserveSig = true)]
+    private static extern int MFCreateVirtualCamera(
+        int type, int lifetime, int access,
+        [MarshalAs(UnmanagedType.LPWStr)] string friendlyName,
+        [MarshalAs(UnmanagedType.LPWStr)] string sourceId,
+        nint categories, uint categoryCount, out nint virtualCamera);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int FnStart(nint self, nint callback);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int FnAddRegistryEntry(nint self,
+        [MarshalAs(UnmanagedType.LPWStr)] string entryName,
+        [MarshalAs(UnmanagedType.LPWStr)] string? subkeyPath,
+        uint regType, byte[] data, uint cbData);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate uint FnRelease(nint self);
+
+    private static TDelegate GetSlot<TDelegate>(nint comPtr, int slot) where TDelegate : Delegate
+    {
+        nint vtbl = Marshal.ReadIntPtr(comPtr);
+        nint fn = Marshal.ReadIntPtr(vtbl, slot * nint.Size);
+        return Marshal.GetDelegateForFunctionPointer<TDelegate>(fn);
+    }
+
+    /// <summary>Sets display names for several cameras in one elevated run.</summary>
+    private static int SetDisplayNames(string spec)
+    {
+        int failures = 0;
+        foreach (var part in spec.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = part.Split('|');
+            if (fields.Length != 3) { failures++; continue; }
+            if (SetDisplayName(fields[0], fields[1], fields[2]) != 0) failures++;
+        }
+        return failures == 0 ? 0 : 5;
+    }
+
+    private static int SetDisplayName(string clsidArg, string baseName, string displayName)
+    {
+        displayName = displayName.Replace("\"", string.Empty).Trim();
+        if (!IsValidClsid(clsidArg) || displayName.Length == 0)
+        {
+            Console.Error.WriteLine("Invalid display name arguments.");
+            return 3;
+        }
+
+        string clsid = NormalizeClsid(clsidArg);
+        MFStartup(0x00020070, 0);
+
+        // Same identity as the running camera: system lifetime, current user.
+        int hr = MFCreateVirtualCamera(0, 1, 0, baseName, clsid, nint.Zero, 0, out nint ptr);
+        if (hr < 0 || ptr == nint.Zero)
+        {
+            Console.Error.WriteLine($"MFCreateVirtualCamera failed (0x{hr:X8}).");
+            return 4;
+        }
+
+        try
+        {
+            byte[] data = Encoding.Unicode.GetBytes(displayName + "\0");
+            var add = GetSlot<FnAddRegistryEntry>(ptr, 34);
+            int hrName = add(ptr, "FriendlyName", null, 1 /* REG_SZ */, data, (uint)data.Length);
+            int hrDesc = add(ptr, "DeviceDesc", null, 1, data, (uint)data.Length);
+            int hrStart = GetSlot<FnStart>(ptr, 36)(ptr, nint.Zero);
+            Console.WriteLine($"FriendlyName 0x{hrName:X8}, DeviceDesc 0x{hrDesc:X8}, Start 0x{hrStart:X8}");
+            if (hrName < 0) return 5;
+        }
+        finally
+        {
+            GetSlot<FnRelease>(ptr, 2)(ptr);
+        }
+
+        Console.WriteLine($"Display name set to \"{displayName}\".");
+        return 0;
+    }
 
     /// <summary>
     /// Adds one extra virtual camera. Same DLL, new CLSID, own name and own store folder.

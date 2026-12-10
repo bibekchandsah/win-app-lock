@@ -131,6 +131,10 @@ public:
         std::lock_guard<std::mutex> lock(_lock);
         try
         {
+            // Shows which app asked for which camera, so a missing log line means the
+            // app never reached this DLL at all.
+            VCamLogW(L"ActivateObject requested camera=" +
+                (_identity.name.empty() ? std::wstring(L"(default)") : _identity.name));
             if (!_source || _source->IsShutdown())
             {
                 ComPtr<VirtualCameraSource> src;
