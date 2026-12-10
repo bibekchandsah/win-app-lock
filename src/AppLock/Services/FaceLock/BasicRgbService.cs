@@ -33,8 +33,18 @@ public class BasicRgbService : IDisposable
             // Initialize FaceDetector
             _faceDetector = await FaceDetector.CreateAsync();
 
-            // Load SFace model
-            var modelFile = await StorageFile.GetFileFromApplicationUriAsync(new Uri($"ms-appx:///{MODEL_PATH}"));
+            // Load SFace model from base directory (unpackaged app)
+            var modelPath = System.IO.Path.Combine(
+                AppDomain.CurrentDomain.BaseDirectory, 
+                MODEL_PATH.Replace("/", "\\"));
+            
+            if (!System.IO.File.Exists(modelPath))
+            {
+                System.Diagnostics.Debug.WriteLine($"SFace model not found at: {modelPath}");
+                return false;
+            }
+
+            var modelFile = await StorageFile.GetFileFromPathAsync(modelPath);
             _sfaceModel = await LearningModel.LoadFromStorageFileAsync(modelFile);
             _session = new LearningModelSession(_sfaceModel);
 
