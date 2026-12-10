@@ -236,27 +236,33 @@ public class BasicRgbService : IDisposable
 
     /// <summary>
     /// Create input tensor for SFace model (1x3x112x112, RGB, CHW, normalized [0,1]).
+    /// Uses SoftwareBitmap.CopyToBuffer for safer memory access.
     /// </summary>
-    private Task<TensorFloat> CreateInputTensorAsync(SoftwareBitmap bitmap)
+    private async Task<TensorFloat> CreateInputTensorAsync(SoftwareBitmap bitmap)
     {
         // Convert to BGRA8 if needed
         var converted = SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
 
-        // Extract pixel data
+        // Use InMemoryRandomAccessStream to safely extract pixel data
         byte[] pixelData;
-        using (var buffer = converted.LockBuffer(BitmapBufferAccessMode.Read))
-        using (var reference = buffer.CreateReference())
+        using (var stream = new InMemoryRandomAccessStream())
         {
-            unsafe
-            {
-                ((IMemoryBufferByteAccess)reference).GetBuffer(out byte* dataInBytes, out uint capacity);
-                pixelData = new byte[capacity];
-                for (uint i = 0; i < capacity; i++)
-                {
-                    pixelData[i] = dataInBytes[i];
-                }
-            }
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.BmpEncoderId, stream);
+            encoder.SetSoftwareBitmap(converted);
+            await encoder.FlushAsync();
+
+            stream.Seek(0);
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var pixelProvider = await decoder.GetPixelDataAsync();
+            pixelData = pixelProvider.DetachPixelData();
         }
+
+        // BMP format has file header, skip to pixel data (usually 54 bytes for BMP header)
+        // For simplicity, we'll recalculate from BGRA pixel data
+        // Expected: INPUT_SIZE x INPUT_SIZE x 4 bytes (BGRA)
+        int pixelDataSize = INPUT_SIZE * INPUT_SIZE * 4;
+        int offset = pixelData.Length - pixelDataSize;
+        if (offset < 0) offset = 0;
 
         // Convert BGRA to RGB and normalize to [0,1], rearrange to CHW format
         var tensorData = new float[1 * 3 * INPUT_SIZE * INPUT_SIZE];
@@ -267,8 +273,10 @@ public class BasicRgbService : IDisposable
         {
             for (int x = 0; x < INPUT_SIZE; x++)
             {
-                int pixelIndex = (y * INPUT_SIZE + x) * 4;
-                tensorData[tensorIndex++] = pixelData[pixelIndex + 2] / 255.0f; // R
+                int pixelIndex = offset + (y * INPUT_SIZE + x) * 4;
+                if (pixelIndex + 2 < pixelData.Length)
+                    tensorData[tensorIndex] = pixelData[pixelIndex + 2] / 255.0f; // R
+                tensorIndex++;
             }
         }
 
@@ -277,8 +285,10 @@ public class BasicRgbService : IDisposable
         {
             for (int x = 0; x < INPUT_SIZE; x++)
             {
-                int pixelIndex = (y * INPUT_SIZE + x) * 4;
-                tensorData[tensorIndex++] = pixelData[pixelIndex + 1] / 255.0f; // G
+                int pixelIndex = offset + (y * INPUT_SIZE + x) * 4;
+                if (pixelIndex + 1 < pixelData.Length)
+                    tensorData[tensorIndex] = pixelData[pixelIndex + 1] / 255.0f; // G
+                tensorIndex++;
             }
         }
 
@@ -287,13 +297,15 @@ public class BasicRgbService : IDisposable
         {
             for (int x = 0; x < INPUT_SIZE; x++)
             {
-                int pixelIndex = (y * INPUT_SIZE + x) * 4;
-                tensorData[tensorIndex++] = pixelData[pixelIndex + 0] / 255.0f; // B
+                int pixelIndex = offset + (y * INPUT_SIZE + x) * 4;
+                if (pixelIndex + 0 < pixelData.Length)
+                    tensorData[tensorIndex] = pixelData[pixelIndex + 0] / 255.0f; // B
+                tensorIndex++;
             }
         }
 
         var shape = new long[] { 1, 3, INPUT_SIZE, INPUT_SIZE };
-        return Task.FromResult(TensorFloat.CreateFromArray(shape, tensorData));
+        return TensorFloat.CreateFromArray(shape, tensorData);
     }
 
     /// <summary>

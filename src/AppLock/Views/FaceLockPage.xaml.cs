@@ -262,7 +262,7 @@ public sealed partial class FaceLockPage : Page
             if (settings.LivenessRequired)
             {
                 PreviewInstructionText.Text = "Please blink naturally...";
-                await System.Threading.Tasks.Task.Delay(1000);
+                await System.Threading.Tasks.Task.Delay(1500);
 
                 // Capture second frame for liveness
                 var frame2 = await CaptureFrameAsync();
@@ -279,12 +279,44 @@ public sealed partial class FaceLockPage : Page
 
                 if (!livenessResult.Success)
                 {
-                    await ShowErrorAsync($"Liveness check failed: {livenessResult.Reason}\n\nTry again and blink naturally during enrollment.");
-                    return;
-                }
+                    // Show warning but allow to continue if face was detected in at least one frame
+                    var livenessDialog = new ContentDialog
+                    {
+                        Title = "Liveness Check Failed",
+                        Content = $"{livenessResult.Reason}\n\nYou can:\n- Try again and blink naturally\n- Continue without liveness (less secure)\n- Disable liveness check in settings",
+                        PrimaryButtonText = "Continue Anyway",
+                        SecondaryButtonText = "Try Again",
+                        CloseButtonText = "Cancel",
+                        DefaultButton = ContentDialogButton.Secondary,
+                        XamlRoot = this.XamlRoot
+                    };
 
-                PreviewInstructionText.Text = $"✓ Liveness confirmed ({livenessResult.Confidence:P0})";
-                await System.Threading.Tasks.Task.Delay(800);
+                    var result = await livenessDialog.ShowAsync();
+                    if (result == ContentDialogResult.Secondary)
+                    {
+                        // User wants to try again
+                        await CleanupCameraAsync();
+                        CameraPreviewBorder.Visibility = Visibility.Collapsed;
+                        EnrollButton.IsEnabled = true;
+                        _isEnrolling = false;
+                        return;
+                    }
+                    else if (result == ContentDialogResult.None)
+                    {
+                        // User cancelled
+                        await CleanupCameraAsync();
+                        CameraPreviewBorder.Visibility = Visibility.Collapsed;
+                        EnrollButton.IsEnabled = true;
+                        _isEnrolling = false;
+                        return;
+                    }
+                    // Otherwise continue anyway
+                }
+                else
+                {
+                    PreviewInstructionText.Text = $"✓ Liveness confirmed ({livenessResult.Confidence:P0})";
+                    await System.Threading.Tasks.Task.Delay(800);
+                }
             }
 
             PreviewInstructionText.Text = "Detecting face...";
