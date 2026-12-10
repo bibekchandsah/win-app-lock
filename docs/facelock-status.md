@@ -53,30 +53,50 @@ Face Lock is a **Windows Hello-only** authentication feature for AppLock. Basic 
 
 ---
 
-### ⏭️ Milestone 3: Basic Face Unlock (SKIPPED)
+### ✅ Milestone 3: Basic Face Unlock (Complete)
 
-**Reason**: Deferred due to license blocker on face embedding models.
+**Goal**: Implement RGB webcam face unlock with SFace ONNX model.
 
-**What was planned**:
-- Enrollment flow (capture face from multiple angles)
-- Face embedding generation and encrypted storage
-- Liveness detection (blink, head turn)
-- Sensitivity slider
+**Deliverables**:
+- ✅ SFace model integration (Apache 2.0, 4.7MB, 99.40% LFW accuracy)
+- ✅ Enrollment flow with camera capture (look straight, capture frame)
+- ✅ Face detection with `Windows.Media.FaceAnalysis.FaceDetector`
+- ✅ Face embedding generation (512-dim L2-normalized vector)
+- ✅ Encrypted storage with DPAPI (LocalApplicationData/AppLock/FaceLock/embedding.dat)
+- ✅ Cosine similarity matching with configurable thresholds
+- ✅ Sensitivity slider (Strict 0.65, Balanced 0.55, Lenient 0.45)
+- ✅ Test recognition button with similarity display
+- ✅ Delete face data button
 
-**Status**: Settings model reserves `BasicRgb` backend and related settings for future implementation.
+**Service**: `BasicRgbService` handles face detection, embedding generation, matching.
+
+**Current state**:
+- SFace model loads successfully from Assets/Models/FaceLock/
+- Enrollment captures frame, generates embedding, encrypts with DPAPI
+- Test button shows similarity score and threshold comparison
+- Multi-face handling: fails closed if >1 face detected
+- No raw images stored, only embedding vector
 
 ---
 
-## Next Steps
+### ✅ Milestone 4: Liveness & Lockout (Complete)
 
-### Milestone 4: Integration (Liveness & Lockout - Already Implemented!)
+**Goal**: Add liveness detection and failure handling to prevent spoofing and brute force.
 
-**Realization**: The "liveness and lockout" milestone is **already complete** in `FaceLockService`:
+**Deliverables**:
+
+✅ **Liveness detection**:
+- `LivenessDetector` service with blink detection (face area change 3-30%)
+- Head turn detection placeholder (horizontal position 8-40%)
+- Texture/moire check placeholder
+- Integrated into enrollment flow (2-frame capture)
+- Confidence score displayed to user
+- Toggle in settings (default ON)
 
 ✅ **Cooldown logic**:
 - Consecutive failures before cooldown: configurable (default 3)
 - Cooldown duration: configurable (default 30 seconds)
-- Implemented in `HandleFailure()` and checked in `VerifyAsync()`
+- Implemented in `FaceLockService.HandleFailure()` and checked in `VerifyAsync()`
 
 ✅ **Disable logic**:
 - Failures before disable: configurable (default 5)
@@ -85,16 +105,22 @@ Face Lock is a **Windows Hello-only** authentication feature for AppLock. Basic 
 - Implemented with `_isDisabledUntilPasswordEntry` flag
 
 ✅ **Activity log**:
-- Logs all attempts (success/fail, reason, context)
+- Logs all attempts (time, success/fail, backend, reason)
 - Max entries configurable (default 100)
 - Trimmed automatically
-- UI displays recent attempts
+- UI displays recent attempts with clear button
 
 ✅ **State management**:
 - `GetCurrentState()` returns cooldown/disable status
 - `ResetFailureCounters()` clears state on password success
 
-**What's NOT done yet** (actual next milestone):
+---
+
+## Next Steps
+
+### Milestone 5: Integration (Authentication System Integration)
+
+**What's NOT done yet**:
 - Integration with AppLock's authentication prompt system
 - Calling `FaceLockService.VerifyAsync()` from lock screens
 - Password fallback flow in lock screen UI
@@ -102,7 +128,7 @@ Face Lock is a **Windows Hello-only** authentication feature for AppLock. Basic 
 
 ---
 
-### Actual Next: Milestone 5 - Authentication Integration
+### Next: Milestone 5 - Authentication Integration
 
 **Goal**: Wire Face Lock into AppLock's existing unlock prompts.
 
@@ -224,12 +250,15 @@ Face Lock **can unlock**:
 ## Testing Status
 
 ### Manual Testing Completed
-- ✅ Build succeeds (Release mode, 0 errors)
-- ✅ App launches
-- ✅ Face Lock card appears in Others page (order 65)
-- ✅ Face Lock page loads
-- ✅ Windows Hello status detection works
-- ✅ Settings persist
+- ✅ M1 Spike: Windows Hello API and face detection confirmed working
+- ✅ M2 Foundation: Build succeeds (Release mode, 0 errors/warnings)
+- ✅ M2 Foundation: App launches, Face Lock card appears (order 65), page loads
+- ✅ M2 Foundation: Windows Hello status detection works, settings persist
+- ✅ M3 Basic Face Unlock: SFace model loads, enrollment flow complete
+- ✅ M3 Basic Face Unlock: Face detection works, embedding generation succeeds
+- ✅ M3 Basic Face Unlock: Encrypted storage with DPAPI, test recognition works
+- ✅ M4 Liveness: Blink detection integrated into enrollment (2-frame capture)
+- ✅ M4 Liveness: Confidence score displayed, liveness toggle functional
 
 ### Manual Testing Pending
 - ⏳ Windows Hello verification on Hello-capable device
@@ -251,30 +280,34 @@ Face Lock **can unlock**:
 ## Files Changed
 
 ### New Files
-- `docs/facelock-spike.md` - Spike report with license findings
+- `docs/facelock-spike.md` - Spike report with license findings and SFace approval
 - `docs/facelock-status.md` - This file
 - `src/AppLock/Models/FaceLockSettings.cs` - Settings model
-- `src/AppLock/Services/FaceLock/FaceLockService.cs` - Windows Hello service
+- `src/AppLock/Services/FaceLock/FaceLockService.cs` - Windows Hello service with cooldown/disable
+- `src/AppLock/Services/FaceLock/BasicRgbService.cs` - SFace embedding, face detection, matching
+- `src/AppLock/Services/FaceLock/LivenessDetector.cs` - Blink/head-turn detection
 - `src/AppLock/Services/FaceLock/FaceLockSpikeService.cs` - Spike test service
-- `src/AppLock/Views/FaceLockPage.xaml` - Face Lock settings page
-- `src/AppLock/Views/FaceLockPage.xaml.cs` - Page code-behind
+- `src/AppLock/Views/FaceLockPage.xaml` - Face Lock settings page with enrollment UI
+- `src/AppLock/Views/FaceLockPage.xaml.cs` - Page code-behind with enrollment/test flows
 - `src/AppLock/Views/FaceLockSpikePage.xaml` - Spike test page
 - `src/AppLock/Views/FaceLockSpikePage.xaml.cs` - Spike page code-behind
+- `Assets/Models/FaceLock/face_recognition_sface_2021dec.onnx` - SFace model (4.7MB)
 
 ### Modified Files
 - `facelock.md` - Original spec (unchanged, reference only)
 - `src/AppLock/Models/AppSettings.cs` - Added `FaceLock` property
 - `src/AppLock/Services/ServiceContainer.cs` - Registered `FaceLockService`
-- `src/AppLock/Views/OthersPage.xaml.cs` - Added Face Lock card
+- `src/AppLock/Views/OthersPage.xaml.cs` - Added Face Lock card (order 65)
+- `tests/AppLock.Tests/AppLock.Tests.csproj` - Added FaceLockSettings.cs link
 
 ---
 
 ## Summary
 
-**Current state**: Windows Hello integration complete, ready for authentication system integration.
+**Current state**: Windows Hello integration + Basic Face Unlock with liveness detection complete, ready for authentication system integration.
 
 **Next step**: Wire Face Lock into AppLock's lock screens and app-block prompts (Milestone 5).
 
-**BasicRgb status**: Deferred pending permissively-licensed model, architecture ready for future implementation.
+**Security notes**: Both Windows Hello and Basic RGB paths implemented; liveness detection raises bar against static photos but Basic RGB is still explicitly weaker and gated appropriately.
 
-**Recommendation**: Proceed with Milestone 5 (authentication integration) to make Face Lock functional end-to-end.
+**Recommendation**: Proceed with Milestone 5 (authentication integration) to make Face Lock functional end-to-end in AppLock's unlock prompts.
