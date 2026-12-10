@@ -117,7 +117,7 @@
                         IsOpen="True"
                         Severity="Warning"
                         IsClosable="False"
-                        Message="Basic Face Unlock is less secure than Windows Hello. It can be spoofed with photos or videos. Use only for convenience, not security."/>
+                        Message="Basic Face Unlock uses your webcam for face recognition. It is less secure than Windows Hello and can be spoofed with photos or videos. Use only for convenience."/>
                     
                     <TextBlock 
                         x:Name="BasicFaceStatusText"

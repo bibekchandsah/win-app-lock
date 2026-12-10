@@ -49,13 +49,10 @@ public sealed partial class FaceLockPage : Page
         // Check Windows Hello status
         await RefreshWindowsHelloStatusAsync();
 
-        // Check if Basic Face Unlock is available (no Windows Hello)
-        var helloStatus = await _faceLockService.CheckWindowsHelloStatusAsync();
-        if (!helloStatus.IsAvailable)
-        {
-            BasicFaceUnlockCard.Visibility = Visibility.Visible;
-            await InitializeBasicFaceUnlockAsync();
-        }
+        // Always show Basic Face Unlock option, regardless of Windows Hello availability
+        // Users can choose to use webcam-based face unlock even if they have Windows Hello
+        BasicFaceUnlockCard.Visibility = Visibility.Visible;
+        await InitializeBasicFaceUnlockAsync();
 
         // Load activity log
         RefreshActivityLog();
