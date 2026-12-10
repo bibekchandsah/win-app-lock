@@ -3,22 +3,33 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using AppLock.Services;
 using AppLock.Services.FaceLock;
+using AppLock.Models;
 using System;
 using System.Linq;
+using System.IO;
+using System.Text.Json;
+using System.Security.Cryptography;
 using Windows.System;
+using Windows.Media.Capture;
+using Windows.Media.MediaProperties;
+using Windows.Graphics.Imaging;
 
 namespace AppLock.Views;
 
 public sealed partial class FaceLockPage : Page
 {
     private FaceLockService _faceLockService;
+    private BasicRgbService? _basicRgbService;
+    private MediaCapture? _mediaCapture;
     private bool _isLoading = true;
+    private bool _isEnrolling = false;
 
     public FaceLockPage()
     {
         InitializeComponent();
         _faceLockService = new FaceLockService();
         Loaded += FaceLockPage_Loaded;
+        Unloaded += FaceLockPage_Unloaded;
     }
 
     private async void FaceLockPage_Loaded(object sender, RoutedEventArgs e)
@@ -31,14 +42,62 @@ public sealed partial class FaceLockPage : Page
         FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
         CooldownSecondsBox.Value = settings.CooldownSeconds;
         FailuresBeforeDisableBox.Value = settings.FailuresBeforeDisable;
+        LivenessToggle.IsOn = settings.LivenessRequired;
+        SensitivityComboBox.SelectedIndex = (int)settings.Sensitivity;
 
         // Check Windows Hello status
         await RefreshWindowsHelloStatusAsync();
+
+        // Check if Basic Face Unlock is available (no Windows Hello)
+        var helloStatus = await _faceLockService.CheckWindowsHelloStatusAsync();
+        if (!helloStatus.IsAvailable)
+        {
+            BasicFaceUnlockCard.Visibility = Visibility.Visible;
+            await InitializeBasicFaceUnlockAsync();
+        }
 
         // Load activity log
         RefreshActivityLog();
 
         _isLoading = false;
+    }
+
+    private async System.Threading.Tasks.Task InitializeBasicFaceUnlockAsync()
+    {
+        try
+        {
+            _basicRgbService = new BasicRgbService();
+            var initialized = await _basicRgbService.InitializeAsync();
+            
+            if (!initialized)
+            {
+                BasicFaceStatusText.Text = "Failed to initialize face recognition. Camera or model not available.";
+                BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+                EnrollButton.IsEnabled = false;
+                return;
+            }
+
+            // Check if already enrolled
+            var settings = ServiceContainer.Settings.FaceLock;
+            if (!string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) && 
+                File.Exists(settings.EncryptedEmbeddingPath))
+            {
+                BasicFaceStatusText.Text = $"Enrolled on {settings.SetupCompletedUtc?.ToLocalTime():yyyy-MM-dd HH:mm}";
+                BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Green);
+                DeleteFaceDataButton.Visibility = Visibility.Visible;
+                TestBasicFaceButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                BasicFaceStatusText.Text = "Not enrolled - click 'Enroll Face' to set up";
+            }
+        }
+        catch (Exception ex)
+        {
+            BasicFaceStatusText.Text = $"Initialization error: {ex.Message}";
+            BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+            EnrollButton.IsEnabled = false;
+        }
     }
 
     private async System.Threading.Tasks.Task RefreshWindowsHelloStatusAsync()
@@ -164,9 +223,379 @@ public sealed partial class FaceLockPage : Page
         RefreshActivityLog();
     }
 
+    // ── Basic Face Unlock Handlers ────────────────────────────────────────────
+
+    private async void EnrollButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_basicRgbService == null || _isEnrolling) return;
+
+        _isEnrolling = true;
+        EnrollButton.IsEnabled = false;
+        CameraPreviewBorder.Visibility = Visibility.Visible;
+        PreviewInstructionText.Text = "Starting camera...";
+
+        try
+        {
+            // Initialize camera
+            _mediaCapture = new MediaCapture();
+            await _mediaCapture.InitializeAsync(new MediaCaptureInitializationSettings
+            {
+                StreamingCaptureMode = StreamingCaptureMode.Video
+            });
+
+            // Camera preview removed for simplicity
+
+            PreviewInstructionText.Text = "Look straight at the camera";
+            await System.Threading.Tasks.Task.Delay(1500);
+
+            // Capture frame
+            var frame = await CaptureFrameAsync();
+            if (frame == null)
+            {
+                await ShowErrorAsync("Failed to capture image from camera");
+                return;
+            }
+
+            PreviewInstructionText.Text = "Detecting face...";
+            await System.Threading.Tasks.Task.Delay(500);
+
+            // Detect face
+            var detection = await _basicRgbService.DetectFacesAsync(frame);
+            if (!detection.Success || detection.FaceCount == 0)
+            {
+                await ShowErrorAsync("No face detected. Please ensure your face is visible and try again.");
+                return;
+            }
+
+            if (detection.FaceCount > 1)
+            {
+                await ShowErrorAsync("Multiple faces detected. Please ensure only your face is in view.");
+                return;
+            }
+
+            PreviewInstructionText.Text = "Generating face embedding...";
+            await System.Threading.Tasks.Task.Delay(500);
+
+            // Generate embedding
+            var embeddingResult = await _basicRgbService.GenerateEmbeddingAsync(frame);
+            if (!embeddingResult.Success || embeddingResult.Embedding == null)
+            {
+                await ShowErrorAsync($"Failed to generate face embedding: {embeddingResult.ErrorMessage}");
+                return;
+            }
+
+            // Save encrypted embedding
+            PreviewInstructionText.Text = "Saving...";
+            var saved = await SaveEncryptedEmbeddingAsync(embeddingResult.Embedding);
+            if (!saved)
+            {
+                await ShowErrorAsync("Failed to save face data");
+                return;
+            }
+
+            // Update settings
+            ServiceContainer.Settings.FaceLock.Backend = FaceLockBackend.BasicRgb;
+            ServiceContainer.Settings.FaceLock.SetupCompletedUtc = DateTimeOffset.UtcNow;
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+            PreviewInstructionText.Text = "✓ Enrollment complete!";
+            await System.Threading.Tasks.Task.Delay(1500);
+
+            BasicFaceStatusText.Text = $"Enrolled on {DateTime.Now:yyyy-MM-dd HH:mm}";
+            BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Green);
+            DeleteFaceDataButton.Visibility = Visibility.Visible;
+            TestBasicFaceButton.Visibility = Visibility.Visible;
+
+            var dialog = new ContentDialog
+            {
+                Title = "Enrollment Complete",
+                Content = "Your face has been enrolled successfully. Remember: this is less secure than Windows Hello and should only be used for convenience.",
+                CloseButtonText = "OK",
+                XamlRoot = this.XamlRoot
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync($"Enrollment failed: {ex.Message}");
+        }
+        finally
+        {
+            await CleanupCameraAsync();
+            CameraPreviewBorder.Visibility = Visibility.Collapsed;
+            EnrollButton.IsEnabled = true;
+            _isEnrolling = false;
+        }
+    }
+
+    private async void DeleteFaceDataButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Delete Face Data",
+            Content = "Are you sure you want to delete your enrolled face data? You'll need to re-enroll to use Basic Face Unlock.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = this.XamlRoot
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result != ContentDialogResult.Primary) return;
+
+        try
+        {
+            var settings = ServiceContainer.Settings.FaceLock;
+            if (!string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) && 
+                File.Exists(settings.EncryptedEmbeddingPath))
+            {
+                File.Delete(settings.EncryptedEmbeddingPath);
+            }
+
+            settings.EncryptedEmbeddingPath = string.Empty;
+            settings.Backend = FaceLockBackend.None;
+            settings.SetupCompletedUtc = null;
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+            BasicFaceStatusText.Text = "Not enrolled - click 'Enroll Face' to set up";
+            BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White);
+            DeleteFaceDataButton.Visibility = Visibility.Collapsed;
+            TestBasicFaceButton.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync($"Failed to delete face data: {ex.Message}");
+        }
+    }
+
+    private async void TestBasicFaceButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_basicRgbService == null) return;
+
+        TestBasicFaceButton.IsEnabled = false;
+        CameraPreviewBorder.Visibility = Visibility.Visible;
+        PreviewInstructionText.Text = "Look at the camera...";
+
+        try
+        {
+            // Initialize camera
+            _mediaCapture = new MediaCapture();
+            await _mediaCapture.InitializeAsync(new MediaCaptureInitializationSettings
+            {
+                StreamingCaptureMode = StreamingCaptureMode.Video
+            });
+
+            // Camera preview removed for simplicity
+            await System.Threading.Tasks.Task.Delay(1500);
+
+            // Capture and test
+            var frame = await CaptureFrameAsync();
+            if (frame == null)
+            {
+                await ShowErrorAsync("Failed to capture image");
+                return;
+            }
+
+            PreviewInstructionText.Text = "Testing...";
+            var detection = await _basicRgbService.DetectFacesAsync(frame);
+            
+            if (!detection.Success || detection.FaceCount == 0)
+            {
+                await ShowErrorAsync("No face detected");
+                return;
+            }
+
+            if (detection.FaceCount > 1)
+            {
+                await ShowErrorAsync("Multiple faces detected");
+                return;
+            }
+
+            var embeddingResult = await _basicRgbService.GenerateEmbeddingAsync(frame);
+            if (!embeddingResult.Success || embeddingResult.Embedding == null)
+            {
+                await ShowErrorAsync($"Failed to generate embedding: {embeddingResult.ErrorMessage}");
+                return;
+            }
+
+            // Load saved embedding and compare
+            var savedEmbedding = await LoadEncryptedEmbeddingAsync();
+            if (savedEmbedding == null)
+            {
+                await ShowErrorAsync("Failed to load enrolled face data");
+                return;
+            }
+
+            var similarity = _basicRgbService.CompareFaces(savedEmbedding, embeddingResult.Embedding);
+            var settings = ServiceContainer.Settings.FaceLock;
+            var isMatch = _basicRgbService.IsMatch(similarity, settings.Sensitivity);
+
+            PreviewInstructionText.Text = isMatch ? "✓ Match!" : "✗ No match";
+            await System.Threading.Tasks.Task.Delay(1500);
+
+            var resultDialog = new ContentDialog
+            {
+                Title = isMatch ? "Match" : "No Match",
+                Content = $"Similarity: {similarity:P1}\nThreshold: {settings.Sensitivity}\nResult: {(isMatch ? "Recognized" : "Not recognized")}",
+                CloseButtonText = "OK",
+                XamlRoot = this.XamlRoot
+            };
+            await resultDialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync($"Test failed: {ex.Message}");
+        }
+        finally
+        {
+            await CleanupCameraAsync();
+            CameraPreviewBorder.Visibility = Visibility.Collapsed;
+            TestBasicFaceButton.IsEnabled = true;
+        }
+    }
+
+    private void LivenessToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading) return;
+        ServiceContainer.Settings.FaceLock.LivenessRequired = LivenessToggle.IsOn;
+        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+    }
+
+    private void SensitivityComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading) return;
+        ServiceContainer.Settings.FaceLock.Sensitivity = (FaceSensitivity)SensitivityComboBox.SelectedIndex;
+        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+    }
+
+    // ── Helper Methods ─────────────────────────────────────────────────────────
+
+    private async System.Threading.Tasks.Task<SoftwareBitmap?> CaptureFrameAsync()
+    {
+        if (_mediaCapture == null) return null;
+
+        try
+        {
+            var lowLagCapture = await _mediaCapture.PrepareLowLagPhotoCaptureAsync(
+                ImageEncodingProperties.CreateUncompressed(MediaPixelFormat.Bgra8));
+
+            var capturedPhoto = await lowLagCapture.CaptureAsync();
+            var softwareBitmap = capturedPhoto.Frame.SoftwareBitmap;
+
+            await lowLagCapture.FinishAsync();
+
+            return softwareBitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async System.Threading.Tasks.Task<bool> SaveEncryptedEmbeddingAsync(float[] embedding)
+    {
+        try
+        {
+            var embeddingData = new FaceEmbeddingData
+            {
+                Embedding = embedding,
+                EnrolledUtc = DateTimeOffset.UtcNow,
+                Version = 1
+            };
+
+            var json = JsonSerializer.Serialize(embeddingData);
+            var jsonBytes = System.Text.Encoding.UTF8.GetBytes(json);
+
+            // Encrypt with DPAPI
+            var encryptedBytes = ProtectedData.Protect(jsonBytes, null, DataProtectionScope.CurrentUser);
+
+            // Save to protected location
+            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var faceLockDir = Path.Combine(appDataPath, "AppLock", "FaceLock");
+            Directory.CreateDirectory(faceLockDir);
+
+            var embeddingPath = Path.Combine(faceLockDir, "embedding.dat");
+            await File.WriteAllBytesAsync(embeddingPath, encryptedBytes);
+
+            ServiceContainer.Settings.FaceLock.EncryptedEmbeddingPath = embeddingPath;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async System.Threading.Tasks.Task<float[]?> LoadEncryptedEmbeddingAsync()
+    {
+        try
+        {
+            var settings = ServiceContainer.Settings.FaceLock;
+            if (string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) || 
+                !File.Exists(settings.EncryptedEmbeddingPath))
+            {
+                return null;
+            }
+
+            var encryptedBytes = await File.ReadAllBytesAsync(settings.EncryptedEmbeddingPath);
+            var jsonBytes = ProtectedData.Unprotect(encryptedBytes, null, DataProtectionScope.CurrentUser);
+            var json = System.Text.Encoding.UTF8.GetString(jsonBytes);
+
+            var embeddingData = JsonSerializer.Deserialize<FaceEmbeddingData>(json);
+            return embeddingData?.Embedding;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private System.Threading.Tasks.Task CleanupCameraAsync()
+    {
+        if (_mediaCapture != null)
+        {
+            try
+            {
+                // No StopPreviewAsync() since we're not showing preview
+                _mediaCapture.Dispose();
+            }
+            catch { }
+            _mediaCapture = null;
+        }
+        return System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    private async System.Threading.Tasks.Task ShowErrorAsync(string message)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Error",
+            Content = message,
+            CloseButtonText = "OK",
+            XamlRoot = this.XamlRoot
+        };
+        await dialog.ShowAsync();
+    }
+
+    private void FaceLockPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _ = CleanupCameraAsync();
+        _basicRgbService?.Dispose();
+        _faceLockService?.Dispose();
+    }
+
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         base.OnNavigatedFrom(e);
         _faceLockService?.Dispose();
     }
 }
+
+/// <summary>Encrypted face embedding storage format.</summary>
+internal class FaceEmbeddingData
+{
+    public float[] Embedding { get; set; } = Array.Empty<float>();
+    public DateTimeOffset EnrolledUtc { get; set; }
+    public int Version { get; set; }
+}
+

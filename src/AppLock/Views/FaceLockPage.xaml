@@ -99,6 +99,120 @@
                 </StackPanel>
             </Border>
 
+            <!-- Basic Face Unlock Section (RGB webcam) -->
+            <Border 
+                x:Name="BasicFaceUnlockCard"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16"
+                Visibility="Collapsed">
+                <StackPanel Spacing="12">
+                    <TextBlock 
+                        Text="Basic Face Unlock (RGB Webcam)" 
+                        Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    
+                    <InfoBar
+                        IsOpen="True"
+                        Severity="Warning"
+                        IsClosable="False"
+                        Message="Basic Face Unlock is less secure than Windows Hello. It can be spoofed with photos or videos. Use only for convenience, not security."/>
+                    
+                    <TextBlock 
+                        x:Name="BasicFaceStatusText"
+                        Text="Not enrolled"
+                        TextWrapping="Wrap"/>
+                    
+                    <!-- Camera Preview -->
+                    <Border 
+                        x:Name="CameraPreviewBorder"
+                        Height="240"
+                        Background="#20FFFFFF"
+                        CornerRadius="8"
+                        Visibility="Collapsed">
+                        <Grid>
+                            <Border Background="Black">
+                                <TextBlock 
+                                    Text="Camera preview will appear here"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Foreground="Gray"/>
+                            </Border>
+                            <TextBlock 
+                                x:Name="PreviewInstructionText"
+                                Text="Position your face in the frame"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Bottom"
+                                Margin="0,0,0,16"
+                                Foreground="White"
+                                FontWeight="SemiBold"/>
+                        </Grid>
+                    </Border>
+                    
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button 
+                            x:Name="EnrollButton"
+                            Content="Enroll Face"
+                            Click="EnrollButton_Click"
+                            Style="{StaticResource AccentButtonStyle}"/>
+                        
+                        <Button 
+                            x:Name="DeleteFaceDataButton"
+                            Content="Delete Face Data"
+                            Click="DeleteFaceDataButton_Click"
+                            Visibility="Collapsed"/>
+                        
+                        <Button 
+                            x:Name="TestBasicFaceButton"
+                            Content="Test Recognition"
+                            Click="TestBasicFaceButton_Click"
+                            Visibility="Collapsed"/>
+                    </StackPanel>
+                    
+                    <!-- Liveness Check -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        
+                        <StackPanel Grid.Column="0">
+                            <TextBlock 
+                                Text="Require liveness check"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock 
+                                Text="Asks you to blink or turn your head to prevent photo attacks"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap"/>
+                        </StackPanel>
+                        
+                        <ToggleSwitch 
+                            x:Name="LivenessToggle"
+                            Grid.Column="1"
+                            IsOn="True"
+                            Toggled="LivenessToggle_Toggled"/>
+                    </Grid>
+                    
+                    <!-- Sensitivity Slider -->
+                    <StackPanel Spacing="8">
+                        <TextBlock 
+                            Text="Matching sensitivity"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <ComboBox 
+                            x:Name="SensitivityComboBox"
+                            SelectedIndex="1"
+                            SelectionChanged="SensitivityComboBox_SelectionChanged"
+                            HorizontalAlignment="Stretch">
+                            <ComboBoxItem Content="Strict (more secure, more rejections)"/>
+                            <ComboBoxItem Content="Balanced (recommended)"/>
+                            <ComboBoxItem Content="Lenient (more convenient, less secure)"/>
+                        </ComboBox>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- What Face Lock Can/Can't Do -->
             <Border 
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
