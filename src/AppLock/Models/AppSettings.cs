@@ -122,6 +122,9 @@ public class AppSettings
     // Camera
     public CameraSettings Camera { get; set; } = new();
 
+    // Face Lock (Windows Hello authentication for AppLock prompts)
+    public FaceLockSettings FaceLock { get; set; } = new();
+
     // First run
     public bool IsFirstRun { get; set; } = true;
 }

@@ -508,6 +508,16 @@ public sealed partial class OthersPage : Page
             },
             new UtilityCard
             {
+                Id = "facelock",
+                Order = 65,
+                Icon = "\uE8D4", // Face recognition / ContactInfo glyph
+                Title = "Face Lock",
+                Description = "Unlock AppLock with Windows Hello face recognition",
+                Status = "Not set up",
+                StatusVisibility = Visibility.Visible
+            },
+            new UtilityCard
+            {
                 Id = "cameraspike",
                 Order = 99,
                 Icon = "\uE714", // Camera glyph
@@ -607,6 +617,10 @@ public sealed partial class OthersPage : Page
             else if (card.Id == "camera")
             {
                 Frame.Navigate(typeof(CameraPage));
+            }
+            else if (card.Id == "facelock")
+            {
+                Frame.Navigate(typeof(FaceLockPage));
             }
             else if (card.Id == "cameraspike")
             {
