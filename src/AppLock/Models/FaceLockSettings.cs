@@ -54,11 +54,50 @@ public class FaceLockSettings
 
     /// <summary>Maximum number of log entries to retain.</summary>
     public int MaxLogEntries { get; set; } = 100;
+
+    // ── BasicRgb Settings (DEFERRED - not implemented) ────────────────────────
+    // These settings are reserved for future use if a permissively-licensed 
+    // face embedding model is confirmed (e.g., OpenFace, custom trained model).
+
+    /// <summary>
+    /// Liveness check required for BasicRgb (blink detection, head turn).
+    /// Default: true. Only applies if BasicRgb backend is implemented.
+    /// </summary>
+    public bool LivenessRequired { get; set; } = true;
+
+    /// <summary>
+    /// Matching sensitivity for BasicRgb face embeddings.
+    /// Only applies if BasicRgb backend is implemented.
+    /// </summary>
+    public FaceSensitivity Sensitivity { get; set; } = FaceSensitivity.Balanced;
+
+    /// <summary>
+    /// Path to encrypted face embedding data (BasicRgb only).
+    /// Never contains raw images - only embedding vectors.
+    /// Only used if BasicRgb backend is implemented.
+    /// </summary>
+    public string EncryptedEmbeddingPath { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Face matching sensitivity (BasicRgb only - deferred).
+/// Reserved for future use with RGB webcam face embedding.
+/// </summary>
+public enum FaceSensitivity
+{
+    /// <summary>High threshold - more secure, more false rejections.</summary>
+    Strict,
+
+    /// <summary>Medium threshold - balanced security and usability.</summary>
+    Balanced,
+
+    /// <summary>Low threshold - more convenient, less secure.</summary>
+    Lenient
 }
 
 /// <summary>
 /// Face Lock backend.
-/// Note: BasicRgb is NOT implemented due to licensing issues with face embedding models.
+/// BasicRgb is reserved but deferred pending permissively-licensed model confirmation.
 /// </summary>
 public enum FaceLockBackend
 {
@@ -67,13 +106,15 @@ public enum FaceLockBackend
 
     /// <summary>
     /// Using Windows Hello (IR camera, fingerprint, PIN, etc.).
-    /// This is the only implemented path.
+    /// This is the only currently implemented path.
     /// </summary>
     WindowsHello,
 
     /// <summary>
-    /// RGB webcam with face embedding model (NOT IMPLEMENTED).
-    /// Blocked by: All available pre-trained ONNX face models have non-commercial licenses.
+    /// RGB webcam with face embedding model (DEFERRED, not implemented).
+    /// Reason: InsightFace models have non-commercial license restrictions.
+    /// Future: May implement with OpenFace (Apache 2.0) or other permissive model.
+    /// Reserved to avoid enum value conflicts if implemented later.
     /// </summary>
     BasicRgb
 }

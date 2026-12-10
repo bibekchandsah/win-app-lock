@@ -157,36 +157,137 @@ Raises the bar above "static photo held up to camera" but provides **minimal rea
 
 ---
 
-## 4. LICENSE BLOCKER: Face Embedding Models
+## 4. LICENSE FINDINGS: Face Embedding Models
 
-### Critical Finding
+### Critical Discovery
 
-**All readily-available, pre-trained face embedding ONNX models have non-commercial license restrictions:**
+**The license situation is nuanced and model-specific:**
 
-1. **ArcFace / InsightFace**: Non-commercial research only
-2. **ONNX Model Zoo face models**: Same restrictions (most are InsightFace variants)
-3. **Academic models**: Typically research-only licenses
+#### ❌ InsightFace Pre-trained Models (BLOCKER)
 
-### Commercial Options
+**Repository**: https://github.com/deepinsight/insightface  
+**Code License**: MIT License (permissive for both academic and commercial use)  
+**Model License**: **Non-commercial research only**
 
-To obtain a commercially-licensed face embedding model, AppLock would need to:
+**Exact quote from their README**:
+> "The code of InsightFace is released under the MIT License. There is no limitation for both academic and commercial usage.
+> 
+> The training data containing the annotation (and the models trained with these data) are available for non-commercial research purposes only.
+> 
+> Both manual-downloading models from our github repo and auto-downloading models with our python-library follow the above license policy(which is for non-commercial research purposes only)."
 
-1. **License from InsightFace**: Contact recognition-oss-pack@insightface.ai
-   - Cost: Unknown (likely per-deployment or per-user licensing)
-   - Terms: Would need negotiation
+**Additional restrictions (2025 update)**:
+- Face swap models (inswapper series): Require contacting contact@insightface.ai for licensing
+- Face recognition models (buffalo_l package): Require contacting recognition-oss-pack@insightface.ai for licensing
+- Advanced SDK models: Commercial licensing required
 
-2. **License from commercial provider**: 
-   - Microsoft Face API (cloud-only, violates "never leave PC" requirement)
-   - Amazon Rekognition (cloud-only)
-   - Cognitec, NEC, or other enterprise vendors (expensive per-seat licensing)
+**Reason for restriction**: Training data license restrictions cascade to trained models.
 
-3. **Train custom model**:
-   - See Option C above - not feasible for this project
+**Impact**: Cannot ship InsightFace's pre-trained models (ArcFace variants, buffalo_l, etc.) in AppLock without:
+1. Commercial license negotiation with InsightFace
+2. Per-deployment or per-user licensing costs (amount unknown)
+3. Legal review and contract execution
 
-4. **Use Windows Hello exclusively**:
-   - No licensing issues
-   - Leverages existing hardware
-   - Best user experience
+---
+
+#### ✅ ONNX Model Zoo ArcFace (POTENTIALLY PERMISSIVE)
+
+**Repository**: https://github.com/onnx/models/tree/main/validated/vision/body_analysis/arcface  
+**Listed License**: **Apache 2.0**
+
+**Model details**:
+- LResNet100E-IR: 248.9 MB
+- Backend: ResNet100 with modified input/output layers
+- Accuracy: 99.77% (LFW), 94.21% (CFP-FP), 97.87% (AgeDB-30)
+- Format: ONNX opset 8
+
+**⚠️ LICENSE AMBIGUITY**:
+The ONNX Model Zoo repo lists "Apache 2.0" but it's unclear if this applies to:
+1. Just the ONNX conversion/export scripts (likely), OR
+2. The trained model weights themselves (unclear)
+
+**The model page states**:
+- Training data: "Refined MS-Celeb-1M" (3.8M images, 85K identities)
+- Original source: InsightFace MXNet implementation
+- Contributors include Amazon AI and Intel
+
+**MS-Celeb-1M dataset note**: Microsoft withdrew this dataset in 2019 due to privacy concerns and lack of consent. Models trained on it may carry legal risk regardless of technical license.
+
+**Action required before using**:
+1. Contact ONNX Model Zoo maintainers to clarify if Apache 2.0 covers model weights
+2. Investigate MS-Celeb-1M licensing history and withdrawal reasons
+3. Confirm no InsightFace model license terms apply to the ONNX export
+4. Legal review due to dataset provenance issues
+
+---
+
+#### 🔍 Other Potential Alternatives (Not Investigated)
+
+Lightweight face embedding models that *might* have permissive licenses:
+
+1. **MobileFaceNet variants**:
+   - Some open-source implementations exist
+   - License varies by implementation (need case-by-case review)
+   - Example: https://github.com/Xiaoccer/MobileFaceNet_Pytorch (MIT, but model license unclear)
+
+2. **FaceNet (Google)**:
+   - Original paper is public, but pre-trained models often have restrictions
+   - Community implementations vary widely in licensing
+
+3. **VGGFace/VGGFace2**:
+   - Academic dataset with research-only restrictions
+   - Models trained on it inherit restrictions
+
+4. **OpenFace** (CMU):
+   - Apache 2.0 for code and models
+   - Smaller model (~128MB)
+   - Lower accuracy than ArcFace (~92% LFW vs 99.77%)
+   - **This might be viable** - requires investigation
+
+**Recommendation**: If revisiting Basic Face Unlock, start with OpenFace (Apache 2.0) or train a custom small model on a permissively-licensed face dataset.
+
+---
+
+### Why This Matters for AppLock
+
+**The specific license issue is**:
+- **Non-commercial research restriction** on trained model weights
+- Not copyleft (GPL-style), so no source code disclosure requirement
+- Not "no redistribution" - redistribution is allowed for research
+- The blocker is **commercial use** of the models
+
+**What AppLock needs**:
+- Right to distribute model weights in the application binary
+- Right for end users to run the model for commercial purposes (even if AppLock itself is free)
+- No per-user or per-deployment royalties
+
+**What InsightFace models provide**:
+- ❌ Non-commercial research only
+- ❌ Commercial use requires negotiated licensing
+- ❌ Cost unknown (likely per-deployment or revenue share)
+
+**What ONNX ArcFace *might* provide**:
+- ✅ Apache 2.0 (if it applies to weights)
+- ⚠️ But dataset provenance is questionable (MS-Celeb-1M withdrawn)
+
+---
+
+### Deferred vs. Dead End
+
+**BasicRgb backend is DEFERRED, not abandoned:**
+
+The settings model reserves `FaceLockBackend.BasicRgb` enum value because:
+1. Permissively-licensed models exist (OpenFace, potentially others)
+2. Training a small custom model on CASIA-WebFace or VGGFace2 (with academic license compliance) is technically feasible
+3. The code architecture accommodates adding it later without restructuring
+
+**To revisit Basic Face Unlock**:
+1. Investigate OpenFace (CMU, Apache 2.0) accuracy and model size
+2. Research other Apache/MIT-licensed face embedding models
+3. If none suitable: consider training lightweight MobileFaceNet on permissive dataset
+4. Update this document with findings
+
+**Current recommendation**: Windows Hello only. Basic Face Unlock deferred until permissively-licensed model is confirmed.
 
 ---
 
