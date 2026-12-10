@@ -59,14 +59,14 @@ public class FaceLockService : IDisposable
     }
 
     /// <summary>
-    /// Attempt to verify the user via Windows Hello (face, fingerprint, PIN, etc.).
+    /// Attempt to verify the user via Face Lock (Windows Hello or BasicRGB).
     /// </summary>
     /// <param name="context">What is being unlocked (for logging)</param>
     /// <param name="settings">Face Lock settings (for cooldown/disable logic)</param>
     public async Task<FaceLockVerificationResult> VerifyAsync(string context, FaceLockSettings settings)
     {
         // Check if Face Lock is enabled
-        if (!settings.Enabled || settings.Backend != FaceLockBackend.WindowsHello)
+        if (!settings.Enabled || settings.Backend == FaceLockBackend.None)
         {
             return new FaceLockVerificationResult
             {
@@ -75,6 +75,30 @@ public class FaceLockService : IDisposable
                 ShouldFallbackToPassword = true
             };
         }
+
+        // Route to appropriate backend
+        if (settings.Backend == FaceLockBackend.WindowsHello)
+        {
+            return await VerifyWindowsHelloAsync(context, settings);
+        }
+        else if (settings.Backend == FaceLockBackend.BasicRgb)
+        {
+            return await VerifyBasicRgbAsync(context, settings);
+        }
+
+        return new FaceLockVerificationResult
+        {
+            Success = false,
+            Reason = "Unknown Face Lock backend",
+            ShouldFallbackToPassword = true
+        };
+    }
+
+    /// <summary>
+    /// Verify using Windows Hello (fingerprint, face, PIN).
+    /// </summary>
+    private async Task<FaceLockVerificationResult> VerifyWindowsHelloAsync(string context, FaceLockSettings settings)
+    {
 
         // Check if disabled due to too many failures
         if (_isDisabledUntilPasswordEntry)
@@ -276,6 +300,75 @@ public class FaceLockService : IDisposable
     public void Dispose()
     {
         // Nothing to dispose currently
+    }
+
+    /// <summary>
+    /// Verify using Basic Face Unlock (RGB webcam + SFace model).
+    /// </summary>
+    private async Task<FaceLockVerificationResult> VerifyBasicRgbAsync(string context, FaceLockSettings settings)
+    {
+        // Check if disabled due to too many failures
+        if (_isDisabledUntilPasswordEntry)
+        {
+            LogAttempt(false, FaceLockBackend.BasicRgb, "Disabled until password entry", context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = $"Face Lock disabled after {settings.FailuresBeforeDisable} failures. Enter your password to re-enable.",
+                ShouldFallbackToPassword = true,
+                IsInDisabledState = true
+            };
+        }
+
+        // Check cooldown
+        if (_cooldownUntil.HasValue && DateTimeOffset.UtcNow < _cooldownUntil.Value)
+        {
+            var remainingSeconds = (int)(_cooldownUntil.Value - DateTimeOffset.UtcNow).TotalSeconds;
+            LogAttempt(false, FaceLockBackend.BasicRgb, $"Cooldown active ({remainingSeconds}s remaining)", context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = $"Too many failed attempts. Try again in {remainingSeconds} seconds.",
+                ShouldFallbackToPassword = true,
+                CooldownRemainingSeconds = remainingSeconds
+            };
+        }
+
+        // Check if enrolled
+        if (string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) || !System.IO.File.Exists(settings.EncryptedEmbeddingPath))
+        {
+            LogAttempt(false, FaceLockBackend.BasicRgb, "Not enrolled", context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = "Face not enrolled. Go to Settings → Others → Face Lock to enroll your face.",
+                ShouldFallbackToPassword = true
+            };
+        }
+
+        try
+        {
+            // For now, return not implemented - actual camera capture would go here
+            // This would require camera access from the AuthDialog context
+            LogAttempt(false, FaceLockBackend.BasicRgb, "BasicRGB verification from auth dialog not yet implemented", context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = "Basic Face Unlock from authentication prompt is not yet implemented. Use password for now.",
+                ShouldFallbackToPassword = true
+            };
+        }
+        catch (Exception ex)
+        {
+            HandleFailure(settings);
+            LogAttempt(false, FaceLockBackend.BasicRgb, $"Exception: {ex.Message}", context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = $"Face Lock error: {ex.Message}",
+                ShouldFallbackToPassword = true
+            };
+        }
     }
 }
 
