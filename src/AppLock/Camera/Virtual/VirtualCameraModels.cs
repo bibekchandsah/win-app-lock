@@ -274,6 +274,22 @@ public static class WatermarkPresets
     };
 }
 
+/// <summary>
+/// One virtual camera the user created. Windows identifies a camera by its source CLSID,
+/// so every camera has its own CLSID and its own settings folder.
+/// </summary>
+public sealed class VirtualCameraDevice
+{
+    public const string DefaultClsid = "{8F4B2C91-5E3A-4D7B-9A1C-3F6E8D2A4B5C}";
+
+    public string Id { get; set; } = string.Empty;      // empty = the built-in AppLock Camera
+    public string Name { get; set; } = "AppLock Camera";
+    public string Clsid { get; set; } = DefaultClsid;
+
+    [JsonIgnore]
+    public bool IsDefault => string.IsNullOrEmpty(Id);
+}
+
 public sealed class VirtualCameraState
 {
     public VirtualCameraSourceMode SourceMode { get; set; } = VirtualCameraSourceMode.Camera;

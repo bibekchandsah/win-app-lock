@@ -22,36 +22,46 @@ public sealed class VirtualCameraHostService : IDisposable
     private static VirtualCameraHostService? _instance;
     public static VirtualCameraHostService Instance => _instance ??= new VirtualCameraHostService();
 
+    public const int MaxCameras = 8;
+
     private readonly VirtualCameraStore _store = new();
     private readonly Stack<List<WatermarkLayer>> _undoStack = new();
     private readonly Stack<List<WatermarkLayer>> _redoStack = new();
     private readonly object _vcamLock = new();
-    private nint _vcamPtr = nint.Zero;
+    private readonly Dictionary<string, nint> _running = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, VirtualCameraState> _states = new(StringComparer.OrdinalIgnoreCase);
+    private List<VirtualCameraDevice> _cameras = new();
     private Timer? _statusTimer;
     private string _lastStatusSummary = string.Empty;
 
     public VirtualCameraStore Store => _store;
     public VirtualCameraState State { get; private set; }
     public VirtualCameraRuntimeStatus RuntimeStatus { get; private set; } = new();
-    public bool IsVirtualCameraRunning => _vcamPtr != nint.Zero;
+    public bool IsVirtualCameraRunning => IsCameraRunning(ActiveCameraId);
+
+    /// <summary>Every virtual camera the user created. The built-in one is always first.</summary>
+    public IReadOnlyList<VirtualCameraDevice> Cameras => _cameras;
+    public string ActiveCameraId { get; private set; } = string.Empty;
+    public VirtualCameraDevice ActiveCamera =>
+        _cameras.FirstOrDefault(c => string.Equals(c.Id, ActiveCameraId, StringComparison.OrdinalIgnoreCase))
+        ?? _cameras.FirstOrDefault()
+        ?? new VirtualCameraDevice();
+
+    public bool IsCameraRunning(string? cameraId) =>
+        _running.ContainsKey(cameraId ?? ActiveCameraId);
 
     public static bool IsWindows11Supported => Environment.OSVersion.Version.Build >= 22000;
 
-    public bool IsComSourceInstalled
+    public bool IsComSourceInstalled => IsComSourceInstalledFor(ActiveCamera.Clsid);
+
+    /// <summary>True when the name belongs to any AppLock camera, so the app never lists or opens its own output.</summary>
+    public bool IsOwnCameraName(string? deviceName)
     {
-        get
-        {
-            try
-            {
-                using var key = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Classes\CLSID\{SourceClsid}\InprocServer32");
-                var dllPath = key?.GetValue(null) as string;
-                return !string.IsNullOrEmpty(dllPath) && File.Exists(dllPath);
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        if (string.IsNullOrWhiteSpace(deviceName)) return false;
+        if (deviceName.Contains("AppLock Camera", StringComparison.OrdinalIgnoreCase)) return true;
+        // Windows shows a virtual camera as "<name> (Windows Virtual Camera)".
+        return _cameras.Any(c => !string.IsNullOrEmpty(c.Name) &&
+            deviceName.StartsWith(c.Name, StringComparison.OrdinalIgnoreCase));
     }
 
     public bool CanUndo => _undoStack.Count > 0;
@@ -62,8 +72,129 @@ public sealed class VirtualCameraHostService : IDisposable
 
     private VirtualCameraHostService()
     {
-        State = _store.LoadState();
+        _cameras = _store.LoadCameras();
+        ActiveCameraId = _cameras[0].Id;
+        _store.ActiveCameraId = ActiveCameraId;
+        State = _store.LoadState(ActiveCameraId);
+        _states[ActiveCameraId] = State;
         _statusTimer = new Timer(_ => PollStatus(), null, TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(300));
+    }
+
+    /// <summary>Switches the settings panel to another camera. Cameras keep running independently.</summary>
+    public bool SetActiveCamera(string cameraId)
+    {
+        var camera = _cameras.FirstOrDefault(c => string.Equals(c.Id, cameraId, StringComparison.OrdinalIgnoreCase));
+        if (camera == null) return false;
+
+        ActiveCameraId = camera.Id;
+        _store.ActiveCameraId = camera.Id;
+        if (!_states.TryGetValue(camera.Id, out var state))
+        {
+            state = _store.LoadState(camera.Id);
+            _states[camera.Id] = state;
+        }
+        State = state;
+        _lastStatusSummary = string.Empty;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>Adds one camera: new CLSID, own name, own settings folder. Needs admin once.</summary>
+    public async Task<(bool Success, string Message)> AddCameraAsync(string name)
+    {
+        name = (name ?? string.Empty).Trim();
+        if (name.Length == 0) return (false, "Enter a camera name.");
+        if (name.Length > 40) return (false, "Camera name is too long (40 characters maximum).");
+        if (_cameras.Count >= MaxCameras) return (false, $"You can create up to {MaxCameras} virtual cameras.");
+        if (_cameras.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
+            return (false, "A camera with this name already exists.");
+
+        string clsid = "{" + Guid.NewGuid().ToString("D").ToUpperInvariant() + "}";
+        string id = Guid.NewGuid().ToString("N")[..8];
+
+        var (ok, msg) = await RunSetupAsync($"--add-camera \"{clsid}\" \"{id}\" \"{name}\"");
+        if (!ok) return (false, msg);
+
+        var camera = new VirtualCameraDevice { Id = id, Name = name, Clsid = clsid };
+        _cameras.Add(camera);
+        _store.SaveCameras(_cameras);
+        _store.SaveState(new VirtualCameraState(), id);
+        SetActiveCamera(id);
+        return (true, $"Virtual camera \"{name}\" created.");
+    }
+
+    public async Task<(bool Success, string Message)> RenameCameraAsync(string cameraId, string name)
+    {
+        var camera = _cameras.FirstOrDefault(c => string.Equals(c.Id, cameraId, StringComparison.OrdinalIgnoreCase));
+        if (camera == null) return (false, "Camera not found.");
+
+        name = (name ?? string.Empty).Trim();
+        if (name.Length == 0) return (false, "Enter a camera name.");
+        if (name.Length > 40) return (false, "Camera name is too long (40 characters maximum).");
+        if (_cameras.Any(c => !ReferenceEquals(c, camera) && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
+            return (false, "A camera with this name already exists.");
+
+        var (ok, msg) = await RunSetupAsync($"--rename-camera \"{camera.Clsid}\" \"{name}\"");
+        if (!ok) return (false, msg);
+
+        camera.Name = name;
+        _store.SaveCameras(_cameras);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return (true, $"Camera renamed to \"{name}\".");
+    }
+
+    public async Task<(bool Success, string Message)> DeleteCameraAsync(string cameraId)
+    {
+        var camera = _cameras.FirstOrDefault(c => string.Equals(c.Id, cameraId, StringComparison.OrdinalIgnoreCase));
+        if (camera == null) return (false, "Camera not found.");
+        if (camera.IsDefault) return (false, "The built-in AppLock Camera cannot be deleted.");
+
+        StopVirtualCamera(camera.Id);
+
+        var (ok, msg) = await RunSetupAsync($"--remove-camera \"{camera.Clsid}\"");
+        if (!ok) return (false, msg);
+
+        _cameras.Remove(camera);
+        _states.Remove(camera.Id);
+        _store.SaveCameras(_cameras);
+        try { Directory.Delete(_store.CameraDirectory(camera.Id), recursive: true); } catch { }
+
+        if (string.Equals(ActiveCameraId, camera.Id, StringComparison.OrdinalIgnoreCase))
+            SetActiveCamera(_cameras[0].Id);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return (true, $"Virtual camera \"{camera.Name}\" deleted.");
+    }
+
+    private async Task<(bool Success, string Message)> RunSetupAsync(string arguments)
+    {
+        string? setupExe = FindSetupExe();
+        if (setupExe == null) return (false, "AppLock.CameraSetup.exe was not found next to AppLock.");
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = setupExe,
+                Arguments = arguments,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            using var proc = Process.Start(psi);
+            if (proc == null) return (false, "Failed to launch the elevated setup helper.");
+            await proc.WaitForExitAsync();
+            return proc.ExitCode == 0
+                ? (true, "Done.")
+                : (false, $"Setup helper exited with code {proc.ExitCode}.");
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return (false, "Change cancelled (UAC declined).");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
     }
 
     // ── MFCreateVirtualCamera P/Invoke ───────────────────────────────────────
@@ -112,17 +243,20 @@ public sealed class VirtualCameraHostService : IDisposable
 
     private const int MaxStartAttempts = 4;
 
-    public (bool Success, string Message) StartVirtualCamera()
+    public (bool Success, string Message) StartVirtualCamera(string? cameraId = null)
     {
+        var camera = _cameras.FirstOrDefault(c => string.Equals(c.Id, cameraId ?? ActiveCameraId, StringComparison.OrdinalIgnoreCase))
+            ?? ActiveCamera;
+
         if (!IsWindows11Supported)
             return (false, "AppLock Camera requires Windows 11 (build 22000 or later).");
-        if (!IsComSourceInstalled)
-            return (false, "AppLock Camera driver is not installed yet. Click 'Install AppLock Camera' first.");
+        if (!IsComSourceInstalledFor(camera.Clsid))
+            return (false, $"\"{camera.Name}\" is not installed yet. Click 'Install AppLock Camera' first.");
 
         lock (_vcamLock)
         {
-            if (_vcamPtr != nint.Zero)
-                return (true, "AppLock Camera is active.");
+            if (_running.ContainsKey(camera.Id))
+                return (true, $"\"{camera.Name}\" is active.");
 
             int lastHr = 0;
             try
@@ -135,7 +269,7 @@ public sealed class VirtualCameraHostService : IDisposable
                         Thread.Sleep(250 * (attempt - 1));
 
                     // MFVirtualCameraType_SoftwareCameraSource = 0, Lifetime_Session = 0, Access_CurrentUser = 0
-                    int hr = MFCreateVirtualCamera(0, 0, 0, VirtualCameraName, SourceClsid, nint.Zero, 0, out nint ptr);
+                    int hr = MFCreateVirtualCamera(0, 0, 0, camera.Name, camera.Clsid, nint.Zero, 0, out nint ptr);
                     if (hr < 0 || ptr == nint.Zero)
                     {
                         lastHr = hr;
@@ -146,7 +280,7 @@ public sealed class VirtualCameraHostService : IDisposable
                     hr = GetVtableSlot<FnStart>(ptr, 36)(ptr, nint.Zero);
                     if (hr >= 0)
                     {
-                        _vcamPtr = ptr;
+                        _running[camera.Id] = ptr;
                         lastHr = 0;
                         break;
                     }
@@ -166,12 +300,26 @@ public sealed class VirtualCameraHostService : IDisposable
                 return (false, ex.Message);
             }
 
-            if (_vcamPtr == nint.Zero)
+            if (!_running.ContainsKey(camera.Id))
                 return (false, DescribeStartFailure(lastHr));
         }
 
         StateChanged?.Invoke(this, EventArgs.Empty);
-        return (true, "AppLock Camera is active.");
+        return (true, $"\"{camera.Name}\" is active.");
+    }
+
+    private bool IsComSourceInstalledFor(string clsid)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32");
+            var dllPath = key?.GetValue(null) as string;
+            return !string.IsNullOrEmpty(dllPath) && File.Exists(dllPath);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void TeardownCamera(nint ptr)
@@ -191,24 +339,31 @@ public sealed class VirtualCameraHostService : IDisposable
         _ => $"IMFVirtualCamera::Start failed (0x{hr:X8})."
     };
 
-    public void StopVirtualCamera()
+    public void StopVirtualCamera(string? cameraId = null)
     {
+        string id = cameraId ?? ActiveCameraId;
         lock (_vcamLock)
         {
-            if (_vcamPtr == nint.Zero) return;
+            if (!_running.TryGetValue(id, out nint ptr) || ptr == nint.Zero) return;
             try
             {
-                GetVtableSlot<FnNoArg>(_vcamPtr, 37)(_vcamPtr); // Stop
-                GetVtableSlot<FnNoArg>(_vcamPtr, 43)(_vcamPtr); // Shutdown
-                GetVtableSlot<FnRelease>(_vcamPtr, 2)(_vcamPtr); // Release
+                GetVtableSlot<FnNoArg>(ptr, 37)(ptr); // Stop
+                GetVtableSlot<FnNoArg>(ptr, 43)(ptr); // Shutdown
+                GetVtableSlot<FnRelease>(ptr, 2)(ptr); // Release
             }
             catch { }
             finally
             {
-                _vcamPtr = nint.Zero;
+                _running.Remove(id);
             }
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void StopAllVirtualCameras()
+    {
+        foreach (var id in _running.Keys.ToList())
+            StopVirtualCamera(id);
     }
 
     public async Task<(bool Success, string Message)> InstallComSourceAsync()
@@ -234,7 +389,7 @@ public sealed class VirtualCameraHostService : IDisposable
             if (proc == null) return (false, "Failed to launch elevated installer.");
             await proc.WaitForExitAsync();
             if (proc.ExitCode != 0)
-                return (false, $"Installer exited with code {proc.ExitCode}.");
+                return (false, $"Installer exited with code {proc.ExitCode} (0x{proc.ExitCode:X8}).");
 
             StateChanged?.Invoke(this, EventArgs.Empty);
             return (true, "AppLock Camera installed.");
@@ -251,7 +406,7 @@ public sealed class VirtualCameraHostService : IDisposable
 
     public async Task<(bool Success, string Message)> UninstallComSourceAsync(bool purgeMedia)
     {
-        StopVirtualCamera();
+        StopAllVirtualCameras();
         string? setupExe = FindSetupExe();
         if (setupExe == null)
             return (false, "AppLock.CameraSetup.exe was not found.");
@@ -270,6 +425,21 @@ public sealed class VirtualCameraHostService : IDisposable
             using var proc = Process.Start(psi);
             if (proc == null) return (false, "Failed to launch elevated uninstaller.");
             await proc.WaitForExitAsync();
+
+            if (proc.ExitCode == 0)
+            {
+                // The uninstaller removed every camera registration, so the extra cameras are gone too.
+                var defaultCamera = _cameras.FirstOrDefault(c => c.IsDefault) ?? new VirtualCameraDevice();
+                _cameras.Clear();
+                _cameras.Add(defaultCamera);
+                _states.Clear();
+                ActiveCameraId = defaultCamera.Id;
+                _store.ActiveCameraId = ActiveCameraId;
+                State = _store.LoadState(ActiveCameraId);
+                _states[ActiveCameraId] = State;
+                _store.SaveCameras(_cameras);
+            }
+
             StateChanged?.Invoke(this, EventArgs.Empty);
             return proc.ExitCode == 0
                 ? (true, "AppLock Camera uninstalled.")
@@ -339,7 +509,7 @@ public sealed class VirtualCameraHostService : IDisposable
         double contrast = 0.0,
         double saturation = 0.0)
     {
-        _store.SaveState(State);
+        _store.SaveState(State, ActiveCameraId);
         _store.WriteNativeConfig(State, physicalCameraDeviceId, flipH, flipV, rotateDeg, zoom, panX, panY, brightness, contrast, saturation);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -413,8 +583,9 @@ public sealed class VirtualCameraHostService : IDisposable
 
     public string FormatStatusLine()
     {
+        string name = ActiveCamera.Name;
         if (!IsVirtualCameraRunning && !RuntimeStatus.Active)
-            return "AppLock Camera is idle";
+            return $"{name} is idle";
 
         string modeLabel = State.SourceMode switch
         {
@@ -425,15 +596,15 @@ public sealed class VirtualCameraHostService : IDisposable
         };
 
         return RuntimeStatus.Active
-            ? $"AppLock Camera is showing {modeLabel}"
-            : $"AppLock Camera ready ({modeLabel})";
+            ? $"{name} is showing {modeLabel}"
+            : $"{name} ready ({modeLabel})";
     }
 
     private void PollStatus()
     {
         try
         {
-            var st = _store.ReadRuntimeStatus();
+            var st = _store.ReadRuntimeStatus(ActiveCameraId);
             string summary = $"{st.Active}|{st.SourceMode}|{st.MediaName}|{st.VideoPositionSeconds:0.0}";
             if (summary != _lastStatusSummary)
             {
@@ -449,6 +620,6 @@ public sealed class VirtualCameraHostService : IDisposable
     {
         _statusTimer?.Dispose();
         _statusTimer = null;
-        StopVirtualCamera();
+        StopAllVirtualCameras();
     }
 }

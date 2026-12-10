@@ -4,21 +4,63 @@
 std::atomic<long> g_dllRefCount{ 0 };
 HMODULE g_hModule = nullptr;
 
+static std::wstring GuidToString(REFCLSID guid)
+{
+    wchar_t buf[64]{};
+    if (StringFromGUID2(guid, buf, ARRAYSIZE(buf)) <= 0) return L"";
+    return buf;
+}
+
+static std::wstring ReadRegString(HKEY rootKey, const std::wstring& subKey, const wchar_t* valueName)
+{
+    wchar_t buf[512]{};
+    DWORD cb = sizeof(buf);
+    DWORD type = 0;
+    if (RegGetValueW(rootKey, subKey.c_str(), valueName, RRF_RT_REG_SZ, &type, buf, &cb) != ERROR_SUCCESS)
+        return L"";
+    return buf;
+}
+
+// Every camera the installer registers points at this same DLL. The CLSID key holds the
+// friendly name (default value) and a "CameraId" value; the id picks the camera's own
+// settings folder. A CLSID is only accepted when its InprocServer32 is this very DLL.
+static HRESULT ResolveCameraIdentity(REFCLSID rclsid, CameraIdentity& out)
+{
+    std::wstring clsid = GuidToString(rclsid);
+    if (clsid.empty()) return CLASS_E_CLASSNOTAVAILABLE;
+    std::wstring subKey = L"CLSID\\" + clsid;
+
+    std::wstring registered = ReadRegString(HKEY_CLASSES_ROOT, subKey + L"\\InprocServer32", nullptr);
+    if (registered.empty()) return CLASS_E_CLASSNOTAVAILABLE;
+
+    wchar_t modulePath[MAX_PATH]{};
+    if (!GetModuleFileNameW(g_hModule, modulePath, ARRAYSIZE(modulePath))) return CLASS_E_CLASSNOTAVAILABLE;
+    if (_wcsicmp(registered.c_str(), modulePath) != 0) return CLASS_E_CLASSNOTAVAILABLE;
+
+    std::wstring name = ReadRegString(HKEY_CLASSES_ROOT, subKey, nullptr);
+    std::wstring cameraId = ReadRegString(HKEY_CLASSES_ROOT, subKey, L"CameraId");
+
+    out.name = name.empty() ? std::wstring(kFriendlyName) : name;
+    out.id = IsSafeCameraId(cameraId) ? cameraId : L"";
+    return S_OK;
+}
+
 class VirtualCameraActivate : public IMFActivate
 {
     std::atomic<long> _refCount{ 1 };
     std::mutex _lock;
     ComPtr<IMFAttributes> _attrs;
     ComPtr<VirtualCameraSource> _source;
+    CameraIdentity _identity;
 
 public:
-    VirtualCameraActivate()
+    VirtualCameraActivate(const CameraIdentity& identity) : _identity(identity)
     {
         g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
         MFCreateAttributes(&_attrs, 4);
         if (_attrs)
         {
-            _attrs->SetString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, kFriendlyName);
+            _attrs->SetString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, _identity.name.c_str());
         }
     }
 
@@ -93,7 +135,7 @@ public:
             {
                 ComPtr<VirtualCameraSource> src;
                 src.Attach(new VirtualCameraSource());
-                HRESULT hr = src->Initialize();
+                HRESULT hr = src->Initialize(_identity);
                 VCamLog("ActivateObject -> Source::Initialize", hr);
                 if (FAILED(hr)) return hr;
                 _source = src;
@@ -132,8 +174,12 @@ public:
 class VirtualCameraClassFactory : public IClassFactory
 {
     std::atomic<long> _refCount{ 1 };
+    CameraIdentity _identity;
 public:
-    VirtualCameraClassFactory() { g_dllRefCount.fetch_add(1, std::memory_order_relaxed); }
+    VirtualCameraClassFactory(const CameraIdentity& identity) : _identity(identity)
+    {
+        g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
+    }
     ~VirtualCameraClassFactory() { g_dllRefCount.fetch_sub(1, std::memory_order_relaxed); }
 
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override
@@ -168,13 +214,13 @@ public:
             if (riid == IID_IMFActivate || riid == IID_IMFAttributes || riid == IID_IUnknown)
             {
                 ComPtr<VirtualCameraActivate> act;
-                act.Attach(new VirtualCameraActivate());
+                act.Attach(new VirtualCameraActivate(_identity));
                 return act->QueryInterface(riid, ppv);
             }
 
             ComPtr<VirtualCameraSource> src;
             src.Attach(new VirtualCameraSource());
-            HRESULT hr = src->Initialize();
+            HRESULT hr = src->Initialize(_identity);
             if (FAILED(hr)) return hr;
             return src->QueryInterface(riid, ppv);
         }
@@ -211,9 +257,11 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void** ppv)
 {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
-    if (rclsid != CLSID_AppLockVirtualCamSource) return CLASS_E_CLASSNOTAVAILABLE;
 
-    VirtualCameraClassFactory* cf = new (std::nothrow) VirtualCameraClassFactory();
+    CameraIdentity identity;
+    if (FAILED(ResolveCameraIdentity(rclsid, identity))) return CLASS_E_CLASSNOTAVAILABLE;
+
+    VirtualCameraClassFactory* cf = new (std::nothrow) VirtualCameraClassFactory(identity);
     if (!cf) return E_OUTOFMEMORY;
     HRESULT hr = cf->QueryInterface(riid, ppv);
     cf->Release();

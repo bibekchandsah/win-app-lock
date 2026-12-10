@@ -734,6 +734,40 @@
 
                                         <MenuFlyoutSeparator/>
 
+                                        <!-- Camera chooser: several virtual cameras, each with a custom name -->
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="VirtualCamCameraCombo"
+                                                      Grid.Column="0"
+                                                      Header="Virtual camera"
+                                                      PlaceholderText="AppLock Camera"
+                                                      SelectionChanged="VirtualCamCameraCombo_SelectionChanged"
+                                                      HorizontalAlignment="Stretch"/>
+                                            <Button x:Name="NewVirtualCamCameraButton"
+                                                    Grid.Column="1"
+                                                    Content="New camera"
+                                                    Click="NewVirtualCamCamera_Click"
+                                                    VerticalAlignment="Bottom"
+                                                    Margin="0,0,0,2"/>
+                                            <Button x:Name="RenameVirtualCamCameraButton"
+                                                    Grid.Column="2"
+                                                    Content="Rename"
+                                                    Click="RenameVirtualCamCamera_Click"
+                                                    VerticalAlignment="Bottom"
+                                                    Margin="0,0,0,2"/>
+                                            <Button x:Name="DeleteVirtualCamCameraButton"
+                                                    Grid.Column="3"
+                                                    Content="Delete"
+                                                    Click="DeleteVirtualCamCamera_Click"
+                                                    VerticalAlignment="Bottom"
+                                                    Margin="0,0,0,2"/>
+                                        </Grid>
+
                                         <!-- Segmented Source Pill + Quick Panic -->
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>
@@ -1087,7 +1121,7 @@
                                             <FontIcon Glyph="&#xE946;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                             <StackPanel Spacing="2">
                                                 <TextBlock Text="How to use AppLock Camera" FontSize="13" FontWeight="SemiBold"/>
-                                                <TextBlock Text="Select &quot;AppLock Camera&quot; in Zoom, Teams, Google Meet, Chrome/Edge, or OBS. Some apps only accept physical cameras."
+                                                <TextBlock Text="Select &quot;AppLock Camera&quot;, or the name you gave a camera, in Zoom, Teams, Google Meet, Chrome/Edge, or OBS. Some apps only accept physical cameras."
                                                            FontSize="11"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                            TextWrapping="Wrap"/>

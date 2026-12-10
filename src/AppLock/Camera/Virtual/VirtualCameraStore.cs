@@ -30,9 +30,11 @@ public sealed class VirtualCameraStore
 
     public string StoreDirectory { get; }
     public string MediaDirectory { get; }
-    public string ConfigFilePath { get; }
     public string LibraryFilePath { get; }
-    public string StatusFilePath { get; }
+    public string CamerasFilePath { get; }
+
+    /// <summary>Camera whose config/status/state files this store reads and writes. Empty = built-in camera.</summary>
+    public string ActiveCameraId { get; set; } = string.Empty;
 
     public VirtualCameraStore()
     {
@@ -45,9 +47,8 @@ public sealed class VirtualCameraStore
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppLock", "Camera", "store");
 
         MediaDirectory = Path.Combine(StoreDirectory, "media");
-        ConfigFilePath = Path.Combine(StoreDirectory, "config.json");
         LibraryFilePath = Path.Combine(StoreDirectory, "library.json");
-        StatusFilePath = Path.Combine(StoreDirectory, "status.json");
+        CamerasFilePath = Path.Combine(StoreDirectory, "cameras.json");
 
         Directory.CreateDirectory(StoreDirectory);
         Directory.CreateDirectory(MediaDirectory);
@@ -69,27 +70,111 @@ public sealed class VirtualCameraStore
         }
     }
 
-    public VirtualCameraState LoadState()
+    /// <summary>Folder that holds one camera's config.json / status.json / state.json.</summary>
+    public string CameraDirectory(string? cameraId)
     {
+        if (string.IsNullOrEmpty(cameraId)) return StoreDirectory;
+        return Path.Combine(StoreDirectory, "cameras", cameraId);
+    }
+
+    public string ConfigFilePathFor(string? cameraId) => Path.Combine(CameraDirectory(cameraId), "config.json");
+    public string StatusFilePathFor(string? cameraId) => Path.Combine(CameraDirectory(cameraId), "status.json");
+    public string StateFilePathFor(string? cameraId) => Path.Combine(CameraDirectory(cameraId), "state.json");
+
+    private static void AtomicWrite(string path, string content)
+    {
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, content);
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>All virtual cameras the user created. The built-in camera is always first.</summary>
+    public List<VirtualCameraDevice> LoadCameras()
+    {
+        var list = new List<VirtualCameraDevice>();
+        try
+        {
+            if (File.Exists(CamerasFilePath))
+            {
+                var loaded = JsonSerializer.Deserialize<List<VirtualCameraDevice>>(File.ReadAllText(CamerasFilePath), JsonOpts);
+                if (loaded != null) list.AddRange(loaded.Where(c => !string.IsNullOrEmpty(c.Name)));
+            }
+        }
+        catch { }
+
+        if (!list.Any(c => c.IsDefault))
+            list.Insert(0, new VirtualCameraDevice());
+
+        return list.OrderByDescending(c => c.IsDefault).ToList();
+    }
+
+    public void SaveCameras(IEnumerable<VirtualCameraDevice> cameras)
+    {
+        Directory.CreateDirectory(StoreDirectory);
+        AtomicWrite(CamerasFilePath, JsonSerializer.Serialize(cameras.ToList(), JsonOpts));
+    }
+
+    public VirtualCameraState LoadState(string? cameraId = null)
+    {
+        cameraId ??= ActiveCameraId;
+
+        var state = new VirtualCameraState();
+        VirtualCameraState? legacy = null;
+
+        // Shared media library (older builds kept the whole state in this file).
         try
         {
             if (File.Exists(LibraryFilePath))
             {
-                var json = File.ReadAllText(LibraryFilePath);
-                var state = JsonSerializer.Deserialize<VirtualCameraState>(json, JsonOpts);
-                if (state != null) return state;
+                legacy = JsonSerializer.Deserialize<VirtualCameraState>(File.ReadAllText(LibraryFilePath), JsonOpts);
+                if (legacy?.MediaItems != null) state.MediaItems = legacy.MediaItems;
             }
         }
         catch { }
-        return new VirtualCameraState();
+
+        string statePath = StateFilePathFor(cameraId);
+        try
+        {
+            if (File.Exists(statePath))
+            {
+                var cam = JsonSerializer.Deserialize<VirtualCameraState>(File.ReadAllText(statePath), JsonOpts);
+                if (cam != null)
+                {
+                    cam.MediaItems = state.MediaItems;
+                    return cam;
+                }
+            }
+            else if (string.IsNullOrEmpty(cameraId) && legacy != null)
+            {
+                // First run after the multi-camera change: keep the existing settings.
+                legacy.MediaItems = state.MediaItems;
+                SaveState(legacy, cameraId);
+                return legacy;
+            }
+        }
+        catch { }
+
+        return state;
     }
 
-    public void SaveState(VirtualCameraState state)
+    public void SaveState(VirtualCameraState state, string? cameraId = null)
     {
+        cameraId ??= ActiveCameraId;
         Directory.CreateDirectory(StoreDirectory);
-        var tmp = LibraryFilePath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(state, JsonOpts));
-        File.Move(tmp, LibraryFilePath, overwrite: true);
+
+        // Shared media list, one copy for every camera. A brand-new camera starts with an
+        // empty list, so never let that overwrite the real library.
+        if (state.MediaItems.Count > 0 || !File.Exists(LibraryFilePath))
+        {
+            var library = JsonSerializer.SerializeToNode(new { mediaItems = state.MediaItems }, JsonOpts);
+            AtomicWrite(LibraryFilePath, library?.ToJsonString(JsonOpts) ?? "{}");
+        }
+
+        // Per-camera settings. The media list must not be written a second time.
+        Directory.CreateDirectory(CameraDirectory(cameraId));
+        var node = JsonSerializer.SerializeToNode(state, JsonOpts)?.AsObject();
+        node?.Remove("mediaItems");
+        AtomicWrite(StateFilePathFor(cameraId), node?.ToJsonString(JsonOpts) ?? "{}");
     }
 
     public long GetUsedBytes()
@@ -104,12 +189,13 @@ public sealed class VirtualCameraStore
         catch { return 0; }
     }
 
-    public VirtualCameraRuntimeStatus ReadRuntimeStatus()
+    public VirtualCameraRuntimeStatus ReadRuntimeStatus(string? cameraId = null)
     {
         try
         {
-            if (!File.Exists(StatusFilePath)) return new VirtualCameraRuntimeStatus();
-            using var fs = new FileStream(StatusFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            string statusPath = StatusFilePathFor(cameraId ?? ActiveCameraId);
+            if (!File.Exists(statusPath)) return new VirtualCameraRuntimeStatus();
+            using var fs = new FileStream(statusPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var sr = new StreamReader(fs);
             var json = sr.ReadToEnd();
             return JsonSerializer.Deserialize<VirtualCameraRuntimeStatus>(json, JsonOpts) ?? new VirtualCameraRuntimeStatus();
@@ -137,6 +223,7 @@ public sealed class VirtualCameraStore
         double saturation)
     {
         Directory.CreateDirectory(StoreDirectory);
+        Directory.CreateDirectory(CameraDirectory(ActiveCameraId));
 
         var activeMedia = state.FindMedia(state.ActiveMediaId);
         var fallbackPic = state.FindMedia(state.FallbackPictureId);
@@ -239,9 +326,8 @@ public sealed class VirtualCameraStore
             }).ToArray()
         };
 
-        var tmp = ConfigFilePath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(payload, JsonOpts));
-        File.Move(tmp, ConfigFilePath, overwrite: true);
+        string configPath = ConfigFilePathFor(ActiveCameraId);
+        AtomicWrite(configPath, JsonSerializer.Serialize(payload, JsonOpts));
     }
 
     public async Task<VirtualCameraMediaItem> ImportPictureAsync(

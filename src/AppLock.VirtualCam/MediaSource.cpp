@@ -185,9 +185,11 @@ namespace
 
 // ── VirtualCameraStream ──────────────────────────────────────────────────────
 
-VirtualCameraStream::VirtualCameraStream(VirtualCameraSource* parent, IMFStreamDescriptor* sd)
+VirtualCameraStream::VirtualCameraStream(VirtualCameraSource* parent, IMFStreamDescriptor* sd, const CameraIdentity& identity)
     : _parent(parent), _sd(sd)
 {
+    _cameraDir = GetCameraStoreDirectory(identity.id);
+    _selfName = identity.name.empty() ? std::wstring(kFriendlyName) : identity.name;
     g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
     MFCreateEventQueue(&_eventQueue);
     QueryPerformanceFrequency(&_qpcFreq);
@@ -286,7 +288,7 @@ STDMETHODIMP VirtualCameraStream::SetStreamState(MF_STREAM_STATE value)
     {
         CloseVideoReader();
         CloseCameraReader();
-        WriteRuntimeStatus(false, SourceModeToString(_config.sourceMode), _config.activeMediaFile);
+        WriteRuntimeStatus(false, SourceModeToString(_config.sourceMode), _config.activeMediaFile, 0.0, _cameraDir);
     }
     return S_OK;
 }
@@ -334,7 +336,7 @@ HRESULT VirtualCameraStream::Start(IMFMediaType* activeType)
     _videoStartPts = -1;
     _state = MF_STREAM_STATE_RUNNING;
 
-    WriteRuntimeStatus(true, SourceModeToString(_config.sourceMode), _config.activeMediaFile);
+    WriteRuntimeStatus(true, SourceModeToString(_config.sourceMode), _config.activeMediaFile, 0.0, _cameraDir);
 
     PROPVARIANT var{};
     PropVariantInit(&var);
@@ -427,7 +429,7 @@ void VirtualCameraStream::RefreshConfigIfNeeded()
     _lastConfigCheckTick = now;
 
     VirtualCamConfig next;
-    if (LoadVirtualCamConfig(next, _lastConfigTick))
+    if (LoadVirtualCamConfig(next, _lastConfigTick, _cameraDir))
     {
         if (next.videoRestartNonce != _lastRestartNonce)
         {
@@ -1024,7 +1026,7 @@ bool VirtualCameraStream::EnsureCameraReader(const std::wstring& deviceId)
         bool isSelf = false;
         if (SUCCEEDED(devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &sym, &symLen)) && sym)
         {
-            if (wcsstr(sym, kFriendlyName) != nullptr) isSelf = true;
+            if (IsOwnCameraName(sym, _selfName)) isSelf = true;
             CoTaskMemFree(sym);
             sym = nullptr;
         }
@@ -1236,7 +1238,7 @@ STDMETHODIMP VirtualCameraStream::RequestSample(IUnknown* pToken)
             if (stTick - _lastStatusWriteTick >= 500)
             {
                 _lastStatusWriteTick = stTick;
-                WriteRuntimeStatus(true, SourceModeToString(deliveredMode), deliveredFile, deliveredVideoPos);
+                WriteRuntimeStatus(true, SourceModeToString(deliveredMode), deliveredFile, deliveredVideoPos, _cameraDir);
             }
         }
         return qhr;
@@ -1260,8 +1262,9 @@ VirtualCameraSource::~VirtualCameraSource()
     g_dllRefCount.fetch_sub(1, std::memory_order_relaxed);
 }
 
-HRESULT VirtualCameraSource::Initialize()
+HRESULT VirtualCameraSource::Initialize(const CameraIdentity& identity)
 {
+    _identity = identity;
     HRESULT hr = MFCreateEventQueue(&_eventQueue);
     if (FAILED(hr)) return hr;
 
@@ -1319,7 +1322,7 @@ HRESULT VirtualCameraSource::Initialize()
     if (FAILED(hr)) return hr;
     _pd->SelectStream(0);
 
-    _stream.Attach(new VirtualCameraStream(this, sd.Get()));
+    _stream.Attach(new VirtualCameraStream(this, sd.Get(), _identity));
     return S_OK;
 }
 

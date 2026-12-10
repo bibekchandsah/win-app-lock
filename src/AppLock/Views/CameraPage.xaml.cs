@@ -273,7 +273,7 @@ public sealed partial class CameraPage : Page
         }
 
         bool isVirtualCam = previewVirtualCam ||
-            (ViewModel.SelectedCamera?.Name.Contains("AppLock Camera", StringComparison.OrdinalIgnoreCase) ?? false);
+            AppLock.Camera.Virtual.VirtualCameraHostService.Instance.IsOwnCameraName(ViewModel.SelectedCamera?.Name);
 
         try
         {
@@ -534,7 +534,7 @@ public sealed partial class CameraPage : Page
     private void ApplyPreviewMirror()
     {
         bool isVirtualCamPreview = PreviewVirtualCamToggle?.IsChecked == true ||
-            (ViewModel.SelectedCamera?.Name.Contains(AppLock.Camera.Virtual.VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase) == true);
+            AppLock.Camera.Virtual.VirtualCameraHostService.Instance.IsOwnCameraName(ViewModel.SelectedCamera?.Name);
         var scaleX = (ViewModel.PreviewMirror && !isVirtualCamPreview) ? -1 : 1;
         if (PreviewImage != null)
         {

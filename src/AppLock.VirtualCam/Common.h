@@ -73,6 +73,66 @@ inline std::wstring GetStoreDirectory()
     return base + L"\\AppLock\\Camera\\store";
 }
 
+// Windows identifies a virtual camera by the CLSID it activates. Each camera CLSID key
+// carries a "CameraId" value that selects that camera's own settings folder. The default
+// camera has no value and keeps the original store layout.
+struct CameraIdentity
+{
+    std::wstring id;   // empty = default AppLock Camera
+    std::wstring name; // friendly name shown to apps
+};
+
+inline bool IsSafeCameraId(const std::wstring& id)
+{
+    if (id.empty() || id.size() > 32) return false;
+    for (wchar_t c : id)
+    {
+        bool ok = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                  (c >= L'0' && c <= L'9') || c == L'-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+inline std::wstring GetCameraStoreDirectory(const std::wstring& cameraId)
+{
+    if (cameraId.empty() || !IsSafeCameraId(cameraId)) return GetStoreDirectory();
+    return GetStoreDirectory() + L"\\cameras\\" + cameraId;
+}
+
+// Names of every camera AppLock registered, written by the installer under
+// HKLM\SOFTWARE\AppLock\Camera\Names. Used to skip our own outputs when the source mode
+// is Camera, so one AppLock camera never captures another one.
+inline bool IsOwnCameraName(const std::wstring& deviceName, const std::wstring& selfName)
+{
+    if (deviceName.empty()) return false;
+    // Windows appends " (Windows Virtual Camera)" to the friendly name, so compare the start.
+    if (!selfName.empty() && _wcsnicmp(deviceName.c_str(), selfName.c_str(), selfName.size()) == 0) return true;
+    // Older builds always used this exact name.
+    if (wcsstr(deviceName.c_str(), L"AppLock Camera") != nullptr) return true;
+
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\AppLock\\Camera\\Names", 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        return false;
+
+    bool found = false;
+    DWORD index = 0;
+    wchar_t valueName[128]{};
+    wchar_t data[256]{};
+    while (!found)
+    {
+        DWORD cn = ARRAYSIZE(valueName);
+        DWORD cb = sizeof(data);
+        DWORD type = 0;
+        LSTATUS st = RegEnumValueW(hKey, index++, valueName, &cn, nullptr, &type, reinterpret_cast<LPBYTE>(data), &cb);
+        if (st != ERROR_SUCCESS) break;
+        if (type != REG_SZ || cb < sizeof(wchar_t)) continue;
+        if (_wcsnicmp(deviceName.c_str(), data, wcslen(data)) == 0) found = true;
+    }
+    RegCloseKey(hKey);
+    return found;
+}
+
 inline void VCamLog(const char* msg, HRESULT hr = S_OK)
 {
     try

@@ -28,6 +28,7 @@ public sealed partial class CameraPage
 {
     private CancellationTokenSource? _transcodeCts;
     private bool _isLoadingVirtualCamUi;
+    private bool _isLoadingCameraChooser;
     private long _lastCustomColorPushTick;
     private long _lastWatermarkDragPushTick;
     private long _lastVideoSeekPushTick;
@@ -69,6 +70,8 @@ public sealed partial class CameraPage
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            try
+            {
             VirtualCamStatusLine.Text = VCam.FormatStatusLine();
             if ((!_isSeekingVideo || (Environment.TickCount64 - _lastVideoSeekPushTick > 400)) &&
                 VCam.State.SourceMode == VirtualCameraSourceMode.Video && VideoSeekSlider != null)
@@ -86,6 +89,11 @@ public sealed partial class CameraPage
                 {
                     _isLoadingVirtualCamUi = false;
                 }
+            }
+            }
+            catch (Exception)
+            {
+                // A late status update after the page closed must never close the app.
             }
         });
     }
@@ -107,16 +115,45 @@ public sealed partial class CameraPage
         }
     }
 
-    private void RefreshVirtualCamUi()
+    private static void LogCameraUi(string message)
     {
+        try
+        {
+            string dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppLock", "Logs");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(System.IO.Path.Combine(dir, "camera-ui.log"),
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
+    private void RefreshVirtualCamUi(bool refreshCameraList = true)
+    {
+        try
+        {
+            RefreshVirtualCamUiCore(refreshCameraList);
+        }
+        catch (Exception ex)
+        {
+            // A failing UI refresh must not close the app; the log tells us what broke.
+            LogCameraUi("RefreshVirtualCamUi failed: " + ex);
+            VirtualCamInstallStatusText.Text = $"Camera page refresh failed: {ex.Message}";
+        }
+    }
+
+    private void RefreshVirtualCamUiCore(bool refreshCameraList)
+    {
+        if (refreshCameraList) RefreshCameraChooser();
         _isLoadingVirtualCamUi = true;
         try
         {
             bool installed = VCam.IsComSourceInstalled;
             bool running = VCam.IsVirtualCameraRunning;
 
+            string camName = VCam.ActiveCamera.Name;
             VirtualCamInstallStatusText.Text = installed
-                ? (running ? "AppLock Camera is installed and active" : "AppLock Camera is installed (ready)")
+                ? (running ? $"{camName} is installed and active" : $"{camName} is installed (ready)")
                 : "AppLock Camera driver not installed yet";
 
             InstallVirtualCamButton.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
@@ -164,6 +201,173 @@ public sealed partial class CameraPage
         }
     }
 
+    private string _cameraChooserSignature = string.Empty;
+
+    private void RefreshCameraChooser()
+    {
+        _isLoadingCameraChooser = true;
+        try
+        {
+            var cameras = VCam.Cameras;
+            string signature = string.Join("|", cameras.Select(c =>
+                c.Id + "=" + c.Name + (VCam.IsCameraRunning(c.Id) ? "+" : "-")));
+
+            // Rebuilding the items resets the selection and fights with an open drop-down.
+            // Only do it when the camera list really changed.
+            if (!string.Equals(signature, _cameraChooserSignature, StringComparison.Ordinal))
+            {
+                _cameraChooserSignature = signature;
+                VirtualCamCameraCombo.Items.Clear();
+                foreach (var cam in cameras)
+                {
+                    string label = VCam.IsCameraRunning(cam.Id) ? cam.Name + " (running)" : cam.Name;
+                    VirtualCamCameraCombo.Items.Add(new ComboBoxItem { Content = label, Tag = cam.Id });
+                }
+            }
+
+            foreach (var item in VirtualCamCameraCombo.Items.OfType<ComboBoxItem>())
+            {
+                if (string.Equals(item.Tag?.ToString(), VCam.ActiveCameraId, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!ReferenceEquals(VirtualCamCameraCombo.SelectedItem, item))
+                        VirtualCamCameraCombo.SelectedItem = item;
+                    break;
+                }
+            }
+
+            DeleteVirtualCamCameraButton.IsEnabled = !VCam.ActiveCamera.IsDefault;
+            NewVirtualCamCameraButton.IsEnabled = cameras.Count < VirtualCameraHostService.MaxCameras;
+        }
+        catch (Exception ex)
+        {
+            VirtualCamInstallStatusText.Text = $"Camera list error: {ex.Message}";
+        }
+        finally
+        {
+            _isLoadingCameraChooser = false;
+        }
+    }
+
+    private void VirtualCamCameraCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingCameraChooser) return;
+        if (VirtualCamCameraCombo.SelectedItem is not ComboBoxItem item) return;
+
+        string id = item.Tag?.ToString() ?? string.Empty;
+        if (string.Equals(id, VCam.ActiveCameraId, StringComparison.OrdinalIgnoreCase)) return;
+
+        // Never touch the ComboBox items from inside its own selection event. WinUI then
+        // throws E_UNEXPECTED (0x8000FFFF "Catastrophic failure") and the app closes.
+        LogCameraUi($"switch requested -> {id}");
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (!VCam.SetActiveCamera(id)) return;
+                LogCameraUi("active camera set");
+                RefreshVirtualCamUi(refreshCameraList: false);
+                LogCameraUi("ui refreshed");
+                PushVirtualCamConfig();
+                LogCameraUi("config pushed");
+            }
+            catch (Exception ex)
+            {
+                LogCameraUi("switch failed: " + ex);
+                VirtualCamInstallStatusText.Text = $"Could not switch camera: {ex.Message}";
+            }
+        });
+    }
+
+    private async void NewVirtualCamCamera_Click(object sender, RoutedEventArgs e)
+    {
+        if (VCam.Cameras.Count >= VirtualCameraHostService.MaxCameras)
+        {
+            VirtualCamInstallStatusText.Text = $"You can create up to {VirtualCameraHostService.MaxCameras} virtual cameras.";
+            return;
+        }
+
+        string? name = await PromptForCameraNameAsync(
+            "New virtual camera",
+            "Camera name (this is the name other apps see)",
+            $"AppLock Camera {VCam.Cameras.Count + 1}");
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        VirtualCamInstallStatusText.Text = "Creating the camera...";
+        var (ok, msg) = await VCam.AddCameraAsync(name);
+        RefreshVirtualCamUi();
+        if (ok) PushVirtualCamConfig();
+        VirtualCamInstallStatusText.Text = msg;
+    }
+
+    private async void RenameVirtualCamCamera_Click(object sender, RoutedEventArgs e)
+    {
+        var cam = VCam.ActiveCamera;
+        string? name = await PromptForCameraNameAsync("Rename virtual camera", "Camera name", cam.Name);
+        if (string.IsNullOrWhiteSpace(name) ||
+            string.Equals(name, cam.Name, StringComparison.Ordinal)) return;
+
+        var (ok, msg) = await VCam.RenameCameraAsync(cam.Id, name);
+        RefreshVirtualCamUi();
+        if (ok) PushVirtualCamConfig();
+        VirtualCamInstallStatusText.Text = msg;
+    }
+
+    private async void DeleteVirtualCamCamera_Click(object sender, RoutedEventArgs e)
+    {
+        var cam = VCam.ActiveCamera;
+        if (cam.IsDefault)
+        {
+            VirtualCamInstallStatusText.Text = "The built-in AppLock Camera cannot be deleted.";
+            return;
+        }
+
+        var confirm = new ContentDialog
+        {
+            Title = "Delete virtual camera",
+            Content = $"Delete \"{cam.Name}\"? Apps that use it will stop receiving video.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot
+        };
+
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var (ok, msg) = await VCam.DeleteCameraAsync(cam.Id);
+        RefreshVirtualCamUi();
+        if (ok) PushVirtualCamConfig();
+        VirtualCamInstallStatusText.Text = msg;
+    }
+
+    private async Task<string?> PromptForCameraNameAsync(string title, string label, string initial)
+    {
+        var box = new TextBox
+        {
+            Text = initial,
+            MaxLength = 40,
+            SelectionStart = initial.Length
+        };
+
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(box);
+
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = panel,
+            PrimaryButtonText = "Save",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        string name = box.Text.Trim();
+        return name.Length == 0 ? null : name;
+    }
+
     private static void SelectComboByTag(ComboBox cb, string tag)
     {
         foreach (var item in cb.Items.OfType<ComboBoxItem>())
@@ -181,19 +385,27 @@ public sealed partial class CameraPage
     private void PushVirtualCamConfig()
     {
         if (_isLoadingVirtualCamUi) return;
-        var physCam = (ViewModel.SelectedCamera != null &&
-                       !ViewModel.SelectedCamera.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase))
+        var physCam = (ViewModel.SelectedCamera != null && !VCam.IsOwnCameraName(ViewModel.SelectedCamera.Name))
             ? ViewModel.SelectedCamera
-            : ViewModel.Cameras.FirstOrDefault(c => !c.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase));
+            : ViewModel.Cameras.FirstOrDefault(c => !VCam.IsOwnCameraName(c.Name));
 
         bool effectiveFlipH = VCam.State.SourceMode == VirtualCameraSourceMode.Camera
             ? (ViewModel.PreviewMirror ^ VCam.State.FlipHorizontal)
             : VCam.State.FlipHorizontal;
         VCam.State.MirrorWatermarksWithVideo = false;
-        VCam.SaveAndPushConfig(
-            physicalCameraDeviceId: physCam?.Id ?? string.Empty,
-            flipH: effectiveFlipH,
-            flipV: VCam.State.FlipVertical);
+        try
+        {
+            VCam.SaveAndPushConfig(
+                physicalCameraDeviceId: physCam?.Id ?? string.Empty,
+                flipH: effectiveFlipH,
+                flipV: VCam.State.FlipVertical);
+        }
+        catch (Exception ex)
+        {
+            // A locked or read-only store file must not close the app.
+            LogCameraUi("config save failed: " + ex);
+            VirtualCamInstallStatusText.Text = $"Settings not saved: {ex.Message}";
+        }
         VirtualCamStatusLine.Text = VCam.FormatStatusLine();
     }
 
@@ -740,7 +952,8 @@ public sealed partial class CameraPage
         for (int attempt = 0; attempt < 10; attempt++)
         {
             var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
-            var match = devices.FirstOrDefault(d => d.Name.Contains(VirtualCameraHostService.VirtualCameraName, StringComparison.OrdinalIgnoreCase));
+            string cameraName = VCam.ActiveCamera.Name;
+            var match = devices.FirstOrDefault(d => d.Name.Contains(cameraName, StringComparison.OrdinalIgnoreCase));
             if (match != null) return match.Id;
             await Task.Delay(200);
         }

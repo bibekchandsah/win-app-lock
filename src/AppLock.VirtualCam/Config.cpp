@@ -242,9 +242,10 @@ std::wstring ResolveMediaPathInStore(const std::string& mediaFile)
     return path;
 }
 
-bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick)
+bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick, const std::wstring& cameraDir)
 {
-    std::wstring configPath = GetStoreDirectory() + L"\\config.json";
+    std::wstring baseDir = cameraDir.empty() ? GetStoreDirectory() : cameraDir;
+    std::wstring configPath = baseDir + L"\\config.json";
     WIN32_FILE_ATTRIBUTE_DATA fad{};
     if (!GetFileAttributesExW(configPath.c_str(), GetFileExInfoStandard, &fad))
         return false;
@@ -434,11 +435,17 @@ bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick)
     return true;
 }
 
-void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName, double videoPosSeconds)
+void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName, double videoPosSeconds, const std::wstring& cameraDir)
 {
     try
     {
-        std::wstring dir = GetStoreDirectory();
+        std::wstring dir = cameraDir.empty() ? GetStoreDirectory() : cameraDir;
+        if (!cameraDir.empty())
+        {
+            std::wstring camerasRoot = GetStoreDirectory() + L"\\cameras";
+            CreateDirectoryW(camerasRoot.c_str(), nullptr);
+            CreateDirectoryW(dir.c_str(), nullptr);
+        }
         std::wstring tmpPath = dir + L"\\status.json.tmp";
         std::wstring dstPath = dir + L"\\status.json";
         std::ostringstream ss;

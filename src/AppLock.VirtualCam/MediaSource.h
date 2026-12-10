@@ -36,7 +36,7 @@ enum class VideoReadResult
 class VirtualCameraStream : public IMFMediaStream2, public IMFGetService
 {
 public:
-    VirtualCameraStream(VirtualCameraSource* parent, IMFStreamDescriptor* sd);
+    VirtualCameraStream(VirtualCameraSource* parent, IMFStreamDescriptor* sd, const CameraIdentity& identity);
     virtual ~VirtualCameraStream();
 
     // IUnknown
@@ -88,6 +88,11 @@ private:
     LARGE_INTEGER _qpcFreq{};
     LONGLONG _nextFrameQpc = 0;
     HANDLE _hPacingTimer = nullptr;
+
+    // Identity of the camera this stream serves: selects its own store folder and the
+    // friendly name to skip when enumerating physical cameras.
+    std::wstring _cameraDir;
+    std::wstring _selfName;
 
     VirtualCamConfig _config;
     uint64_t _lastConfigTick = 0;
@@ -160,7 +165,7 @@ public:
     VirtualCameraSource();
     virtual ~VirtualCameraSource();
 
-    HRESULT Initialize();
+    HRESULT Initialize(const CameraIdentity& identity);
     bool IsShutdown() const { return _shutdown; }
 
     // IUnknown
@@ -195,6 +200,7 @@ private:
     std::mutex _lock;
     bool _shutdown = false;
     bool _started = false;
+    CameraIdentity _identity;
 
     ComPtr<IMFMediaEventQueue> _eventQueue;
     ComPtr<IMFPresentationDescriptor> _pd;

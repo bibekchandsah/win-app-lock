@@ -141,6 +141,8 @@ struct VirtualCamConfig
     std::vector<WatermarkLayerConfig> layers;
 };
 
-bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick);
+// cameraDir = folder that holds this camera's config.json / status.json (empty = default camera).
+// The media library stays shared in the base store folder for every camera.
+bool LoadVirtualCamConfig(VirtualCamConfig& outConfig, uint64_t& lastWriteTick, const std::wstring& cameraDir = L"");
 std::wstring ResolveMediaPathInStore(const std::string& mediaFile);
-void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName, double videoPosSeconds = 0.0);
+void WriteRuntimeStatus(bool active, const std::string& sourceMode, const std::string& mediaName, double videoPosSeconds = 0.0, const std::wstring& cameraDir = L"");
