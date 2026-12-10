@@ -12,6 +12,7 @@ using System.Security.Cryptography;
 using Windows.System;
 using Windows.Media.Capture;
 using Windows.Media.MediaProperties;
+using Windows.Media.FaceAnalysis;
 using Windows.Graphics.Imaging;
 
 namespace AppLock.Views;
@@ -248,19 +249,49 @@ public sealed partial class FaceLockPage : Page
             PreviewInstructionText.Text = "Look straight at the camera";
             await System.Threading.Tasks.Task.Delay(1500);
 
-            // Capture frame
-            var frame = await CaptureFrameAsync();
-            if (frame == null)
+            // Capture first frame
+            var frame1 = await CaptureFrameAsync();
+            if (frame1 == null)
             {
                 await ShowErrorAsync("Failed to capture image from camera");
                 return;
             }
 
+            // Liveness check if enabled
+            var settings = ServiceContainer.Settings.FaceLock;
+            if (settings.LivenessRequired)
+            {
+                PreviewInstructionText.Text = "Please blink naturally...";
+                await System.Threading.Tasks.Task.Delay(1000);
+
+                // Capture second frame for liveness
+                var frame2 = await CaptureFrameAsync();
+                if (frame2 == null)
+                {
+                    await ShowErrorAsync("Failed to capture second frame");
+                    return;
+                }
+
+                PreviewInstructionText.Text = "Checking liveness...";
+                var faceDetector = await FaceDetector.CreateAsync();
+                var livenessDetector = new LivenessDetector(faceDetector);
+                var livenessResult = await livenessDetector.DetectBlinkAsync(frame1, frame2);
+
+                if (!livenessResult.Success)
+                {
+                    await ShowErrorAsync($"Liveness check failed: {livenessResult.Reason}\n\nTry again and blink naturally during enrollment.");
+                    return;
+                }
+
+                PreviewInstructionText.Text = $"✓ Liveness confirmed ({livenessResult.Confidence:P0})";
+                await System.Threading.Tasks.Task.Delay(800);
+            }
+
             PreviewInstructionText.Text = "Detecting face...";
             await System.Threading.Tasks.Task.Delay(500);
 
-            // Detect face
-            var detection = await _basicRgbService.DetectFacesAsync(frame);
+            // Detect face (use first frame)
+            var detection = await _basicRgbService.DetectFacesAsync(frame1);
             if (!detection.Success || detection.FaceCount == 0)
             {
                 await ShowErrorAsync("No face detected. Please ensure your face is visible and try again.");
@@ -277,7 +308,7 @@ public sealed partial class FaceLockPage : Page
             await System.Threading.Tasks.Task.Delay(500);
 
             // Generate embedding
-            var embeddingResult = await _basicRgbService.GenerateEmbeddingAsync(frame);
+            var embeddingResult = await _basicRgbService.GenerateEmbeddingAsync(frame1);
             if (!embeddingResult.Success || embeddingResult.Embedding == null)
             {
                 await ShowErrorAsync($"Failed to generate face embedding: {embeddingResult.ErrorMessage}");
@@ -306,10 +337,14 @@ public sealed partial class FaceLockPage : Page
             DeleteFaceDataButton.Visibility = Visibility.Visible;
             TestBasicFaceButton.Visibility = Visibility.Visible;
 
+            var successMessage = settings.LivenessRequired
+                ? "Your face has been enrolled successfully with liveness detection. Remember: this is less secure than Windows Hello and should only be used for convenience."
+                : "Your face has been enrolled successfully. Liveness detection is disabled - this provides minimal security. Enable liveness detection in settings for better (but still not secure) protection.";
+
             var dialog = new ContentDialog
             {
                 Title = "Enrollment Complete",
-                Content = "Your face has been enrolled successfully. Remember: this is less secure than Windows Hello and should only be used for convenience.",
+                Content = successMessage,
                 CloseButtonText = "OK",
                 XamlRoot = this.XamlRoot
             };
