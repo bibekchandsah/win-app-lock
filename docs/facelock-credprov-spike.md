@@ -222,3 +222,25 @@ attempt 4: NONE (refused)
 `armed.flag` was removed and `attempts.json` held 3. The password tile was never touched: this gate
 only stops further face attempts. Not yet done: the provider side that hides the tile without a
 re-lock, and a real face-driven pass/fail to feed the counter.
+
+## 11. Face gate in the service (match before grant)
+
+The service now captures a frame on each request (its probe child), compares it with
+`C:\ProgramData\AppLock\FaceSpike\enroll.json` through `Program Files\AppLock\FaceSpike\match`
+(SFace, threshold from `policy.json matchThreshold`), and answers `DENY` unless the match passes.
+The provider maps `DENY` to a warning and returns no credential, so the password tile keeps working.
+
+Measured end to end on this PC (test service, dummy password, `allowany.flag`):
+
+| Case | Result |
+| --- | --- |
+| Face enrolled, 3 requests | 3 grants, `score=0.9940` each, failure count back to 0, tile stays |
+| Enrollment moved away, 4 requests | 3 `DENY`, count 3, tile disabled, 4th `NONE` |
+| No enrollment at all | `DENY` (fail closed) |
+
+Notes:
+- A match no longer counts as a failure; only denials raise the counter.
+- The provider side (`DENY` -> warning text) is compiled but not yet seen on the real lock screen.
+- The test script printed "grant for DENY"; that was the script's label, not the service answer.
+- The 0.9940 score comes from a camera that returns almost the same frame each time, so it is not
+  a measure of threshold quality.

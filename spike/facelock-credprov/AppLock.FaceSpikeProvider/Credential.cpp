@@ -71,6 +71,12 @@ static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* passwor
                 }
                 while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == 0))
                     text.pop_back();
+                if (text == L"DENY")
+                {
+                    hr = E_ACCESSDENIED;   // the face did not match
+                    break;
+                }
+
                 size_t split = text.find(L'\n');
                 if (split == std::wstring::npos)
                 {
@@ -358,6 +364,14 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     if (hr == S_FALSE)
     {
         _status = L"The service has no credential for this try.";
+        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
+        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
+        return S_OK;
+    }
+
+    if (hr == E_ACCESSDENIED)
+    {
+        _status = L"The face did not match. Use your password tile below.";
         if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
         return S_OK;

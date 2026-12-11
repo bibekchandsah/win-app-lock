@@ -299,6 +299,20 @@ internal static class Program
             return;
         }
 
+        // The face must match before any credential is handed out.
+        if (!await TryFaceAsync())
+        {
+            await RespondAsync(server, "DENY\n");
+            WriteAttempts(attempts + 1);
+            if (attempts + 1 >= limit)
+            {
+                File.Delete(ArmedFlag);
+                Log($"tile disabled for this sign-in after {limit} attempts");
+            }
+            Log("denied: the face did not match. The password tile still works.");
+            return;
+        }
+
         bool isLogonUi = clientPath.EndsWith("LogonUI.exe", StringComparison.OrdinalIgnoreCase);
         bool allowAny = File.Exists(AllowAnyFlag);
         if (!isLogonUi && !allowAny)
@@ -326,20 +340,76 @@ internal static class Program
             }
 
             await RespondAsync(server, lines[0].Trim() + "\n" + lines[1] + "\n");
-            WriteAttempts(attempts + 1);
-
-            // The tile stays until the limit is reached; then it hides and the password tile remains.
-            if (attempts + 1 >= limit)
-            {
-                File.Delete(ArmedFlag);
-                Log($"tile disabled for this sign-in after {limit} attempts");
-            }
-            Log($"grant released once for user={lines[0].Trim()} ({attempts + 1}/{limit})");
+            // A match is not a failure: the failure counter starts again.
+            WriteAttempts(0);
+            Log($"grant released for user={lines[0].Trim()} after a match; failure count {attempts} -> 0 of {limit}");
         }
         catch (Exception ex)
         {
             await RespondAsync(server, "NONE\n");
             Log("grant read failed: " + ex.Message);
+        }
+    }
+
+    private static double ReadMatchThreshold()
+    {
+        try
+        {
+            if (File.Exists(PolicyFile))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(PolicyFile));
+                if (doc.RootElement.TryGetProperty("matchThreshold", out var v) && v.TryGetDouble(out double t) && t > 0 && t <= 1)
+                    return t;
+            }
+        }
+        catch { }
+        return 0.80;
+    }
+
+    // Takes one camera frame and compares it with the enrollment. Any problem means "no".
+    private static async Task<bool> TryFaceAsync()
+    {
+        string matchExe = Path.Combine(AppContext.BaseDirectory, "match", "AppLock.FaceSpikeMatch.exe");
+        string model = Path.Combine(AppContext.BaseDirectory, "match", "face_recognition_sface_2021dec.onnx");
+        string enrollment = Path.Combine(DataDir, "enroll.json");
+        const string frame = @"C:\Users\Public\facespike-frame.nv12";
+
+        if (!File.Exists(matchExe) || !File.Exists(model)) { Log("face match files missing in " + Path.Combine(AppContext.BaseDirectory, "match")); return false; }
+        if (!File.Exists(enrollment)) { Log("no enrollment; face sign-in refused"); return false; }
+
+        await RunProbeAsync();
+        if (!File.Exists(frame)) { Log("no camera frame"); return false; }
+
+        try
+        {
+            var info = new ProcessStartInfo(matchExe)
+            {
+                Arguments = $"--compare \"{frame}\" \"{enrollment}\" --threshold {ReadMatchThreshold().ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(info);
+            if (process == null) { Log("match did not start"); return false; }
+
+            string output = await process.StandardOutput.ReadToEndAsync();
+            output += await process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(20000)) { process.Kill(true); output += "\n(match timeout)"; }
+
+            File.AppendAllText(Path.Combine(DataDir, "match.log"), $"\n==== {DateTimeOffset.Now:O} exit={process.ExitCode} ====\n{output}");
+
+            bool pass = output.Contains("VERDICT pass", StringComparison.Ordinal);
+            string score = "";
+            foreach (var line in output.Split('\n'))
+                if (line.Contains("score=")) score = line.Trim();
+            Log($"match {(pass ? "pass" : "fail")} {score}");
+            return pass;
+        }
+        catch (Exception ex)
+        {
+            Log("match error: " + ex.Message);
+            return false;
         }
     }
 
