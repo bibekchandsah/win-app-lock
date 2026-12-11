@@ -132,21 +132,27 @@
                         CornerRadius="8"
                         Visibility="Collapsed">
                         <Grid>
-                            <Border Background="Black">
-                                <TextBlock 
-                                    Text="Camera preview will appear here"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Foreground="Gray"/>
-                            </Border>
-                            <TextBlock 
-                                x:Name="PreviewInstructionText"
-                                Text="Position your face in the frame"
+                            <!-- Live Preview Image -->
+                            <Image 
+                                x:Name="PreviewImage"
+                                Stretch="Uniform"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"/>
+                            
+                            <!-- Instruction Text Overlay -->
+                            <Border
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Bottom"
                                 Margin="0,0,0,16"
-                                Foreground="White"
-                                FontWeight="SemiBold"/>
+                                Background="#80000000"
+                                Padding="12,6"
+                                CornerRadius="4">
+                                <TextBlock 
+                                    x:Name="PreviewInstructionText"
+                                    Text="Position your face in the frame"
+                                    Foreground="White"
+                                    FontWeight="SemiBold"/>
+                            </Border>
                         </Grid>
                     </Border>
                     

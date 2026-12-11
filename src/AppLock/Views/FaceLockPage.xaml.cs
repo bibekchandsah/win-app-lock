@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.UI.Xaml.Media.Imaging;
 using AppLock.Services;
 using AppLock.Services.FaceLock;
 using AppLock.Models;
@@ -11,6 +12,7 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using Windows.System;
 using Windows.Media.Capture;
+using Windows.Media.Capture.Frames;
 using Windows.Media.MediaProperties;
 using Windows.Media.FaceAnalysis;
 using Windows.Graphics.Imaging;
@@ -22,6 +24,8 @@ public sealed partial class FaceLockPage : Page
     private FaceLockService _faceLockService;
     private BasicRgbService? _basicRgbService;
     private MediaCapture? _mediaCapture;
+    private MediaFrameReader? _frameReader;
+    private WriteableBitmap? _writeableBitmap;
     private bool _isLoading = true;
     private bool _isEnrolling = false;
 
@@ -244,7 +248,16 @@ public sealed partial class FaceLockPage : Page
                 StreamingCaptureMode = StreamingCaptureMode.Video
             });
 
-            // Camera preview removed for simplicity
+            // Start frame reader for live preview
+            var frameSource = _mediaCapture.FrameSources.FirstOrDefault(fs => fs.Value.Info.MediaStreamType == MediaStreamType.VideoPreview).Value
+                           ?? _mediaCapture.FrameSources.FirstOrDefault(fs => fs.Value.Info.MediaStreamType == MediaStreamType.VideoRecord).Value;
+
+            if (frameSource != null)
+            {
+                _frameReader = await _mediaCapture.CreateFrameReaderAsync(frameSource);
+                _frameReader.FrameArrived += FrameReader_FrameArrived;
+                await _frameReader.StartAsync();
+            }
 
             PreviewInstructionText.Text = "Look straight at the camera";
             await System.Threading.Tasks.Task.Delay(1500);
@@ -688,17 +701,57 @@ public sealed partial class FaceLockPage : Page
 
     private System.Threading.Tasks.Task CleanupCameraAsync()
     {
+        if (_frameReader != null)
+        {
+            try
+            {
+                _frameReader.FrameArrived -= FrameReader_FrameArrived;
+                _frameReader.Dispose();
+            }
+            catch { }
+            _frameReader = null;
+        }
+
         if (_mediaCapture != null)
         {
             try
             {
-                // No StopPreviewAsync() since we're not showing preview
                 _mediaCapture.Dispose();
             }
             catch { }
             _mediaCapture = null;
         }
+
+        _writeableBitmap = null;
         return System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    private void FrameReader_FrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+    {
+        using var frame = sender.TryAcquireLatestFrame();
+        if (frame?.VideoMediaFrame?.SoftwareBitmap == null) return;
+
+        var bmp = frame.VideoMediaFrame.SoftwareBitmap;
+        if (bmp.BitmapPixelFormat != BitmapPixelFormat.Bgra8 || bmp.BitmapAlphaMode != BitmapAlphaMode.Premultiplied)
+        {
+            bmp = SoftwareBitmap.Convert(bmp, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        }
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (_writeableBitmap == null || _writeableBitmap.PixelWidth != bmp.PixelWidth || _writeableBitmap.PixelHeight != bmp.PixelHeight)
+                {
+                    _writeableBitmap = new WriteableBitmap(bmp.PixelWidth, bmp.PixelHeight);
+                    PreviewImage.Source = _writeableBitmap;
+                }
+
+                bmp.CopyToBuffer(_writeableBitmap.PixelBuffer);
+                _writeableBitmap.Invalidate();
+            }
+            catch { }
+        });
     }
 
     private async System.Threading.Tasks.Task ShowErrorAsync(string message)
