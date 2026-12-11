@@ -22,6 +22,8 @@ internal static class Program
     private static string PublicStatus => Path.Combine(PublicDir, "faces.last");
     private static string PublicTileState => Path.Combine(PublicDir, "tile.state");
     private static string PublicTest => Path.Combine(PublicDir, "test.last");
+    private static string PolicyFile => Path.Combine(DataDir, "policy.json");
+    private static string PublicPolicy => Path.Combine(PublicDir, "policy.state");
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string FramePath => Path.Combine(Path.GetTempPath(), "facespike-add", "probe.nv12");
@@ -41,8 +43,8 @@ internal static class Program
             if (args.Contains("--list", StringComparer.OrdinalIgnoreCase)) return List();
             if (args.Contains("--add", StringComparer.OrdinalIgnoreCase)) return Add(args);
             if (args.Contains("--remove", StringComparer.OrdinalIgnoreCase)) return Remove(args);
-            if (args.Contains("--on", StringComparer.OrdinalIgnoreCase)) return SetTile(true);
-            if (args.Contains("--off", StringComparer.OrdinalIgnoreCase)) return SetTile(false);
+            if (args.Contains("--on", StringComparer.OrdinalIgnoreCase)) return SetTile(true, args);
+            if (args.Contains("--off", StringComparer.OrdinalIgnoreCase)) return SetTile(false, args);
             if (args.Contains("--status", StringComparer.OrdinalIgnoreCase)) return PrintTileState();
             if (args.Contains("--test", StringComparer.OrdinalIgnoreCase)) return Test();
             Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id> | --on | --off | --status");
@@ -137,12 +139,14 @@ internal static class Program
     }
 
     // Turns the lock-screen tile on or off. Files, faces and the stored password stay.
-    private static int SetTile(bool on)
+    // --threshold, --tile-disable, --cooldown and --after let the app apply its settings.
+    private static int SetTile(bool on, string[] args)
     {
         MigrateOldEnrollment();
 
         if (on)
         {
+            ApplyPolicy(args);
             if (LoadStore().Faces.Count == 0)
             {
                 WriteTileState(false);
@@ -165,6 +169,65 @@ internal static class Program
         WriteTileState(on);
         Console.WriteLine(on ? "tile on" : "tile off");
         return 0;
+    }
+
+    // Writes the service policy from the app settings, keeps the current values for anything
+    // the caller does not send, and publishes a readable copy.
+    private static void ApplyPolicy(string[] args)
+    {
+        double threshold = ReadNumber(args, "--threshold", 0);
+        int tileDisable = (int)ReadNumber(args, "--tile-disable", 0);
+        int cooldown = (int)ReadNumber(args, "--cooldown", 0);
+        int after = (int)ReadNumber(args, "--after", 0);
+
+        if (threshold <= 0 && tileDisable <= 0 && cooldown <= 0 && after <= 0) return;
+
+        double currentThreshold = 0.75;
+        int currentDisable = 10, currentCooldown = 15, currentAfter = 5;
+        if (File.Exists(PolicyFile))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(PolicyFile));
+                var root = doc.RootElement;
+                if (root.TryGetProperty("matchThreshold", out var t) && t.TryGetDouble(out double tv)) currentThreshold = tv;
+                if (root.TryGetProperty("failuresBeforeTileDisabled", out var d) && d.TryGetInt32(out int dv)) currentDisable = dv;
+                if (root.TryGetProperty("cooldownSeconds", out var c) && c.TryGetInt32(out int cv)) currentCooldown = cv;
+                if (root.TryGetProperty("failuresBeforeCooldown", out var a) && a.TryGetInt32(out int av)) currentAfter = av;
+            }
+            catch { }
+        }
+
+        if (threshold > 0) currentThreshold = Math.Round(threshold, 2);
+        if (tileDisable > 0) currentDisable = tileDisable;
+        if (cooldown > 0) currentCooldown = cooldown;
+        if (after > 0) currentAfter = after;
+
+        var policy = new
+        {
+            failuresBeforeTileDisabled = currentDisable,
+            matchThreshold = currentThreshold,
+            failuresBeforeCooldown = currentAfter,
+            cooldownSeconds = currentCooldown
+        };
+        File.WriteAllText(PolicyFile, JsonSerializer.Serialize(policy));
+
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(PublicPolicy,
+                $"threshold={currentThreshold:0.00} tileDisable={currentDisable} cooldown={currentCooldown} after={currentAfter}",
+                new UTF8Encoding(false));
+        }
+        catch { }
+    }
+
+    private static double ReadNumber(string[] args, string name, double fallback)
+    {
+        int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (i >= 0 && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+            return v;
+        return fallback;
     }
 
     private static int PrintTileState()

@@ -39,6 +39,14 @@ public sealed partial class FaceLockPage : Page
 
     private bool _loadingScreenUnlock;
 
+    // Stricter than the in-app face gate, as the sign-in screen is the whole PC.
+    private static double SensitivityThreshold(FaceSensitivity sensitivity) => sensitivity switch
+    {
+        FaceSensitivity.Strict => 0.78,
+        FaceSensitivity.Lenient => 0.65,
+        _ => 0.72
+    };
+
     private void RefreshScreenUnlockUi()
     {
         var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
@@ -57,8 +65,21 @@ public sealed partial class FaceLockPage : Page
         _loadingScreenUnlock = true;
         try { ScreenUnlockToggle.IsOn = tileOn; } finally { _loadingScreenUnlock = false; }
 
+        string limit = string.Empty;
+        try
+        {
+            string policyPath = System.IO.Path.Combine(FaceSpikePublicDir, "policy.state");
+            if (System.IO.File.Exists(policyPath))
+            {
+                string policy = System.IO.File.ReadAllText(policyPath).Trim().TrimStart('\uFEFF');
+                if (policy.Contains("threshold=", StringComparison.Ordinal))
+                    limit = " Face limit: " + policy.Split("threshold=")[1].Split(' ')[0] + ".";
+            }
+        }
+        catch { }
+
         ScreenUnlockStatusText.Text = tileOn
-            ? "On. The Face Lock tile shows at the Windows lock screen. The password tile always works."
+            ? "On. The Face Lock tile shows at the Windows lock screen." + limit + " The password tile always works."
             : "Off. Turn this on to show the Face Lock tile at the lock screen.";
         ProvisionScreenUnlockButton.IsEnabled = enrolled;
         RemoveScreenUnlockButton.IsEnabled = su.IsProvisioned || su.Enabled;
@@ -142,8 +163,38 @@ public sealed partial class FaceLockPage : Page
             };
             start.ArgumentList.Add(on ? "--on" : "--off");
 
+            if (on)
+            {
+                // The saved settings become the service policy in the same elevated step.
+                var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
+                start.ArgumentList.Add("--threshold");
+                start.ArgumentList.Add(SensitivityThreshold(su.Sensitivity).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                start.ArgumentList.Add("--tile-disable");
+                start.ArgumentList.Add(su.FailuresBeforeTileDisabled.ToString());
+                start.ArgumentList.Add("--cooldown");
+                start.ArgumentList.Add(su.CooldownSeconds.ToString());
+                start.ArgumentList.Add("--after");
+                start.ArgumentList.Add(su.FailuresBeforeCooldown.ToString());
+            }
+
             using var process = System.Diagnostics.Process.Start(start);
             if (process != null) await process.WaitForExitAsync();
+
+            // The settings model records what the service now uses.
+            var screenSettings = ServiceContainer.Settings.FaceLock.ScreenUnlock;
+            if (on)
+            {
+                screenSettings.MachineScopedEmbeddingPath = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "AppLock", "FaceSpike", "faces.json");
+                screenSettings.ProvisionedUtc = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                screenSettings.MachineScopedEmbeddingPath = string.Empty;
+                screenSettings.ProvisionedUtc = null;
+            }
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
         }
         catch (Exception ex)
         {
