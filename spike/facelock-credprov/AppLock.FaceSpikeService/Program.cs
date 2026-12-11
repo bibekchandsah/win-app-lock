@@ -28,6 +28,7 @@ internal static class Program
     private static string FacesFile => Path.Combine(DataDir, "faces.json");
     private static string FrameFile => Path.Combine(DataDir, "frame.nv12");
     private static string FrameFirst => Path.Combine(DataDir, "frame-first.nv12");
+    private static string FrameSecond => Path.Combine(DataDir, "frame-second.nv12");
     private static string CooldownFile => Path.Combine(DataDir, "cooldown.json");
     private static string OldEnrollFile => Path.Combine(DataDir, "enroll.json");
     private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
@@ -274,11 +275,65 @@ internal static class Program
             string text = $"\n==== probe {DateTimeOffset.Now:O} exit={process.ExitCode} ====\n{output}{error}";
             File.AppendAllText(Path.Combine(DataDir, "camera.log"), text);
             Log($"probe ran, exit={process.ExitCode}");
+
+            // Small BMP copy of the last picture, so the tile can show what the camera saw.
+            if (File.Exists(frameOut)) WritePreviewBmp(frameOut);
         }
         catch (Exception ex)
         {
             Log("probe error: " + ex.Message);
             File.AppendAllText(Path.Combine(DataDir, "camera.log"), $"\nprobe error: {ex}\n");
+        }
+    }
+
+    // NV12 640x480 -> 24-bit BMP. Simple and dependency free.
+    private static void WritePreviewBmp(string nv12Path)
+    {
+        try
+        {
+            const int width = 640, height = 480;
+            byte[] raw = File.ReadAllBytes(nv12Path);
+            if (raw.Length < width * height) return;
+
+            int rowSize = (width * 3 + 3) & ~3;
+            int pixelBytes = rowSize * height;
+            int fileSize = 14 + 40 + pixelBytes;
+            byte[] bmp = new byte[fileSize];
+
+            bmp[0] = (byte)'B'; bmp[1] = (byte)'M';
+            BitConverter.GetBytes(fileSize).CopyTo(bmp, 2);
+            BitConverter.GetBytes(54).CopyTo(bmp, 10);
+            BitConverter.GetBytes(40).CopyTo(bmp, 14);
+            BitConverter.GetBytes(width).CopyTo(bmp, 18);
+            BitConverter.GetBytes(height).CopyTo(bmp, 22);
+            BitConverter.GetBytes((short)1).CopyTo(bmp, 26);
+            BitConverter.GetBytes((short)24).CopyTo(bmp, 28);
+            BitConverter.GetBytes(pixelBytes).CopyTo(bmp, 34);
+
+            for (int y = 0; y < height; y++)
+            {
+                int destRow = 54 + (height - 1 - y) * rowSize;   // BMP rows go bottom-up
+                for (int x = 0; x < width; x++)
+                {
+                    float luma = raw[y * width + x];
+                    int uv = width * height + (y / 2) * width + (x / 2) * 2;
+                    float u = raw[uv] - 128f;
+                    float v = raw[uv + 1] - 128f;
+                    int r = (int)Math.Clamp(luma + 1.402f * v, 0, 255);
+                    int g = (int)Math.Clamp(luma - 0.344136f * u - 0.714136f * v, 0, 255);
+                    int b = (int)Math.Clamp(luma + 1.772f * u, 0, 255);
+                    int dest = destRow + x * 3;
+                    bmp[dest] = (byte)b;
+                    bmp[dest + 1] = (byte)g;
+                    bmp[dest + 2] = (byte)r;
+                }
+            }
+
+            File.WriteAllBytes(Path.Combine(DataDir, "last.bmp"), bmp);
+        }
+        catch (Exception ex)
+        {
+            Log("preview write failed: " + ex.Message);
         }
     }
 
@@ -364,7 +419,7 @@ internal static class Program
                 }
             }
             // The wait starts only after the configured number of real failures (default 5).
-            bool counted = reason is "face-mismatch" or "no-movement" or "no-face";
+            bool counted = reason is "face-mismatch" or "no-movement" or "no-return" or "no-face";
             if (counted && attempts + 1 >= ReadFailuresBeforeCooldown()) StartCooldown();
             Log($"denied: {reason}. The password tile still works.");
             return;
@@ -454,7 +509,8 @@ internal static class Program
         "face-mismatch" => "This face is not registered. Add it in AppLock, or use your password tile.",
         "no-face-registered" => "No face is registered for the lock screen. Add your face in AppLock settings.",
         "camera" => "The camera did not answer. Use your password tile below.",
-        "no-movement" => "Hold still for a moment, then turn your head slightly. Try again.",
+        "no-movement" => "Turn your head to one side, then back, and try again.",
+        "no-return" => "Turn your head to one side, hold a moment, then back. Try again.",
         _ => "The face did not match. Use your password tile below."
     };
 
@@ -571,7 +627,17 @@ internal static class Program
                 return "camera";
             }
 
-            bool moved = await CheckMovementAsync(matchExe, model, FrameFirst, frame);
+            File.Copy(frame, FrameSecond, overwrite: true);
+
+            // Third picture: the head must come back, so a still photo cannot pass.
+            try { File.Delete(frame); } catch { }
+            await Task.Delay(1200);
+            await RunProbeAsync();
+            string third = File.Exists(frame) ? frame : string.Empty;
+
+            bool moved = third.Length > 0
+                ? await CheckMovementAsync(matchExe, model, FrameFirst, FrameSecond, third)
+                : await CheckMovementAsync(matchExe, model, FrameFirst, FrameSecond);
             if (!moved)
             {
                 Log("liveness failed: the face did not move between the two pictures");
@@ -588,13 +654,15 @@ internal static class Program
         }
     }
 
-    private static async Task<bool> CheckMovementAsync(string matchExe, string model, string first, string second)
+    private static async Task<bool> CheckMovementAsync(string matchExe, string model, string first, string second, string? third = null)
     {
         try
         {
             var info = new ProcessStartInfo(matchExe)
             {
-                Arguments = $"\"{model}\" --move \"{first}\" \"{second}\"",
+                Arguments = third == null
+                    ? $"\"{model}\" --move \"{first}\" \"{second}\""
+                    : $"\"{model}\" --move \"{first}\" \"{second}\" \"{third}\"",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -686,6 +754,8 @@ internal static class Program
             if (text.StartsWith("dark", StringComparison.Ordinal)) return "dark";
             if (text.StartsWith("blurry", StringComparison.Ordinal)) return "blurry";
             if (text.StartsWith("no-face-registered", StringComparison.Ordinal)) return "no-face-registered";
+            if (text.StartsWith("no-return", StringComparison.Ordinal)) return "no-return";
+            if (text.StartsWith("no-movement", StringComparison.Ordinal)) return "no-movement";
             if (text.StartsWith("no-face", StringComparison.Ordinal)) return "no-face";
             if (text.StartsWith("bad-frame", StringComparison.Ordinal)) return "camera";
             return "face-mismatch";

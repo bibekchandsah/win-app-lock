@@ -14,6 +14,7 @@ enum SPIKE_FIELD_ID
     FLD_STATUS_TEXT,
     FLD_SUBMIT_BUTTON,
     FLD_COMMAND_LINK,
+    FLD_TILE_IMAGE,
     FLD_COUNT
 };
 
@@ -21,4 +22,5 @@ enum SPIKE_FIELD_ID
 #define SPIKE_DATA_DIR L"C:\\ProgramData\\AppLock\\FaceLock"
 #define SPIKE_ARMED_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\armed.flag"
 #define SPIKE_GRANT_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\grant.txt"
+#define SPIKE_PREVIEW_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\last.bmp"
 #define SPIKE_PIPE_NAME L"\\\\.\\pipe\\AppLockFaceUnlock"

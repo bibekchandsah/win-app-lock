@@ -72,28 +72,44 @@ internal static class Program
         using var session = new LearningModelSession(model);
         double threshold = ReadThreshold(args);
 
-        // Liveness: a real person moves a little between two pictures; a held photo does not.
+        // Liveness with two or three pictures. With three, the face must move to one side
+        // and come back, which a still photo cannot do.
         if (Indexed(args, moveIndex, 3))
         {
             var first = DetectBox(args[moveIndex + 1]);
             var second = DetectBox(args[moveIndex + 2]);
-            if (first == null || second == null)
+            bool hasThird = moveIndex + 3 < args.Length && !args[moveIndex + 3].StartsWith("--");
+            var third = hasThird ? DetectBox(args[moveIndex + 3]) : null;
+
+            if (first == null || second == null || (hasThird && third == null))
             {
                 Console.WriteLine("REASON no-face");
                 Console.WriteLine("RESULT move check failed");
                 return 5;
             }
 
+            double sign1 = Math.Sign(second.Value.X - first.Value.X);
             double dx = Math.Abs(second.Value.X - first.Value.X) / (double)first.Value.W;
             double dy = Math.Abs(second.Value.Y - first.Value.Y) / (double)first.Value.H;
             double size = Math.Abs(second.Value.W - first.Value.W) / (double)first.Value.W;
             double move = Math.Max(dx, Math.Max(dy, size));
             Console.WriteLine($"move={move:F3} (dx={dx:F3} dy={dy:F3} size={size:F3})");
-            // Measured: a held phone photo gives 0.000, a real person 0.01-0.07. A still copy must fail,
-            // but a user who sits almost still must not be blocked.
+
+            // Measured: a held phone photo gives 0.000, a real person 0.01-0.07.
             bool moved = move >= 0.01;
+
+            bool returned = true;
+            if (hasThird)
+            {
+                double dx1 = second.Value.X - first.Value.X;
+                double dx2 = third.Value.X - second.Value.X;
+                returned = Math.Sign(dx2) == -sign1 && Math.Abs(dx2) >= Math.Abs(dx1) * 0.4;
+                Console.WriteLine($"turn dx1={dx1} dx2={dx2} returned={returned}");
+                moved = moved && Math.Abs(dx1) / (double)first.Value.W >= 0.02 && returned;
+            }
+
             Console.WriteLine(moved ? "VERDICT moved" : "VERDICT still");
-            if (!moved) Console.WriteLine("REASON no-movement");
+            if (!moved) Console.WriteLine(hasThird && !returned ? "REASON no-return" : "REASON no-movement");
             Console.WriteLine("RESULT move done");
             return 0;
         }

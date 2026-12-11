@@ -658,3 +658,36 @@ Two bugs were fixed after that run:
 Installer step: **not done**. Inno Setup (`ISCC.exe`) is not installed on this PC and `installer.iss`
 contains no entries for the provider, service, helpers or registry keys. Writing them without a compiler
 to check them was not worth the risk to a working install.
+
+## 31. Camera picture in the tile, and a turn-and-return liveness check
+
+**Preview.** The service writes a 640x480 24-bit BMP of the last camera picture to
+`C:\ProgramData\AppLock\FaceLock\last.bmp` after every probe (921,654 bytes, header `BM`). The provider
+now has a `CPFT_TILE_IMAGE` field (id 4) and returns that file as an HBITMAP, decoded with WIC and cached
+by file time. After a refusal it also calls `SetFieldBitmap`, so LogonUI repaints and the user sees what
+the camera saw — the quickest way to spot a dark room or a dirty lens.
+
+The picture appears in the selected tile after a try; it is not a live video preview. A live preview needs
+LogonUI to repaint on a timer, which is a risk to sign-in and was not done.
+
+**Liveness.** Three pictures are now taken 1.2 s apart:
+
+1. picture A is used for the face match,
+2. the head must move at least 2% of the face width between A and B,
+3. the head must come back between B and C (opposite direction, at least 40% of the first movement).
+
+Matcher command: `--move <A> <B> [C]`. Measured on the user's saved frames:
+
+| Case | Output | Result |
+|---|---|---|
+| A→B only, big move | `move=0.076` | moved (old behaviour) |
+| A→B→C with return | `turn dx1=-5 dx2=3 returned=True` | moved |
+| A→B→C, no return | `turn dx1=-5 dx2=0 returned=False`, `REASON no-return` | refused |
+| identical pictures | `move=0.000`, `REASON no-movement` | refused |
+
+New advice text: "Turn your head to one side, then back, and try again." / "Turn your head to one side,
+hold a moment, then back."
+
+Limits: this defeats a still photo and a photo that only moves once. A video of the user turning the head,
+or a photo moved back and forth by hand, can still pass. Real liveness needs an IR camera or a trained
+liveness model; both are out of scope for this spike.

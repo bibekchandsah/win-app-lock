@@ -86,6 +86,7 @@ void CProvider::SetFields()
         { CPFT_SMALL_TEXT,    L"Test tile. The password tile below always works." },
         { CPFT_SUBMIT_BUTTON, L"Sign in" },
         { CPFT_COMMAND_LINK,  L"Use the password tile instead" },
+        { CPFT_TILE_IMAGE,    L"Camera picture" },
     };
 
     for (int i = 0; i < FLD_COUNT; ++i)

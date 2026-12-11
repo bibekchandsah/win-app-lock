@@ -36,7 +36,7 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <ModuleDefinitionFile>AppLock.FaceSpikeProvider.def</ModuleDefinitionFile>
-      <AdditionalDependencies>ole32.lib;shlwapi.lib;shell32.lib;user32.lib;gdi32.lib;secur32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ole32.lib;shlwapi.lib;shell32.lib;user32.lib;gdi32.lib;secur32.lib;windowscodecs.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>

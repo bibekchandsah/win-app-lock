@@ -44,9 +44,12 @@ private:
                                const std::wstring& password,
                                CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs);
     void EnsureLogo();
+    void LoadCameraBitmap();
 
     LONG _cRef;
     HBITMAP _hbmpLogo;
+    HBITMAP _hbmpCamera;
+    FILETIME _cameraTime;
     std::wstring _status;
     ICredentialProviderCredentialEvents* _pEvents;
 };

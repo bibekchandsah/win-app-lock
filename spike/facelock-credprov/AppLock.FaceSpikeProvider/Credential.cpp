@@ -4,6 +4,7 @@
 #include "Guids.h"
 
 #include <ntsecapi.h>
+#include <wincodec.h>
 #include <stdio.h>
 #include <string>
 
@@ -238,7 +239,7 @@ static HRESULT BuildLogonSerialization(const std::wstring& domain, const std::ws
 // ── Credential ───────────────────────────────────────────────────────────────
 
 CProviderCredential::CProviderCredential()
-    : _cRef(1), _hbmpLogo(nullptr),
+    : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr),
       _status(L"Spike build. The password tile always works.")
 {
@@ -249,8 +250,83 @@ CProviderCredential::CProviderCredential()
 CProviderCredential::~CProviderCredential()
 {
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
+    if (_hbmpCamera) { DeleteObject(_hbmpCamera); _hbmpCamera = nullptr; }
     if (_hbmpLogo) { DeleteObject(_hbmpLogo); _hbmpLogo = nullptr; }
     InterlockedDecrement(&g_cDllRef);
+}
+
+// Decodes a BMP or PNG file into an HBITMAP that LogonUI can draw.
+static HBITMAP LoadBitmapFile(PCWSTR path)
+{
+    IWICImagingFactory* factory = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&factory))))
+        return nullptr;
+
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* converter = nullptr;
+    HBITMAP result = nullptr;
+
+    if (SUCCEEDED(factory->CreateDecoderFromFilename(path, nullptr, GENERIC_READ,
+                                                     WICDecodeMetadataCacheOnDemand, &decoder)) &&
+        SUCCEEDED(decoder->GetFrame(0, &frame)) &&
+        SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
+        SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
+                                        nullptr, 0.0, WICBitmapPaletteTypeCustom)))
+    {
+        UINT width = 0, height = 0;
+        if (SUCCEEDED(converter->GetSize(&width, &height)) && width > 0 && height > 0)
+        {
+            BITMAPINFO bmi = {};
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = (LONG)width;
+            bmi.bmiHeader.biHeight = -(LONG)height;   // top-down
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = BI_RGB;
+
+            void* bits = nullptr;
+            HBITMAP dib = CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            if (dib && bits)
+            {
+                UINT stride = width * 4;
+                if (SUCCEEDED(converter->CopyPixels(nullptr, stride, stride * height, static_cast<BYTE*>(bits))))
+                    result = dib;
+                else
+                    DeleteObject(dib);
+            }
+            else if (dib)
+            {
+                DeleteObject(dib);
+            }
+        }
+    }
+
+    if (converter) converter->Release();
+    if (frame) frame->Release();
+    if (decoder) decoder->Release();
+    factory->Release();
+    return result;
+}
+
+// Keeps one bitmap of the last camera picture; reloads it only when the file changes.
+void CProviderCredential::LoadCameraBitmap()
+{
+    WIN32_FILE_ATTRIBUTE_DATA info = {};
+    if (!GetFileAttributesExW(SPIKE_PREVIEW_FILE, GetFileExInfoStandard, &info)) return;
+
+    if (_hbmpCamera &&
+        info.ftLastWriteTime.dwLowDateTime == _cameraTime.dwLowDateTime &&
+        info.ftLastWriteTime.dwHighDateTime == _cameraTime.dwHighDateTime)
+        return;
+
+    HBITMAP fresh = LoadBitmapFile(SPIKE_PREVIEW_FILE);
+    if (!fresh) return;
+
+    if (_hbmpCamera) DeleteObject(_hbmpCamera);
+    _hbmpCamera = fresh;
+    _cameraTime = info.ftLastWriteTime;
 }
 
 void CProviderCredential::EnsureLogo()
@@ -373,6 +449,8 @@ STDMETHODIMP CProviderCredential::GetStringValue(DWORD dwFieldID, PWSTR* ppwsz)
         return AllocString(L"Sign in", ppwsz);
     case FLD_COMMAND_LINK:
         return AllocString(L"Use the password tile instead", ppwsz);
+    case FLD_TILE_IMAGE:
+        return AllocString(L"", ppwsz);
     default:
         return E_INVALIDARG;
     }
@@ -382,6 +460,15 @@ STDMETHODIMP CProviderCredential::GetBitmapValue(DWORD dwFieldID, HBITMAP* phbmp
 {
     if (!phbmp) return E_INVALIDARG;
     *phbmp = nullptr;
+
+    // The picture the camera took at the last try, so the user can see what it saw.
+    if (dwFieldID == FLD_TILE_IMAGE)
+    {
+        LoadCameraBitmap();
+        *phbmp = _hbmpCamera;
+        return _hbmpCamera ? S_OK : E_FAIL;
+    }
+
     if (dwFieldID != FLD_LARGE_TEXT) return E_INVALIDARG;
     EnsureLogo();
     *phbmp = _hbmpLogo;
@@ -468,6 +555,13 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
         _status = reason.empty() ? L"The face did not match. Use your password tile below." : reason;
         if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
+
+        // Show what the camera saw, so a dark room or a dirty lens is easy to see.
+        if (_pEvents)
+        {
+            LoadCameraBitmap();
+            if (_hbmpCamera) _pEvents->SetFieldBitmap(this, FLD_TILE_IMAGE, _hbmpCamera);
+        }
         return S_OK;
     }
 
