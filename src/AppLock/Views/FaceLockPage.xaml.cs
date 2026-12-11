@@ -201,7 +201,115 @@ public sealed partial class FaceLockPage : Page
         }
     }
 
-    private void FaceSpikeRefresh_Click(object sender, RoutedEventArgs e) => RefreshFaceSpikeFaces();
+    private void FaceSpikeRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshFaceSpikeFaces();
+        RefreshFaceSpikePasswordState();
+    }
+
+    private static string FaceSpikeProvisionHelper => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "FaceSpike", "AppLock.FaceSpikeProvision.exe");
+
+    private void RefreshFaceSpikePasswordState()
+    {
+        try
+        {
+            string statePath = System.IO.Path.Combine(FaceSpikePublicDir, "password.state");
+            string state = System.IO.File.Exists(statePath)
+                ? System.IO.File.ReadAllText(statePath).Trim().TrimStart('\uFEFF')
+                : string.Empty;
+
+            bool stored = state == "stored";
+            FaceSpikePasswordStateText.Text = stored
+                ? "A password is stored for face sign-in. You can remove it at any time."
+                : "No password is stored, so the face tile cannot sign you in yet.";
+            FaceSpikeRemovePasswordButton.IsEnabled = stored;
+        }
+        catch
+        {
+            FaceSpikePasswordStateText.Text = "The password state could not be read.";
+        }
+    }
+
+    private async void FaceSpikeSavePassword_Click(object sender, RoutedEventArgs e)
+    {
+        string password = FaceSpikePasswordBox.Password;
+        if (password.Length == 0)
+        {
+            FaceSpikePasswordMessageText.Text = "Type your Windows password first.";
+            return;
+        }
+        if (!System.IO.File.Exists(FaceSpikeProvisionHelper))
+        {
+            FaceSpikePasswordMessageText.Text = "The password tool is not installed: " + FaceSpikeProvisionHelper;
+            return;
+        }
+
+        FaceSpikeSavePasswordButton.IsEnabled = false;
+        string temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "facespike-password.tmp");
+        try
+        {
+            System.IO.File.WriteAllText(temp, password, new System.Text.UTF8Encoding(false));
+
+            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeProvisionHelper)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            start.ArgumentList.Add("--set");
+            start.ArgumentList.Add("--user");
+            start.ArgumentList.Add(Environment.UserName);
+            start.ArgumentList.Add("--password-file");
+            start.ArgumentList.Add(temp);
+
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+
+            FaceSpikePasswordBox.Password = string.Empty;
+            FaceSpikePasswordMessageText.Text = "Password saved for this PC.";
+        }
+        catch (Exception ex)
+        {
+            FaceSpikePasswordMessageText.Text = "The password was not saved: " + ex.Message;
+        }
+        finally
+        {
+            try { System.IO.File.Delete(temp); } catch { }
+            FaceSpikeSavePasswordButton.IsEnabled = true;
+        }
+
+        RefreshFaceSpikePasswordState();
+    }
+
+    private async void FaceSpikeRemovePassword_Click(object sender, RoutedEventArgs e)
+    {
+        if (!System.IO.File.Exists(FaceSpikeProvisionHelper))
+        {
+            FaceSpikePasswordMessageText.Text = "The password tool is not installed: " + FaceSpikeProvisionHelper;
+            return;
+        }
+
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeProvisionHelper)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            start.ArgumentList.Add("--remove");
+
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+
+            FaceSpikePasswordMessageText.Text = "The saved password is removed. The password tile always works.";
+        }
+        catch (Exception ex)
+        {
+            FaceSpikePasswordMessageText.Text = "The password was not removed: " + ex.Message;
+        }
+
+        RefreshFaceSpikePasswordState();
+    }
 
     private void RefreshFaceSpikeFaces()
     {
@@ -331,6 +439,7 @@ public sealed partial class FaceLockPage : Page
         var settings = ServiceContainer.Settings.FaceLock;
         RefreshScreenUnlockUi();
         RefreshFaceSpikeFaces();
+        RefreshFaceSpikePasswordState();
         EnabledToggle.IsOn = settings.Enabled;
         FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
         CooldownSecondsBox.Value = settings.CooldownSeconds;

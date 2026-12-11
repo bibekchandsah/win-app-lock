@@ -187,7 +187,7 @@ internal static class Program
 
     private static async Task ProbeLoopAsync()
     {
-        await RunProbeAsync();
+        // No picture is taken while the user is signed in: the camera light stays off.
         int ticks = 0;
         while (!Stopping.IsCancellationRequested)
         {
@@ -199,11 +199,11 @@ internal static class Program
                     await RunProbeAsync();
                 }
 
-                // Every 30 s, so a locked-screen probe is visible in camera.log by time.
+                // Every 30 s while the screen is locked, so camera.log has a time line.
                 if (++ticks >= 15)
                 {
                     ticks = 0;
-                    await RunProbeAsync();
+                    if (IsLogonUiRunning()) await RunProbeAsync();
                 }
 
                 // Not locked (no LogonUI) means the user signed in: start the next lock fresh.
@@ -362,7 +362,9 @@ internal static class Program
                     Log($"tile disabled for this sign-in after {limit} attempts");
                 }
             }
-            if (reason != "no-face-registered") StartCooldown();
+            // The wait starts only after the configured number of real failures (default 5).
+            bool counted = reason is "face-mismatch" or "no-movement" or "no-face";
+            if (counted && attempts + 1 >= ReadFailuresBeforeCooldown()) StartCooldown();
             Log($"denied: {reason}. The password tile still works.");
             return;
         }
@@ -642,6 +644,21 @@ internal static class Program
         catch { }
     }
 
+    private static int ReadFailuresBeforeCooldown()
+    {
+        try
+        {
+            if (File.Exists(PolicyFile))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(PolicyFile));
+                if (doc.RootElement.TryGetProperty("failuresBeforeCooldown", out var v) && v.TryGetInt32(out int n) && n > 0)
+                    return n;
+            }
+        }
+        catch { }
+        return 5;
+    }
+
     private static int ReadCooldownSeconds()
     {
         try
@@ -654,7 +671,7 @@ internal static class Program
             }
         }
         catch { }
-        return 20;
+        return 15;
     }
 
     // Turns the matcher's REASON line into a short code.

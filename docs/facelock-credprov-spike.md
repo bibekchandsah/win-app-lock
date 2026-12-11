@@ -428,3 +428,19 @@ Two separate faults, both mine:
 
 The gap between the two pictures is 1.2 s. Measured after the change: same frame `move=0.000` still;
 two real frames `move=0.065` moved.
+
+## 21. Camera off when signed in, password in the UI, wait after five tries
+
+- The camera light blinked after sign-in because the service took a probe every 30 s. It now takes a
+  probe only while `LogonUI.exe` is running (screen locked). After a service start at 01:41 and 8 s of
+  wait, `service.log` held only `service start` and no `probe ran` line.
+- The settings page has a **Password for face sign-in** block: a password box, **Save password** and
+  **Remove saved password**. Save writes the password to a temporary file, starts
+  `AppLock.FaceSpikeProvision.exe --set --user <name> --password-file <path>` elevated, and the helper
+  deletes the file before it stores the DPAPI copy. The helper writes `C:\Users\Public\AppLock\password.state`
+  so the page can say "A password is stored" without admin rights.
+- Policy is now `failuresBeforeCooldown: 5`, `cooldownSeconds: 15`. The 15 second wait starts only when
+  the fifth real failure is counted (wrong face, no face, no movement). Each click during the wait shows
+  the seconds that are left, so the number goes down. A timer that redraws the tile every second was not
+  added: it needs LogonUI repaint calls from a worker thread and is a risk to sign-in.
+- The time the UI shows is computed by LogonUI on the click, not a ticking clock.

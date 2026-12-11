@@ -435,6 +435,24 @@
                                FontSize="12"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
+                    <TextBlock Text="Password for face sign-in" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                    <TextBlock TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="Face sign-in needs a copy of your Windows password on this PC. It is encrypted for this PC only. Remove it at any time; face sign-in then stops."/>
+                    <TextBlock x:Name="FaceSpikePasswordStateText"
+                               Text="Checking the stored password..."
+                               TextWrapping="Wrap"/>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <PasswordBox x:Name="FaceSpikePasswordBox" Width="200" PlaceholderText="Windows password"/>
+                        <Button x:Name="FaceSpikeSavePasswordButton" Content="Save password" Click="FaceSpikeSavePassword_Click"/>
+                        <Button x:Name="FaceSpikeRemovePasswordButton" Content="Remove saved password" Click="FaceSpikeRemovePassword_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="FaceSpikePasswordMessageText"
+                               TextWrapping="Wrap"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button x:Name="ProvisionScreenUnlockButton"
                                 Content="Prepare sign-in copy"

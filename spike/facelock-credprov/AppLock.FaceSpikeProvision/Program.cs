@@ -25,6 +25,41 @@ internal static class Program
         if (args.Contains("--status", StringComparer.OrdinalIgnoreCase))
         {
             Console.WriteLine(File.Exists(PassFile) ? "stored" : "not stored");
+            WritePublicState();
+            return 0;
+        }
+
+        // Used by the settings page: the password is read from a file so it never shows
+        // in a command line or in the process list.
+        int setIndex = Array.FindIndex(args, a => a.Equals("--set", StringComparison.OrdinalIgnoreCase));
+        if (setIndex >= 0)
+        {
+            int userIndex = Array.FindIndex(args, a => a.Equals("--user", StringComparison.OrdinalIgnoreCase));
+            int fileIndex = Array.FindIndex(args, a => a.Equals("--password-file", StringComparison.OrdinalIgnoreCase));
+            if (fileIndex < 0 || fileIndex + 1 >= args.Length)
+            {
+                Console.Error.WriteLine("usage: --set --user <name> --password-file <path>");
+                return 1;
+            }
+
+            string userName = userIndex >= 0 && userIndex + 1 < args.Length ? args[userIndex + 1] : Environment.UserName;
+            string passwordPath = args[fileIndex + 1];
+            if (!File.Exists(passwordPath)) { Console.Error.WriteLine("password file missing"); return 2; }
+
+            string secret = File.ReadAllText(passwordPath);
+            try { File.Delete(passwordPath); } catch { }
+            if (secret.Length == 0) { Console.Error.WriteLine("empty password"); return 2; }
+
+            Directory.CreateDirectory(Dir);
+            byte[] plain = JsonSerializer.SerializeToUtf8Bytes(new { user = userName, password = secret });
+            byte[] sealedBytes;
+            try { sealedBytes = ProtectedData.Protect(plain, Entropy, DataProtectionScope.LocalMachine); }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+
+            File.WriteAllBytes(PassFile, sealedBytes);
+            CryptographicOperations.ZeroMemory(sealedBytes);
+            WritePublicState();
+            Console.WriteLine("stored for " + userName);
             return 0;
         }
 
@@ -40,6 +75,7 @@ internal static class Program
                 }
                 catch (Exception ex) { Console.Error.WriteLine("Could not remove: " + ex.Message); return 1; }
             }
+            WritePublicState();
             Console.WriteLine("removed");
             return 0;
         }
@@ -85,6 +121,19 @@ internal static class Program
         Console.WriteLine(PassFile);
         Console.WriteLine("Lock the PC and click the Face Lock spike tile to test.");
         return 0;
+    }
+
+    // A small status file in C:\Users\Public\AppLock so the app can show the state without admin rights.
+    private static void WritePublicState()
+    {
+        try
+        {
+            string dir = Path.Combine(@"C:\Users\Public", "AppLock");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "password.state"),
+                File.Exists(PassFile) ? "stored" : "not stored", Encoding.UTF8);
+        }
+        catch { }
     }
 
     private static string ReadPassword(string prompt)
