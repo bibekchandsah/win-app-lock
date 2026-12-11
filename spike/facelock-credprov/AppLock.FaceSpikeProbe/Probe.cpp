@@ -32,8 +32,13 @@ static HRESULT MakeNv12Type(IMFMediaType** out, UINT32 width, UINT32 height, UIN
     return S_OK;
 }
 
-int wmain()
+int wmain(int argc, wchar_t** argv)
 {
+    // Frame path from the caller. A SYSTEM service cannot always write to C:\Users\Public,
+    // so the service passes a path in its own data folder.
+    std::wstring outPath = L"C:\\Users\\Public\\facespike-frame.nv12";
+    if (argc > 1 && argv[1] && argv[1][0]) outPath = argv[1];
+
     setvbuf(stdout, nullptr, _IONBF, 0);   // no buffering: a crash must not hide the log
     printf("probe begin pid=%lu session=%lu\n", GetCurrentProcessId(),
            (unsigned long)WTSGetActiveConsoleSessionId());
@@ -122,7 +127,7 @@ int wmain()
                 DWORD maxLength = 0;
                 if (SUCCEEDED(buffer->Lock(&data, &maxLength, nullptr)) && data)
                 {
-                    HANDLE file = CreateFileW(L"C:\\Users\\Public\\facespike-frame.nv12",
+                    HANDLE file = CreateFileW(outPath.c_str(),
                                               GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                               FILE_ATTRIBUTE_NORMAL, nullptr);
                     if (file != INVALID_HANDLE_VALUE)
@@ -130,7 +135,11 @@ int wmain()
                         DWORD wrote = 0;
                         WriteFile(file, data, bufferSize, &wrote, nullptr);
                         CloseHandle(file);
-                        printf("frame saved: %u bytes (NV12 640x480)\n", wrote);
+                        printf("frame saved: %u bytes to %ls\n", wrote, outPath.c_str());
+                    }
+                    else
+                    {
+                        printf("frame save failed: error=%lu path=%ls\n", GetLastError(), outPath.c_str());
                     }
                     buffer->Unlock();
                 }

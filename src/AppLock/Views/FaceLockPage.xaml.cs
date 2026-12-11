@@ -190,7 +190,18 @@ public sealed partial class FaceLockPage : Page
     private static string FaceSpikePublicDir => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "..", "AppLock");
 
-    private static string FaceSpikeHelper => System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeFaces.exe");
+    // The helper is installed for the lock screen, not next to the app.
+    private static string FaceSpikeHelper
+    {
+        get
+        {
+            string beside = System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeFaces.exe");
+            if (System.IO.File.Exists(beside)) return beside;
+            string installed = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "FaceSpike", "AppLock.FaceSpikeFaces.exe");
+            return System.IO.File.Exists(installed) ? installed : beside;
+        }
+    }
 
     private void FaceSpikeRefresh_Click(object sender, RoutedEventArgs e) => RefreshFaceSpikeFaces();
 
@@ -251,7 +262,7 @@ public sealed partial class FaceLockPage : Page
 
         if (!System.IO.File.Exists(FaceSpikeHelper))
         {
-            FaceSpikeMessageText.Text = "Add-face helper missing: " + FaceSpikeHelper;
+            FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again, then open this page.";
             return;
         }
 
@@ -288,7 +299,7 @@ public sealed partial class FaceLockPage : Page
         if ((sender as Button)?.Tag is not string id || id.Length == 0) return;
         if (!System.IO.File.Exists(FaceSpikeHelper))
         {
-            FaceSpikeMessageText.Text = "Add-face helper missing: " + FaceSpikeHelper;
+            FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again, then open this page.";
             return;
         }
 

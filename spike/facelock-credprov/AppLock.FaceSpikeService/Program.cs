@@ -26,6 +26,7 @@ internal static class Program
     private static string PolicyFile => Path.Combine(DataDir, "policy.json");
     private static string PassFile => Path.Combine(DataDir, "pass.bin");
     private static string FacesFile => Path.Combine(DataDir, "faces.json");
+    private static string FrameFile => Path.Combine(DataDir, "frame.nv12");
     private static string OldEnrollFile => Path.Combine(DataDir, "enroll.json");
     private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
 
@@ -241,6 +242,8 @@ internal static class Program
 
     private static async Task RunProbeAsync()
     {
+        string frameOut = FrameFile;
+        if (File.Exists(frameOut) && File.GetLastWriteTimeUtc(frameOut) < DateTime.UtcNow.AddSeconds(-5)) File.Delete(frameOut);
         string exe = Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeProbe.exe");
         if (!File.Exists(exe))
         {
@@ -252,6 +255,7 @@ internal static class Program
         {
             var info = new ProcessStartInfo(exe)
             {
+                Arguments = $"\"{frameOut}\"",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -485,7 +489,7 @@ internal static class Program
     {
         string matchExe = Path.Combine(AppContext.BaseDirectory, "match", "AppLock.FaceSpikeMatch.exe");
         string model = Path.Combine(AppContext.BaseDirectory, "match", "face_recognition_sface_2021dec.onnx");
-        const string frame = @"C:\Users\Public\facespike-frame.nv12";
+        string frame = FrameFile;
 
         EnsureFaceStore();
         if (!File.Exists(matchExe) || !File.Exists(model)) { Log("face match files missing in " + Path.Combine(AppContext.BaseDirectory, "match")); return "camera"; }

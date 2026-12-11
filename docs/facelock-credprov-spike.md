@@ -380,3 +380,19 @@ gave no clue why.
 Measured locally, 11:11: `--add` from 3 frames (luma 142-144, edges 6.5-6.7, face 1), `--match` with a
 new frame scored **0.9961** at 0.80 → pass. An all-zero frame gave `REASON dark`. `--list` printed
 `FACE|migrated|My face|...`.
+
+## 18. "The camera did not answer" at the lock screen
+
+The probe printed `sample 2 received` and `bytes=460800`, but the service still found no frame file.
+Cause: the probe always wrote `C:\Users\Public\facespike-frame.nv12`, and the SYSTEM service could not
+create that file. It failed without a message, so the tile said the camera did not answer.
+
+- The probe now takes an output path as its first argument and prints `frame saved` or
+  `frame save failed: error=... path=...`.
+- The service writes its frame to `C:\ProgramData\AppLock\FaceSpike\frame.nv12`.
+- The face helper writes its probe picture into its own temporary folder.
+- The settings page now finds the helper in `C:\Program Files\AppLock\FaceSpike` when it is not next
+  to the app, so "Add face" no longer says the helper is missing.
+
+Measured 01:14: `probe.now` → `frame saved: 460800 bytes to C:\ProgramData\AppLock\FaceSpike\frame.nv12`,
+then `--match` on that frame gave `candidate My face: 0.9206`, `VERDICT pass` at 0.80.

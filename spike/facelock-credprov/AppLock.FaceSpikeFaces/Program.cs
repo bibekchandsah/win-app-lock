@@ -22,7 +22,7 @@ internal static class Program
     private static string PublicStatus => Path.Combine(PublicDir, "faces.last");
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
-    private static string FramePath => @"C:\Users\Public\facespike-frame.nv12";
+    private static string FramePath => Path.Combine(Path.GetTempPath(), "facespike-add", "probe.nv12");
 
     private static string InstallDir => AppContext.BaseDirectory;
     private static string ProbeExe => Path.Combine(InstallDir, "AppLock.FaceSpikeProbe.exe");
@@ -81,7 +81,7 @@ internal static class Program
             for (int i = 1; i <= 4; i++)
             {
                 try { File.Delete(FramePath); } catch { }
-                var probe = Run(ProbeExe, string.Empty);
+                var probe = Run(ProbeExe, $"\"{FramePath}\"");
                 Thread.Sleep(400);
                 if (File.Exists(FramePath))
                 {
