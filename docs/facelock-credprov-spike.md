@@ -204,3 +204,21 @@ So with the strict path, a covered or blank camera cannot reach the comparison, 
 passes with a wide margin. Still missing before any tile work: a **different person**, a **phone
 photo of the enrolled user**, and a threshold picked from a real positive/negative set. The 0.80
 figure is a test value, not a recommendation.
+
+## 10. Attempt limit (tile hides, password stays)
+
+The spike service now counts grants per arming (`attempts.json`), reads the limit from
+`policy.json` (`failuresBeforeTileDisabled`, default 3), and hides the tile when the limit is reached.
+
+Verified with four pipe requests (dummy password, `allowany.flag`):
+
+```
+attempt 1: grant for bibek
+attempt 2: grant for bibek
+attempt 3: grant for bibek     (tile disabled for this sign-in after 3 attempts)
+attempt 4: NONE (refused)
+```
+
+`armed.flag` was removed and `attempts.json` held 3. The password tile was never touched: this gate
+only stops further face attempts. Not yet done: the provider side that hides the tile without a
+re-lock, and a real face-driven pass/fail to feed the counter.

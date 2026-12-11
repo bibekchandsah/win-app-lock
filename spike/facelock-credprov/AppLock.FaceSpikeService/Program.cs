@@ -22,6 +22,8 @@ internal static class Program
     private static string GrantFile => Path.Combine(DataDir, "grant.txt");
     private static string ProbeTrigger => Path.Combine(DataDir, "probe.now");
     private static string AllowAnyFlag => Path.Combine(DataDir, "allowany.flag");
+    private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
+    private static string PolicyFile => Path.Combine(DataDir, "policy.json");
 
     private static readonly CancellationTokenSource Stopping = new();
     private static ManualResetEventSlim? StopEvent;
@@ -282,6 +284,21 @@ internal static class Program
 
         Log($"pipe client={clientPath} request={request}");
 
+        int limit = ReadAttemptLimit();
+        int attempts = ReadAttempts();
+        if (!File.Exists(GrantFile) || !File.Exists(ArmedFlag))
+        {
+            await RespondAsync(server, "NONE\n");
+            Log("no grant available");
+            return;
+        }
+        if (attempts >= limit)
+        {
+            await RespondAsync(server, "NONE\n");
+            Log($"refused: {attempts} attempts used, limit {limit}. The password tile still works.");
+            return;
+        }
+
         bool isLogonUi = clientPath.EndsWith("LogonUI.exe", StringComparison.OrdinalIgnoreCase);
         bool allowAny = File.Exists(AllowAnyFlag);
         if (!isLogonUi && !allowAny)
@@ -309,14 +326,60 @@ internal static class Program
             }
 
             await RespondAsync(server, lines[0].Trim() + "\n" + lines[1] + "\n");
-            File.Delete(ArmedFlag);   // one release per arming
-            Log($"grant released once for user={lines[0].Trim()}");
+            WriteAttempts(attempts + 1);
+
+            // The tile stays until the limit is reached; then it hides and the password tile remains.
+            if (attempts + 1 >= limit)
+            {
+                File.Delete(ArmedFlag);
+                Log($"tile disabled for this sign-in after {limit} attempts");
+            }
+            Log($"grant released once for user={lines[0].Trim()} ({attempts + 1}/{limit})");
         }
         catch (Exception ex)
         {
             await RespondAsync(server, "NONE\n");
             Log("grant read failed: " + ex.Message);
         }
+    }
+
+    private static int ReadAttemptLimit()
+    {
+        try
+        {
+            if (File.Exists(PolicyFile))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(PolicyFile));
+                if (doc.RootElement.TryGetProperty("failuresBeforeTileDisabled", out var v) && v.TryGetInt32(out int n) && n > 0)
+                    return n;
+            }
+        }
+        catch { }
+        return 3;
+    }
+
+    private static int ReadAttempts()
+    {
+        try
+        {
+            if (File.Exists(ArmedFlag) && File.Exists(AttemptsFile) &&
+                File.GetLastWriteTimeUtc(ArmedFlag) > File.GetLastWriteTimeUtc(AttemptsFile))
+                return 0;
+
+            if (File.Exists(AttemptsFile))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(AttemptsFile));
+                if (doc.RootElement.TryGetProperty("attempts", out var v) && v.TryGetInt32(out int n))
+                    return n;
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    private static void WriteAttempts(int value)
+    {
+        try { File.WriteAllText(AttemptsFile, "{\"attempts\":" + value + "}"); } catch { }
     }
 
     private static async Task RespondAsync(NamedPipeServerStream server, string text)
