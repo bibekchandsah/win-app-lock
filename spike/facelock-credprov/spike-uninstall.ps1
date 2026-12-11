@@ -23,4 +23,7 @@ Remove-Item -Path $data -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "Removing the files"
 Remove-Item -Path $target -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host "Removing the shared state files (face names, test results)"
+Remove-Item -Path "C:\Users\Public\AppLock" -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host "Done. Sign out or lock and unlock once to confirm the tile is gone and the password works."

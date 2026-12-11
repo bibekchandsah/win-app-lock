@@ -710,3 +710,29 @@ tile picture has data to show.
 
 `Test my face` in the settings page now uses the same three pictures and the same turn-and-return rule,
 so the button tells the truth about the lock screen.
+
+## 33. Uninstall and reinstall tested, with a backup
+
+Round trip on the live PC at 02:57.
+
+1. Backup: 14 files copied from `C:\ProgramData\AppLock\FaceLock` to `D:\tmp\facelock-backup`.
+2. `spike-uninstall.ps1` ran. It now also deletes `C:\Users\Public\AppLock` (face names, test results).
+3. Check after uninstall — all False:
+
+| Item | After uninstall |
+|---|---|
+| service `AppLockFaceUnlock` | gone |
+| tile registry key | gone |
+| COM registry key | gone |
+| data folder | gone |
+| install folder | gone |
+
+4. Restore: backup copied back, deploy installed the files and the service, `spike-enable.ps1` registered
+   the tile and COM class again.
+5. Check after reinstall: tile key True, COM key True, `InprocServer32` =
+   `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll`, service RUNNING, `armed` True,
+   `pass.bin` True, faces 1, helper `on`.
+
+So an uninstall really removes everything, and a reinstall brings the same faces and password back from a
+backup. The backup folder `D:\tmp\facelock-backup` holds an encrypted copy of the password and should be
+deleted after the next successful face sign-in.
