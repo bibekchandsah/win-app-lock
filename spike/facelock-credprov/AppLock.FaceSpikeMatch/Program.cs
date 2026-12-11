@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json;
 using Windows.AI.MachineLearning;
 using Windows.Graphics.Imaging;
 using Windows.Media.FaceAnalysis;
@@ -36,6 +37,22 @@ internal static class Program
             : Path.Combine(AppContext.BaseDirectory, "face_recognition_sface_2021dec.onnx");
 
         if (!File.Exists(modelPath)) { Console.WriteLine("RESULT model file missing"); return 2; }
+
+        // A normal picture (PNG, JPG) is turned into the same 640x480 NV12 frame the camera gives.
+        int imageIndex = Array.FindIndex(args, a => a.Equals("--match-image", StringComparison.OrdinalIgnoreCase));
+        if (Indexed(args, imageIndex, 3))
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "facespike-image.nv12");
+            ImageToNv12(args[imageIndex + 1], temp);
+
+            var rewritten = new List<string>(args);
+            rewritten.RemoveRange(imageIndex, 2);
+            rewritten.Add("--match");
+            rewritten.Add(temp);
+            rewritten.Add(args[imageIndex + 2]);
+            foreach (string extra in args.Skip(imageIndex + 3)) rewritten.Add(extra);
+            return await RunAsync(rewritten.ToArray());
+        }
 
         int addIndex = Array.FindIndex(args, a => a.Equals("--add", StringComparison.OrdinalIgnoreCase));
         int listIndex = Array.FindIndex(args, a => a.Equals("--list", StringComparison.OrdinalIgnoreCase));
@@ -185,7 +202,7 @@ internal static class Program
         int t = Array.FindIndex(args, a => a.Equals("--threshold", StringComparison.OrdinalIgnoreCase));
         if (t >= 0 && t + 1 < args.Length && double.TryParse(args[t + 1], out double parsed) && parsed > 0 && parsed <= 1)
             return parsed;
-        return 0.80;
+        return 0.85;
     }
 
     // Crops the first detected face. Throws "dark", "blurry" or "no-face" with a short code.
@@ -195,14 +212,15 @@ internal static class Program
         if (raw.Length < width * height) throw new Exception("bad-frame");
 
         double meanLuma = MeanLuma(raw, width, height);
-        double edges = EdgeScore(raw, width, height);
+        double edges = EdgeScore(raw, width, 0, 0, width, height);
         note = $"luma={meanLuma:F0} edges={edges:F1}";
 
+        // A covered lens or a dark room shows first as a dark picture.
         if (meanLuma < 30) throw new Exception("dark");
-        if (edges < 4) throw new Exception("blurry");
 
         int centerX = width / 2, centerY = height / 2, side = Size;
         bool found = false;
+        int boxX = 0, boxY = 0, boxW = 0, boxH = 0;
 
         try
         {
@@ -216,6 +234,7 @@ internal static class Program
                 centerX = (int)(box.X + box.Width / 2);
                 centerY = (int)(box.Y + box.Height / 2);
                 side = Math.Max(Size, (int)(Math.Max(box.Width, box.Height) * CropFactor));
+                boxX = (int)box.X; boxY = (int)box.Y; boxW = (int)box.Width; boxH = (int)box.Height;
                 note += $" face {faces.Count}, box {box.Width}x{box.Height}";
                 found = true;
             }
@@ -229,7 +248,17 @@ internal static class Program
             note += " detector failed: " + ex.Message;
         }
 
-        if (!found) throw new Exception("no-face");
+        if (!found)
+        {
+            // A flat picture with no face is usually a covered or dirty lens.
+            if (edges < 4) throw new Exception("blurry");
+            throw new Exception("no-face");
+        }
+
+        // Sharpness is judged on the face only: a smooth background must not refuse a good picture.
+        double faceEdges = EdgeScore(raw, width, boxX, boxY, boxW, boxH);
+        note += $" faceEdges={faceEdges:F1}";
+        if (faceEdges < 3) throw new Exception("blurry");
 
         int x0 = Math.Clamp(centerX - side / 2, 0, Math.Max(0, width - side));
         int y0 = Math.Clamp(centerY - side / 2, 0, Math.Max(0, height - side));
@@ -264,6 +293,62 @@ internal static class Program
         return values;
     }
 
+    // Decodes any picture, fits it to 640x480 and writes BT.601 NV12 bytes.
+    private static void ImageToNv12(string path, string outPath)
+    {
+        const int width = 640, height = 480;
+        var file = Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(path)).AsTask().GetAwaiter().GetResult();
+        using var stream = file.OpenAsync(Windows.Storage.FileAccessMode.Read).AsTask().GetAwaiter().GetResult();
+        var decoder = BitmapDecoder.CreateAsync(stream).AsTask().GetAwaiter().GetResult();
+
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = width,
+            ScaledHeight = height,
+            InterpolationMode = BitmapInterpolationMode.Fant
+        };
+
+        var bitmap = decoder.GetSoftwareBitmapAsync(
+            BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, transform,
+            ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)
+            .AsTask().GetAwaiter().GetResult();
+
+        var bgra = new byte[width * height * 4];
+        var pixelBuffer = new Windows.Storage.Streams.Buffer((uint)bgra.Length);
+        bitmap.CopyToBuffer(pixelBuffer);
+        using var pixelReader = Windows.Storage.Streams.DataReader.FromBuffer(pixelBuffer);
+        pixelReader.ReadBytes(bgra);
+
+        var nv12 = new byte[width * height * 3 / 2];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                double b = bgra[i], g = bgra[i + 1], r = bgra[i + 2];
+                double luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                nv12[y * width + x] = (byte)Math.Clamp(luma, 0, 255);
+            }
+
+        int uvOffset = width * height;
+        for (int y = 0; y < height; y += 2)
+            for (int x = 0; x < width; x += 2)
+            {
+                double uSum = 0, vSum = 0;
+                for (int dy = 0; dy < 2; dy++)
+                    for (int dx = 0; dx < 2; dx++)
+                    {
+                        int i = ((y + dy) * width + (x + dx)) * 4;
+                        double b = bgra[i], g = bgra[i + 1], r = bgra[i + 2];
+                        uSum += -0.169 * r - 0.331 * g + 0.5 * b + 128;
+                        vSum += 0.5 * r - 0.419 * g - 0.081 * b + 128;
+                    }
+                nv12[uvOffset + (y / 2) * width + x] = (byte)Math.Clamp(uSum / 4, 0, 255);
+                nv12[uvOffset + (y / 2) * width + x + 1] = (byte)Math.Clamp(vSum / 4, 0, 255);
+            }
+
+        File.WriteAllBytes(outPath, nv12);
+    }
+
     // Face box of the first face in one NV12 frame, or null.
     private static (int X, int Y, int W, int H)? DetectBox(string path)
     {
@@ -290,13 +375,16 @@ internal static class Program
         return (double)sum / pixels;
     }
 
-    // Average difference between pixels two steps apart: a covered or out-of-focus lens is flat.
-    private static double EdgeScore(byte[] raw, int width, int height)
+    // Average difference between pixels two steps apart inside one rectangle: a covered or
+    // out-of-focus area is flat.
+    private static double EdgeScore(byte[] raw, int width, int x0, int y0, int w, int h)
     {
         long sum = 0;
         int count = 0;
-        for (int y = 0; y < height; y += 4)
-            for (int x = 0; x + 2 < width; x += 4)
+        int xEnd = Math.Min(width - 2, x0 + w);
+        int yEnd = Math.Min(480, y0 + h);
+        for (int y = Math.Max(0, y0); y < yEnd; y += 4)
+            for (int x = Math.Max(0, x0); x < xEnd; x += 4)
             {
                 sum += Math.Abs(raw[y * width + x] - raw[y * width + x + 2]);
                 count++;

@@ -491,3 +491,28 @@ blurred or poorly lit), not because of the movement check.
 The matcher gained two test switches for the calibration work that follows: `--crop <factor>`
 (default 1.4) and `--pm1` (input scaled to -1..1 instead of 0..1). Defaults reproduce the old numbers
 exactly (own3 0.9996, turned face 0.9715).
+
+## 24. A different face, measured without a second person
+
+No second person was available, so the matcher gained `--match-image <file>`: it decodes a normal PNG or
+JPG, fits it to 640x480, builds the same NV12 frame the camera gives, and runs the same match. Two
+AI-generated portraits of different people were used, stored next to the user's own camera frames.
+
+| Picture | Score against the user | Result at 0.85 |
+|---|---|---|
+| user's own unused camera frame | 0.9996 | pass |
+| generated man | 0.6446 | fail |
+| generated woman | 0.4437 | fail |
+| all-black frame | - | `REASON dark` |
+
+The limit is now **0.85** (was 0.80) to keep a margin: same person measured 0.97-0.9996, strangers
+0.44-0.64.
+
+The blur test also changed. It used to score the whole picture, so a sharp portrait on a smooth
+background was refused as "blurry" (the generated man did exactly that). It now:
+- rejects a dark picture first (mean luma < 30),
+- rejects a face-less flat picture as "blurry" (likely a covered lens),
+- otherwise judges sharpness on the face box only (face edge score < 3).
+
+Generated faces are not real people. They only show that the matcher separates faces it has never seen,
+and a real second person is still the better test.
