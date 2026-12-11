@@ -125,3 +125,27 @@ Pass/fail table is in the README.
 - `grant.txt` stores the test password in plain text on purpose (throwaway account only).
 - No face match, no liveness, no cooldown yet: this milestone only proves plumbing.
 - If any of the six points in §3 fails, that is the dead end the spike exists to find, and milestone 2 must not start.
+
+## 9. Face matching measurements (2026-12-11, real PC)
+
+Tool: `spike/facelock-credprov/AppLock.FaceSpikeMatch` (FaceDetector + SFace, 112x112 crop,
+grayscale copied to three channels, no landmark alignment).
+
+| Test | Score | Threshold 0.65 | Threshold 0.90 |
+| --- | --- | --- | --- |
+| Same face, second capture (2 s apart) | 0.9934 | pass | pass |
+| Enrolled from 2 frames, compare a third | 0.9996 | pass | 0.9975 pass |
+| Flat gray frame (no face) | 0.6557 | **pass (wrong)** | fail |
+| Random noise frame | 0.7094 | **pass (wrong)** | fail |
+| SYSTEM run, frame A had no face | 0.5702 | fail | fail |
+
+Findings:
+1. A threshold of 0.65 is **unsafe**: plain gray and noise frames pass it. 0.65 is too low for
+   this preprocessing.
+2. 0.90 separated the real face from gray and noise in this test, but there is **no negative test
+   with another person or a photo**, so 0.90 is not a validated threshold.
+3. The margin is thin (0.9975 vs 0.7094 for noise). With no alignment and grayscale input this
+   pipeline is weak; the shipping version needs color input, landmark alignment, a calibrated
+   threshold from real positive/negative sets, and mandatory liveness.
+4. Do **not** wire this match into the sign-in tile until 3 is done. A wrong match at the sign-in
+   screen signs someone into Windows.
