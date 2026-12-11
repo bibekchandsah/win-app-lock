@@ -70,6 +70,7 @@
     <Compile Include="..\..\src\AppLock\Models\ClipboardItem.cs" Link="Models\ClipboardItem.cs" />
     <Compile Include="..\..\src\AppLock\Models\CameraSettings.cs" Link="Models\CameraSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\FaceLockSettings.cs" Link="Models\FaceLockSettings.cs" />
+    <Compile Include="..\..\src\AppLock\Models\FaceLockScreenUnlockSettings.cs" Link="Models\FaceLockScreenUnlockSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\RingLightSettings.cs" Link="Models\RingLightSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\VolumeMixerSettings.cs" Link="Models\VolumeMixerSettings.cs" />
     <Compile Include="..\..\src\AppLock\Models\NotificationCustomSettings.cs" Link="Models\NotificationCustomSettings.cs" />
