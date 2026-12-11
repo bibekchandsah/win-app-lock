@@ -161,7 +161,7 @@ internal static class Program
         var lines = new StringBuilder();
         foreach (var face in store.Faces)
             lines.Append($"{face.Id}\t{face.Name}\t{face.CreatedUtc:O}\n");
-        File.WriteAllText(PublicList, lines.ToString(), Encoding.UTF8);
+        File.WriteAllText(PublicList, lines.ToString(), new UTF8Encoding(false));   // no BOM: the app reads line 1 as the id
     }
 
     private static void WriteStatus(string text)
@@ -169,7 +169,7 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(PublicDir);
-            File.WriteAllText(PublicStatus, text + "\n", Encoding.UTF8);
+            File.WriteAllText(PublicStatus, text + "\n", new UTF8Encoding(false));
         }
         catch { }
     }

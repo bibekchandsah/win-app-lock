@@ -203,9 +203,9 @@ public sealed partial class FaceLockPage : Page
         {
             string listPath = System.IO.Path.Combine(FaceSpikePublicDir, "faces.public");
             if (System.IO.File.Exists(listPath))
-                foreach (string line in System.IO.File.ReadAllLines(listPath))
+                foreach (string rawLine in System.IO.File.ReadAllLines(listPath))
                 {
-                    string[] parts = line.Split('\t');
+                    string[] parts = rawLine.TrimStart('\uFEFF').Split('\t');
                     if (parts.Length >= 3) rows.Add((parts[0], parts[1], parts[2]));
                 }
         }
@@ -238,7 +238,7 @@ public sealed partial class FaceLockPage : Page
         {
             string lastPath = System.IO.Path.Combine(FaceSpikePublicDir, "faces.last");
             FaceSpikeMessageText.Text = System.IO.File.Exists(lastPath)
-                ? System.IO.File.ReadAllText(lastPath).Trim()
+                ? System.IO.File.ReadAllText(lastPath).Trim().TrimStart('\uFEFF')
                 : string.Empty;
         }
         catch { }

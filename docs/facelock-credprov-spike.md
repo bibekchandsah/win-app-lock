@@ -361,3 +361,22 @@ Also fixed: `enroll-face.ps1` now writes its whole output to
 `C:\ProgramData\AppLock\FaceSpike\enroll.log` and stops with a clear message when the match tool or
 the model is missing. The user's earlier run did not change `enroll.json` (still 10:15), and the script
 gave no clue why.
+
+## 17. Face list in settings, several faces, and picture advice
+
+- The matcher keeps a named list (`faces.json`) instead of one embedding. Commands: `--add <store> <name> <frames...>`,
+  `--list <store>`, `--match <frame> <store>`. It compares against every face and keeps the best score.
+- An old `enroll.json` is moved into the list once as "My face" (by the service and by the helper).
+- The settings page (Face Lock > Windows sign-in) now lists the faces with their added time, has **Add face**
+  and **Remove** per row. Add face asks for administrator rights and takes 4 pictures.
+- The helper writes a name-only list to `C:\Users\Public\AppLock\faces.public` so the app can read it as the user.
+- The matcher now reports why a picture is unusable: `REASON dark` (mean luma < 30), `REASON blurry`
+  (edge score < 4, typical for a covered or dirty lens), `REASON no-face`, `REASON face-mismatch`.
+  The service turns these into plain advice in the tile status line, for example
+  "The picture is too dark. Clean the camera lens or sit in a brighter place, then try again."
+- Only `face-mismatch` and `no-face-registered` count as failed attempts. A dark or blurry picture does not
+  use up one of the three tries, because the user cannot help it.
+
+Measured locally, 11:11: `--add` from 3 frames (luma 142-144, edges 6.5-6.7, face 1), `--match` with a
+new frame scored **0.9961** at 0.80 → pass. An all-zero frame gave `REASON dark`. `--list` printed
+`FACE|migrated|My face|...`.
