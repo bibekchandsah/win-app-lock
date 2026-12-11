@@ -244,3 +244,31 @@ Notes:
 - The test script printed "grant for DENY"; that was the script's label, not the service answer.
 - The 0.9940 score comes from a camera that returns almost the same frame each time, so it is not
   a measure of threshold quality.
+
+## 12. Real lock screen with the face gate (2026-12-11, 10:19)
+
+Provider log on the real lock screen:
+
+```
+[10:19:17] pid=20620 provider-created=0
+[10:19:17] pid=20620 usage-scenario=1
+[10:19:17] pid=20620 credential-count=1
+```
+
+Three sign-in clicks, all from `LogonUI.exe`, all matched and all granted:
+
+```
+[10:19:55.221] pipe client=...\LogonUI.exe request=GET   -> match pass score=0.9940 ... grant released
+[10:20:00.855] pipe client=...\LogonUI.exe request=GET   -> match pass score=0.9940 ... grant released
+[10:20:13.775] pipe client=...\LogonUI.exe request=GET   -> match pass score=0.9940 ... grant released
+```
+
+`attempts.json` stayed at 0 and `armed.flag` stayed. The stored password was a dummy, so the sign-in
+itself failed and the user unlocked with the password: the tile is still not the only way in.
+
+Open points:
+- The three scores are identical to four decimals. Three separate captures had different bytes
+  (different MD5), and the scene is static, so this is plausible but not yet proven to react to a
+  change of face.
+- The refusal warning (`DENY`) has not been seen on the lock screen; every attempt here matched.
+- Threshold, liveness and tile preview are still open.
