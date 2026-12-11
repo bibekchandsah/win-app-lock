@@ -292,3 +292,31 @@ incorrect"**, which is the correct answer for the dummy password in `grant.txt`.
 So the path works: tile click -> service -> camera -> SFace match -> serialization accepted by
 Windows. **Not yet proven:** a successful unlock, which needs the real password supplied through
 provisioning instead of the dummy file.
+
+## 14. First real face unlock on this PC (10:44)
+
+The encrypted password from `AppLock.FaceSpikeProvision` was stored at 10:44:09. LogonUI then asked
+the service, the face matched, and Windows returned a successful logon:
+
+```
+[10:44:27.750] probe ran, exit=0
+[10:44:28.227] match pass score=0.9683 threshold=0.80
+[10:44:28.268] grant released for user=bibek after a match
+...
+[10:44:53] serialization-ready=112
+[10:44:53] report-result-status=0
+[10:44:53] report-result-substatus=0
+```
+
+`report-result-status=0` is `STATUS_SUCCESS`: the desktop unlocked from the tile, with no password
+typed. The password tile was never removed or changed.
+
+What this proves: tile -> service -> camera -> SFace match -> serialization -> Windows sign-in works
+on a real Windows 11 install, with the service running as SYSTEM and the password stored only as a
+machine-scope DPAPI blob readable by SYSTEM.
+
+What it does not prove:
+- Any face would pass. There is still no liveness check and no threshold set from a negative test.
+- A failed match on the real lock screen has not been seen (`DENY` -> warning text is untested there).
+- Cooldown, tile preview and the settings page are not connected to this spike.
+- The stored password is the real one. Anyone who becomes SYSTEM can read it.
