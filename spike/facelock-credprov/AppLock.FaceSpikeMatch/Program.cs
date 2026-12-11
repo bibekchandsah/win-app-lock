@@ -48,6 +48,22 @@ internal static class Program
             foreach (var f in model.OutputFeatures) Console.WriteLine($"  out {f.Name} {f.Kind} {string.Join(",", (f as TensorFeatureDescriptor)?.Shape ?? Array.Empty<long>())}");
 
             using var session = new LearningModelSession(model);
+
+            int frameIndex = Array.FindIndex(args, a => a.Equals("--frame", StringComparison.OrdinalIgnoreCase));
+            if (frameIndex >= 0 && frameIndex + 1 < args.Length)
+            {
+                string first = args[frameIndex + 1];
+                string second = frameIndex + 2 < args.Length && !args[frameIndex + 2].StartsWith("--")
+                    ? args[frameIndex + 2] : first;
+
+                var e1 = await EmbedAsync(session, model, Nv12ToTensor(first, 640, 480));
+                var e2 = await EmbedAsync(session, model, Nv12ToTensor(second, 640, 480));
+                Console.WriteLine($"embedding length={e1.Length}");
+                Console.WriteLine($"score={Cosine(e1, e2):F4}");
+                Console.WriteLine("RESULT frame match done");
+                return 0;
+            }
+
             var binding = new LearningModelBinding(session);
 
             // One 1x3x112x112 tensor of zeros is enough to prove the pipeline runs.
@@ -68,5 +84,40 @@ internal static class Program
             Console.WriteLine("RESULT failed: " + ex.GetType().Name + " " + ex.Message);
             return 1;
         }
+    }
+
+    private static float[] Nv12ToTensor(string path, int width, int height)
+    {
+        byte[] raw = File.ReadAllBytes(path);
+        if (raw.Length < width * height) throw new Exception("frame is too small: " + raw.Length);
+        const int crop = Size;
+        int x0 = (width - crop) / 2, y0 = (height - crop) / 2;
+        var values = new float[3 * crop * crop];
+        for (int y = 0; y < crop; y++)
+            for (int x = 0; x < crop; x++)
+            {
+                float luma = raw[(y0 + y) * width + (x0 + x)] / 255f;
+                for (int c = 0; c < 3; c++) values[c * crop * crop + y * crop + x] = luma;
+            }
+        return values;
+    }
+
+    private static async Task<float[]> EmbedAsync(LearningModelSession session, LearningModel model, float[] data)
+    {
+        var shape = new long[] { 1, 3, Size, Size };
+        var binding = new LearningModelBinding(session);
+        binding.Bind(model.InputFeatures[0].Name, TensorFloat.CreateFromArray(shape, data));
+        var results = await session.EvaluateAsync(binding, "spike-frame");
+        var output = results.Outputs[model.OutputFeatures[0].Name] as TensorFloat;
+        if (output == null) throw new Exception("no output tensor");
+        return output.GetAsVectorView().ToArray();
+    }
+
+    private static double Cosine(float[] a, float[] b)
+    {
+        double dot = 0, na = 0, nb = 0;
+        int n = Math.Min(a.Length, b.Length);
+        for (int i = 0; i < n; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+        return na == 0 || nb == 0 ? 0 : dot / (Math.Sqrt(na) * Math.Sqrt(nb));
     }
 }

@@ -114,7 +114,27 @@ int wmain()
             printf("  sample %d received\n", attempts + 1);
             ComPtr<IMFMediaBuffer> buffer;
             if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && buffer)
+            {
                 buffer->GetCurrentLength(&bufferSize);
+
+                // Save one NV12 frame so the match tool can run on a real picture.
+                BYTE* data = nullptr;
+                DWORD maxLength = 0;
+                if (SUCCEEDED(buffer->Lock(&data, &maxLength, nullptr)) && data)
+                {
+                    HANDLE file = CreateFileW(L"C:\\Users\\Public\\facespike-frame.nv12",
+                                              GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                              FILE_ATTRIBUTE_NORMAL, nullptr);
+                    if (file != INVALID_HANDLE_VALUE)
+                    {
+                        DWORD wrote = 0;
+                        WriteFile(file, data, bufferSize, &wrote, nullptr);
+                        CloseHandle(file);
+                        printf("frame saved: %u bytes (NV12 640x480)\n", wrote);
+                    }
+                    buffer->Unlock();
+                }
+            }
             if (bufferSize > 0) break;
         }
         Sleep(50);
