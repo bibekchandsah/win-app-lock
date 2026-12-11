@@ -439,8 +439,9 @@ two real frames `move=0.065` moved.
   `AppLock.FaceSpikeProvision.exe --set --user <name> --password-file <path>` elevated, and the helper
   deletes the file before it stores the DPAPI copy. The helper writes `C:\Users\Public\AppLock\password.state`
   so the page can say "A password is stored" without admin rights.
-- Policy is now `failuresBeforeCooldown: 5`, `cooldownSeconds: 15`. The 15 second wait starts only when
-  the fifth real failure is counted (wrong face, no face, no movement). Each click during the wait shows
+- Policy is now `failuresBeforeCooldown: 5`, `cooldownSeconds: 15`, and `failuresBeforeTileDisabled: 10`.
+  The 15 second wait starts only when the fifth real failure is counted (wrong face, no face, no movement);
+  with the old limit of 3 the tile hid before the wait could ever show. Each click during the wait shows
   the seconds that are left, so the number goes down. A timer that redraws the tile every second was not
   added: it needs LogonUI repaint calls from a worker thread and is a risk to sign-in.
 - The time the UI shows is computed by LogonUI on the click, not a ticking clock.
