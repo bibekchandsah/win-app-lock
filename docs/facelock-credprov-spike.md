@@ -189,3 +189,18 @@ Retest after the fix (user not in front of the camera):
 So the comparison pipeline now fails closed on a blank or covered camera. The §9.1 conclusion is
 **withdrawn**: the weakness was in the test harness, not proven in SFace. What remains unproven:
 a real face retest with the strict path, a different person, and a phone photo.
+
+### 9.3 Strict path retest with a real face (2026-12-11)
+
+Enrollment from two frames that each held a detected face (boxes 146x192, 151x190).
+Verification with a third frame (box 152x194):
+
+| Frame | Result |
+| --- | --- |
+| Same face, third capture | score **0.9814**, threshold 0.80 → PASS |
+| Flat gray frame | **rejected**: "no face in frame" |
+
+So with the strict path, a covered or blank camera cannot reach the comparison, and the same face
+passes with a wide margin. Still missing before any tile work: a **different person**, a **phone
+photo of the enrolled user**, and a threshold picked from a real positive/negative set. The 0.80
+figure is a test value, not a recommendation.
