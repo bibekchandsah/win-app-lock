@@ -1,6 +1,6 @@
 using Windows.AI.MachineLearning;
 using Windows.Media;
-using Windows.Storage;
+
 
 namespace AppLock.FaceSpikeMatch;
 
@@ -12,7 +12,23 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
-        string modelPath = args.Length > 0
+        // --out lets a SYSTEM scheduled task capture the result without shell redirection.
+        int outIndex = Array.FindIndex(args, a => a.Equals("--out", StringComparison.OrdinalIgnoreCase));
+        string? outPath = outIndex >= 0 && outIndex + 1 < args.Length ? args[outIndex + 1] : null;
+        StreamWriter? writer = null;
+        if (outPath != null)
+        {
+            writer = new StreamWriter(outPath, append: false) { AutoFlush = true };
+            Console.SetOut(writer);
+        }
+
+        try { return await RunAsync(args); }
+        finally { writer?.Dispose(); }
+    }
+
+    private static async Task<int> RunAsync(string[] args)
+    {
+        string modelPath = args.Length > 0 && !args[0].StartsWith("--")
             ? args[0]
             : Path.Combine(AppContext.BaseDirectory, "face_recognition_sface_2021dec.onnx");
 
@@ -25,8 +41,8 @@ internal static class Program
 
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(modelPath);
-            var model = await LearningModel.LoadFromStorageFileAsync(file);
+            var file = modelPath;
+            var model = LearningModel.LoadFromFilePath(file);
             Console.WriteLine($"model loaded. inputs={model.InputFeatures.Count} outputs={model.OutputFeatures.Count}");
             foreach (var f in model.InputFeatures) Console.WriteLine($"  in  {f.Name} {f.Kind} {string.Join(",", (f as TensorFeatureDescriptor)?.Shape ?? Array.Empty<long>())}");
             foreach (var f in model.OutputFeatures) Console.WriteLine($"  out {f.Name} {f.Kind} {string.Join(",", (f as TensorFeatureDescriptor)?.Shape ?? Array.Empty<long>())}");
@@ -37,7 +53,7 @@ internal static class Program
             // One 1x3x112x112 tensor of zeros is enough to prove the pipeline runs.
             var shape = new long[] { 1, 3, Size, Size };
             var data = new float[1 * 3 * Size * Size];
-            var tensor = TensorFloat.CreateFromArray(shape, data).CreateReference();
+            var tensor = TensorFloat.CreateFromArray(shape, data);
             binding.Bind(model.InputFeatures[0].Name, tensor);
 
             var results = await session.EvaluateAsync(binding, "spike");
