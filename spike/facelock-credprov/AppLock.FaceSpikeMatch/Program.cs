@@ -85,8 +85,9 @@ internal static class Program
                 for (int k = enrollIndex + 2; k < args.Length; k++)
                 {
                     if (args[k].StartsWith("--")) break;
-                    var t = Nv12ToTensor(args[k], 640, 480, out string note);
-                    Console.WriteLine($"{Path.GetFileName(args[k])}: {note}");
+                    float[] t;
+                    try { t = Nv12ToTensor(args[k], 640, 480, out string note); Console.WriteLine($"{Path.GetFileName(args[k])}: {note}"); }
+                    catch (Exception ex) { Console.WriteLine($"{Path.GetFileName(args[k])}: skipped ({ex.Message})"); continue; }
                     var e = await EmbedAsync(session, model, t);
                     for (int i = 0; i < Math.Min(128, e.Length); i++) sums[i] += e[i];
                     count++;
@@ -148,7 +149,8 @@ internal static class Program
         if (raw.Length < width * height) throw new Exception("frame is too small: " + raw.Length);
 
         int centerX = width / 2, centerY = height / 2, side = Size;
-        note = "center crop (no face found)";
+        bool found = false;
+        note = "no face found";
 
         try
         {
@@ -163,12 +165,16 @@ internal static class Program
                 centerY = (int)(box.Y + box.Height / 2);
                 side = Math.Max(Size, (int)(Math.Max(box.Width, box.Height) * 1.4));
                 note = $"face {faces.Count}, box {box.Width}x{box.Height}";
+                found = true;
             }
         }
         catch (Exception ex)
         {
             note = "detector failed: " + ex.Message;
         }
+
+        // Never compare a crop that has no detected face in it.
+        if (!found) throw new Exception("no face in frame: " + note);
 
         int x0 = Math.Clamp(centerX - side / 2, 0, Math.Max(0, width - side));
         int y0 = Math.Clamp(centerY - side / 2, 0, Math.Max(0, height - side));

@@ -173,3 +173,19 @@ Conclusion:
    machine-scope provisioning are proven, but the matching factor is not fit for sign-in.
 
 This is the dead end `facelock-credential-provider.md` §6.1 asked the spike to find.
+
+### 9.2 Correction: the gray match was my tool's fallback
+
+The tool compared a center crop when `FaceDetector` found no face. That is why flat gray and
+face-less frames produced high scores. The fallback is removed: a frame without a detected face is
+now rejected before any comparison, and enrollment refuses to build from face-less frames.
+
+Retest after the fix (user not in front of the camera):
+- `e1.nv12: skipped (no face in frame: no face found)`
+- `e2.nv12: skipped (no face in frame: no face found)`
+- `RESULT no frames` (no enrollment written)
+- `--compare` with no enrollment file → fail
+
+So the comparison pipeline now fails closed on a blank or covered camera. The §9.1 conclusion is
+**withdrawn**: the weakness was in the test harness, not proven in SFace. What remains unproven:
+a real face retest with the strict path, a different person, and a phone photo.
