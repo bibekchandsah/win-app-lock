@@ -135,6 +135,12 @@ static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* passwor
                 }
                 while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == 0))
                     text.pop_back();
+
+                if (text == L"NONE")
+                {
+                    hr = S_FALSE;   // no credential for this try, not a service failure
+                    break;
+                }
                 if (text == L"DENY")
                 {
                     hr = E_ACCESSDENIED;   // the face did not match
@@ -220,6 +226,7 @@ static HRESULT BuildLogonSerialization(const std::wstring& domain, const std::ws
 
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr),
+      _pEvents(nullptr),
       _status(L"Spike build. The password tile always works.")
 {
     InterlockedIncrement(&g_cDllRef);
@@ -228,6 +235,7 @@ CProviderCredential::CProviderCredential()
 
 CProviderCredential::~CProviderCredential()
 {
+    if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     if (_hbmpLogo) { DeleteObject(_hbmpLogo); _hbmpLogo = nullptr; }
     InterlockedDecrement(&g_cDllRef);
 }
@@ -290,12 +298,15 @@ STDMETHODIMP CProviderCredential::QueryInterface(REFIID riid, void** ppv)
 
 STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pcpe)
 {
-    UNREFERENCED_PARAMETER(pcpe);
+    if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
+    _pEvents = pcpe;
+    if (_pEvents) _pEvents->AddRef();
     return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::UnAdvise()
 {
+    if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     return S_OK;
 }
 
@@ -404,8 +415,14 @@ STDMETHODIMP CProviderCredential::SetComboBoxSelectedValue(DWORD, DWORD)
 
 STDMETHODIMP CProviderCredential::CommandLinkClicked(DWORD dwFieldID)
 {
-    if (dwFieldID == FLD_COMMAND_LINK)
-        _status = L"Type your password below. This tile never replaces it.";
+    if (dwFieldID != FLD_COMMAND_LINK) return E_INVALIDARG;
+
+    _status = L"Type your password below. This tile never replaces it.";
+    ProviderLog("command-link-clicked", 0);
+
+    // LogonUI repaints only when it is told the field changed.
+    if (_pEvents)
+        _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
     return S_OK;
 }
 

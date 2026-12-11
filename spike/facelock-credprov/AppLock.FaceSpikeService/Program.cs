@@ -416,8 +416,19 @@ internal static class Program
         if (!File.Exists(matchExe) || !File.Exists(model)) { Log("face match files missing in " + Path.Combine(AppContext.BaseDirectory, "match")); return false; }
         if (!File.Exists(enrollment)) { Log("no enrollment; face sign-in refused"); return false; }
 
+        // Never match a picture left over from an earlier attempt.
+        try { File.Delete(frame); } catch { }
+        DateTime startedUtc = DateTime.UtcNow;
+
         await RunProbeAsync();
-        if (!File.Exists(frame)) { Log("no camera frame"); return false; }
+        if (!File.Exists(frame)) { Log("no camera frame; the camera did not answer"); return false; }
+
+        DateTime writtenUtc = File.GetLastWriteTimeUtc(frame);
+        if (writtenUtc < startedUtc.AddSeconds(-1))
+        {
+            Log("camera frame is stale; refusing");
+            return false;
+        }
 
         try
         {

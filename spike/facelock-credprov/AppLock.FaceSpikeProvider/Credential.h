@@ -48,4 +48,5 @@ private:
     LONG _cRef;
     HBITMAP _hbmpLogo;
     std::wstring _status;
+    ICredentialProviderCredentialEvents* _pEvents;
 };

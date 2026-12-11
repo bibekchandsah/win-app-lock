@@ -320,3 +320,29 @@ What it does not prove:
 - A failed match on the real lock screen has not been seen (`DENY` -> warning text is untested there).
 - Cooldown, tile preview and the settings page are not connected to this spike.
 - The stored password is the real one. Anyone who becomes SYSTEM can read it.
+
+## 15. Covered camera is refused, and the tile hides after three tries
+
+Service log for three covered-camera clicks:
+
+```
+[10:48:05] probe ran, exit=0
+[10:48:05] no camera frame; the camera did not answer
+[10:48:05] denied: the face did not match. The password tile still works.
+[10:48:13] ... same
+[10:48:16] tile disabled for this sign-in after 3 attempts
+[10:48:20] no credential available
+```
+
+`attempts.json` = 3, `armed.flag` gone, provider log shows `credential-count=0` on the next loads.
+So the covered camera no longer unlocks, and the tile is gone after three failures while the password
+tile still signs in.
+
+The earlier "unlocks with a covered camera" was the stale-frame bug: the service matched the last
+good frame when the probe failed. It now deletes the frame before each attempt and refuses a frame
+older than the attempt.
+
+Provider fixes in the same round:
+- `NONE` now maps to "no credential for this try" instead of a service error.
+- "Use the password tile instead" now updates the status text and tells LogonUI to repaint
+  (`SetFieldString`), which it never did before.
