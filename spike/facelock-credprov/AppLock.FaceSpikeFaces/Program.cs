@@ -13,7 +13,7 @@ namespace AppLock.FaceSpikeFaces;
 internal static class Program
 {
     private static string DataDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppLock", "FaceSpike");
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppLock", "FaceLock");
 
     private static string StoreFile => Path.Combine(DataDir, "faces.json");
     // C:\Users\Public is readable by the app without administrator rights.
@@ -158,12 +158,12 @@ internal static class Program
             File.WriteAllText(ArmedFlag, "armed");
             try { File.Delete(AttemptsFile); } catch { }
             try { File.Delete(Path.Combine(DataDir, "cooldown.json")); } catch { }
-            Run("sc.exe", "start AppLockFaceSpike");
+            Run("sc.exe", "start AppLockFaceUnlock");
         }
         else
         {
             try { File.Delete(ArmedFlag); } catch { }
-            Run("sc.exe", "stop AppLockFaceSpike");
+            Run("sc.exe", "stop AppLockFaceUnlock");
         }
 
         WriteTileState(on);
@@ -273,7 +273,7 @@ internal static class Program
         foreach (var old in Directory.GetFiles(work, "*.nv12")) File.Delete(old);
 
         var frames = new List<string>();
-        Run("sc.exe", "stop AppLockFaceSpike");
+        Run("sc.exe", "stop AppLockFaceUnlock");
         try
         {
             Thread.Sleep(2500);
@@ -327,7 +327,7 @@ internal static class Program
         }
         finally
         {
-            Run("sc.exe", "start AppLockFaceSpike");
+            Run("sc.exe", "start AppLockFaceUnlock");
         }
     }
 

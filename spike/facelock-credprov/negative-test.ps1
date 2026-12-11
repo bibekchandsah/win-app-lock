@@ -3,7 +3,7 @@
 # Steps 1 and 2 run alone; steps 3 and 4 need another person and a phone photo.
 
 $ErrorActionPreference = "Continue"
-$dir   = Join-Path $env:ProgramFiles "AppLock\FaceSpike"
+$dir   = Join-Path $env:ProgramFiles "AppLock\FaceLock"
 $probe = Join-Path $dir "AppLock.FaceSpikeProbe.exe"
 $match = Join-Path $dir "match\AppLock.FaceSpikeMatch.exe"
 $model = Join-Path $dir "match\face_recognition_sface_2021dec.onnx"

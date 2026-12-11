@@ -14,7 +14,7 @@ internal static class Program
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
 
     private static string Dir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppLock", "FaceSpike");
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppLock", "FaceLock");
 
     private static string PassFile => Path.Combine(Dir, "pass.bin");
 

@@ -25,12 +25,12 @@ Outputs:
 2. In the VM, open PowerShell **as administrator** in that folder.
 3. `.\spike-install.ps1`
 4. `.\spike-arm.ps1 -User <throwaway user>` and type the throwaway password.
-5. `sc.exe start AppLockFaceSpike`
+5. `sc.exe start AppLockFaceUnlock`
 6. Press **Win+L**.
    - The **"Face Lock spike"** tile must appear. The password tile must still be there and still work.
    - Click the spike tile, then **Sign in**: it asks the service once over the pipe and submits the
      stored credential. A wrong test password is expected to fail normally. The password tile still works.
-7. `Get-Content C:\ProgramData\AppLock\FaceSpike\service.log` and `camera.log`:
+7. `Get-Content C:\ProgramData\AppLock\FaceLock\service.log` and `camera.log`:
    - `camera.log` shows if the SYSTEM service could open the physical camera while the session was locked.
    - `service.log` shows the pipe client path (must be `LogonUI.exe`) and the single grant release.
 8. `.\spike-uninstall.ps1` when finished. Confirm the tile is gone and the password still works.
@@ -50,6 +50,6 @@ Outputs:
 - The pipe has the default Windows ACL in this build; client identity is checked by image name only.
   The shipping design requires a SYSTEM-only ACL plus a signed-hash check.
 - The provider DLL is unsigned. Smart App Control blocks unsigned providers on a real PC.
-- The credential is stored in plain text in `C:\ProgramData\AppLock\FaceSpike\grant.txt` by design,
+- The credential is stored in plain text in `C:\ProgramData\AppLock\FaceLock\grant.txt` by design,
   so a wrong password is safe to test. The real design uses SYSTEM-scope DPAPI.
 - No liveness, no face match, no cooldown: this milestone only proves the tile, the pipe, and camera ownership.

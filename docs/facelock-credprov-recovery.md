@@ -7,13 +7,13 @@ Test values used by the spike:
 
 | Item | Value |
 |---|---|
-| Tile name | `AppLock Face Lock spike` |
+| Tile name | `AppLock Face Lock` |
 | COM class | `{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}` |
 | Provider key | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}` |
 | COM key | `HKLM\SOFTWARE\Classes\CLSID\{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}` |
-| Service | `AppLockFaceSpike` |
-| Files | `C:\Program Files\AppLock\FaceSpike` |
-| Data (password, faces, logs) | `C:\ProgramData\AppLock\FaceSpike` |
+| Service | `AppLockFaceUnlock` |
+| Files | `C:\Program Files\AppLock\FaceLock` |
+| Data (password, faces, logs) | `C:\ProgramData\AppLock\FaceLock` |
 
 ## 1. Normal off switch, while signed in
 
@@ -52,10 +52,10 @@ If Safe Mode cannot start, use the Windows Recovery Environment command prompt i
 ```cmd
 reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}" /f
 reg delete "HKLM\SOFTWARE\Classes\CLSID\{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}" /f
-sc stop AppLockFaceSpike
-sc delete AppLockFaceSpike
-rd /s /q "C:\Program Files\AppLock\FaceSpike"
-rd /s /q "C:\ProgramData\AppLock\FaceSpike"
+sc stop AppLockFaceUnlock
+sc delete AppLockFaceUnlock
+rd /s /q "C:\Program Files\AppLock\FaceLock"
+rd /s /q "C:\ProgramData\AppLock\FaceLock"
 ```
 
 The registry keys may belong to another loaded hive in the Recovery Environment. In that case load
@@ -79,4 +79,4 @@ is registered.
 
 1. Lock the PC (Win+L): the tile is gone.
 2. The password and PIN tiles sign in.
-3. `sc query AppLockFaceSpike` says the service does not exist (after uninstall).
+3. `sc query AppLockFaceUnlock` says the service does not exist (after uninstall).

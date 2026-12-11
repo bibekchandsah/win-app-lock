@@ -484,7 +484,7 @@
                     <TextBlock TextWrapping="Wrap">
                         <Run FontWeight="SemiBold" Text="Your face data stays on this PC"/>
                         <LineBreak/>
-                        <Run Text="The lock-screen tile keeps a face template in C:\ProgramData\AppLock\FaceSpike on this PC. It is not sent anywhere and not synced. This is not Windows Hello: the match runs in AppLock's own test service."/>
+                        <Run Text="The lock-screen tile keeps a face template in C:\ProgramData\AppLock\FaceLock on this PC. It is not sent anywhere and not synced. This is not Windows Hello: the match runs in AppLock's own test service."/>
                     </TextBlock>
                     
                     <TextBlock TextWrapping="Wrap">

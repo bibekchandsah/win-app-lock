@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$data = Join-Path $env:ProgramData "AppLock\FaceSpike"
+$data = Join-Path $env:ProgramData "AppLock\FaceLock"
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 
 $password = Read-Host "Password for the throwaway account '$User'"
@@ -18,5 +18,5 @@ Set-Content -Path (Join-Path $data "grant.txt") -Value @($User, $password) -Enco
 Set-Content -Path (Join-Path $data "armed.flag") -Value "armed" -Encoding ASCII
 
 Write-Host "Armed one attempt for '$User'."
-Write-Host "Start the service if it is not running: sc.exe start AppLockFaceSpike"
+Write-Host "Start the service if it is not running: sc.exe start AppLockFaceUnlock"
 Write-Host "Then press Win+L."

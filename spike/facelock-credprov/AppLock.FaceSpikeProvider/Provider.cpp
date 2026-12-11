@@ -11,7 +11,7 @@ extern LONG g_cDllRef;
 // Diagnostic log so we can tell whether LogonUI ever loads this provider.
 void ProviderLog(const char* stage, long value)
 {
-    HANDLE h = CreateFileW(L"C:\\ProgramData\\AppLock\\FaceSpike\\provider.log",
+    HANDLE h = CreateFileW(L"C:\\ProgramData\\AppLock\\FaceLock\\provider.log",
                            FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return;

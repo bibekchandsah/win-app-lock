@@ -3,8 +3,8 @@
 
 $ErrorActionPreference = "Continue"
 $root  = $PSScriptRoot
-$dir   = Join-Path $env:ProgramFiles "AppLock\FaceSpike"
-$data  = "C:\ProgramData\AppLock\FaceSpike"
+$dir   = Join-Path $env:ProgramFiles "AppLock\FaceLock"
+$data  = "C:\ProgramData\AppLock\FaceLock"
 $work  = Join-Path $env:TEMP "facespike-enroll"
 $probe = Join-Path $root "AppLock.FaceSpikeProbe\x64\Release\AppLock.FaceSpikeProbe.exe"
 $match = Join-Path $dir "match\AppLock.FaceSpikeMatch.exe"
@@ -29,7 +29,7 @@ Write-Log "1. Look straight at the camera. 2. Keep your face in the middle. 3. D
 Write-Log "The camera is busy while the test service runs, so this stops it for a moment."
 Read-Host "Press Enter when you are ready"
 
-& sc.exe stop AppLockFaceSpike | Out-Null
+& sc.exe stop AppLockFaceUnlock | Out-Null
 Start-Sleep -Seconds 3
 
 try {
@@ -83,9 +83,9 @@ catch {
 }
 finally {
     # The tile cannot work while the service is stopped.
-    & sc.exe start AppLockFaceSpike | Out-Null
+    & sc.exe start AppLockFaceUnlock | Out-Null
     Start-Sleep -Seconds 2
-    $state = (& sc.exe query AppLockFaceSpike | Out-String)
+    $state = (& sc.exe query AppLockFaceUnlock | Out-String)
     Write-Log ("service after registration: " + (($state -split "`n" | Where-Object { $_ -match "STATE" }) -join "" ).Trim())
     Read-Host "Press Enter to close"
 }

@@ -18,7 +18,7 @@ enum SPIKE_FIELD_ID
 };
 
 // Files and pipe names used by the spike (SYSTEM-readable data folder).
-#define SPIKE_DATA_DIR L"C:\\ProgramData\\AppLock\\FaceSpike"
-#define SPIKE_ARMED_FLAG L"C:\\ProgramData\\AppLock\\FaceSpike\\armed.flag"
-#define SPIKE_GRANT_FILE L"C:\\ProgramData\\AppLock\\FaceSpike\\grant.txt"
-#define SPIKE_PIPE_NAME L"\\\\.\\pipe\\AppLockFaceSpike"
+#define SPIKE_DATA_DIR L"C:\\ProgramData\\AppLock\\FaceLock"
+#define SPIKE_ARMED_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\armed.flag"
+#define SPIKE_GRANT_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\grant.txt"
+#define SPIKE_PIPE_NAME L"\\\\.\\pipe\\AppLockFaceUnlock"

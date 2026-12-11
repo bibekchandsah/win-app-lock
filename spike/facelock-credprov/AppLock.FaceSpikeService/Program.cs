@@ -11,12 +11,12 @@ namespace AppLock.FaceSpikeService;
 // 3) every failure path leaves the normal password tile untouched.
 internal static class Program
 {
-    private const string ServiceName = "AppLockFaceSpike";
-    private const string PipeName = "AppLockFaceSpike";
+    private const string ServiceName = "AppLockFaceUnlock";
+    private const string PipeName = "AppLockFaceUnlock";
 
     private static string DataDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "AppLock", "FaceSpike");
+        "AppLock", "FaceLock");
 
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string GrantFile => Path.Combine(DataDir, "grant.txt");

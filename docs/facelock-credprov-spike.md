@@ -576,3 +576,57 @@ enrollment picture) and the match uses the **best** score against any of them.
   help when the same person is enrolled in daylight and signs in at night.
 - The face already registered as "bibek" was made by the older build, so it holds one template.
   Adding that face again stores several.
+
+## 28. Milestone 2 wiring: settings drive the service
+
+What the app now does when the switch is turned on:
+
+1. Shows the blocking warning once and records the acknowledgment.
+2. Starts the helper elevated with `--on --threshold <value> --tile-disable <n> --cooldown <n> --after <n>`.
+3. The helper writes `policy.json` (merging with the current values) and a readable copy at
+   `C:\Users\Public\AppLock\policy.state`, then arms the tile and starts the service.
+4. The settings model stores `MachineScopedEmbeddingPath` (`...\FaceSpike\faces.json`) and
+   `ProvisionedUtc`. Turning the switch off clears both.
+5. The status line shows the applied face limit from `policy.state`.
+
+Threshold from the saved sensitivity: Strict 0.78, Balanced 0.72, Lenient 0.65. The settings model now
+defaults to `FailuresBeforeTileDisabled = 10`, `FailuresBeforeCooldown = 5`, `CooldownSeconds = 15`.
+
+The service is installed with `start= auto`, so it runs before anyone signs in; it takes no picture
+while the user is signed in.
+
+Tested at 02:23 on the installed spike: `START_TYPE: AUTO_START`, `STATE: RUNNING`, then the helper with
+the app's values changed the policy to `matchThreshold 0.78` and wrote
+`threshold=0.78 tileDisable=10 cooldown=15 after=5`.
+
+Still not "product" in the strict sense:
+- files, service and data folder still carry the spike names (`AppLockFaceSpike`,
+  `C:\ProgramData\AppLock\FaceSpike`);
+- `src/AppLock.FaceUnlockService` remains an unused skeleton; the real logic lives in the spike service;
+- the installer (`installer.iss`) does not install any of it yet.
+
+## 29. Product names, one data folder, and the migration
+
+The working feature now runs under product names:
+
+| Thing | Before | Now |
+|---|---|---|
+| Service | `AppLockFaceSpike` | `AppLockFaceUnlock` (auto start) |
+| Pipe | `AppLockFaceSpike` | `AppLockFaceUnlock` |
+| Data | `C:\ProgramData\AppLock\FaceSpike` | `C:\ProgramData\AppLock\FaceLock` |
+| Files | `C:\Program Files\AppLock\FaceSpike` | `C:\Program Files\AppLock\FaceLock` |
+| Tile label | `AppLock Face Lock spike` | `AppLock Face Lock` |
+| COM class | same GUID | same GUID, new DLL path |
+
+Migration was done once by the deploy script: the whole old data folder (faces, encrypted password,
+policy, logs) was copied to `C:\ProgramData\AppLock\FaceLock`, the old service was stopped and deleted,
+and the COM registration was pointed at the new DLL path.
+
+Verified 02:37: data moved, old service gone (`FAILED 1060`), new service `AUTO_START` and `RUNNING`,
+`pass.bin` present, `policy.json` kept the app value `0.78`, `faces.json` has 1 face, helper says `on`,
+registry `InprocServer32` = `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll`, tile name
+`AppLock Face Lock`.
+
+Old folders (`...\AppLock\FaceSpike` in both ProgramData and Program Files) are left in place and can be
+deleted after the lock screen is confirmed. File and project names still say FaceSpike; only the
+service, pipe, paths and labels changed.

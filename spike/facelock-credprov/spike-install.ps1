@@ -8,8 +8,8 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 }
 
 $clsid  = "{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}"
-$target = Join-Path $env:ProgramFiles "AppLock\FaceSpike"
-$data   = Join-Path $env:ProgramData "AppLock\FaceSpike"
+$target = Join-Path $env:ProgramFiles "AppLock\FaceLock"
+$data   = Join-Path $env:ProgramData "AppLock\FaceLock"
 
 Write-Host "Installing to $target"
 New-Item -ItemType Directory -Force -Path $target | Out-Null
@@ -45,12 +45,12 @@ Write-Host "Creating the test service (manual start)"
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 & icacls $data /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
 
-& sc.exe query AppLockFaceSpike 2>$null | Out-Null
+& sc.exe query AppLockFaceUnlock 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) {
     $binPath = '"' + (Join-Path $target "AppLock.FaceSpikeService.exe") + '"'
-    & sc.exe create AppLockFaceSpike binPath= $binPath start= demand | Out-Null
+    & sc.exe create AppLockFaceUnlock binPath= $binPath start= demand | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "sc.exe create failed with error $LASTEXITCODE" }
-    & sc.exe description AppLockFaceSpike "AppLock Face Lock spike service (test only)" | Out-Null
+    & sc.exe description AppLockFaceUnlock "AppLock Face Lock spike service (test only)" | Out-Null
 }
 
 Write-Host ""

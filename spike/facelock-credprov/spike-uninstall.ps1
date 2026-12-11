@@ -4,12 +4,12 @@
 $ErrorActionPreference = "Continue"
 
 $clsid  = "{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}"
-$target = Join-Path $env:ProgramFiles "AppLock\FaceSpike"
-$data   = Join-Path $env:ProgramData "AppLock\FaceSpike"
+$target = Join-Path $env:ProgramFiles "AppLock\FaceLock"
+$data   = Join-Path $env:ProgramData "AppLock\FaceLock"
 
 Write-Host "Stopping and deleting the service"
-& sc.exe stop AppLockFaceSpike | Out-Null
-& sc.exe delete AppLockFaceSpike | Out-Null
+& sc.exe stop AppLockFaceUnlock | Out-Null
+& sc.exe delete AppLockFaceUnlock | Out-Null
 
 Write-Host "Removing the sign-in tile registration"
 Remove-Item -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$clsid" -Recurse -Force -ErrorAction SilentlyContinue

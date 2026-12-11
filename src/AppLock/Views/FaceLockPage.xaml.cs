@@ -186,7 +186,7 @@ public sealed partial class FaceLockPage : Page
             {
                 screenSettings.MachineScopedEmbeddingPath = System.IO.Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "AppLock", "FaceSpike", "faces.json");
+                    "AppLock", "FaceLock", "faces.json");
                 screenSettings.ProvisionedUtc = DateTimeOffset.UtcNow;
             }
             else
@@ -287,7 +287,7 @@ public sealed partial class FaceLockPage : Page
             string beside = System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeFaces.exe");
             if (System.IO.File.Exists(beside)) return beside;
             string installed = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "FaceSpike", "AppLock.FaceSpikeFaces.exe");
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "FaceLock", "AppLock.FaceSpikeFaces.exe");
             return System.IO.File.Exists(installed) ? installed : beside;
         }
     }
@@ -299,7 +299,7 @@ public sealed partial class FaceLockPage : Page
     }
 
     private static string FaceSpikeProvisionHelper => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "FaceSpike", "AppLock.FaceSpikeProvision.exe");
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "FaceLock", "AppLock.FaceSpikeProvision.exe");
 
     private void RefreshFaceSpikePasswordState()
     {
