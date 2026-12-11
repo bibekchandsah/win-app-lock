@@ -76,6 +76,50 @@ internal static class Program
                 return 0;
             }
 
+            int enrollIndex = Array.FindIndex(args, a => a.Equals("--enroll", StringComparison.OrdinalIgnoreCase));
+            if (enrollIndex >= 0 && enrollIndex + 2 < args.Length)
+            {
+                string enrollPath = args[enrollIndex + 1];
+                var sums = new double[128];
+                int count = 0;
+                for (int k = enrollIndex + 2; k < args.Length; k++)
+                {
+                    if (args[k].StartsWith("--")) break;
+                    var t = Nv12ToTensor(args[k], 640, 480, out string note);
+                    Console.WriteLine($"{Path.GetFileName(args[k])}: {note}");
+                    var e = await EmbedAsync(session, model, t);
+                    for (int i = 0; i < Math.Min(128, e.Length); i++) sums[i] += e[i];
+                    count++;
+                }
+                if (count == 0) { Console.WriteLine("RESULT no frames"); return 3; }
+                var mean = sums.Select(v => (float)(v / count)).ToArray();
+                File.WriteAllText(enrollPath, "{\"embedding\":" + System.Text.Json.JsonSerializer.Serialize(mean) + "}");
+                Console.WriteLine($"enrolled from {count} frames -> {enrollPath}");
+                Console.WriteLine("RESULT enroll done");
+                return 0;
+            }
+
+            int compareIndex = Array.FindIndex(args, a => a.Equals("--compare", StringComparison.OrdinalIgnoreCase));
+            if (compareIndex >= 0 && compareIndex + 2 < args.Length)
+            {
+                string framePath = args[compareIndex + 1];
+                string storedPath = args[compareIndex + 2];
+                var stored = System.Text.Json.JsonSerializer.Deserialize<EnrollFile>(File.ReadAllText(storedPath));
+                if (stored?.embedding == null) { Console.WriteLine("RESULT stored embedding missing"); return 4; }
+
+                var t = Nv12ToTensor(framePath, 640, 480, out string note);
+                Console.WriteLine($"frame: {note}");
+                var e = await EmbedAsync(session, model, t);
+                double score = Cosine(stored.embedding, e);
+                double threshold = 0.65;
+                int tIndex2 = Array.FindIndex(args, a => a.Equals("--threshold", StringComparison.OrdinalIgnoreCase));
+                if (tIndex2 >= 0 && tIndex2 + 1 < args.Length && double.TryParse(args[tIndex2 + 1], out double parsed2)) threshold = parsed2;
+                Console.WriteLine($"score={score:F4} threshold={threshold:F2}");
+                Console.WriteLine(score >= threshold ? "VERDICT pass" : "VERDICT fail");
+                Console.WriteLine("RESULT compare done");
+                return 0;
+            }
+
             var binding = new LearningModelBinding(session);
 
             // One 1x3x112x112 tensor of zeros is enough to prove the pipeline runs.
@@ -158,5 +202,10 @@ internal static class Program
         int n = Math.Min(a.Length, b.Length);
         for (int i = 0; i < n; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
         return na == 0 || nb == 0 ? 0 : dot / (Math.Sqrt(na) * Math.Sqrt(nb));
+    }
+
+    private sealed class EnrollFile
+    {
+        public float[]? embedding { get; set; }
     }
 }
