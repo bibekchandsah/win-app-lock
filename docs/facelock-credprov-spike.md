@@ -630,3 +630,31 @@ registry `InprocServer32` = `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpike
 Old folders (`...\AppLock\FaceSpike` in both ProgramData and Program Files) are left in place and can be
 deleted after the lock screen is confirmed. File and project names still say FaceSpike; only the
 service, pipe, paths and labels changed.
+
+## 30. The rename is confirmed at the lock screen, and the log noise is gone
+
+The provider log shows a real unlock after the rename:
+
+```
+[02:39:17] credential-count=1
+[02:39:26] grant-hr=0
+[02:39:26] serialization-ready=112
+[02:39:26] report-result-status=0
+```
+
+So `AppLockFaceUnlock`, the new pipe, `C:\ProgramData\AppLock\FaceLock` and the new install folder all
+work. A search of the installed provider DLL for the old strings returns False for both
+`C:\ProgramData\AppLock\FaceSpike` and `AppLockFaceSpike`.
+
+Two bugs were fixed after that run:
+
+1. The service wrote "signed in: failure count reset to 0" every two seconds, because it reset the
+   counter whenever the file existed. It now resets only when the count is above zero. After a restart,
+   `service.log` held only the `service start` line for 10 s.
+2. The old folders were still on disk with a second copy of the encrypted password. The deploy script
+   now deletes `C:\ProgramData\AppLock\FaceSpike` and `C:\Program Files\AppLock\FaceSpike` once the new
+   folders exist. Both now report False.
+
+Installer step: **not done**. Inno Setup (`ISCC.exe`) is not installed on this PC and `installer.iss`
+contains no entries for the provider, service, helpers or registry keys. Writing them without a compiler
+to check them was not worth the risk to a working install.

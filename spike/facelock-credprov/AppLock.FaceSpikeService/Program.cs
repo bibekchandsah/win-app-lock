@@ -209,7 +209,8 @@ internal static class Program
                 // Not locked (no LogonUI) means the user signed in: start the next lock fresh.
                 if (!IsLogonUiRunning())
                 {
-                    if (File.Exists(AttemptsFile))
+                    // Only when there is something to reset: no log line every two seconds.
+                    if (File.Exists(AttemptsFile) && ReadAttempts() > 0)
                     {
                         WriteAttempts(0);
                         Log("signed in: failure count reset to 0");
