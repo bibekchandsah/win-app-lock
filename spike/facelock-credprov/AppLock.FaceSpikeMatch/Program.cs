@@ -14,6 +14,11 @@ internal static class Program
 {
     private const int Size = 112;
 
+    // Crop size around the face box, and input scaling. Both are test switches: a wrong
+    // value makes different people look alike.
+    private static double CropFactor = 1.4;
+    private static bool UsePm1 = false;
+
     private static async Task<int> Main(string[] args)
     {
         try { return await RunAsync(args); }
@@ -42,6 +47,9 @@ internal static class Program
             Console.WriteLine("usage: --add <store> <name> <frames...> | --list <store> | --match <frame> <store> [--threshold n] | --move <frame1> <frame2>");
             return 1;
         }
+
+        CropFactor = ReadDouble(args, "--crop", 1.4);
+        UsePm1 = args.Contains("--pm1", StringComparer.OrdinalIgnoreCase);
 
         var model = LearningModel.LoadFromFilePath(modelPath);
         using var session = new LearningModelSession(model);
@@ -164,6 +172,14 @@ internal static class Program
 
     private static bool Indexed(string[] args, int index, int need) => index >= 0 && index + need <= args.Length;
 
+    private static double ReadDouble(string[] args, string name, double fallback)
+    {
+        int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (i >= 0 && i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) && v > 0)
+            return v;
+        return fallback;
+    }
+
     private static double ReadThreshold(string[] args)
     {
         int t = Array.FindIndex(args, a => a.Equals("--threshold", StringComparison.OrdinalIgnoreCase));
@@ -199,7 +215,7 @@ internal static class Program
                 var box = faces[0].FaceBox;
                 centerX = (int)(box.X + box.Width / 2);
                 centerY = (int)(box.Y + box.Height / 2);
-                side = Math.Max(Size, (int)(Math.Max(box.Width, box.Height) * 1.4));
+                side = Math.Max(Size, (int)(Math.Max(box.Width, box.Height) * CropFactor));
                 note += $" face {faces.Count}, box {box.Width}x{box.Height}";
                 found = true;
             }
@@ -228,9 +244,17 @@ internal static class Program
                 int uvIndex = width * height + (sy / 2) * width + (sx / 2) * 2;
                 float u = raw[uvIndex] - 128f;
                 float v = raw[uvIndex + 1] - 128f;
-                float r = Math.Clamp(luma + 1.402f * v, 0f, 255f) / 255f;
-                float g = Math.Clamp(luma - 0.344136f * u - 0.714136f * v, 0f, 255f) / 255f;
-                float b = Math.Clamp(luma + 1.772f * u, 0f, 255f) / 255f;
+                float r = Math.Clamp(luma + 1.402f * v, 0f, 255f);
+                float g = Math.Clamp(luma - 0.344136f * u - 0.714136f * v, 0f, 255f);
+                float b = Math.Clamp(luma + 1.772f * u, 0f, 255f);
+                if (UsePm1)
+                {
+                    r = (r - 127.5f) / 128f; g = (g - 127.5f) / 128f; b = (b - 127.5f) / 128f;
+                }
+                else
+                {
+                    r /= 255f; g /= 255f; b /= 255f;
+                }
                 values[0 * Size * Size + y * Size + x] = r;
                 values[1 * Size * Size + y * Size + x] = g;
                 values[2 * Size * Size + y * Size + x] = b;

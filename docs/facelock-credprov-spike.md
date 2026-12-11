@@ -471,3 +471,23 @@ Calibration sample, 4 new pictures about 2 s apart, one face in the store from 2
 scores 0.9996, 0.9996, 0.9965, 0.9946; a copied picture gave `move=0.000`; a real pair gave
 `move=0.026`. The 0.80 threshold stays; there is still no score for a different person or a phone photo
 until the user runs steps 3 and 4.
+
+## 23. The "another person" run was still the same person
+
+The user ran `negative-test.ps1` and reported that at step 3 there was **no second person**: they twisted
+their own face instead. So these numbers are same-person numbers and are correct:
+
+| Picture | Score | Movement |
+|---|---|---|
+| own3 (unused by the store) | 0.9996 | - |
+| other1, own face turned | 0.9715 | 0.059 (pass) |
+| own1 against a copy of own1 | - | 0.000 (refused) |
+| phone photo | `REASON no-face` (no face found) | - |
+
+There is still **no score for a different person**, so the 0.80 limit is still not tested against a
+stranger. The phone photo was refused because the detector found no face in it (likely too close,
+blurred or poorly lit), not because of the movement check.
+
+The matcher gained two test switches for the calibration work that follows: `--crop <factor>`
+(default 1.4) and `--pm1` (input scaled to -1..1 instead of 0..1). Defaults reproduce the old numbers
+exactly (own3 0.9996, turned face 0.9715).
