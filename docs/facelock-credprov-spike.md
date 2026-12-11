@@ -445,3 +445,29 @@ two real frames `move=0.065` moved.
   the seconds that are left, so the number goes down. A timer that redraws the tile every second was not
   added: it needs LogonUI repaint calls from a worker thread and is a risk to sign-in.
 - The time the UI shows is computed by LogonUI on the click, not a ticking clock.
+
+## 22. Recovery scripts, and the negative test
+
+`docs/facelock-credprov-recovery.md` is written and names the real keys and service. Four scripts exist:
+
+- `spike-off.ps1` / `spike-on.ps1` hide or show the tile and stop or start the service. Files stay.
+- `spike-disable.ps1` / `spike-enable.ps1` unregister and register the tile and COM class. Files stay.
+
+Tested at 01:52 with the installed spike:
+
+| Step | Result |
+|---|---|
+| before | tile key True, COM key True |
+| `spike-off.ps1` | armed flag False |
+| `spike-disable.ps1` | tile key False, COM key False |
+| `spike-enable.ps1` | tile key True, COM key True |
+| `spike-on.ps1` | armed flag True, service RUNNING |
+
+`negative-test.ps1` is rewritten for the new `--add` / `--match` / `--move` commands and the installed
+files. It checks in this order: own face passes, own face with movement passes, a copied still picture
+is refused, another person fails, a phone photo fails the movement check.
+
+Calibration sample, 4 new pictures about 2 s apart, one face in the store from 2 pictures:
+scores 0.9996, 0.9996, 0.9965, 0.9946; a copied picture gave `move=0.000`; a real pair gave
+`move=0.026`. The 0.80 threshold stays; there is still no score for a different person or a phone photo
+until the user runs steps 3 and 4.
