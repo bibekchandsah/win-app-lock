@@ -24,6 +24,8 @@ internal static class Program
     private static string AllowAnyFlag => Path.Combine(DataDir, "allowany.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string PolicyFile => Path.Combine(DataDir, "policy.json");
+    private static string PassFile => Path.Combine(DataDir, "pass.bin");
+    private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
 
     private static readonly CancellationTokenSource Stopping = new();
     private static ManualResetEventSlim? StopEvent;
@@ -286,10 +288,10 @@ internal static class Program
 
         int limit = ReadAttemptLimit();
         int attempts = ReadAttempts();
-        if (!File.Exists(GrantFile) || !File.Exists(ArmedFlag))
+        if (!HasCredential() || !File.Exists(ArmedFlag))
         {
             await RespondAsync(server, "NONE\n");
-            Log("no grant available");
+            Log("no credential available");
             return;
         }
         if (attempts >= limit)
@@ -322,33 +324,70 @@ internal static class Program
             return;
         }
 
-        if (!File.Exists(GrantFile) || !File.Exists(ArmedFlag))
-        {
-            await RespondAsync(server, "NONE\n");
-            Log("no grant available");
-            return;
-        }
-
         try
         {
-            string[] lines = File.ReadAllLines(GrantFile, Encoding.UTF8);
-            if (lines.Length < 2 || lines[0].Trim().Length == 0 || lines[1].Length == 0)
+            if (!TryReadCredential(out string user, out string secret))
             {
                 await RespondAsync(server, "NONE\n");
-                Log("grant file is incomplete");
+                Log("credential could not be read");
                 return;
             }
 
-            await RespondAsync(server, lines[0].Trim() + "\n" + lines[1] + "\n");
+            await RespondAsync(server, user + "\n" + secret + "\n");
             // A match is not a failure: the failure counter starts again.
             WriteAttempts(0);
-            Log($"grant released for user={lines[0].Trim()} after a match; failure count {attempts} -> 0 of {limit}");
+            Log($"grant released for user={user} after a match; failure count {attempts} -> 0 of {limit}");
         }
         catch (Exception ex)
         {
             await RespondAsync(server, "NONE\n");
             Log("grant read failed: " + ex.Message);
         }
+    }
+
+    private static bool HasCredential() => File.Exists(PassFile) || File.Exists(GrantFile);
+
+    // The encrypted file from AppLock.FaceSpikeProvision comes first; grant.txt is for tests.
+    private static bool TryReadCredential(out string user, out string password)
+    {
+        user = string.Empty;
+        password = string.Empty;
+
+        try
+        {
+            if (File.Exists(PassFile))
+            {
+                byte[] sealedBytes = File.ReadAllBytes(PassFile);
+                byte[] plain = System.Security.Cryptography.ProtectedData.Unprotect(
+                    sealedBytes, Entropy, System.Security.Cryptography.DataProtectionScope.LocalMachine);
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(plain);
+                    user = doc.RootElement.GetProperty("user").GetString() ?? string.Empty;
+                    password = doc.RootElement.GetProperty("password").GetString() ?? string.Empty;
+                }
+                finally
+                {
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain);
+                }
+                return user.Length > 0 && password.Length > 0;
+            }
+
+            if (File.Exists(GrantFile))
+            {
+                string[] lines = File.ReadAllLines(GrantFile, Encoding.UTF8);
+                if (lines.Length < 2) return false;
+                user = lines[0].Trim();
+                password = lines[1];
+                return user.Length > 0 && password.Length > 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("credential read failed: " + ex.Message);
+        }
+
+        return false;
     }
 
     private static double ReadMatchThreshold()
