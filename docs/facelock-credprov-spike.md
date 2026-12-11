@@ -691,3 +691,22 @@ hold a moment, then back."
 Limits: this defeats a still photo and a photo that only moves once. A video of the user turning the head,
 or a photo moved back and forth by hand, can still pass. Real liveness needs an IR camera or a trained
 liveness model; both are out of scope for this spike.
+
+## 32. Turn-and-return confirmed at the real lock screen
+
+Match log from the user's own tries at 02:49:
+
+```
+02:49:26  best=bibek score=0.9097 threshold=0.78  VERDICT pass
+02:49:31  move=0.030  turn dx1=5 dx2=5 returned=False  VERDICT still  REASON no-return
+02:49:41  best=bibek score=0.9253 threshold=0.78  VERDICT pass
+02:49:46  move=0.226  turn dx1=38 dx2=-54 returned=True  VERDICT moved
+          provider: grant-hr=0, report-result-status=0
+```
+
+So a small move that did not come back was refused (`no-return`), and the real turn-and-return
+(38 px one way, 54 px back) signed in. `last.bmp` was written at the same time (921,654 bytes), so the
+tile picture has data to show.
+
+`Test my face` in the settings page now uses the same three pictures and the same turn-and-return rule,
+so the button tells the truth about the lock screen.

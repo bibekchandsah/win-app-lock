@@ -76,10 +76,13 @@ internal static class Program
         Directory.CreateDirectory(work);
         string first = Path.Combine(work, "a.nv12");
         string second = Path.Combine(work, "b.nv12");
+        string third = Path.Combine(work, "c.nv12");
 
         Run(ProbeExe, $"\"{first}\"");
         Thread.Sleep(1200);
         Run(ProbeExe, $"\"{second}\"");
+        Thread.Sleep(1200);
+        Run(ProbeExe, $"\"{third}\"");
 
         if (!File.Exists(first))
         {
@@ -88,7 +91,13 @@ internal static class Program
         }
 
         string matchOut = Run(MatchExe, $"\"{ModelFile}\" --match \"{first}\" \"{StoreFile}\" --threshold 0.75");
-        string moveOut = File.Exists(second) ? Run(MatchExe, $"\"{ModelFile}\" --move \"{first}\" \"{second}\"") : string.Empty;
+        string moveOut = string.Empty;
+        if (File.Exists(second))
+        {
+            moveOut = File.Exists(third)
+                ? Run(MatchExe, $"\"{ModelFile}\" --move \"{first}\" \"{second}\" \"{third}\"")
+                : Run(MatchExe, $"\"{ModelFile}\" --move \"{first}\" \"{second}\"");
+        }
 
         string text = Describe(matchOut, moveOut);
         WriteTest(text);
@@ -122,8 +131,8 @@ internal static class Program
             : "Face did not match (" + (score ?? "score unknown") + "). Another face is registered.";
 
         string tail = moved
-            ? "Movement check passed (" + moveText + ")."
-            : "Movement check would refuse: no movement between the two pictures.";
+            ? "Turn-and-return check passed (" + moveText + ")."
+            : "Turn-and-return check would refuse: turn your head to one side, then back, in about 2 seconds.";
 
         return head + " " + tail;
     }
