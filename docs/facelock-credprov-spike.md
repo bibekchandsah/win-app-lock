@@ -272,3 +272,23 @@ Open points:
   change of face.
 - The refusal warning (`DENY`) has not been seen on the lock screen; every attempt here matched.
 - Threshold, liveness and tile preview are still open.
+
+## 13. Why the lock screen said "The parameter is incorrect"
+
+`GetSerialization` failed with `STATUS_INVALID_PARAMETER` (0xC000000D, logged as
+`report-result-status=-1073741811`) even though the face match passed and the grant was fine.
+
+Cause: the `KERB_INTERACTIVE_UNLOCK_LOGON` block packed the domain, user and password as
+**absolute pointers** into LogonUI's memory. Winlogon copies the block into the logon process
+before `LsaLogonUser`, so those pointers were invalid there.
+
+Fix: the `UNICODE_STRING` buffers are now **byte offsets from the start of the block**, and the
+strings are stored without a terminator (`Length = MaximumLength`). Also checked: the package id
+for "Negotiate" on this PC really is 0, and the domain is the machine name (15 chars), not ".".
+
+Result on the real lock screen after the fix: the error changed to **"The user name or password is
+incorrect"**, which is the correct answer for the dummy password in `grant.txt`.
+
+So the path works: tile click -> service -> camera -> SFace match -> serialization accepted by
+Windows. **Not yet proven:** a successful unlock, which needs the real password supplied through
+provisioning instead of the dummy file.

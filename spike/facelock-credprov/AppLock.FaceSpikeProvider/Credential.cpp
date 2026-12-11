@@ -1,3 +1,5 @@
+#define SECURITY_WIN32
+
 #include "Credential.h"
 #include "Guids.h"
 
@@ -6,6 +8,68 @@
 #include <string>
 
 extern LONG g_cDllRef;
+extern void ProviderLog(const char* stage, long value);
+
+// The negotiation package id. LogonUI rejects the serialization with
+// "The parameter is incorrect" (87) when this is left at 0.
+static ULONG AuthPackage()
+{
+    static ULONG cached = 0;
+    if (cached != 0) return cached;
+
+    LSA_OBJECT_ATTRIBUTES oa = {};
+    oa.Length = sizeof(oa);
+    LSA_HANDLE hLsa = nullptr;
+    NTSTATUS st = LsaConnectUntrusted(&hLsa);
+    if (st != 0)
+    {
+        ProviderLog("lsa-connect-failed", (long)st);
+        return 0;
+    }
+
+    const char name[] = "Negotiate";
+    LSA_STRING pkgName = {};
+    pkgName.Buffer = const_cast<PCHAR>(name);
+    pkgName.Length = (USHORT)strlen(name);
+    pkgName.MaximumLength = (USHORT)(pkgName.Length + 1);
+
+    ULONG id = 0;
+    st = LsaLookupAuthenticationPackage(hLsa, &pkgName, &id);
+    LsaClose(hLsa);
+
+    if (st != 0)
+    {
+        ProviderLog("lsa-package-failed", (long)st);
+        return 0;
+    }
+
+    cached = id;
+    ProviderLog("auth-package", (long)id);
+    return cached;
+}
+
+// Kept separate so both the status and the id reach the log.
+static void LookupPackageOnce()
+{
+    LSA_OBJECT_ATTRIBUTES oa = {};
+    oa.Length = sizeof(oa);
+    LSA_HANDLE hLsa = nullptr;
+    NTSTATUS st = LsaConnectUntrusted(&hLsa);
+    ProviderLog("lsa-connect-st", (long)st);
+    if (st != 0) return;
+
+    const char name[] = "Negotiate";
+    LSA_STRING pkgName = {};
+    pkgName.Buffer = const_cast<PCHAR>(name);
+    pkgName.Length = (USHORT)strlen(name);
+    pkgName.MaximumLength = (USHORT)(pkgName.Length + 1);
+
+    ULONG id = 0;
+    st = LsaLookupAuthenticationPackage(hLsa, &pkgName, &id);
+    ProviderLog("lsa-package-st", (long)st);
+    ProviderLog("lsa-package-id", (long)id);
+    LsaClose(hLsa);
+}
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 
@@ -116,9 +180,9 @@ static HRESULT BuildLogonSerialization(const std::wstring& domain, const std::ws
     const DWORD cchDomain = (DWORD)domain.length();
 
     DWORD cb = sizeof(KERB_INTERACTIVE_UNLOCK_LOGON);
-    cb += (cchUser + 1) * sizeof(wchar_t);
-    cb += (cchPass + 1) * sizeof(wchar_t);
-    cb += (cchDomain + 1) * sizeof(wchar_t);
+    cb += cchUser * sizeof(wchar_t);
+    cb += cchPass * sizeof(wchar_t);
+    cb += cchDomain * sizeof(wchar_t);
 
     BYTE* buffer = static_cast<BYTE*>(CoTaskMemAlloc(cb));
     if (!buffer) return E_OUTOFMEMORY;
@@ -128,28 +192,27 @@ static HRESULT BuildLogonSerialization(const std::wstring& domain, const std::ws
     BYTE* cursor = buffer + sizeof(KERB_INTERACTIVE_UNLOCK_LOGON);
 
     packed->Logon.MessageType = KerbInteractiveLogon;
-    packed->Logon.LogonDomainName.Length = (USHORT)(cchDomain * sizeof(wchar_t));
-    packed->Logon.LogonDomainName.MaximumLength = (USHORT)((cchDomain + 1) * sizeof(wchar_t));
-    packed->Logon.UserName.Length = (USHORT)(cchUser * sizeof(wchar_t));
-    packed->Logon.UserName.MaximumLength = (USHORT)((cchUser + 1) * sizeof(wchar_t));
-    packed->Logon.Password.Length = (USHORT)(cchPass * sizeof(wchar_t));
-    packed->Logon.Password.MaximumLength = (USHORT)((cchPass + 1) * sizeof(wchar_t));
 
-    packed->Logon.LogonDomainName.Buffer = reinterpret_cast<PWSTR>(cursor);
-    memcpy(cursor, domain.c_str(), (cchDomain + 1) * sizeof(wchar_t));
-    cursor += (cchDomain + 1) * sizeof(wchar_t);
+    // Winlogon copies this block to the logon process, so the UNICODE_STRING buffers
+    // must be byte offsets from the start of the block, not pointers.
+    auto append = [&](const std::wstring& text, UNICODE_STRING& field)
+    {
+        field.Length = field.MaximumLength = (USHORT)(text.length() * sizeof(wchar_t));
+        field.Buffer = reinterpret_cast<PWSTR>(cursor - buffer);
+        if (field.Length)
+            memcpy(cursor, text.c_str(), field.Length);
+        cursor += field.Length;
+    };
 
-    packed->Logon.UserName.Buffer = reinterpret_cast<PWSTR>(cursor);
-    memcpy(cursor, user.c_str(), (cchUser + 1) * sizeof(wchar_t));
-    cursor += (cchUser + 1) * sizeof(wchar_t);
-
-    packed->Logon.Password.Buffer = reinterpret_cast<PWSTR>(cursor);
-    memcpy(cursor, password.c_str(), (cchPass + 1) * sizeof(wchar_t));
+    append(domain, packed->Logon.LogonDomainName);
+    append(user, packed->Logon.UserName);
+    append(password, packed->Logon.Password);
 
     pcpcs->clsidCredentialProvider = CLSID_FaceSpikeProvider;
     pcpcs->rgbSerialization = buffer;
     pcpcs->cbSerialization = cb;
-    pcpcs->ulAuthenticationPackage = 0;   // let Windows pick the interactive package
+    LookupPackageOnce();
+    pcpcs->ulAuthenticationPackage = AuthPackage();
     return S_OK;
 }
 
@@ -360,6 +423,7 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
 
     std::wstring user, password;
     HRESULT hr = RequestGrantFromService(&user, &password);
+    ProviderLog("grant-hr", (long)hr);
 
     if (hr == S_FALSE)
     {
@@ -385,7 +449,14 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
         return S_OK;
     }
 
-    hr = BuildLogonSerialization(L".", user, password, pcpcs);
+    // LSA rejects "." as the domain for a local account: use the machine name.
+    wchar_t machine[MAX_COMPUTERNAME_LENGTH + 1] = {};
+    DWORD cchMachine = MAX_COMPUTERNAME_LENGTH + 1;
+    if (!GetComputerNameExW(ComputerNameNetBIOS, machine, &cchMachine))
+        wcscpy_s(machine, L".");
+    ProviderLog("domain-length", (long)wcslen(machine));
+
+    hr = BuildLogonSerialization(machine, user, password, pcpcs);
     SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
     if (FAILED(hr))
     {
@@ -395,6 +466,8 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
         return S_OK;
     }
 
+    ProviderLog("serialization-ready", (long)pcpcs->cbSerialization);
+    ProviderLog("serialization-package", (long)pcpcs->ulAuthenticationPackage);
     *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
     return S_OK;
 }
@@ -407,6 +480,8 @@ STDMETHODIMP CProviderCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS ntsS
     UNREFERENCED_PARAMETER(ntsSubstatus);
     if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
     if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
+    ProviderLog("report-result-status", (long)ntsStatus);
+    ProviderLog("report-result-substatus", (long)ntsSubstatus);
     _status = L"Sign-in failed. The password tile below still works.";
     return S_OK;
 }
