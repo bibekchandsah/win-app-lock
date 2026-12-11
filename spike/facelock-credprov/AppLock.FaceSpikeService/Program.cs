@@ -179,6 +179,7 @@ internal static class Program
     private static async Task ProbeLoopAsync()
     {
         await RunProbeAsync();
+        int ticks = 0;
         while (!Stopping.IsCancellationRequested)
         {
             try
@@ -186,6 +187,13 @@ internal static class Program
                 if (File.Exists(ProbeTrigger))
                 {
                     File.Delete(ProbeTrigger);
+                    await RunProbeAsync();
+                }
+
+                // Every 30 s, so a locked-screen probe is visible in camera.log by time.
+                if (++ticks >= 15)
+                {
+                    ticks = 0;
                     await RunProbeAsync();
                 }
             }

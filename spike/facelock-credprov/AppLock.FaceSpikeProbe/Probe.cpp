@@ -34,6 +34,7 @@ static HRESULT MakeNv12Type(IMFMediaType** out, UINT32 width, UINT32 height, UIN
 
 int wmain()
 {
+    setvbuf(stdout, nullptr, _IONBF, 0);   // no buffering: a crash must not hide the log
     printf("probe begin pid=%lu session=%lu\n", GetCurrentProcessId(),
            (unsigned long)WTSGetActiveConsoleSessionId());
 
@@ -50,7 +51,7 @@ int wmain()
     IMFActivate** devices = nullptr;
     UINT32 count = 0;
     hr = MFEnumDeviceSources(attrs.Get(), &devices, &count);
-    printf("MFEnumDeviceSources hr=0x%08X count=%u\n", hr, count);
+    printf("MFEnumDeviceSources hr=0x%08X count=%u (session 0 = SYSTEM service)\n", hr, count);
 
     ComPtr<IMFActivate> chosen;
     std::wstring chosenName;
@@ -97,24 +98,41 @@ int wmain()
     DWORD streamIndex = 0, flags = 0;
     LONGLONG timestamp = 0;
     ComPtr<IMFSample> sample;
-    hr = reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0,
-                            &streamIndex, &flags, &timestamp, &sample);
     DWORD bufferSize = 0;
-    if (SUCCEEDED(hr) && sample != nullptr)
+    int attempts = 0;
+
+    // Cameras deliver the first frame after a few requests, not on the first call.
+    for (; attempts < 60; ++attempts)
     {
-        ComPtr<IMFMediaBuffer> buffer;
-        if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && buffer)
-            buffer->GetCurrentLength(&bufferSize);
+        sample.Reset();
+        flags = 0;
+        hr = reader->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0,
+                                &streamIndex, &flags, &timestamp, &sample);
+        if (FAILED(hr)) break;
+        if (sample != nullptr)
+        {
+            printf("  sample %d received\n", attempts + 1);
+            ComPtr<IMFMediaBuffer> buffer;
+            if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && buffer)
+                buffer->GetCurrentLength(&bufferSize);
+            if (bufferSize > 0) break;
+        }
+        Sleep(50);
     }
-    printf("ReadSample hr=0x%08X sample=%s bytes=%u\n", hr, sample ? "yes" : "no", bufferSize);
+    printf("ReadSample hr=0x%08X attempts=%d flags=0x%08X sample=%s bytes=%u\n",
+           hr, attempts + 1, flags, sample ? "yes" : "no", bufferSize);
 
     bool ok = SUCCEEDED(hr) && sample != nullptr && bufferSize > 0;
     printf("RESULT %s\n", ok ? "camera owned and frame read" : "camera open failed");
 
+    // Release in the opposite order of creation, then free the device array.
+    sample.Reset();
     reader.Reset();
     source.Reset();
     chosen.Reset();
+    if (devices) CoTaskMemFree(devices);
     MFShutdown();
     CoUninitialize();
+    printf("probe end\n");
     return ok ? 0 : 5;
 }

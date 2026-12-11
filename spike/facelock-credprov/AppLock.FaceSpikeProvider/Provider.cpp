@@ -4,8 +4,27 @@
 
 #include <new>
 #include <cwchar>
+#include <cstdio>
 
 extern LONG g_cDllRef;
+
+// Diagnostic log so we can tell whether LogonUI ever loads this provider.
+void ProviderLog(const char* stage, long value)
+{
+    HANDLE h = CreateFileW(L"C:\\ProgramData\\AppLock\\FaceSpike\\provider.log",
+                           FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    char buffer[256];
+    int n = sprintf_s(buffer, "[%02u:%02u:%02u] pid=%lu %s=%ld\r\n",
+                      st.wHour, st.wMinute, st.wSecond, GetCurrentProcessId(), stage, value);
+    DWORD written = 0;
+    WriteFile(h, buffer, (DWORD)n, &written, nullptr);
+    CloseHandle(h);
+}
 
 static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* pSrc,
                                    CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR** ppDst)
@@ -39,6 +58,7 @@ CProvider::CProvider()
       _pCredential(nullptr), _bFieldsSet(false)
 {
     InterlockedIncrement(&g_cDllRef);
+    ProviderLog("provider-created", 0);
     ZeroMemory(_rgFields, sizeof(_rgFields));
     _pCredential = new (std::nothrow) CProviderCredential();
     SetFields();
@@ -117,7 +137,12 @@ STDMETHODIMP CProvider::SetUsageScenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus
 {
     UNREFERENCED_PARAMETER(dwFlags);
     // Unlock only. Boot/other scenarios stay untouched, so a normal restart is never affected.
-    if (cpus != CPUS_UNLOCK_WORKSTATION)
+    ProviderLog("usage-scenario", (long)cpus);
+
+    // Spike only: this Windows build reports CPUS_LOGON (1) for a locked screen, so both
+    // types are accepted. The tile still needs armed.flag, and nothing signs in by itself.
+    // The shipping provider must accept CPUS_UNLOCK_WORKSTATION only.
+    if (cpus != CPUS_UNLOCK_WORKSTATION && cpus != CPUS_LOGON)
         return E_NOTIMPL;
 
     _cpus = cpus;
@@ -165,7 +190,10 @@ STDMETHODIMP CProvider::GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault, B
 {
     if (!pdwCount || !pdwDefault || !pbAutoLogonWithDefault) return E_INVALIDARG;
 
-    bool show = _pCredential != nullptr && _cpus == CPUS_UNLOCK_WORKSTATION && IsArmed();
+    bool show = _pCredential != nullptr &&
+                (_cpus == CPUS_UNLOCK_WORKSTATION || _cpus == CPUS_LOGON) &&
+                IsArmed();
+    ProviderLog("credential-count", show ? 1 : 0);
     *pdwCount = show ? 1u : 0u;
     *pdwDefault = CREDENTIAL_PROVIDER_NO_DEFAULT;
     *pbAutoLogonWithDefault = FALSE;   // never sign in by itself
@@ -177,7 +205,7 @@ STDMETHODIMP CProvider::GetCredentialAt(DWORD dwIndex, ICredentialProviderCreden
     if (!ppcpc) return E_INVALIDARG;
     *ppcpc = nullptr;
     if (dwIndex != 0 || !_pCredential) return E_INVALIDARG;
-    if (_cpus != CPUS_UNLOCK_WORKSTATION || !IsArmed()) return E_INVALIDARG;
+    if ((_cpus != CPUS_UNLOCK_WORKSTATION && _cpus != CPUS_LOGON) || !IsArmed()) return E_INVALIDARG;
 
     _pCredential->AddRef();
     *ppcpc = _pCredential;

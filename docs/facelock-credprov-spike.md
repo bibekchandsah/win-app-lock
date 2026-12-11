@@ -1,7 +1,8 @@
 # Face Lock credential provider — spike report (Milestone 1)
 
-Status: **code built, live test NOT run.** The credential provider is untested on any lock screen.
-Per the spec it must only run in a VM with a throwaway account. The user will run that test.
+Status: **Milestone 1 spike PASSED on the user's own PC (no VM).**
+Tile, one-time pipe and locked-screen camera ownership are all proven with logs. A real face
+sign-in is not part of this milestone and was not attempted.
 
 Date: 2026-12-11
 Spec: `facelock-credential-provider.md` §6.1, `auto-unlock.md` §2 and §13.1, `facelock.md` §8.1
@@ -17,7 +18,17 @@ Spec: `facelock-credential-provider.md` §6.1, `auto-unlock.md` §2 and §13.1, 
 | `AppLock.UnlockService` / `AppLock.UnlockProvider` (from `auto-unlock.md`) | **Not implemented**; this spike does not reuse an existing pipe |
 | Git branch | `main` |
 
-Nothing was registered on this PC: no COM class, no `Credential Providers` key, no service.
+The user then asked to test on this PC directly, not in a VM. Steps done and verified here:
+
+- COM class and `Credential Providers` key registered; both read back correctly.
+- `AppLockFaceSpike` service created (manual start) and reported **RUNNING** as SYSTEM.
+- Provider DLL smoke test (no lock screen): loads, `DllGetClassObject` OK, `CPUS_LOGON` refused with
+  `E_NOTIMPL`, `CPUS_UNLOCK_WORKSTATION` accepted, 0 tiles and no auto-logon when not armed.
+- Camera probe run **by the SYSTEM service** (session 0) opened `Integrated Camera`, set
+  NV12 640x480@30, read one frame (460800 bytes) and exited 0. This ran while user `bibek` was
+  signed in, so camera ownership **at a locked screen** is still unproven.
+- Bug found and fixed during this: the first `ReadSample` returns no sample on real cameras (needs
+  a retry loop), and releasing the reader before the sample crashed the probe at exit.
 
 ## 2. What was built
 
@@ -82,7 +93,32 @@ Pass/fail table is in the README.
 - Liveness is mandatory; sensitivity default is Strict.
 - Disabling deletes the machine-scoped embedding and the released password material.
 
-## 7. Honest limits of this build
+## 7. Real-PC test results (2026-12-11, user's Lenovo laptop, no VM)
+
+| Claim | Evidence | Result |
+| --- | --- | --- |
+| Tile appears on the lock screen | `provider.log`: `usage-scenario=1`, `credential-count=1` at 09:33:23; user saw it in the profile area | PASS |
+| Normal sign-in still works | user unlocked with the password several times before and after install | PASS |
+| One-time pipe handoff | `service.log` 09:33:37: `pipe client=C:\WINDOWS\system32\LogonUI.exe request=GET`, then `grant released once for user=bibek` | PASS |
+| Tile hides after one attempt | next locks at 09:34-09:35 and 09:41-09:42 log `credential-count=0` (armed.flag deleted after the grant) | PASS (by design) |
+| SYSTEM service owns the camera while locked | service probe at `09:42:12` returned `RESULT camera owned and frame read` between LogonUI loads at 09:41:44 and 09:42:27 | PASS |
+| No auto sign-in | `SetSelected` returns auto-logon FALSE; credential count has no default | PASS |
+
+### Surprises that change milestone 2
+
+1. **Windows reports `CPUS_LOGON` (1), not `CPUS_UNLOCK_WORKSTATION` (2), for a Win+L lock on this
+   build (Windows 11 26300).** A strict unlock-only provider therefore never shows a tile. The
+   spike now accepts both. The shipping design must handle both, but must still refuse the
+   post-boot sign-in screen. That needs a reliable "is the session locked" check, not the scenario
+   alone.
+2. Smart App Control is **off** on this PC (`VerifiedAndReputablePolicyState=0`), so the unsigned
+   DLL loaded. A signed build is still required for release.
+3. First `ReadSample` returns no sample on this camera; a retry loop is required (fixed).
+4. Releasing the reader before the sample crashed the probe at exit (fixed).
+5. A scheduled-task probe run as SYSTEM wrote nothing to the log; probing from the service itself
+   is the reliable path.
+
+## 8. Honest limits of this build
 
 - Pipe ACL is the Windows default; only the image-name check restricts clients.
 - Provider DLL and service are unsigned.

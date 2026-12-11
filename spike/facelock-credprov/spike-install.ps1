@@ -45,9 +45,11 @@ Write-Host "Creating the test service (manual start)"
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 & icacls $data /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
 
-& sc.exe query AppLockFaceSpike | Out-Null
+& sc.exe query AppLockFaceSpike 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    & sc.exe create AppLockFaceSpike "binPath= $target\AppLock.FaceSpikeService.exe" "start= demand" | Out-Null
+    $binPath = '"' + (Join-Path $target "AppLock.FaceSpikeService.exe") + '"'
+    & sc.exe create AppLockFaceSpike binPath= $binPath start= demand | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe create failed with error $LASTEXITCODE" }
     & sc.exe description AppLockFaceSpike "AppLock Face Lock spike service (test only)" | Out-Null
 }
 
