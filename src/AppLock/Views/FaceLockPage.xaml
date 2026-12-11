@@ -385,6 +385,44 @@
                 </StackPanel>
             </Border>
 
+            <!-- Windows sign-in Card (off by default, needs the warning acknowledgment) -->
+            <Border 
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16">
+                <StackPanel Spacing="12">
+                    <TextBlock 
+                        Text="Windows sign-in (experimental)" 
+                        Style="{StaticResource SubtitleTextBlockStyle}"/>
+
+                    <InfoBar
+                        Severity="Warning"
+                        IsOpen="True"
+                        IsClosable="False"
+                        Title="Face sign-in stores your Windows password"
+                        Message="To sign in with your face, AppLock must keep a copy of your Windows account password on this PC, unlocked by your face. Anyone with administrator or SYSTEM access can recover it. The normal password tile always stays. This is not Windows Hello security."/>
+
+                    <ToggleSwitch x:Name="ScreenUnlockToggle"
+                                  Header="Allow face sign-in at the Windows lock screen"
+                                  Toggled="ScreenUnlockToggle_Toggled"/>
+
+                    <TextBlock x:Name="ScreenUnlockStatusText"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="ProvisionScreenUnlockButton"
+                                Content="Prepare sign-in copy"
+                                Click="ProvisionScreenUnlock_Click"/>
+                        <Button x:Name="RemoveScreenUnlockButton"
+                                Content="Remove sign-in copy"
+                                Click="RemoveScreenUnlock_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Privacy Card -->
             <Border 
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

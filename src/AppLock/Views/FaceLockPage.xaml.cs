@@ -37,12 +37,161 @@ public sealed partial class FaceLockPage : Page
         Unloaded += FaceLockPage_Unloaded;
     }
 
+    private bool _loadingScreenUnlock;
+
+    private void RefreshScreenUnlockUi()
+    {
+        var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
+        _loadingScreenUnlock = true;
+        try { ScreenUnlockToggle.IsOn = su.Enabled; } finally { _loadingScreenUnlock = false; }
+
+        bool enrolled = !string.IsNullOrEmpty(ServiceContainer.Settings.FaceLock.EncryptedEmbeddingPath);
+        ScreenUnlockStatusText.Text = su.Enabled
+            ? "On. The sign-in tile is not connected yet (milestone 3). The password tile always works."
+            : su.IsProvisioned
+                ? "Off. The sign-in copy is ready."
+                : "Off. Make a sign-in copy to prepare.";
+        ProvisionScreenUnlockButton.IsEnabled = enrolled;
+        RemoveScreenUnlockButton.IsEnabled = su.IsProvisioned || su.Enabled;
+    }
+
+    private async void ScreenUnlockToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingScreenUnlock) return;
+        var settings = ServiceContainer.Settings.FaceLock;
+        var su = settings.ScreenUnlock;
+
+        if (!ScreenUnlockToggle.IsOn)
+        {
+            su.Enabled = false;
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+            RefreshScreenUnlockUi();
+            return;
+        }
+
+        if (!su.AcknowledgedPasswordReleaseWarning)
+        {
+            var accept = new CheckBox
+            {
+                Content = "I understand that AppLock will keep a copy of my Windows password on this PC, and that a local administrator can recover it."
+            };
+            var dialog = new ContentDialog
+            {
+                Title = "Turn on face sign-in?",
+                Content = new StackPanel
+                {
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            TextWrapping = TextWrapping.Wrap,
+                            Text = "This is not Windows Hello. Your face only unlocks a stored copy of your Windows password. Anyone with administrator or SYSTEM access to this PC can take that copy. Your password and PIN tiles always stay and always work."
+                        },
+                        accept
+                    }
+                },
+                PrimaryButtonText = "I understand",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = XamlRoot
+            };
+
+            var result = await dialog.ShowAsync();
+            if (result != ContentDialogResult.Primary || accept.IsChecked != true)
+            {
+                _loadingScreenUnlock = true;
+                try { ScreenUnlockToggle.IsOn = false; } finally { _loadingScreenUnlock = false; }
+                return;
+            }
+
+            su.AcknowledgedPasswordReleaseWarning = true;
+        }
+
+        su.Enabled = true;
+        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+        RefreshScreenUnlockUi();
+    }
+
+    private async void ProvisionScreenUnlock_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = ServiceContainer.Settings.FaceLock;
+        string source = settings.EncryptedEmbeddingPath;
+        if (string.IsNullOrEmpty(source) || !System.IO.File.Exists(source))
+        {
+            ScreenUnlockStatusText.Text = "Enroll your face in Basic Face Unlock first.";
+            return;
+        }
+
+        string helper = System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceUnlockSetup.exe");
+        if (!System.IO.File.Exists(helper))
+        {
+            ScreenUnlockStatusText.Text = "Setup file missing: " + helper;
+            return;
+        }
+
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(
+                helper, $"--provision \"{source}\" --sensitivity {settings.ScreenUnlock.Sensitivity}")
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+
+            string path = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "AppLock", "FaceUnlock", "embedding.dat");
+            if (System.IO.File.Exists(path))
+            {
+                settings.ScreenUnlock.MachineScopedEmbeddingPath = path;
+                settings.ScreenUnlock.ProvisionedUtc = DateTimeOffset.UtcNow;
+                ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+            }
+        }
+        catch (Exception ex)
+        {
+            ScreenUnlockStatusText.Text = "Sign-in copy was not made: " + ex.Message;
+            return;
+        }
+        RefreshScreenUnlockUi();
+    }
+
+    private async void RemoveScreenUnlock_Click(object sender, RoutedEventArgs e)
+    {
+        string helper = System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceUnlockSetup.exe");
+        if (System.IO.File.Exists(helper))
+        {
+            try
+            {
+                var start = new System.Diagnostics.ProcessStartInfo(helper, "--remove") { UseShellExecute = true, Verb = "runas" };
+                using var process = System.Diagnostics.Process.Start(start);
+                if (process != null) await process.WaitForExitAsync();
+            }
+            catch (Exception ex)
+            {
+                ScreenUnlockStatusText.Text = "Sign-in copy was not removed: " + ex.Message;
+                return;
+            }
+        }
+
+        var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
+        su.Enabled = false;
+        su.MachineScopedEmbeddingPath = string.Empty;
+        su.ProvisionedUtc = null;
+        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+        RefreshScreenUnlockUi();
+    }
+
     private async void FaceLockPage_Loaded(object sender, RoutedEventArgs e)
     {
         _isLoading = true;
 
         // Load current settings
         var settings = ServiceContainer.Settings.FaceLock;
+        RefreshScreenUnlockUi();
         EnabledToggle.IsOn = settings.Enabled;
         FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
         CooldownSecondsBox.Value = settings.CooldownSeconds;

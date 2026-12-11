@@ -55,6 +55,12 @@ public class FaceLockSettings
     /// <summary>Maximum number of log entries to retain.</summary>
     public int MaxLogEntries { get; set; } = 100;
 
+    /// <summary>
+    /// Face sign-in at the Windows lock screen. Off by default, needs the warning
+    /// acknowledgment, and is never the only way to sign in.
+    /// </summary>
+    public FaceLockScreenUnlockSettings ScreenUnlock { get; set; } = new();
+
     // ── BasicRgb Settings (DEFERRED - not implemented) ────────────────────────
     // These settings are reserved for future use if a permissively-licensed 
     // face embedding model is confirmed (e.g., OpenFace, custom trained model).
