@@ -516,3 +516,24 @@ background was refused as "blurry" (the generated man did exactly that). It now:
 
 Generated faces are not real people. They only show that the matcher separates faces it has never seen,
 and a real second person is still the better test.
+
+## 25. The "Allow face sign-in" switch now controls the tile
+
+Before, the switch only saved a setting and changed no file. Now:
+
+- The helper has `--on`, `--off` and `--status`. `--on` arms the tile, clears the failure count and the
+  wait, and starts the service. `--off` removes the armed flag and stops the service. Faces, the stored
+  password and the logs stay.
+- `--on` refuses with a clear message when no face is registered.
+- The helper writes `C:\Users\Public\AppLock\tile.state` (`on` / `off`), and the settings page reads it,
+  so the switch and the status line show the real state of the installed tile.
+
+Tested at 02:06 with the installed helper:
+
+| Command | armed flag | service |
+|---|---|---|
+| `--status` | True | RUNNING (reported `on`) |
+| `--off` | False | STOPPED |
+| `--on` | True | RUNNING |
+
+The switch still needs the administrator prompt, because it changes a service.

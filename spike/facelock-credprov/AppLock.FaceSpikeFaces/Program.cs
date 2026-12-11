@@ -20,6 +20,7 @@ internal static class Program
     private static string PublicDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "..", "AppLock");
     private static string PublicList => Path.Combine(PublicDir, "faces.public");
     private static string PublicStatus => Path.Combine(PublicDir, "faces.last");
+    private static string PublicTileState => Path.Combine(PublicDir, "tile.state");
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string FramePath => Path.Combine(Path.GetTempPath(), "facespike-add", "probe.nv12");
@@ -39,7 +40,10 @@ internal static class Program
             if (args.Contains("--list", StringComparer.OrdinalIgnoreCase)) return List();
             if (args.Contains("--add", StringComparer.OrdinalIgnoreCase)) return Add(args);
             if (args.Contains("--remove", StringComparer.OrdinalIgnoreCase)) return Remove(args);
-            Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id>");
+            if (args.Contains("--on", StringComparer.OrdinalIgnoreCase)) return SetTile(true);
+            if (args.Contains("--off", StringComparer.OrdinalIgnoreCase)) return SetTile(false);
+            if (args.Contains("--status", StringComparer.OrdinalIgnoreCase)) return PrintTileState();
+            Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id> | --on | --off | --status");
             return 1;
         }
         catch (Exception ex)
@@ -47,6 +51,55 @@ internal static class Program
             Console.WriteLine("ERROR " + ex.Message);
             return 1;
         }
+    }
+
+    // Turns the lock-screen tile on or off. Files, faces and the stored password stay.
+    private static int SetTile(bool on)
+    {
+        MigrateOldEnrollment();
+
+        if (on)
+        {
+            if (LoadStore().Faces.Count == 0)
+            {
+                WriteTileState(false);
+                Console.WriteLine("ERROR no face is registered; add a face first");
+                WriteStatus("Add your face first. The lock-screen tile needs at least one face.");
+                return 3;
+            }
+
+            File.WriteAllText(ArmedFlag, "armed");
+            try { File.Delete(AttemptsFile); } catch { }
+            try { File.Delete(Path.Combine(DataDir, "cooldown.json")); } catch { }
+            Run("sc.exe", "start AppLockFaceSpike");
+        }
+        else
+        {
+            try { File.Delete(ArmedFlag); } catch { }
+            Run("sc.exe", "stop AppLockFaceSpike");
+        }
+
+        WriteTileState(on);
+        Console.WriteLine(on ? "tile on" : "tile off");
+        return 0;
+    }
+
+    private static int PrintTileState()
+    {
+        bool on = File.Exists(ArmedFlag);
+        WriteTileState(on);
+        Console.WriteLine(on ? "on" : "off");
+        return 0;
+    }
+
+    private static void WriteTileState(bool on)
+    {
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(PublicTileState, on ? "on" : "off", new UTF8Encoding(false));
+        }
+        catch { }
     }
 
     private static int List()

@@ -42,11 +42,22 @@ public sealed partial class FaceLockPage : Page
     private void RefreshScreenUnlockUi()
     {
         var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
-        _loadingScreenUnlock = true;
-        try { ScreenUnlockToggle.IsOn = su.Enabled; } finally { _loadingScreenUnlock = false; }
-
         bool enrolled = !string.IsNullOrEmpty(ServiceContainer.Settings.FaceLock.EncryptedEmbeddingPath);
-        ScreenUnlockStatusText.Text = su.Enabled
+
+        // The switch follows the installed tile, not only the saved setting.
+        bool tileOn = false;
+        try
+        {
+            string statePath = System.IO.Path.Combine(FaceSpikePublicDir, "tile.state");
+            tileOn = System.IO.File.Exists(statePath) &&
+                     System.IO.File.ReadAllText(statePath).Trim().TrimStart('\uFEFF') == "on";
+        }
+        catch { }
+
+        _loadingScreenUnlock = true;
+        try { ScreenUnlockToggle.IsOn = tileOn; } finally { _loadingScreenUnlock = false; }
+
+        ScreenUnlockStatusText.Text = tileOn
             ? "On. The Face Lock tile shows at the Windows lock screen. The password tile always works."
             : "Off. Turn this on to show the Face Lock tile at the lock screen.";
         ProvisionScreenUnlockButton.IsEnabled = enrolled;
@@ -63,6 +74,7 @@ public sealed partial class FaceLockPage : Page
         {
             su.Enabled = false;
             ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+            await RunTileCommandAsync(false);
             RefreshScreenUnlockUi();
             return;
         }
@@ -108,7 +120,35 @@ public sealed partial class FaceLockPage : Page
 
         su.Enabled = true;
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+        await RunTileCommandAsync(true);
         RefreshScreenUnlockUi();
+    }
+
+    // Turns the installed lock-screen tile on or off through the helper.
+    private async System.Threading.Tasks.Task RunTileCommandAsync(bool on)
+    {
+        if (!System.IO.File.Exists(FaceSpikeHelper))
+        {
+            ScreenUnlockStatusText.Text = "The face tool is not installed. Run the app installer again.";
+            return;
+        }
+
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            start.ArgumentList.Add(on ? "--on" : "--off");
+
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+        }
+        catch (Exception ex)
+        {
+            ScreenUnlockStatusText.Text = "The lock-screen tile was not changed: " + ex.Message;
+        }
     }
 
     private async void ProvisionScreenUnlock_Click(object sender, RoutedEventArgs e)
