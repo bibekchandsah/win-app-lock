@@ -408,6 +408,7 @@ internal sealed class StoredFace
     public string Name { get; set; } = string.Empty;
     public DateTimeOffset CreatedUtc { get; set; }
     public float[]? Embedding { get; set; }
+    public List<float[]>? Embeddings { get; set; }
 }
 
 internal sealed class FaceStore

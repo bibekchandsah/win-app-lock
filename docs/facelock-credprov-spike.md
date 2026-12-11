@@ -562,3 +562,17 @@ Also changed on the settings page:
 - The Privacy card said Face Lock uses Windows Hello and that AppLock never sees the data. That was
   wrong. It now says the face template is kept in `C:\ProgramData\AppLock\FaceSpike` on this PC, never
   sent, never synced, and that this is not Windows Hello.
+
+## 27. Every enrollment picture is kept
+
+The store used to keep one averaged template per face. Averaging smooths away the differences that
+make a face recognisable in another light. Now each face keeps up to 8 separate templates (one per
+enrollment picture) and the match uses the **best** score against any of them.
+
+- `faces.json` keeps the old `embedding` field for compatibility and adds `embeddings`.
+- Old faces with only `embedding` still work (treated as one picture).
+- Measured with the user's camera frames: own face 0.9996, own face turned 0.9715, generated man
+  0.6446, generated woman 0.4437. These frames were very similar, so the gain is small here; it should
+  help when the same person is enrolled in daylight and signs in at night.
+- The face already registered as "bibek" was made by the older build, so it holds one template.
+  Adding that face again stores several.

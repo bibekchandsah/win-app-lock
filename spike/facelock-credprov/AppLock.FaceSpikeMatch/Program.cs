@@ -113,6 +113,7 @@ internal static class Program
             var store = FaceStore.Load(storePath);
 
             var sums = new double[128];
+            var perFrame = new List<float[]>();
             int used = 0;
             string lastReason = "no-face";
             for (int k = addIndex + 3; k < args.Length; k++)
@@ -128,6 +129,7 @@ internal static class Program
                 }
                 var e = await EmbedAsync(session, model, tensor);
                 for (int i = 0; i < Math.Min(128, e.Length); i++) sums[i] += e[i];
+                if (perFrame.Count < 8) perFrame.Add(e);   // every picture counts, not only the average
                 used++;
             }
 
@@ -144,7 +146,8 @@ internal static class Program
                 Id = Guid.NewGuid().ToString("N")[..12],
                 Name = string.IsNullOrWhiteSpace(name) ? "Face" : name.Trim(),
                 CreatedUtc = DateTimeOffset.UtcNow,
-                Embedding = mean
+                Embedding = mean,
+                Embeddings = perFrame
             };
             store.Faces.Add(added);
             store.Save(storePath);
@@ -174,9 +177,17 @@ internal static class Program
         StoredFace? bestFace = null;
         foreach (var face in matchStore.Faces)
         {
-            if (face.Embedding == null) continue;
-            double score = Cosine(face.Embedding, probeEmbedding);
-            Console.WriteLine($"candidate {face.Name}: {score:F4}");
+            // Best match over every picture stored for that face.
+            var samples = face.Embeddings is { Count: > 0 }
+                ? face.Embeddings
+                : (face.Embedding != null ? new List<float[]> { face.Embedding } : new List<float[]>());
+            if (samples.Count == 0) continue;
+
+            double score = -1;
+            foreach (var sample in samples)
+                score = Math.Max(score, Cosine(sample, probeEmbedding));
+
+            Console.WriteLine($"candidate {face.Name}: {score:F4} ({samples.Count} picture(s))");
             if (score > best) { best = score; bestFace = face; }
         }
 
@@ -418,6 +429,7 @@ internal sealed class StoredFace
     public string Name { get; set; } = string.Empty;
     public DateTimeOffset CreatedUtc { get; set; }
     public float[]? Embedding { get; set; }
+    public List<float[]>? Embeddings { get; set; }
 }
 
 internal sealed class FaceStore
