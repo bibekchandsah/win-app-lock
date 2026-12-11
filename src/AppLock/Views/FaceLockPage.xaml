@@ -412,6 +412,29 @@
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
+                    <TextBlock Text="Faces for the lock screen" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                    <TextBlock TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="You can add more than one face, for example yours and a family member's. Each face can unlock this PC."/>
+
+                    <StackPanel x:Name="FaceSpikeFacesPanel" Spacing="6"/>
+                    <TextBlock x:Name="FaceSpikeEmptyText"
+                               Text="No face is registered yet."
+                               FontStyle="Italic"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="Collapsed"/>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox x:Name="FaceSpikeNameBox" Width="200" PlaceholderText="Name (for example: Me)"/>
+                        <Button x:Name="FaceSpikeAddButton" Content="Add face" Click="FaceSpikeAdd_Click"/>
+                        <Button x:Name="FaceSpikeRefreshButton" Content="Refresh" Click="FaceSpikeRefresh_Click"/>
+                    </StackPanel>
+
+                    <TextBlock x:Name="FaceSpikeMessageText"
+                               TextWrapping="Wrap"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button x:Name="ProvisionScreenUnlockButton"
                                 Content="Prepare sign-in copy"

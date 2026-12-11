@@ -63,6 +63,7 @@ try {
     }
 
     Write-Log "Building the face file from $($frames.Count) picture(s)..."
+    Read-Host "Press Enter to close"
     $output = & $match $model --enroll (Join-Path $data "enroll.json") @frames 2>&1
     $output | ForEach-Object { Write-Log ("  " + "$_") }
 
@@ -70,9 +71,11 @@ try {
         Remove-Item (Join-Path $data "attempts.json") -ErrorAction SilentlyContinue
         Set-Content (Join-Path $data "armed.flag") "armed" -Encoding ASCII
         Write-Log "Your face is registered. The tile is ready. Lock the PC (Win+L) and click the tile."
+        Read-Host "Press Enter to close"
     }
     else {
         Write-Log "The face was not registered. Look straight at the camera in good light, then run this again."
+        Read-Host "Press Enter to close"
     }
 }
 catch {

@@ -185,6 +185,135 @@ public sealed partial class FaceLockPage : Page
         RefreshScreenUnlockUi();
     }
 
+    // Face list for the lock-screen spike. The helper writes a name-only list to C:\Users\Public\AppLock
+    // so this page can read it without administrator rights.
+    private static string FaceSpikePublicDir => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "..", "AppLock");
+
+    private static string FaceSpikeHelper => System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeFaces.exe");
+
+    private void FaceSpikeRefresh_Click(object sender, RoutedEventArgs e) => RefreshFaceSpikeFaces();
+
+    private void RefreshFaceSpikeFaces()
+    {
+        FaceSpikeFacesPanel.Children.Clear();
+        var rows = new System.Collections.Generic.List<(string Id, string Name, string Created)>();
+
+        try
+        {
+            string listPath = System.IO.Path.Combine(FaceSpikePublicDir, "faces.public");
+            if (System.IO.File.Exists(listPath))
+                foreach (string line in System.IO.File.ReadAllLines(listPath))
+                {
+                    string[] parts = line.Split('\t');
+                    if (parts.Length >= 3) rows.Add((parts[0], parts[1], parts[2]));
+                }
+        }
+        catch { }
+
+        foreach (var row in rows)
+        {
+            string added = DateTimeOffset.TryParse(row.Created, out var when)
+                ? when.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                : row.Created;
+
+            var info = new TextBlock
+            {
+                Text = $"{row.Name}  ·  added {added}",
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+            var remove = new Button { Content = "Remove", Tag = row.Id };
+            remove.Click += FaceSpikeRemove_Click;
+
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            line.Children.Add(info);
+            line.Children.Add(remove);
+            FaceSpikeFacesPanel.Children.Add(line);
+        }
+
+        FaceSpikeEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        try
+        {
+            string lastPath = System.IO.Path.Combine(FaceSpikePublicDir, "faces.last");
+            FaceSpikeMessageText.Text = System.IO.File.Exists(lastPath)
+                ? System.IO.File.ReadAllText(lastPath).Trim()
+                : string.Empty;
+        }
+        catch { }
+    }
+
+    private async void FaceSpikeAdd_Click(object sender, RoutedEventArgs e)
+    {
+        string name = FaceSpikeNameBox.Text.Trim();
+        if (name.Length == 0) name = Environment.UserName;
+
+        if (!System.IO.File.Exists(FaceSpikeHelper))
+        {
+            FaceSpikeMessageText.Text = "Add-face helper missing: " + FaceSpikeHelper;
+            return;
+        }
+
+        FaceSpikeAddButton.IsEnabled = false;
+        FaceSpikeMessageText.Text = "Look at the camera. Accept the Windows administrator prompt if it appears.";
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            start.ArgumentList.Add("--add");
+            start.ArgumentList.Add("--name");
+            start.ArgumentList.Add(name);
+
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+        }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "Add face failed: " + ex.Message;
+        }
+        finally
+        {
+            FaceSpikeAddButton.IsEnabled = true;
+        }
+
+        RefreshFaceSpikeFaces();
+    }
+
+    private async void FaceSpikeRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is not string id || id.Length == 0) return;
+        if (!System.IO.File.Exists(FaceSpikeHelper))
+        {
+            FaceSpikeMessageText.Text = "Add-face helper missing: " + FaceSpikeHelper;
+            return;
+        }
+
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            start.ArgumentList.Add("--remove");
+            start.ArgumentList.Add("--id");
+            start.ArgumentList.Add(id);
+
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+        }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "Remove face failed: " + ex.Message;
+        }
+
+        RefreshFaceSpikeFaces();
+    }
+
     private async void FaceLockPage_Loaded(object sender, RoutedEventArgs e)
     {
         _isLoading = true;
@@ -192,6 +321,7 @@ public sealed partial class FaceLockPage : Page
         // Load current settings
         var settings = ServiceContainer.Settings.FaceLock;
         RefreshScreenUnlockUi();
+        RefreshFaceSpikeFaces();
         EnabledToggle.IsOn = settings.Enabled;
         FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
         CooldownSecondsBox.Value = settings.CooldownSeconds;

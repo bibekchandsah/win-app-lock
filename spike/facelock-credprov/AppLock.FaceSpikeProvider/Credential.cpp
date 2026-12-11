@@ -87,10 +87,11 @@ static HRESULT AllocString(PCWSTR text, PWSTR* out)
 }
 
 // Asks the SYSTEM service for one credential. The service answers once per request.
-static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* password)
+static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* password, std::wstring* reason)
 {
     user->clear();
     password->clear();
+    reason->clear();
 
     HANDLE h = CreateFileW(SPIKE_PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                            OPEN_EXISTING, 0, nullptr);
@@ -136,14 +137,25 @@ static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* passwor
                 while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == 0))
                     text.pop_back();
 
-                if (text == L"NONE")
+                size_t firstLine = text.find(L'\n');
+                std::wstring head = firstLine == std::wstring::npos ? text : text.substr(0, firstLine);
+
+                if (head == L"NONE")
                 {
                     hr = S_FALSE;   // no credential for this try, not a service failure
                     break;
                 }
-                if (text == L"DENY")
+                if (head == L"DENY")
                 {
-                    hr = E_ACCESSDENIED;   // the face did not match
+                    // The service may send a plain-language reason on the next line.
+                    if (firstLine != std::wstring::npos)
+                    {
+                        std::wstring advice = text.substr(firstLine + 1);
+                        while (!advice.empty() && (advice.back() == L'\r' || advice.back() == L'\n'))
+                            advice.pop_back();
+                        *reason = advice;
+                    }
+                    hr = E_ACCESSDENIED;
                     break;
                 }
 
@@ -438,8 +450,8 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
     if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
 
-    std::wstring user, password;
-    HRESULT hr = RequestGrantFromService(&user, &password);
+    std::wstring user, password, reason;
+    HRESULT hr = RequestGrantFromService(&user, &password, &reason);
     ProviderLog("grant-hr", (long)hr);
 
     if (hr == S_FALSE)
@@ -452,7 +464,7 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
 
     if (hr == E_ACCESSDENIED)
     {
-        _status = L"The face did not match. Use your password tile below.";
+        _status = reason.empty() ? L"The face did not match. Use your password tile below." : reason;
         if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
         return S_OK;

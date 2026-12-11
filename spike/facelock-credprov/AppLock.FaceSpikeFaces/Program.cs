@@ -1,0 +1,281 @@
+using System.Diagnostics;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+
+namespace AppLock.FaceSpikeFaces;
+
+// Face list helper for the settings page of the Face Lock spike.
+// Adds, lists and removes faces for the lock screen. Needs administrator rights.
+//   --list                      list faces (also writes a public name list)
+//   --add --name <name>         take 4 pictures and add one face
+//   --remove --id <id>          remove one face
+internal static class Program
+{
+    private static string DataDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppLock", "FaceSpike");
+
+    private static string StoreFile => Path.Combine(DataDir, "faces.json");
+    // C:\Users\Public is readable by the app without administrator rights.
+    private static string PublicDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "..", "AppLock");
+    private static string PublicList => Path.Combine(PublicDir, "faces.public");
+    private static string PublicStatus => Path.Combine(PublicDir, "faces.last");
+    private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
+    private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
+    private static string FramePath => @"C:\Users\Public\facespike-frame.nv12";
+
+    private static string InstallDir => AppContext.BaseDirectory;
+    private static string ProbeExe => Path.Combine(InstallDir, "AppLock.FaceSpikeProbe.exe");
+    private static string MatchExe => Path.Combine(InstallDir, "match", "AppLock.FaceSpikeMatch.exe");
+    private static string ModelFile => Path.Combine(InstallDir, "match", "face_recognition_sface_2021dec.onnx");
+
+    private static int Main(string[] args)
+    {
+        if (!IsAdmin()) return Elevate(args);
+        Directory.CreateDirectory(DataDir);
+
+        try
+        {
+            if (args.Contains("--list", StringComparer.OrdinalIgnoreCase)) return List();
+            if (args.Contains("--add", StringComparer.OrdinalIgnoreCase)) return Add(args);
+            if (args.Contains("--remove", StringComparer.OrdinalIgnoreCase)) return Remove(args);
+            Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id>");
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("ERROR " + ex.Message);
+            return 1;
+        }
+    }
+
+    private static int List()
+    {
+        var store = LoadStore();
+        foreach (var face in store.Faces)
+            Console.WriteLine($"FACE|{face.Id}|{face.Name}|{face.CreatedUtc:O}");
+        WritePublicList(store);
+        Console.WriteLine($"COUNT|{store.Faces.Count}");
+        return 0;
+    }
+
+    private static int Add(string[] args)
+    {
+        int n = Array.FindIndex(args, a => a.Equals("--name", StringComparison.OrdinalIgnoreCase));
+        string name = n >= 0 && n + 1 < args.Length ? args[n + 1] : "Face";
+
+        if (!File.Exists(ProbeExe)) { Console.WriteLine("ERROR probe missing: " + ProbeExe); return 2; }
+        if (!File.Exists(MatchExe)) { Console.WriteLine("ERROR match tool missing: " + MatchExe); return 2; }
+        if (!File.Exists(ModelFile)) { Console.WriteLine("ERROR model missing: " + ModelFile); return 2; }
+
+        Console.WriteLine("Look at the camera. Taking 4 pictures...");
+        string work = Path.Combine(Path.GetTempPath(), "facespike-add");
+        Directory.CreateDirectory(work);
+        foreach (var old in Directory.GetFiles(work, "*.nv12")) File.Delete(old);
+
+        var frames = new List<string>();
+        Run("sc.exe", "stop AppLockFaceSpike");
+        try
+        {
+            Thread.Sleep(2500);
+            for (int i = 1; i <= 4; i++)
+            {
+                try { File.Delete(FramePath); } catch { }
+                var probe = Run(ProbeExe, string.Empty);
+                Thread.Sleep(400);
+                if (File.Exists(FramePath))
+                {
+                    string copy = Path.Combine(work, $"f{i}.nv12");
+                    File.Copy(FramePath, copy, overwrite: true);
+                    frames.Add(copy);
+                    Console.WriteLine($"picture {i} taken");
+                }
+                else
+                {
+                    Console.WriteLine($"picture {i} failed: {probe.Trim().Replace("\r", string.Empty).Replace("\n", " | ")}");
+                }
+                Thread.Sleep(1500);
+            }
+
+            if (frames.Count == 0)
+            {
+                Console.WriteLine("ERROR no picture taken. Check the camera and try again.");
+                WriteStatus("Picture failed. Check that no other app uses the camera, clean the lens, and try again.");
+                return 3;
+            }
+
+            var arguments = new StringBuilder();
+            arguments.Append($"\"{ModelFile}\" --add \"{StoreFile}\" \"{name}\"");
+            foreach (string frame in frames) arguments.Append($" \"{frame}\"");
+
+            string output = Run(MatchExe, arguments.ToString());
+            foreach (var line in output.Split('\n'))
+                if (line.Trim().Length > 0) Console.WriteLine(line.TrimEnd());
+
+            if (!output.Contains("RESULT add done", StringComparison.Ordinal))
+            {
+                Console.WriteLine("ERROR the face was not added. Light your face and try again.");
+                WriteStatus("Picture too dark, blurry, or no face found. Sit in a bright place, clean the lens, and try again.");
+                return 4;
+            }
+
+            try { File.Delete(AttemptsFile); } catch { }
+            File.WriteAllText(ArmedFlag, "armed");
+            WritePublicList(LoadStore());
+            Console.WriteLine("OK face added and the lock-screen tile is ready");
+            WriteStatus($"Face \"{name}\" added. {frames.Count} pictures used.");
+            return 0;
+        }
+        finally
+        {
+            Run("sc.exe", "start AppLockFaceSpike");
+        }
+    }
+
+    private static int Remove(string[] args)
+    {
+        int n = Array.FindIndex(args, a => a.Equals("--id", StringComparison.OrdinalIgnoreCase));
+        string id = n >= 0 && n + 1 < args.Length ? args[n + 1] : string.Empty;
+        if (id.Length == 0) { Console.WriteLine("ERROR --id is missing"); return 1; }
+
+        var store = LoadStore();
+        int removed = store.Faces.RemoveAll(f => f.Id == id);
+        if (removed == 0) { Console.WriteLine("ERROR no face with id " + id); return 2; }
+
+        SaveStore(store);
+        WritePublicList(store);
+        WriteStatus("Face removed.");
+
+        if (store.Faces.Count == 0)
+        {
+            Console.WriteLine("WARN no face is left; the lock-screen tile stays hidden until you add one");
+        }
+        Console.WriteLine($"OK removed {removed} face");
+        return 0;
+    }
+
+    // The service writes this small name list. It has no face data, so the app can read it as the user.
+    private static void WritePublicList(FaceStore store)
+    {
+        Directory.CreateDirectory(PublicDir);
+        var lines = new StringBuilder();
+        foreach (var face in store.Faces)
+            lines.Append($"{face.Id}\t{face.Name}\t{face.CreatedUtc:O}\n");
+        File.WriteAllText(PublicList, lines.ToString(), Encoding.UTF8);
+    }
+
+    private static void WriteStatus(string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(PublicStatus, text + "\n", Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    private static FaceStore LoadStore()
+    {
+        MigrateOldEnrollment();
+        if (!File.Exists(StoreFile)) return new FaceStore();
+        try
+        {
+            return JsonSerializer.Deserialize<FaceStore>(File.ReadAllText(StoreFile)) ?? new FaceStore();
+        }
+        catch { return new FaceStore(); }
+    }
+
+    // Old installs kept one face in enroll.json. Copy it into the list once.
+    private static void MigrateOldEnrollment()
+    {
+        try
+        {
+            string old = Path.Combine(DataDir, "enroll.json");
+            if (File.Exists(StoreFile) || !File.Exists(old)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(old));
+            if (!doc.RootElement.TryGetProperty("embedding", out var emb)) return;
+            var embedding = JsonSerializer.Deserialize<float[]>(emb.GetRawText());
+            if (embedding == null) return;
+
+            var store = new FaceStore();
+            store.Faces.Add(new StoredFace
+            {
+                Id = "migrated",
+                Name = "My face",
+                CreatedUtc = File.GetLastWriteTimeUtc(old),
+                Embedding = embedding
+            });
+            SaveStore(store);
+        }
+        catch { }
+    }
+
+    private static void SaveStore(FaceStore store)
+    {
+        File.WriteAllText(StoreFile, JsonSerializer.Serialize(store));
+    }
+
+    private static string Run(string exe, string arguments)
+    {
+        try
+        {
+            var info = new ProcessStartInfo(exe, arguments)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(info);
+            if (process == null) return string.Empty;
+            string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+            process.WaitForExit(60000);
+            return output;
+        }
+        catch (Exception ex)
+        {
+            return "failed: " + ex.Message;
+        }
+    }
+
+    private static int Elevate(string[] args)
+    {
+        try
+        {
+            var info = new ProcessStartInfo(Environment.ProcessPath ?? "AppLock.FaceSpikeFaces.exe")
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                RedirectStandardOutput = false
+            };
+            foreach (string a in args) info.ArgumentList.Add(a);
+            Process.Start(info);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Administrator rights are required: " + ex.Message);
+            return 1;
+        }
+    }
+
+    private static bool IsAdmin()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+}
+
+internal sealed class StoredFace
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public DateTimeOffset CreatedUtc { get; set; }
+    public float[]? Embedding { get; set; }
+}
+
+internal sealed class FaceStore
+{
+    public int Version { get; set; } = 1;
+    public List<StoredFace> Faces { get; set; } = new();
+}

@@ -25,6 +25,8 @@ internal static class Program
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string PolicyFile => Path.Combine(DataDir, "policy.json");
     private static string PassFile => Path.Combine(DataDir, "pass.bin");
+    private static string FacesFile => Path.Combine(DataDir, "faces.json");
+    private static string OldEnrollFile => Path.Combine(DataDir, "enroll.json");
     private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
 
     private static readonly CancellationTokenSource Stopping = new();
@@ -329,17 +331,24 @@ internal static class Program
             return;
         }
 
-        // The face must match before any credential is handed out.
-        if (!await TryFaceAsync())
+        // The face must match a stored face before any credential is handed out.
+        string reason = await TryFaceAsync();
+        if (reason.Length > 0)
         {
-            await RespondAsync(server, "DENY\n");
-            WriteAttempts(attempts + 1);
-            if (attempts + 1 >= limit)
+            string advice = Advice(reason);
+            await RespondAsync(server, "DENY\n" + advice + "\n");
+
+            // A bad picture is not a wrong face: only a real mismatch or a wrong face counts.
+            if (reason is "face-mismatch" or "no-face-registered")
             {
-                File.Delete(ArmedFlag);
-                Log($"tile disabled for this sign-in after {limit} attempts");
+                WriteAttempts(attempts + 1);
+                if (attempts + 1 >= limit)
+                {
+                    File.Delete(ArmedFlag);
+                    Log($"tile disabled for this sign-in after {limit} attempts");
+                }
             }
-            Log("denied: the face did not match. The password tile still works.");
+            Log($"denied: {reason}. The password tile still works.");
             return;
         }
 
@@ -418,6 +427,43 @@ internal static class Program
         return false;
     }
 
+    private static string Advice(string reason) => reason switch
+    {
+        "dark" => "The picture is too dark. Clean the camera lens or sit in a brighter place, then try again.",
+        "blurry" => "The camera cannot see clearly. Clean the lens and try again.",
+        "no-face" => "No face found. Look straight at the camera, then try again.",
+        "face-mismatch" => "This face is not registered. Add it in AppLock, or use your password tile.",
+        "no-face-registered" => "No face is registered for the lock screen. Add your face in AppLock settings.",
+        "camera" => "The camera did not answer. Use your password tile below.",
+        _ => "The face did not match. Use your password tile below."
+    };
+
+    // Old installs kept one face in enroll.json. Copy it into the new list once.
+    private static void EnsureFaceStore()
+    {
+        try
+        {
+            if (File.Exists(FacesFile) || !File.Exists(OldEnrollFile)) return;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(OldEnrollFile));
+            if (!doc.RootElement.TryGetProperty("embedding", out var emb)) return;
+
+            var face = new
+            {
+                id = "migrated",
+                name = "My face",
+                createdUtc = File.GetLastWriteTimeUtc(OldEnrollFile),
+                embedding = System.Text.Json.JsonSerializer.Deserialize<float[]>(emb.GetRawText())
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(new { version = 1, faces = new[] { face } });
+            File.WriteAllText(FacesFile, json);
+            Log("moved the old single face into faces.json as \"My face\"");
+        }
+        catch (Exception ex)
+        {
+            Log("face store migration failed: " + ex.Message);
+        }
+    }
+
     private static double ReadMatchThreshold()
     {
         try
@@ -433,47 +479,48 @@ internal static class Program
         return 0.80;
     }
 
-    // Takes one camera frame and compares it with the enrollment. Any problem means "no".
-    private static async Task<bool> TryFaceAsync()
+    // Takes one camera frame and compares it with every stored face.
+    // Returns "" on a match, or a short reason code.
+    private static async Task<string> TryFaceAsync()
     {
         string matchExe = Path.Combine(AppContext.BaseDirectory, "match", "AppLock.FaceSpikeMatch.exe");
         string model = Path.Combine(AppContext.BaseDirectory, "match", "face_recognition_sface_2021dec.onnx");
-        string enrollment = Path.Combine(DataDir, "enroll.json");
         const string frame = @"C:\Users\Public\facespike-frame.nv12";
 
-        if (!File.Exists(matchExe) || !File.Exists(model)) { Log("face match files missing in " + Path.Combine(AppContext.BaseDirectory, "match")); return false; }
-        if (!File.Exists(enrollment)) { Log("no enrollment; face sign-in refused"); return false; }
+        EnsureFaceStore();
+        if (!File.Exists(matchExe) || !File.Exists(model)) { Log("face match files missing in " + Path.Combine(AppContext.BaseDirectory, "match")); return "camera"; }
+        if (!File.Exists(FacesFile)) { Log("no face registered; face sign-in refused"); return "no-face-registered"; }
 
         // Never match a picture left over from an earlier attempt.
         try { File.Delete(frame); } catch { }
         DateTime startedUtc = DateTime.UtcNow;
 
         await RunProbeAsync();
-        if (!File.Exists(frame)) { Log("no camera frame; the camera did not answer"); return false; }
+        if (!File.Exists(frame)) { Log("no camera frame; the camera did not answer"); return "camera"; }
 
         DateTime writtenUtc = File.GetLastWriteTimeUtc(frame);
         if (writtenUtc < startedUtc.AddSeconds(-1))
         {
             Log("camera frame is stale; refusing");
-            return false;
+            return "camera";
         }
 
         try
         {
             var info = new ProcessStartInfo(matchExe)
             {
-                Arguments = $"--compare \"{frame}\" \"{enrollment}\" --threshold {ReadMatchThreshold().ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+                Arguments = $"\"{model}\" --match \"{frame}\" \"{FacesFile}\" --threshold {ReadMatchThreshold().ToString(System.Globalization.CultureInfo.InvariantCulture)}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
             using var process = Process.Start(info);
-            if (process == null) { Log("match did not start"); return false; }
+            if (process == null) { Log("match did not start"); return "camera"; }
 
             string output = await process.StandardOutput.ReadToEndAsync();
             output += await process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(20000)) { process.Kill(true); output += "\n(match timeout)"; }
+            if (!process.WaitForExit(30000)) { process.Kill(true); output += "\n(match timeout)"; }
 
             File.AppendAllText(Path.Combine(DataDir, "match.log"), $"\n==== {DateTimeOffset.Now:O} exit={process.ExitCode} ====\n{output}");
 
@@ -481,14 +528,34 @@ internal static class Program
             string score = "";
             foreach (var line in output.Split('\n'))
                 if (line.Contains("score=")) score = line.Trim();
-            Log($"match {(pass ? "pass" : "fail")} {score}");
-            return pass;
+
+            string reason = pass ? "" : ReasonFrom(output);
+            Log($"match {(pass ? "pass" : "fail")} {score} {reason}");
+            return reason;
         }
         catch (Exception ex)
         {
             Log("match error: " + ex.Message);
-            return false;
+            return "camera";
         }
+    }
+
+    // Turns the matcher's REASON line into a short code.
+    private static string ReasonFrom(string output)
+    {
+        foreach (var raw in output.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (!line.StartsWith("REASON ", StringComparison.Ordinal)) continue;
+            string text = line[7..].Trim();
+            if (text.StartsWith("dark", StringComparison.Ordinal)) return "dark";
+            if (text.StartsWith("blurry", StringComparison.Ordinal)) return "blurry";
+            if (text.StartsWith("no-face-registered", StringComparison.Ordinal)) return "no-face-registered";
+            if (text.StartsWith("no-face", StringComparison.Ordinal)) return "no-face";
+            if (text.StartsWith("bad-frame", StringComparison.Ordinal)) return "camera";
+            return "face-mismatch";
+        }
+        return "face-mismatch";
     }
 
     private static int ReadAttemptLimit()
