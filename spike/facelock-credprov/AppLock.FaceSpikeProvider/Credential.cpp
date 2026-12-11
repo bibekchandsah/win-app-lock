@@ -1,0 +1,398 @@
+#include "Credential.h"
+#include "Guids.h"
+
+#include <ntsecapi.h>
+#include <stdio.h>
+#include <string>
+
+extern LONG g_cDllRef;
+
+// ── Small helpers ────────────────────────────────────────────────────────────
+
+static HRESULT AllocString(PCWSTR text, PWSTR* out)
+{
+    if (!out) return E_INVALIDARG;
+    *out = nullptr;
+    if (!text) return S_OK;
+    size_t cch = wcslen(text) + 1;
+    PWSTR p = static_cast<PWSTR>(CoTaskMemAlloc(cch * sizeof(wchar_t)));
+    if (!p) return E_OUTOFMEMORY;
+    wcscpy_s(p, cch, text);
+    *out = p;
+    return S_OK;
+}
+
+// Asks the SYSTEM service for one credential. The service answers once per request.
+static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* password)
+{
+    user->clear();
+    password->clear();
+
+    HANDLE h = CreateFileW(SPIKE_PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return HRESULT_FROM_WIN32(GetLastError());
+
+    HRESULT hr = E_FAIL;
+    const char request[] = "GET\n";
+    DWORD written = 0;
+    if (!WriteFile(h, request, (DWORD)strlen(request), &written, nullptr))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    }
+    else
+    {
+        ULONGLONG deadline = GetTickCount64() + 2000;   // short, bounded wait
+        for (;;)
+        {
+            DWORD available = 0;
+            if (!PeekNamedPipe(h, nullptr, 0, nullptr, &available, nullptr))
+            {
+                hr = HRESULT_FROM_WIN32(GetLastError());
+                break;
+            }
+            if (available > 0)
+            {
+                char buffer[1024] = {};
+                DWORD read = 0;
+                if (!ReadFile(h, buffer, sizeof(buffer) - 1, &read, nullptr))
+                {
+                    hr = HRESULT_FROM_WIN32(GetLastError());
+                    break;
+                }
+                buffer[read] = 0;
+
+                int wlen = MultiByteToWideChar(CP_UTF8, 0, buffer, -1, nullptr, 0);
+                std::wstring text;
+                if (wlen > 0)
+                {
+                    text.resize((size_t)wlen);
+                    MultiByteToWideChar(CP_UTF8, 0, buffer, -1, &text[0], wlen);
+                }
+                while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == 0))
+                    text.pop_back();
+                size_t split = text.find(L'\n');
+                if (split == std::wstring::npos)
+                {
+                    hr = E_FAIL;
+                }
+                else
+                {
+                    *user = text.substr(0, split);
+                    *password = text.substr(split + 1);
+                    while (!password->empty() && (password->back() == L'\r' || password->back() == L'\n'))
+                        password->pop_back();
+                    hr = (user->empty() || password->empty()) ? S_FALSE : S_OK;
+                }
+                break;
+            }
+            if (GetTickCount64() > deadline)
+            {
+                hr = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+                break;
+            }
+            Sleep(20);
+        }
+    }
+
+    CloseHandle(h);
+    return hr;
+}
+
+static HRESULT BuildLogonSerialization(const std::wstring& domain, const std::wstring& user,
+                                       const std::wstring& password,
+                                       CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs)
+{
+    if (!pcpcs) return E_INVALIDARG;
+
+    const DWORD cchUser = (DWORD)user.length();
+    const DWORD cchPass = (DWORD)password.length();
+    const DWORD cchDomain = (DWORD)domain.length();
+
+    DWORD cb = sizeof(KERB_INTERACTIVE_UNLOCK_LOGON);
+    cb += (cchUser + 1) * sizeof(wchar_t);
+    cb += (cchPass + 1) * sizeof(wchar_t);
+    cb += (cchDomain + 1) * sizeof(wchar_t);
+
+    BYTE* buffer = static_cast<BYTE*>(CoTaskMemAlloc(cb));
+    if (!buffer) return E_OUTOFMEMORY;
+    ZeroMemory(buffer, cb);
+
+    auto* packed = reinterpret_cast<KERB_INTERACTIVE_UNLOCK_LOGON*>(buffer);
+    BYTE* cursor = buffer + sizeof(KERB_INTERACTIVE_UNLOCK_LOGON);
+
+    packed->Logon.MessageType = KerbInteractiveLogon;
+    packed->Logon.LogonDomainName.Length = (USHORT)(cchDomain * sizeof(wchar_t));
+    packed->Logon.LogonDomainName.MaximumLength = (USHORT)((cchDomain + 1) * sizeof(wchar_t));
+    packed->Logon.UserName.Length = (USHORT)(cchUser * sizeof(wchar_t));
+    packed->Logon.UserName.MaximumLength = (USHORT)((cchUser + 1) * sizeof(wchar_t));
+    packed->Logon.Password.Length = (USHORT)(cchPass * sizeof(wchar_t));
+    packed->Logon.Password.MaximumLength = (USHORT)((cchPass + 1) * sizeof(wchar_t));
+
+    packed->Logon.LogonDomainName.Buffer = reinterpret_cast<PWSTR>(cursor);
+    memcpy(cursor, domain.c_str(), (cchDomain + 1) * sizeof(wchar_t));
+    cursor += (cchDomain + 1) * sizeof(wchar_t);
+
+    packed->Logon.UserName.Buffer = reinterpret_cast<PWSTR>(cursor);
+    memcpy(cursor, user.c_str(), (cchUser + 1) * sizeof(wchar_t));
+    cursor += (cchUser + 1) * sizeof(wchar_t);
+
+    packed->Logon.Password.Buffer = reinterpret_cast<PWSTR>(cursor);
+    memcpy(cursor, password.c_str(), (cchPass + 1) * sizeof(wchar_t));
+
+    pcpcs->clsidCredentialProvider = CLSID_FaceSpikeProvider;
+    pcpcs->rgbSerialization = buffer;
+    pcpcs->cbSerialization = cb;
+    pcpcs->ulAuthenticationPackage = 0;   // let Windows pick the interactive package
+    return S_OK;
+}
+
+// ── Credential ───────────────────────────────────────────────────────────────
+
+CProviderCredential::CProviderCredential()
+    : _cRef(1), _hbmpLogo(nullptr),
+      _status(L"Spike build. The password tile always works.")
+{
+    InterlockedIncrement(&g_cDllRef);
+    EnsureLogo();
+}
+
+CProviderCredential::~CProviderCredential()
+{
+    if (_hbmpLogo) { DeleteObject(_hbmpLogo); _hbmpLogo = nullptr; }
+    InterlockedDecrement(&g_cDllRef);
+}
+
+void CProviderCredential::EnsureLogo()
+{
+    if (_hbmpLogo) return;
+
+    BITMAPINFO bmi = {};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = 32;
+    bmi.bmiHeader.biHeight = -32;   // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp || !bits) return;
+
+    auto* pixels = static_cast<DWORD*>(bits);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x)
+        {
+            bool edge = (x < 2 || y < 2 || x > 29 || y > 29);
+            bool eyeRow = (y >= 11 && y <= 13) && ((x >= 8 && x <= 11) || (x >= 20 && x <= 23));
+            bool mouth = (y >= 21 && y <= 23) && (x >= 11 && x <= 20);
+            DWORD color = edge ? 0x00A55E1A    /* dark blue */ :
+                          eyeRow || mouth ? 0x00FFFFFF : 0x00D47800 /* accent blue, BGRA */;
+            pixels[y * 32 + x] = color;
+        }
+
+    _hbmpLogo = bmp;
+}
+
+STDMETHODIMP_(ULONG) CProviderCredential::AddRef()
+{
+    return InterlockedIncrement(&_cRef);
+}
+
+STDMETHODIMP_(ULONG) CProviderCredential::Release()
+{
+    LONG cRef = InterlockedDecrement(&_cRef);
+    if (cRef == 0) delete this;
+    return cRef;
+}
+
+STDMETHODIMP CProviderCredential::QueryInterface(REFIID riid, void** ppv)
+{
+    if (!ppv) return E_INVALIDARG;
+    *ppv = nullptr;
+    if (riid == IID_IUnknown || riid == IID_ICredentialProviderCredential)
+    {
+        *ppv = static_cast<ICredentialProviderCredential*>(this);
+        AddRef();
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pcpe)
+{
+    UNREFERENCED_PARAMETER(pcpe);
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::UnAdvise()
+{
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
+{
+    if (pbAutoLogon) *pbAutoLogon = FALSE;   // never sign in without a click
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::SetDeselected()
+{
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::GetFieldState(DWORD dwFieldID,
+                                                CREDENTIAL_PROVIDER_FIELD_STATE* pcpfs,
+                                                CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE* pcpfis)
+{
+    if (!pcpfs || !pcpfis) return E_INVALIDARG;
+    if (dwFieldID >= FLD_COUNT) return E_INVALIDARG;
+
+    *pcpfis = CPFIS_NONE;
+    switch (dwFieldID)
+    {
+    case FLD_LARGE_TEXT:
+        *pcpfs = CPFS_DISPLAY_IN_BOTH;
+        break;
+    case FLD_SUBMIT_BUTTON:
+        *pcpfs = CPFS_DISPLAY_IN_SELECTED_TILE;
+        *pcpfis = CPFIS_FOCUSED;
+        break;
+    default:
+        *pcpfs = CPFS_DISPLAY_IN_SELECTED_TILE;
+        break;
+    }
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::GetStringValue(DWORD dwFieldID, PWSTR* ppwsz)
+{
+    if (!ppwsz) return E_INVALIDARG;
+    *ppwsz = nullptr;
+
+    switch (dwFieldID)
+    {
+    case FLD_LARGE_TEXT:
+        return AllocString(L"Face Lock spike", ppwsz);
+    case FLD_STATUS_TEXT:
+        return AllocString(_status.c_str(), ppwsz);
+    case FLD_SUBMIT_BUTTON:
+        return AllocString(L"Sign in", ppwsz);
+    case FLD_COMMAND_LINK:
+        return AllocString(L"Use the password tile instead", ppwsz);
+    default:
+        return E_INVALIDARG;
+    }
+}
+
+STDMETHODIMP CProviderCredential::GetBitmapValue(DWORD dwFieldID, HBITMAP* phbmp)
+{
+    if (!phbmp) return E_INVALIDARG;
+    *phbmp = nullptr;
+    if (dwFieldID != FLD_LARGE_TEXT) return E_INVALIDARG;
+    EnsureLogo();
+    *phbmp = _hbmpLogo;
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::GetCheckboxValue(DWORD, BOOL*, PWSTR*)
+{
+    return E_NOTIMPL;
+}
+
+STDMETHODIMP CProviderCredential::GetComboBoxValueCount(DWORD, DWORD*, DWORD*)
+{
+    return E_NOTIMPL;
+}
+
+STDMETHODIMP CProviderCredential::GetComboBoxValueAt(DWORD, DWORD, PWSTR*)
+{
+    return E_NOTIMPL;
+}
+
+STDMETHODIMP CProviderCredential::GetSubmitButtonValue(DWORD dwFieldID, DWORD* pdwAdjacentTo)
+{
+    if (!pdwAdjacentTo) return E_INVALIDARG;
+    if (dwFieldID != FLD_SUBMIT_BUTTON) return E_INVALIDARG;
+    *pdwAdjacentTo = FLD_STATUS_TEXT;
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::SetStringValue(DWORD, PCWSTR)
+{
+    return E_NOTIMPL;
+}
+
+STDMETHODIMP CProviderCredential::SetCheckboxValue(DWORD, BOOL)
+{
+    return E_NOTIMPL;
+}
+
+STDMETHODIMP CProviderCredential::SetComboBoxSelectedValue(DWORD, DWORD)
+{
+    return E_NOTIMPL;
+}
+
+STDMETHODIMP CProviderCredential::CommandLinkClicked(DWORD dwFieldID)
+{
+    if (dwFieldID == FLD_COMMAND_LINK)
+        _status = L"Type your password below. This tile never replaces it.";
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIALIZATION_RESPONSE* pcpgsr,
+                                                   CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs,
+                                                   PWSTR* ppwszOptionalStatusText,
+                                                   CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon)
+{
+    if (!pcpgsr || !pcpcs) return E_INVALIDARG;
+
+    *pcpgsr = CPGSR_NO_CREDENTIAL_NOT_FINISHED;
+    ZeroMemory(pcpcs, sizeof(*pcpcs));
+    if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
+    if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
+
+    std::wstring user, password;
+    HRESULT hr = RequestGrantFromService(&user, &password);
+
+    if (hr == S_FALSE)
+    {
+        _status = L"The service has no credential for this try.";
+        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
+        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
+        return S_OK;
+    }
+
+    if (FAILED(hr))
+    {
+        _status = L"The Face Lock service is not available. Use your password.";
+        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
+        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
+        return S_OK;
+    }
+
+    hr = BuildLogonSerialization(L".", user, password, pcpcs);
+    SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
+    if (FAILED(hr))
+    {
+        _status = L"Could not prepare the sign-in. Use your password.";
+        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
+        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
+        return S_OK;
+    }
+
+    *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
+    return S_OK;
+}
+
+STDMETHODIMP CProviderCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS ntsSubstatus,
+                                               PWSTR* ppwszOptionalStatusText,
+                                               CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon)
+{
+    UNREFERENCED_PARAMETER(ntsStatus);
+    UNREFERENCED_PARAMETER(ntsSubstatus);
+    if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
+    if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
+    _status = L"Sign-in failed. The password tile below still works.";
+    return S_OK;
+}

@@ -1,0 +1,24 @@
+#pragma once
+
+// Spike provider identity. Keep this CLSID out of the shipping product.
+// {7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}
+#define CLSID_FACESPIKE_STRING L"{7C1B9D2E-5F4A-4C3B-9E1D-2A6B8C0D4F71}"
+
+static const GUID CLSID_FaceSpikeProvider =
+{ 0x7C1B9D2E, 0x5F4A, 0x4C3B, { 0x9E, 0x1D, 0x2A, 0x6B, 0x8C, 0x0D, 0x4F, 0x71 } };
+
+// Field order of the single spike credential.
+enum SPIKE_FIELD_ID
+{
+    FLD_LARGE_TEXT = 0,
+    FLD_STATUS_TEXT,
+    FLD_SUBMIT_BUTTON,
+    FLD_COMMAND_LINK,
+    FLD_COUNT
+};
+
+// Files and pipe names used by the spike (SYSTEM-readable data folder).
+#define SPIKE_DATA_DIR L"C:\\ProgramData\\AppLock\\FaceSpike"
+#define SPIKE_ARMED_FLAG L"C:\\ProgramData\\AppLock\\FaceSpike\\armed.flag"
+#define SPIKE_GRANT_FILE L"C:\\ProgramData\\AppLock\\FaceSpike\\grant.txt"
+#define SPIKE_PIPE_NAME L"\\\\.\\pipe\\AppLockFaceSpike"

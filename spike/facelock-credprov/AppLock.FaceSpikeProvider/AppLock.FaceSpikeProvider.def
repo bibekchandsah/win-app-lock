@@ -1,0 +1,4 @@
+LIBRARY AppLock.FaceSpikeProvider
+EXPORTS
+    DllCanUnloadNow
+    DllGetClassObject
