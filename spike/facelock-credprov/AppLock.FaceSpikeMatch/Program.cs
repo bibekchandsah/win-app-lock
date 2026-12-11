@@ -65,7 +65,13 @@ internal static class Program
                 var e1 = await EmbedAsync(session, model, t1);
                 var e2 = await EmbedAsync(session, model, t2);
                 Console.WriteLine($"embedding length={e1.Length}");
-                Console.WriteLine($"score={Cosine(e1, e2):F4}");
+                double score = Cosine(e1, e2);
+                double threshold = 0.65;
+                int tIndex = Array.FindIndex(args, a => a.Equals("--threshold", StringComparison.OrdinalIgnoreCase));
+                if (tIndex >= 0 && tIndex + 1 < args.Length && double.TryParse(args[tIndex + 1], out double parsed))
+                    threshold = parsed;
+                Console.WriteLine($"score={score:F4} threshold={threshold:F2}");
+                Console.WriteLine(score >= threshold ? "VERDICT pass" : "VERDICT fail");
                 Console.WriteLine("RESULT frame match done");
                 return 0;
             }
