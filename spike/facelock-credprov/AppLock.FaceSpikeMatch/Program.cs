@@ -1,5 +1,7 @@
 using Windows.AI.MachineLearning;
+using Windows.Graphics.Imaging;
 using Windows.Media;
+using Windows.Media.FaceAnalysis;
 
 
 namespace AppLock.FaceSpikeMatch;
@@ -56,8 +58,12 @@ internal static class Program
                 string second = frameIndex + 2 < args.Length && !args[frameIndex + 2].StartsWith("--")
                     ? args[frameIndex + 2] : first;
 
-                var e1 = await EmbedAsync(session, model, Nv12ToTensor(first, 640, 480));
-                var e2 = await EmbedAsync(session, model, Nv12ToTensor(second, 640, 480));
+                var t1 = Nv12ToTensor(first, 640, 480, out string n1);
+                var t2 = Nv12ToTensor(second, 640, 480, out string n2);
+                Console.WriteLine($"A: {n1}");
+                Console.WriteLine($"B: {n2}");
+                var e1 = await EmbedAsync(session, model, t1);
+                var e2 = await EmbedAsync(session, model, t2);
                 Console.WriteLine($"embedding length={e1.Length}");
                 Console.WriteLine($"score={Cosine(e1, e2):F4}");
                 Console.WriteLine("RESULT frame match done");
@@ -86,18 +92,45 @@ internal static class Program
         }
     }
 
-    private static float[] Nv12ToTensor(string path, int width, int height)
+    private static float[] Nv12ToTensor(string path, int width, int height, out string note)
     {
         byte[] raw = File.ReadAllBytes(path);
         if (raw.Length < width * height) throw new Exception("frame is too small: " + raw.Length);
-        const int crop = Size;
-        int x0 = (width - crop) / 2, y0 = (height - crop) / 2;
-        var values = new float[3 * crop * crop];
-        for (int y = 0; y < crop; y++)
-            for (int x = 0; x < crop; x++)
+
+        int centerX = width / 2, centerY = height / 2, side = Size;
+        note = "center crop (no face found)";
+
+        try
+        {
+            var buffer = Windows.Security.Cryptography.CryptographicBuffer.CreateFromByteArray(raw);
+            var bitmap = SoftwareBitmap.CreateCopyFromBuffer(buffer, BitmapPixelFormat.Nv12, width, height);
+            var detector = FaceDetector.CreateAsync().AsTask().GetAwaiter().GetResult();
+            var faces = detector.DetectFacesAsync(bitmap).AsTask().GetAwaiter().GetResult();
+            if (faces.Count > 0)
             {
-                float luma = raw[(y0 + y) * width + (x0 + x)] / 255f;
-                for (int c = 0; c < 3; c++) values[c * crop * crop + y * crop + x] = luma;
+                var box = faces[0].FaceBox;
+                centerX = (int)(box.X + box.Width / 2);
+                centerY = (int)(box.Y + box.Height / 2);
+                side = Math.Max(Size, (int)(Math.Max(box.Width, box.Height) * 1.4));
+                note = $"face {faces.Count}, box {box.Width}x{box.Height}";
+            }
+        }
+        catch (Exception ex)
+        {
+            note = "detector failed: " + ex.Message;
+        }
+
+        int x0 = Math.Clamp(centerX - side / 2, 0, Math.Max(0, width - side));
+        int y0 = Math.Clamp(centerY - side / 2, 0, Math.Max(0, height - side));
+
+        var values = new float[3 * Size * Size];
+        for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
+            {
+                int sx = Math.Min(width - 1, x0 + x * side / Size);
+                int sy = Math.Min(height - 1, y0 + y * side / Size);
+                float luma = raw[sy * width + sx] / 255f;
+                for (int c = 0; c < 3; c++) values[c * Size * Size + y * Size + x] = luma;
             }
         return values;
     }
