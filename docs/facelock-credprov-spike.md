@@ -414,3 +414,17 @@ then `--match` on that frame gave `candidate My face: 0.9206`, `VERDICT pass` at
 
 This is not strong liveness. A video of the user, or a photo moved by hand, can pass the movement check.
 `facelock-credprov-recovery.md` and a real liveness model remain open.
+
+## 20. "Face Lock service is not available" after the liveness change
+
+Two separate faults, both mine:
+
+1. The movement limit of 5% was too high. Real tries from the user logged `move=0.022`, `0.009`,
+   `0.017`, `0.041` while the face itself matched at 0.99. The limit is now **1%** (a copied still
+   picture measures `move=0.000`), which is weak but does not block a real user who sits still.
+2. The provider waited only 2 s for the pipe answer. Two pictures take about 3 s, so the provider gave
+   up, closed the pipe (`pipe error: Pipe is broken`) and showed "service is not available". It now
+   waits 9 s.
+
+The gap between the two pictures is 1.2 s. Measured after the change: same frame `move=0.000` still;
+two real frames `move=0.065` moved.

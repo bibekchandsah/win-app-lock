@@ -64,7 +64,9 @@ internal static class Program
             double size = Math.Abs(second.Value.W - first.Value.W) / (double)first.Value.W;
             double move = Math.Max(dx, Math.Max(dy, size));
             Console.WriteLine($"move={move:F3} (dx={dx:F3} dy={dy:F3} size={size:F3})");
-            bool moved = move >= 0.05;
+            // Measured: a held phone photo gives 0.000, a real person 0.01-0.07. A still copy must fail,
+            // but a user who sits almost still must not be blocked.
+            bool moved = move >= 0.01;
             Console.WriteLine(moved ? "VERDICT moved" : "VERDICT still");
             if (!moved) Console.WriteLine("REASON no-movement");
             Console.WriteLine("RESULT move done");

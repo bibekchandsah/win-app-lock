@@ -554,7 +554,7 @@ internal static class Program
             // held photo or a phone screen that does not move is refused.
             File.Copy(frame, FrameFirst, overwrite: true);
             try { File.Delete(frame); } catch { }
-            await Task.Delay(800);
+            await Task.Delay(1200);   // time for a small head movement
             await RunProbeAsync();
 
             if (!File.Exists(frame))
