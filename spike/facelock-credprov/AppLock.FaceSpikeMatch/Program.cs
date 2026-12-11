@@ -179,8 +179,17 @@ internal static class Program
             {
                 int sx = Math.Min(width - 1, x0 + x * side / Size);
                 int sy = Math.Min(height - 1, y0 + y * side / Size);
-                float luma = raw[sy * width + sx] / 255f;
-                for (int c = 0; c < 3; c++) values[c * Size * Size + y * Size + x] = luma;
+                // NV12 to RGB: Y plane, then one U and one V for each 2x2 block.
+                float luma = raw[sy * width + sx];
+                int uvIndex = width * height + (sy / 2) * width + (sx / 2) * 2;
+                float u = raw[uvIndex] - 128f;
+                float v = raw[uvIndex + 1] - 128f;
+                float r = Math.Clamp(luma + 1.402f * v, 0f, 255f) / 255f;
+                float g = Math.Clamp(luma - 0.344136f * u - 0.714136f * v, 0f, 255f) / 255f;
+                float b = Math.Clamp(luma + 1.772f * u, 0f, 255f) / 255f;
+                values[0 * Size * Size + y * Size + x] = r;
+                values[1 * Size * Size + y * Size + x] = g;
+                values[2 * Size * Size + y * Size + x] = b;
             }
         return values;
     }

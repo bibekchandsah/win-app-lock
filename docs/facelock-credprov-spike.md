@@ -149,3 +149,27 @@ Findings:
    threshold from real positive/negative sets, and mandatory liveness.
 4. Do **not** wire this match into the sign-in tile until 3 is done. A wrong match at the sign-in
    screen signs someone into Windows.
+
+### 9.1 Follow-up: color input (2026-12-11)
+
+Changed the crop to real RGB from NV12. Result: **it did not help, and it made one case worse.**
+
+| Compare | Score (grayscale run) | Score (color run) |
+| --- | --- | --- |
+| Same face, second capture | 0.9934 | not repeated (user out of frame) |
+| Flat gray vs face enrollment | 0.6557 | 0.8805 |
+| Random noise vs face enrollment | 0.7094 | 0.4399 |
+
+Two frames that held **no face** were accepted for enrollment ("center crop") and then scored 0.9389
+against a third face-less frame. A flat gray frame scored 0.8805 against that enrollment.
+
+Conclusion:
+1. Without face detection succeeding on every enrollment frame and without alignment, the score is
+   not a face verdict. A blank or covered camera can produce a high score.
+2. No safe threshold exists for this pipeline. Adding liveness would not fix a comparison that
+   already accepts gray frames.
+3. **Recommendation: do not ship RGB face sign-in at the Windows lock screen.** Keep Windows Hello
+   (in-app Face Lock already uses it). The credential provider tile, the SYSTEM service and the
+   machine-scope provisioning are proven, but the matching factor is not fit for sign-in.
+
+This is the dead end `facelock-credential-provider.md` §6.1 asked the spike to find.
