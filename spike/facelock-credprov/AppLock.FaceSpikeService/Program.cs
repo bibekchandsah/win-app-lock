@@ -495,7 +495,7 @@ internal static class Program
             }
         }
         catch { }
-        return 0.85;
+        return 0.75;
     }
 
     // Takes one camera frame and compares it with every stored face.

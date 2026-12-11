@@ -537,3 +537,28 @@ Tested at 02:06 with the installed helper:
 | `--on` | True | RUNNING |
 
 The switch still needs the administrator prompt, because it changes a service.
+
+## 26. "Test my face", and the 0.85 limit was too strict
+
+The settings page has a **Test my face** button. It calls `AppLock.FaceSpikeFaces.exe --test`, which takes
+two pictures with the service stopped, then reports the score, the movement and what the lock screen
+would decide. The answer is written to `C:\Users\Public\AppLock\test.last` and shown under the button.
+
+The first run (02:15) scored the user's own face at **0.8096**, below the 0.85 limit I had just set.
+Night light, so a lower score is expected. The limit is now **0.75**:
+
+| Face | Scores measured |
+|---|---|
+| the user's own face | 0.81 (dim light) to 0.9996 |
+| generated man | 0.6446 |
+| generated woman | 0.4437 |
+
+0.75 sits between them. A second run right after gave "The camera cannot see clearly" because the room
+was dark, so the "test in daylight" part is still open.
+
+Also changed on the settings page:
+- The old, non-working **Prepare sign-in copy** and **Remove sign-in copy** buttons are hidden; the live
+  controls are the switch, the face list and the password block.
+- The Privacy card said Face Lock uses Windows Hello and that AppLock never sees the data. That was
+  wrong. It now says the face template is kept in `C:\ProgramData\AppLock\FaceSpike` on this PC, never
+  sent, never synced, and that this is not Windows Hello.

@@ -440,6 +440,47 @@ public sealed partial class FaceLockPage : Page
         RefreshFaceSpikeFaces();
     }
 
+    // Takes two pictures now and reports what the lock screen would decide.
+    private async void FaceSpikeTest_Click(object sender, RoutedEventArgs e)
+    {
+        if (!System.IO.File.Exists(FaceSpikeHelper))
+        {
+            FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again, then open this page.";
+            return;
+        }
+
+        FaceSpikeTestButton.IsEnabled = false;
+        FaceSpikeMessageText.Text = "Look at the camera. Two pictures are taken.";
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            start.ArgumentList.Add("--test");
+
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+        }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "The test did not run: " + ex.Message;
+        }
+        finally
+        {
+            FaceSpikeTestButton.IsEnabled = true;
+        }
+
+        try
+        {
+            string testPath = System.IO.Path.Combine(FaceSpikePublicDir, "test.last");
+            if (System.IO.File.Exists(testPath))
+                FaceSpikeMessageText.Text = System.IO.File.ReadAllText(testPath).Trim().TrimStart('\uFEFF');
+        }
+        catch { }
+    }
+
     private async void FaceSpikeRemove_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as Button)?.Tag is not string id || id.Length == 0) return;

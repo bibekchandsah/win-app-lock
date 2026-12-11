@@ -21,6 +21,7 @@ internal static class Program
     private static string PublicList => Path.Combine(PublicDir, "faces.public");
     private static string PublicStatus => Path.Combine(PublicDir, "faces.last");
     private static string PublicTileState => Path.Combine(PublicDir, "tile.state");
+    private static string PublicTest => Path.Combine(PublicDir, "test.last");
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string FramePath => Path.Combine(Path.GetTempPath(), "facespike-add", "probe.nv12");
@@ -43,6 +44,7 @@ internal static class Program
             if (args.Contains("--on", StringComparer.OrdinalIgnoreCase)) return SetTile(true);
             if (args.Contains("--off", StringComparer.OrdinalIgnoreCase)) return SetTile(false);
             if (args.Contains("--status", StringComparer.OrdinalIgnoreCase)) return PrintTileState();
+            if (args.Contains("--test", StringComparer.OrdinalIgnoreCase)) return Test();
             Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id> | --on | --off | --status");
             return 1;
         }
@@ -51,6 +53,87 @@ internal static class Program
             Console.WriteLine("ERROR " + ex.Message);
             return 1;
         }
+    }
+
+    // Takes two pictures now and reports what the lock screen would decide.
+    private static int Test()
+    {
+        MigrateOldEnrollment();
+        if (LoadStore().Faces.Count == 0)
+        {
+            WriteTest("No face is registered. Add your face first.");
+            return 3;
+        }
+        if (!File.Exists(ProbeExe) || !File.Exists(MatchExe) || !File.Exists(ModelFile))
+        {
+            WriteTest("The face tool files are missing. Run the installer again.");
+            return 2;
+        }
+
+        string work = Path.Combine(Path.GetTempPath(), "facespike-test");
+        Directory.CreateDirectory(work);
+        string first = Path.Combine(work, "a.nv12");
+        string second = Path.Combine(work, "b.nv12");
+
+        Run(ProbeExe, $"\"{first}\"");
+        Thread.Sleep(1200);
+        Run(ProbeExe, $"\"{second}\"");
+
+        if (!File.Exists(first))
+        {
+            WriteTest("The camera did not answer. Close other apps that use the camera, then try again.");
+            return 4;
+        }
+
+        string matchOut = Run(MatchExe, $"\"{ModelFile}\" --match \"{first}\" \"{StoreFile}\" --threshold 0.75");
+        string moveOut = File.Exists(second) ? Run(MatchExe, $"\"{ModelFile}\" --move \"{first}\" \"{second}\"") : string.Empty;
+
+        string text = Describe(matchOut, moveOut);
+        WriteTest(text);
+        Console.WriteLine(text);
+        return 0;
+    }
+
+    private static string Describe(string matchOut, string moveOut)
+    {
+        string? reason = null;
+        string? score = null;
+        foreach (var raw in matchOut.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.StartsWith("REASON ", StringComparison.Ordinal)) reason = line[7..].Trim();
+            if (line.StartsWith("best=", StringComparison.Ordinal)) score = line;
+        }
+
+        if (reason == "no-face") return "No face found. Look straight at the camera in good light, then try again.";
+        if (reason == "dark") return "The picture is too dark. Clean the lens or sit in a brighter place.";
+        if (reason == "blurry") return "The camera cannot see clearly. Clean the lens, then try again.";
+
+        bool moved = moveOut.Contains("VERDICT moved", StringComparison.Ordinal);
+        string moveText = string.Empty;
+        foreach (var raw in moveOut.Split('\n'))
+            if (raw.Contains("move=")) moveText = raw.Trim();
+
+        bool pass = matchOut.Contains("VERDICT pass", StringComparison.Ordinal);
+        string head = pass
+            ? "Face matched (" + (score ?? "score unknown") + "). The lock screen would unlock."
+            : "Face did not match (" + (score ?? "score unknown") + "). Another face is registered.";
+
+        string tail = moved
+            ? "Movement check passed (" + moveText + ")."
+            : "Movement check would refuse: no movement between the two pictures.";
+
+        return head + " " + tail;
+    }
+
+    private static void WriteTest(string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(PublicTest, text + "\n", new UTF8Encoding(false));
+        }
+        catch { }
     }
 
     // Turns the lock-screen tile on or off. Files, faces and the stored password stay.

@@ -427,6 +427,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBox x:Name="FaceSpikeNameBox" Width="200" PlaceholderText="Name (for example: Me)"/>
                         <Button x:Name="FaceSpikeAddButton" Content="Add face" Click="FaceSpikeAdd_Click"/>
+                        <Button x:Name="FaceSpikeTestButton" Content="Test my face" Click="FaceSpikeTest_Click"/>
                         <Button x:Name="FaceSpikeRefreshButton" Content="Refresh" Click="FaceSpikeRefresh_Click"/>
                     </StackPanel>
 
@@ -454,11 +455,15 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
                     <StackPanel Orientation="Horizontal" Spacing="8">
+                        <!-- The old copy buttons belong to the unfinished product flow. They are hidden:
+                             the controls above already save the password and tell the service what to do. -->
                         <Button x:Name="ProvisionScreenUnlockButton"
                                 Content="Prepare sign-in copy"
+                                Visibility="Collapsed"
                                 Click="ProvisionScreenUnlock_Click"/>
                         <Button x:Name="RemoveScreenUnlockButton"
                                 Content="Remove sign-in copy"
+                                Visibility="Collapsed"
                                 Click="RemoveScreenUnlock_Click"/>
                     </StackPanel>
                 </StackPanel>
@@ -477,9 +482,9 @@
                         Style="{StaticResource SubtitleTextBlockStyle}"/>
                     
                     <TextBlock TextWrapping="Wrap">
-                        <Run FontWeight="SemiBold" Text="Your face data never leaves Windows"/>
+                        <Run FontWeight="SemiBold" Text="Your face data stays on this PC"/>
                         <LineBreak/>
-                        <Run Text="Face Lock uses Windows Hello, which means AppLock never sees your biometric data. Windows handles all face recognition securely using your PC's hardware."/>
+                        <Run Text="The lock-screen tile keeps a face template in C:\ProgramData\AppLock\FaceSpike on this PC. It is not sent anywhere and not synced. This is not Windows Hello: the match runs in AppLock's own test service."/>
                     </TextBlock>
                     
                     <TextBlock TextWrapping="Wrap">

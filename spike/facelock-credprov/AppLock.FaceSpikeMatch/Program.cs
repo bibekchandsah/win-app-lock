@@ -202,7 +202,7 @@ internal static class Program
         int t = Array.FindIndex(args, a => a.Equals("--threshold", StringComparison.OrdinalIgnoreCase));
         if (t >= 0 && t + 1 < args.Length && double.TryParse(args[t + 1], out double parsed) && parsed > 0 && parsed <= 1)
             return parsed;
-        return 0.85;
+        return 0.75;
     }
 
     // Crops the first detected face. Throws "dark", "blurry" or "no-face" with a short code.
