@@ -346,3 +346,18 @@ Provider fixes in the same round:
 - `NONE` now maps to "no credential for this try" instead of a service error.
 - "Use the password tile instead" now updates the status text and tells LogonUI to repaint
   (`SetFieldString`), which it never did before.
+
+## 16. The tile now comes back after sign-in
+
+The three failed attempts from the covered-camera test left `attempts.json` at 3 and removed
+`armed.flag`, so the tile stayed hidden after the user signed in. That was my design gap, not a bug in
+the provider.
+
+The service now checks for `LogonUI.exe` every two seconds. When LogonUI is not running (the user is
+signed in) it sets `attempts.json` to 0 and writes `armed.flag` again, so the next lock shows the tile
+with a fresh count. If the check is unsure, it does nothing.
+
+Also fixed: `enroll-face.ps1` now writes its whole output to
+`C:\ProgramData\AppLock\FaceSpike\enroll.log` and stops with a clear message when the match tool or
+the model is missing. The user's earlier run did not change `enroll.json` (still 10:15), and the script
+gave no clue why.

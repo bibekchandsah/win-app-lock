@@ -200,6 +200,22 @@ internal static class Program
                     ticks = 0;
                     await RunProbeAsync();
                 }
+
+                // Not locked (no LogonUI) means the user signed in: start the next lock fresh.
+                if (!IsLogonUiRunning())
+                {
+                    if (File.Exists(AttemptsFile))
+                    {
+                        WriteAttempts(0);
+                        Log("signed in: failure count reset to 0");
+                    }
+
+                    if (!File.Exists(ArmedFlag))
+                    {
+                        File.WriteAllText(ArmedFlag, "armed");
+                        Log("signed in: tile armed for the next lock");
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -207,6 +223,18 @@ internal static class Program
             }
             await Task.Delay(2000, Stopping.Token).ContinueWith(_ => { });
         }
+    }
+
+    private static bool IsLogonUiRunning()
+    {
+        try
+        {
+            var processes = Process.GetProcessesByName("LogonUI");
+            bool running = processes.Length > 0;
+            foreach (var p in processes) p.Dispose();
+            return running;
+        }
+        catch { return true; }   // unsure means "locked": do not re-arm
     }
 
     private static async Task RunProbeAsync()

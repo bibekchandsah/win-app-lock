@@ -59,10 +59,16 @@ if ($frames.Count -eq 0) {
 
 Write-Host ""
 Write-Host "Checking the pictures and building the face file..."
+$log = Join-Path $data "enroll.log"
+"=== $(Get-Date -Format o) frames: $($frames -join ', ') ===" | Out-File -FilePath $log -Encoding UTF8 -Append
+if (-not (Test-Path $match)) { Write-Host "Missing $match"; Read-Host "Press Enter to close"; return }
+if (-not (Test-Path $model)) { Write-Host "Missing $model"; Read-Host "Press Enter to close"; return }
 $output = & $match $model --enroll (Join-Path $data "enroll.json") @frames 2>&1
-$output | Where-Object { $_ -match "face |enrolled|RESULT|skipped|no face" } | ForEach-Object { Write-Host ("  " + $_) }
+$output | Out-File -FilePath $log -Encoding UTF8 -Append
+$output | Where-Object { "$_" -match "face |enrolled|RESULT|skipped|no face" } | ForEach-Object { Write-Host ("  " + $_) }
+Write-Host ("  log: " + $log)
 
-if ($output -match "RESULT enroll done") {
+if (($output | Out-String) -match "RESULT enroll done") {
     Remove-Item (Join-Path $data "attempts.json") -ErrorAction SilentlyContinue
     Set-Content (Join-Path $data "armed.flag") "armed" -Encoding ASCII
     Write-Host ""
