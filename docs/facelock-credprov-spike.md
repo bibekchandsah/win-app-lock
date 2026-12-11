@@ -396,3 +396,21 @@ create that file. It failed without a message, so the tile said the camera did n
 
 Measured 01:14: `probe.now` → `frame saved: 460800 bytes to C:\ProgramData\AppLock\FaceSpike\frame.nv12`,
 then `--match` on that frame gave `candidate My face: 0.9206`, `VERDICT pass` at 0.80.
+
+## 19. A still picture must fail, and a failed try waits
+
+- **Liveness (spike level):** after a face matches, the service takes a second picture about 0.8 s later.
+  The matcher command `--move <frame1> <frame2>` compares the two face boxes and needs a movement of
+  at least 5% of the box size. A match with no movement returns `no-movement` and the tile says
+  "Hold still for a moment, then turn your head slightly. Try again."
+- **Measured:** the same picture twice gave `move=0.000` → `VERDICT still`; two real pictures taken
+  2 s apart gave `move=0.065 (dx=0.065 dy=0.010 size=0.039)` → `VERDICT moved`.
+- **Cooldown:** after a refused try the service writes `cooldown.json` with `until = now + cooldownSeconds`
+  (policy value, default 20 s). A request inside the wait gets "The last try failed. Wait N seconds,
+  then try again." and does not take a new picture, does not use an attempt, and does not hand out a
+  credential. A match clears the wait.
+- A dark, blurry or face-less picture also starts the wait, but still does not count as a failed attempt.
+- The settings page status text now says what happens instead of "milestone 3".
+
+This is not strong liveness. A video of the user, or a photo moved by hand, can pass the movement check.
+`facelock-credprov-recovery.md` and a real liveness model remain open.

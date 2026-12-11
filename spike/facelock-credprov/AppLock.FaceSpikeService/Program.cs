@@ -27,6 +27,8 @@ internal static class Program
     private static string PassFile => Path.Combine(DataDir, "pass.bin");
     private static string FacesFile => Path.Combine(DataDir, "faces.json");
     private static string FrameFile => Path.Combine(DataDir, "frame.nv12");
+    private static string FrameFirst => Path.Combine(DataDir, "frame-first.nv12");
+    private static string CooldownFile => Path.Combine(DataDir, "cooldown.json");
     private static string OldEnrollFile => Path.Combine(DataDir, "enroll.json");
     private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
 
@@ -320,6 +322,14 @@ internal static class Program
 
         Log($"pipe client={clientPath} request={request}");
 
+        int wait = CooldownRemaining();
+        if (wait > 0)
+        {
+            await RespondAsync(server, $"DENY\nThe last try failed. Wait {wait} seconds, then try again.\n");
+            Log($"cool-down: {wait}s left; no credential and no new attempt");
+            return;
+        }
+
         int limit = ReadAttemptLimit();
         int attempts = ReadAttempts();
         if (!HasCredential() || !File.Exists(ArmedFlag))
@@ -352,6 +362,7 @@ internal static class Program
                     Log($"tile disabled for this sign-in after {limit} attempts");
                 }
             }
+            if (reason != "no-face-registered") StartCooldown();
             Log($"denied: {reason}. The password tile still works.");
             return;
         }
@@ -375,8 +386,9 @@ internal static class Program
             }
 
             await RespondAsync(server, user + "\n" + secret + "\n");
-            // A match is not a failure: the failure counter starts again.
+            // A match is not a failure: the failure counter and the wait start again.
             WriteAttempts(0);
+            try { File.Delete(CooldownFile); } catch { }
             Log($"grant released for user={user} after a match; failure count {attempts} -> 0 of {limit}");
         }
         catch (Exception ex)
@@ -439,6 +451,7 @@ internal static class Program
         "face-mismatch" => "This face is not registered. Add it in AppLock, or use your password tile.",
         "no-face-registered" => "No face is registered for the lock screen. Add your face in AppLock settings.",
         "camera" => "The camera did not answer. Use your password tile below.",
+        "no-movement" => "Hold still for a moment, then turn your head slightly. Try again.",
         _ => "The face did not match. Use your password tile below."
     };
 
@@ -535,13 +548,113 @@ internal static class Program
 
             string reason = pass ? "" : ReasonFrom(output);
             Log($"match {(pass ? "pass" : "fail")} {score} {reason}");
-            return reason;
+            if (!pass) return reason;
+
+            // Liveness: take a second picture and require a small head movement, so a
+            // held photo or a phone screen that does not move is refused.
+            File.Copy(frame, FrameFirst, overwrite: true);
+            try { File.Delete(frame); } catch { }
+            await Task.Delay(800);
+            await RunProbeAsync();
+
+            if (!File.Exists(frame))
+            {
+                Log("liveness: the camera did not answer for the second picture");
+                return "camera";
+            }
+            if (File.GetLastWriteTimeUtc(frame) < DateTime.UtcNow.AddSeconds(-3))
+            {
+                Log("liveness: second picture is stale");
+                return "camera";
+            }
+
+            bool moved = await CheckMovementAsync(matchExe, model, FrameFirst, frame);
+            if (!moved)
+            {
+                Log("liveness failed: the face did not move between the two pictures");
+                return "no-movement";
+            }
+
+            Log("liveness passed: the face moved between the two pictures");
+            return "";
         }
         catch (Exception ex)
         {
             Log("match error: " + ex.Message);
             return "camera";
         }
+    }
+
+    private static async Task<bool> CheckMovementAsync(string matchExe, string model, string first, string second)
+    {
+        try
+        {
+            var info = new ProcessStartInfo(matchExe)
+            {
+                Arguments = $"\"{model}\" --move \"{first}\" \"{second}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(info);
+            if (process == null) return false;
+
+            string output = await process.StandardOutput.ReadToEndAsync();
+            output += await process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(20000)) { process.Kill(true); return false; }
+
+            File.AppendAllText(Path.Combine(DataDir, "match.log"), $"\n==== {DateTimeOffset.Now:O} move exit={process.ExitCode} ====\n{output}");
+            foreach (var line in output.Split('\n'))
+                if (line.Contains("move=")) Log("liveness " + line.Trim());
+
+            return output.Contains("VERDICT moved", StringComparison.Ordinal);
+        }
+        catch (Exception ex)
+        {
+            Log("movement check error: " + ex.Message);
+            return false;
+        }
+    }
+
+    // Seconds still left before the next face try is allowed (policy cooldownSeconds, default 20).
+    private static int CooldownRemaining()
+    {
+        try
+        {
+            if (!File.Exists(CooldownFile)) return 0;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(CooldownFile));
+            if (!doc.RootElement.TryGetProperty("until", out var v) ||
+                !DateTimeOffset.TryParse(v.GetString(), out var until)) return 0;
+            double left = (until - DateTimeOffset.UtcNow).TotalSeconds;
+            return left > 0 ? (int)Math.Ceiling(left) : 0;
+        }
+        catch { return 0; }
+    }
+
+    private static void StartCooldown()
+    {
+        try
+        {
+            var until = DateTimeOffset.UtcNow.AddSeconds(ReadCooldownSeconds());
+            File.WriteAllText(CooldownFile, "{\"until\":\"" + until.ToString("O") + "\"}");
+        }
+        catch { }
+    }
+
+    private static int ReadCooldownSeconds()
+    {
+        try
+        {
+            if (File.Exists(PolicyFile))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(PolicyFile));
+                if (doc.RootElement.TryGetProperty("cooldownSeconds", out var v) && v.TryGetInt32(out int n) && n >= 0)
+                    return n;
+            }
+        }
+        catch { }
+        return 20;
     }
 
     // Turns the matcher's REASON line into a short code.

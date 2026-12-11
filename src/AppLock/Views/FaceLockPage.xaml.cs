@@ -47,10 +47,8 @@ public sealed partial class FaceLockPage : Page
 
         bool enrolled = !string.IsNullOrEmpty(ServiceContainer.Settings.FaceLock.EncryptedEmbeddingPath);
         ScreenUnlockStatusText.Text = su.Enabled
-            ? "On. The sign-in tile is not connected yet (milestone 3). The password tile always works."
-            : su.IsProvisioned
-                ? "Off. The sign-in copy is ready."
-                : "Off. Make a sign-in copy to prepare.";
+            ? "On. The Face Lock tile shows at the Windows lock screen. The password tile always works."
+            : "Off. Turn this on to show the Face Lock tile at the lock screen.";
         ProvisionScreenUnlockButton.IsEnabled = enrolled;
         RemoveScreenUnlockButton.IsEnabled = su.IsProvisioned || su.Enabled;
     }

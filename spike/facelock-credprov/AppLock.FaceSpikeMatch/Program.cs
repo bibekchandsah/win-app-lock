@@ -35,16 +35,41 @@ internal static class Program
         int addIndex = Array.FindIndex(args, a => a.Equals("--add", StringComparison.OrdinalIgnoreCase));
         int listIndex = Array.FindIndex(args, a => a.Equals("--list", StringComparison.OrdinalIgnoreCase));
         int matchIndex = Array.FindIndex(args, a => a.Equals("--match", StringComparison.OrdinalIgnoreCase));
+        int moveIndex = Array.FindIndex(args, a => a.Equals("--move", StringComparison.OrdinalIgnoreCase));
 
-        if (!Indexed(args, addIndex, 3) && !Indexed(args, listIndex, 2) && !Indexed(args, matchIndex, 3))
+        if (!Indexed(args, addIndex, 3) && !Indexed(args, listIndex, 2) && !Indexed(args, matchIndex, 3) && !Indexed(args, moveIndex, 3))
         {
-            Console.WriteLine("usage: --add <store> <name> <frames...> | --list <store> | --match <frame> <store> [--threshold n]");
+            Console.WriteLine("usage: --add <store> <name> <frames...> | --list <store> | --match <frame> <store> [--threshold n] | --move <frame1> <frame2>");
             return 1;
         }
 
         var model = LearningModel.LoadFromFilePath(modelPath);
         using var session = new LearningModelSession(model);
         double threshold = ReadThreshold(args);
+
+        // Liveness: a real person moves a little between two pictures; a held photo does not.
+        if (Indexed(args, moveIndex, 3))
+        {
+            var first = DetectBox(args[moveIndex + 1]);
+            var second = DetectBox(args[moveIndex + 2]);
+            if (first == null || second == null)
+            {
+                Console.WriteLine("REASON no-face");
+                Console.WriteLine("RESULT move check failed");
+                return 5;
+            }
+
+            double dx = Math.Abs(second.Value.X - first.Value.X) / (double)first.Value.W;
+            double dy = Math.Abs(second.Value.Y - first.Value.Y) / (double)first.Value.H;
+            double size = Math.Abs(second.Value.W - first.Value.W) / (double)first.Value.W;
+            double move = Math.Max(dx, Math.Max(dy, size));
+            Console.WriteLine($"move={move:F3} (dx={dx:F3} dy={dy:F3} size={size:F3})");
+            bool moved = move >= 0.05;
+            Console.WriteLine(moved ? "VERDICT moved" : "VERDICT still");
+            if (!moved) Console.WriteLine("REASON no-movement");
+            Console.WriteLine("RESULT move done");
+            return 0;
+        }
 
         if (Indexed(args, listIndex, 2))
         {
@@ -211,6 +236,24 @@ internal static class Program
 
         reason = string.Empty;
         return values;
+    }
+
+    // Face box of the first face in one NV12 frame, or null.
+    private static (int X, int Y, int W, int H)? DetectBox(string path)
+    {
+        try
+        {
+            byte[] raw = File.ReadAllBytes(path);
+            if (raw.Length < 640 * 480) return null;
+            var buffer = Windows.Security.Cryptography.CryptographicBuffer.CreateFromByteArray(raw);
+            var bitmap = SoftwareBitmap.CreateCopyFromBuffer(buffer, BitmapPixelFormat.Nv12, 640, 480);
+            var detector = FaceDetector.CreateAsync().AsTask().GetAwaiter().GetResult();
+            var faces = detector.DetectFacesAsync(bitmap).AsTask().GetAwaiter().GetResult();
+            if (faces.Count == 0) return null;
+            var box = faces[0].FaceBox;
+            return ((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height);
+        }
+        catch { return null; }
     }
 
     private static double MeanLuma(byte[] raw, int width, int height)
