@@ -94,7 +94,7 @@ static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* p
 
 CProvider::CProvider()
     : _cRef(1), _pEvents(nullptr), _upAdviseContext(0), _cpus(CPUS_INVALID),
-      _pCredential(nullptr), _bFieldsSet(false), _hidden(0)
+      _pCredential(nullptr), _bFieldsSet(false), _hidden(0), _advisedAt(0)
 {
     InterlockedIncrement(&g_cDllRef);
     ProviderLog("provider-created", 0);
@@ -209,6 +209,7 @@ STDMETHODIMP CProvider::SetSerialization(const CREDENTIAL_PROVIDER_CREDENTIAL_SE
 STDMETHODIMP CProvider::Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdviseContext)
 {
     ProviderLog("advise", 1);
+    _advisedAt = GetTickCount64();
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     _pEvents = pcpe;
     _upAdviseContext = upAdviseContext;
@@ -343,4 +344,16 @@ void CProvider::UsePasswordTile()
         Release();
     });
     worker.detach();
+}
+
+// A real pick comes after the lock screen has settled. The option Windows
+// remembered for the user is selected while LogonUI builds the screen, within a
+// second or so, and that selection must not start a face try.
+bool CProvider::AutoStartAllowed() const
+{
+    if (_advisedAt == 0) return true;
+
+    ULONGLONG elapsed = GetTickCount64() - _advisedAt;
+    ProviderLog("set-selected-ms", (long)elapsed);
+    return elapsed > 3000;
 }

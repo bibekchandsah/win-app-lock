@@ -608,7 +608,11 @@ STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
     // The user picked the face icon, so the check starts at once: LogonUI asks
     // for the sign-in data directly and the arrow is not needed. A failed check
     // keeps the tile, with the reason, and the arrow still starts a new try.
-    if (pbAutoLogon) *pbAutoLogon = TRUE;
+    // A selection that comes right after LogonUI connects is the option Windows
+    // remembered for this user; that one must not start a try by itself.
+    BOOL autoStart = (_pProvider && _pProvider->AutoStartAllowed()) ? TRUE : FALSE;
+    ProviderLog("set-selected-auto-start", autoStart ? 1 : 0);
+    if (pbAutoLogon) *pbAutoLogon = autoStart;
     return S_OK;
 }
 

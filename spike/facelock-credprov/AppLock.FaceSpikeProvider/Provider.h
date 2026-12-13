@@ -18,6 +18,10 @@ public:
     // Hides the face option for a moment, so LogonUI shows the password tile.
     void UsePasswordTile();
 
+    // True only when the user picks the face icon. Windows also selects the last
+    // sign-in option by itself at each lock, and that must not start a try.
+    bool AutoStartAllowed() const;
+
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
     STDMETHOD_(ULONG, Release)();
@@ -51,4 +55,5 @@ private:
     bool _bFieldsSet;
     std::wstring _sid;    // the signed-in user, for ICredentialProviderCredential2
     volatile LONG _hidden;   // 1 while the face option is put away for the password
+    ULONGLONG _advisedAt;    // tick count when LogonUI connected its callback
 };

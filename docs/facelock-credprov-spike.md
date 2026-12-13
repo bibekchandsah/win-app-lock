@@ -938,3 +938,18 @@ Checked: the provider builds and the DLL is installed at
 
 Checked: the provider builds and the DLL is installed at
 `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:32). Not yet checked at the lock screen.
+
+## 44. Only a real pick starts the check
+
+The 10:35 log showed a try right after every lock (`grant-hr` about 9 s after `advise`). Windows remembers the
+face option as the last sign-in option and selects it while it builds the lock screen; with `pbAutoLogon`
+set, LogonUI went straight to the sign-in state, so the sign-in options row was gone and the try started
+before the user was ready.
+
+- `SetSelected` now returns `pbAutoLogon = TRUE` only when the selection comes more than 3 s after
+  LogonUI connected the provider (`AutoStartAllowed`). A selection in the first 3 s is the remembered
+  option, so it starts nothing and the lock screen keeps its normal look.
+- The decision is logged: `set-selected-ms` and `set-selected-auto-start` (1 = the check starts).
+
+Checked: the provider builds and the DLL is installed at
+`C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:39). Not yet checked at the lock screen.
