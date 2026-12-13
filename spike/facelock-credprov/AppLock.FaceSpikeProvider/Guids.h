@@ -23,4 +23,6 @@ enum SPIKE_FIELD_ID
 #define SPIKE_ARMED_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\armed.flag"
 #define SPIKE_GRANT_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\grant.txt"
 #define SPIKE_PREVIEW_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\last.bmp"
+#define SPIKE_PREVIEW_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\preview.flag"
+#define SPIKE_MESSAGE_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\message.txt"
 #define SPIKE_PIPE_NAME L"\\\\.\\pipe\\AppLockFaceUnlock"

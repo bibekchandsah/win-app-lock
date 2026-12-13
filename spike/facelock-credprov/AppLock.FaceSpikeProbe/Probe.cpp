@@ -194,9 +194,11 @@ int wmain(int argc, wchar_t** argv)
     int requests = 0;
     DWORD bufferSize = 0;
     ULONGLONG lastSave = 0;
+    ULONGLONG startTick = GetTickCount64();
 
     // One open camera; pictures are taken from the same session at the asked interval.
-    while (saved < frameCount && requests < frameCount * 120 + 240)
+    // A short budget keeps a stuck camera from blocking the sign-in screen.
+    while (saved < frameCount && requests < frameCount * 120 + 240 && GetTickCount64() - startTick < 8000)
     {
         ComPtr<IMFSample> sample;
         DWORD streamIndex = 0, flags = 0;

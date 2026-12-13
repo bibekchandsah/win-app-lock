@@ -31,6 +31,7 @@ internal static class Program
     private static string BurstPrefix => Path.Combine(DataDir, "burst");
     private static string PreviewFile => Path.Combine(DataDir, "last.bmp");
     private static Process? _previewProcess;
+    private static readonly SemaphoreSlim _attemptLock = new(1, 1);   // one try at a time: the camera is single owner
     private static string FrameSecond => Path.Combine(DataDir, "frame-second.nv12");
     private static string CooldownFile => Path.Combine(DataDir, "cooldown.json");
     private static string PreviewFlag => Path.Combine(DataDir, "preview.flag");
@@ -223,6 +224,8 @@ internal static class Program
                 // Not locked (no LogonUI) means the user signed in: start the next lock fresh.
                 if (!IsLogonUiRunning())
                 {
+                    try { File.Delete(Path.Combine(DataDir, "message.txt")); } catch { }
+
                     // Only when there is something to reset: no log line every two seconds.
                     if (File.Exists(AttemptsFile) && ReadAttempts() > 0)
                     {
@@ -616,6 +619,7 @@ internal static class Program
         "camera" => "The camera did not answer. Use your password tile below.",
         "no-movement" => "Turn your head to one side, then back, and try again.",
         "no-return" => "Turn your head to one side, hold a moment, then back. Try again.",
+        "busy" => "A face check is already running. Wait a moment, then click this tile once.",
         _ => "The face did not match. Use your password tile below."
     };
 
@@ -679,6 +683,25 @@ internal static class Program
     // Takes a burst of camera pictures and compares them with every stored face.
     // Returns "" on a match, or a short reason code.
     private static async Task<string> TryFaceCoreAsync()
+    {
+        // A second click while the first try runs would open the camera twice and stall both.
+        if (!await _attemptLock.WaitAsync(2500))
+        {
+            Log("a try is already running; this click was refused");
+            return "busy";
+        }
+
+        try
+        {
+            return await TryFaceOnceAsync();
+        }
+        finally
+        {
+            _attemptLock.Release();
+        }
+    }
+
+    private static async Task<string> TryFaceOnceAsync()
     {
         string matchExe = Path.Combine(AppContext.BaseDirectory, "match", "AppLock.FaceSpikeMatch.exe");
         string model = Path.Combine(AppContext.BaseDirectory, "match", "face_recognition_sface_2021dec.onnx");
@@ -852,6 +875,7 @@ internal static class Program
             if (text.StartsWith("no-return", StringComparison.Ordinal)) return "no-return";
             if (text.StartsWith("no-movement", StringComparison.Ordinal)) return "no-movement";
             if (text.StartsWith("no-face", StringComparison.Ordinal)) return "no-face";
+            if (text.StartsWith("busy", StringComparison.Ordinal)) return "busy";
             if (text.StartsWith("bad-frame", StringComparison.Ordinal)) return "camera";
             return "face-mismatch";
         }

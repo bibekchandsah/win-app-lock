@@ -859,3 +859,20 @@ burst 2,817 ms, verify 1,733 ms — about 4.5 s for a try.
 
 Measured verify output on a real burst (`score=0.9546`, `move=0.507 back=0.507 backY=0.292`): refused with
 `no-return`, because the head left the picture and did not come back in the last picture.
+
+## 39. The message survives a rebuilt tile, and one try runs at a time
+
+The provider log showed a try at 09:48:40 that answered 14 s later, and repeated clicks each started
+another try. Two probes then fought over the single camera, and the second click rebuilt the tile, so the
+message vanished.
+
+- The provider writes every message to `C:\ProgramData\AppLock\FaceLock\message.txt`, and a new credential
+  instance starts with that text. A rebuilt tile therefore shows the last reason. The service deletes the
+  file when the user signs in.
+- The picture preview thread now refreshes the tile only when `preview.flag` exists, so with the preview
+  off no repaint can rebuild the tile.
+- The service takes one try at a time (`SemaphoreSlim`). A click that arrives during a try gets the answer
+  "A face check is already running. Wait a moment, then click this tile once."
+- The probe stops after 8 s even if the camera is slow, so the lock screen never waits alone.
+
+Committed with the message file and the single-try lock.

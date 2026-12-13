@@ -88,6 +88,41 @@ static HRESULT AllocString(PCWSTR text, PWSTR* out)
     return S_OK;
 }
 
+// The last message is also kept on disk, so a rebuilt tile shows the same reason.
+static void WriteMessageFile(const std::wstring& text)
+{
+    int len = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (len <= 1) return;
+    std::string utf8((size_t)len, 0);
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, &utf8[0], len, nullptr, nullptr);
+
+    HANDLE file = CreateFileW(SPIKE_MESSAGE_FILE, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    DWORD wrote = 0;
+    WriteFile(file, utf8.c_str(), (DWORD)(utf8.size() - 1), &wrote, nullptr);
+    CloseHandle(file);
+}
+
+static std::wstring ReadMessageFile()
+{
+    HANDLE file = CreateFileW(SPIKE_MESSAGE_FILE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return std::wstring();
+
+    char buffer[512] = {};
+    DWORD read = 0;
+    ReadFile(file, buffer, sizeof(buffer) - 1, &read, nullptr);
+    CloseHandle(file);
+    if (!read) return std::wstring();
+
+    int len = MultiByteToWideChar(CP_UTF8, 0, buffer, (int)read, nullptr, 0);
+    if (len <= 0) return std::wstring();
+    std::wstring text((size_t)len, 0);
+    MultiByteToWideChar(CP_UTF8, 0, buffer, (int)read, &text[0], len);
+    return text;
+}
+
 // Asks the SYSTEM service for one credential. The service answers once per request.
 static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* password, std::wstring* reason)
 {
@@ -289,6 +324,10 @@ DWORD WINAPI CProviderCredential::PreviewThreadProc(LPVOID param)
 // Reads last.bmp into the next buffer and asks LogonUI to draw it.
 void CProviderCredential::UpdatePreviewBitmap()
 {
+    // Only when the user turned the picture preview on. A repaint from this thread makes
+    // LogonUI rebuild the tile, which clears the message and drops a running try.
+    if (GetFileAttributesW(SPIKE_PREVIEW_FLAG) == INVALID_FILE_ATTRIBUTES) return;
+
     WIN32_FILE_ATTRIBUTE_DATA info = {};
     if (!GetFileAttributesExW(SPIKE_PREVIEW_FILE, GetFileExInfoStandard, &info)) return;
 
@@ -367,6 +406,15 @@ CProviderCredential::CProviderCredential()
 {
     InitializeCriticalSection(&_previewLock);
     for (int i = 0; i < 3; ++i) { _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
+
+    // A rebuilt tile starts with the last message, not with an empty line.
+    std::wstring last = ReadMessageFile();
+    if (!last.empty())
+    {
+        _status = last;
+        _largeText = last.length() > 60 ? last.substr(0, 57) + L"..." : last;
+    }
+
     InterlockedIncrement(&g_cDllRef);
     EnsureLogo();
 }
@@ -600,7 +648,7 @@ STDMETHODIMP CProviderCredential::GetBitmapValue(DWORD dwFieldID, HBITMAP* phbmp
     // When the preview thread runs, the newest of its three buffers is used.
     if (dwFieldID == FLD_TILE_IMAGE)
     {
-        if (_previewThread)
+        if (_previewThread && GetFileAttributesW(SPIKE_PREVIEW_FLAG) != INVALID_FILE_ATTRIBUTES)
         {
             EnterCriticalSection(&_previewLock);
             HBITMAP live = _previewBmps[(_previewNext + 2) % 3];
@@ -688,6 +736,7 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     {
         _status = L"Looking at your face... look to one side and back in about 2 seconds.";
         _largeText = L"Looking at your face...";
+        WriteMessageFile(_status);
         _pEvents->SetFieldString(this, FLD_LARGE_TEXT, _largeText.c_str());
         _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
     }
@@ -715,6 +764,7 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
         // It goes in the title too, because LogonUI clears the small status line on the next click.
         _largeText = _status;
         if (_largeText.length() > 60) _largeText = _largeText.substr(0, 57) + L"...";
+        WriteMessageFile(_status);
         if (_pEvents)
         {
             _pEvents->SetFieldString(this, FLD_LARGE_TEXT, _largeText.c_str());
