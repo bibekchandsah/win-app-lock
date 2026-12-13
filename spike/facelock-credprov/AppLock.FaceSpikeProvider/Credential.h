@@ -63,5 +63,6 @@ private:
     int _previewNext;
     FILETIME _previewTime;
     std::wstring _status;
+    std::wstring _largeText;   // the tile title: carries the short message, so it stays after a refresh
     ICredentialProviderCredentialEvents* _pEvents;
 };

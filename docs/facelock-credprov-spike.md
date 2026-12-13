@@ -844,3 +844,18 @@ Changes:
 
 Policy on this PC is now `{"failuresBeforeTileDisabled":10,"matchThreshold":0.72,
 "failuresBeforeCooldown":5,"cooldownSeconds":15}`.
+
+## 38. The message now stays, and one matcher run per try
+
+Repeated tries cleared the small status line, because LogonUI resets it on the next click. The short
+message now goes into the tile title (`FLD_LARGE_TEXT`) as well:
+
+1. On a click: title "Looking at your face...", status line the full sentence.
+2. After a refusal: title is the reason, cut at 60 characters; status line has the full advice.
+
+The service now calls the matcher once per try with `--verify <store> <frames...>`, which does the face
+match and the turn-and-return check in one process, so the model loads once. Measured on the live camera:
+burst 2,817 ms, verify 1,733 ms — about 4.5 s for a try.
+
+Measured verify output on a real burst (`score=0.9546`, `move=0.507 back=0.507 backY=0.292`): refused with
+`no-return`, because the head left the picture and did not come back in the last picture.

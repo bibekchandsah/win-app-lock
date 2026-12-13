@@ -716,7 +716,7 @@ internal static class Program
         {
             var info = new ProcessStartInfo(matchExe)
             {
-                Arguments = $"\"{model}\" --match-list \"{FacesFile}\" {string.Join(" ", burst.ConvertAll(f => "\"" + f + "\""))} --threshold {ReadMatchThreshold().ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+                Arguments = $"\"{model}\" --verify \"{FacesFile}\" {string.Join(" ", burst.ConvertAll(f => "\"" + f + "\""))} --threshold {ReadMatchThreshold().ToString(System.Globalization.CultureInfo.InvariantCulture)}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -740,16 +740,8 @@ internal static class Program
             Log($"match {(pass ? "pass" : "fail")} {score} {reason}");
             if (!pass) return reason;
 
-            // Liveness: inside the burst the head must leave the first position and come
-            // back. A held photo, or one small move, is refused.
-            bool moved = await CheckMovementAsync(matchExe, model, burst);
-            if (!moved)
-            {
-                Log("liveness failed: no turn and return inside the burst");
-                return "no-movement";
-            }
-
-            Log("liveness passed: the head turned and came back");
+            // --verify already checked the turn and the return inside the burst.
+            Log("verify passed: face matched, head turned and came back");
             return "";
         }
         catch (Exception ex)

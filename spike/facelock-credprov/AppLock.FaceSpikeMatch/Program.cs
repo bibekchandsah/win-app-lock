@@ -59,8 +59,9 @@ internal static class Program
         int matchIndex = Array.FindIndex(args, a => a.Equals("--match", StringComparison.OrdinalIgnoreCase));
         int moveIndex = Array.FindIndex(args, a => a.Equals("--move", StringComparison.OrdinalIgnoreCase));
         int matchListIndexEarly = Array.FindIndex(args, a => a.Equals("--match-list", StringComparison.OrdinalIgnoreCase));
+        int verifyIndexEarly = Array.FindIndex(args, a => a.Equals("--verify", StringComparison.OrdinalIgnoreCase));
 
-        if (!Indexed(args, addIndex, 3) && !Indexed(args, listIndex, 2) && !Indexed(args, matchIndex, 3) && !Indexed(args, moveIndex, 3) && !Indexed(args, matchListIndexEarly, 3))
+        if (!Indexed(args, addIndex, 3) && !Indexed(args, listIndex, 2) && !Indexed(args, matchIndex, 3) && !Indexed(args, moveIndex, 3) && !Indexed(args, matchListIndexEarly, 3) && !Indexed(args, verifyIndexEarly, 3))
         {
             Console.WriteLine("usage: --add <store> <name> <frames...> | --list <store> | --match <frame> <store> [--threshold n] | --move <frame1> <frame2>");
             return 1;
@@ -122,6 +123,100 @@ internal static class Program
             if (!moved) Console.WriteLine("REASON no-movement");
             else if (!returned) Console.WriteLine("REASON no-return");
             Console.WriteLine("RESULT move done");
+            return 0;
+        }
+
+        // --verify <store> <frames...>: one model load does both jobs for a lock-screen try.
+        // Prints VERDICT pass/fail, REASON for a refusal, and the best score line.
+        int verifyIndex = Array.FindIndex(args, a => a.Equals("--verify", StringComparison.OrdinalIgnoreCase));
+        if (Indexed(args, verifyIndex, 3))
+        {
+            string verifyStorePath = args[verifyIndex + 1];
+            var verifyFrames = new List<string>();
+            for (int k = verifyIndex + 2; k < args.Length; k++)
+            {
+                if (args[k].StartsWith("--")) break;
+                verifyFrames.Add(args[k]);
+            }
+
+            var verifyStore = FaceStore.Load(verifyStorePath);
+            if (verifyStore.Faces.Count == 0) { Console.WriteLine("REASON no-face-registered"); Console.WriteLine("RESULT store empty"); return 4; }
+
+            double verifyBest = -1;
+            string verifyName = "none";
+            int usableVerify = 0;
+            string verifyProblem = "no-face";
+            var verifyBoxes = new List<(double X, double Y, double W, double H)>();
+
+            for (int f = 0; f < verifyFrames.Count; ++f)
+            {
+                verifyBoxes.Add(DetectBox(verifyFrames[f]) ?? (0, 0, 0, 0));
+
+                float[] tensor;
+                try { tensor = Nv12ToTensor(verifyFrames[f], 640, 480, out _, out _); }
+                catch (Exception ex) { if (usableVerify == 0) verifyProblem = ex.Message; continue; }
+                usableVerify++;
+
+                var emb = await EmbedAsync(session, model, tensor);
+                foreach (var face in verifyStore.Faces)
+                {
+                    var samples = face.Embeddings is { Count: > 0 }
+                        ? face.Embeddings
+                        : (face.Embedding != null ? new List<float[]> { face.Embedding } : new List<float[]>());
+                    foreach (var sample in samples)
+                    {
+                        double score = Cosine(sample, emb);
+                        if (score > verifyBest) { verifyBest = score; verifyName = face.Name; }
+                    }
+                }
+            }
+
+            if (usableVerify == 0)
+            {
+                Console.WriteLine("REASON " + verifyProblem);
+                Console.WriteLine("RESULT no usable face in burst");
+                return 5;
+            }
+
+            Console.WriteLine($"best={verifyName} score={verifyBest:F4} usable={usableVerify} threshold={threshold:F2}");
+
+            // Did the head leave the first position and come back during the burst?
+            bool livenessOk = true;
+            string livenessReason = "";
+            var known = verifyBoxes.Where(b => b.W > 0).ToList();
+            if (known.Count >= 3)
+            {
+                var start = known[0];
+                double widest = 0;
+                foreach (var b in known.Skip(1))
+                {
+                    double d = Math.Abs(b.X - start.X) / start.W;
+                    if (d > widest) widest = d;
+                }
+                double back = Math.Abs(known[^1].X - start.X) / start.W;
+                double backY = Math.Abs(known[^1].Y - start.Y) / start.H;
+                Console.WriteLine($"move={widest:F3} back={back:F3} backY={backY:F3}");
+
+                if (widest < 0.03) { livenessOk = false; livenessReason = "no-movement"; }
+                else if (back > Math.Max(0.02, widest * 0.45) || backY > 0.25) { livenessOk = false; livenessReason = "no-return"; }
+            }
+
+            if (verifyBest < threshold)
+            {
+                Console.WriteLine("VERDICT fail");
+                Console.WriteLine("REASON face-mismatch");
+            }
+            else if (!livenessOk)
+            {
+                Console.WriteLine("VERDICT fail");
+                Console.WriteLine("REASON " + livenessReason);
+            }
+            else
+            {
+                Console.WriteLine("VERDICT pass");
+            }
+
+            Console.WriteLine("RESULT verify done");
             return 0;
         }
 

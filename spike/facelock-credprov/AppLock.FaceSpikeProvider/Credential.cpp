@@ -362,7 +362,8 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _attempting(0), _previewNext(0), _previewTime{},
-      _status(L"Spike build. The password tile always works.")
+      _status(L"Spike build. The password tile always works."),
+      _largeText(L"AppLock Face Lock")
 {
     InitializeCriticalSection(&_previewLock);
     for (int i = 0; i < 3; ++i) { _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
@@ -576,7 +577,7 @@ STDMETHODIMP CProviderCredential::GetStringValue(DWORD dwFieldID, PWSTR* ppwsz)
     switch (dwFieldID)
     {
     case FLD_LARGE_TEXT:
-        return AllocString(L"Face Lock spike", ppwsz);
+        return AllocString(_largeText.c_str(), ppwsz);
     case FLD_STATUS_TEXT:
         return AllocString(_status.c_str(), ppwsz);
     case FLD_SUBMIT_BUTTON:
@@ -686,6 +687,8 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     if (_pEvents)
     {
         _status = L"Looking at your face... look to one side and back in about 2 seconds.";
+        _largeText = L"Looking at your face...";
+        _pEvents->SetFieldString(this, FLD_LARGE_TEXT, _largeText.c_str());
         _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
     }
 
@@ -709,8 +712,12 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
 
         // Show the reason and what the camera saw, so a dark room or a dirty lens is easy to see.
+        // It goes in the title too, because LogonUI clears the small status line on the next click.
+        _largeText = _status;
+        if (_largeText.length() > 60) _largeText = _largeText.substr(0, 57) + L"...";
         if (_pEvents)
         {
+            _pEvents->SetFieldString(this, FLD_LARGE_TEXT, _largeText.c_str());
             _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
             LoadCameraBitmap();
             if (_hbmpCamera) _pEvents->SetFieldBitmap(this, FLD_TILE_IMAGE, _hbmpCamera);
