@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 
 namespace AppLock.FaceSpikeService;
@@ -445,14 +447,33 @@ internal static class Program
         }
     }
 
+    // The app runs as the signed-in user, so the pipe accepts authenticated users.
+    // They may ask for a face check; only LogonUI can receive the stored password.
+    private static NamedPipeServerStream CreatePipe()
+    {
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            PipeAccessRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            PipeAccessRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+            PipeAccessRights.ReadWrite, AccessControlType.Allow));
+
+        return NamedPipeServerStreamAcl.Create(
+            PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous,
+            0, 0, security);
+    }
+
     private static async Task PipeLoopAsync()
     {
         while (!Stopping.IsCancellationRequested)
         {
             try
             {
-                await using var server = new NamedPipeServerStream(
-                    PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await using var server = CreatePipe();
 
                 await server.WaitForConnectionAsync(Stopping.Token);
                 await HandleClientAsync(server);
@@ -485,6 +506,24 @@ internal static class Program
         string request = Encoding.UTF8.GetString(buffer, 0, Math.Max(read, 0)).Trim();
 
         Log($"pipe client={clientPath} request={request}");
+
+        // AppLock's own lock screen asks for the same face check, but gets a pass or a no,
+        // never the stored password. The app runs as the signed-in user, not SYSTEM.
+        if (request.Equals("verify", StringComparison.OrdinalIgnoreCase))
+        {
+            string verdict = await TryFaceAsync();
+            if (verdict.Length == 0)
+            {
+                await RespondAsync(server, "PASS\n");
+                Log("verify for the app: pass");
+            }
+            else
+            {
+                await RespondAsync(server, "DENY\n" + Advice(verdict) + "\n");
+                Log("verify for the app: " + verdict);
+            }
+            return;
+        }
 
         int wait = CooldownRemaining();
         if (wait > 0)

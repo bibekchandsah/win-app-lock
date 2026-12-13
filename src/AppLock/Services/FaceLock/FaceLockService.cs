@@ -1,19 +1,24 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using Windows.Security.Credentials.UI;
 using AppLock.Models;
 
 namespace AppLock.Services.FaceLock;
 
 /// <summary>
-/// Face Lock service for Windows Hello-based authentication.
-/// Note: Only Windows Hello path is implemented. Basic Face Unlock (RGB webcam)
-/// is NOT implemented due to licensing restrictions on face embedding models.
+/// Unlocks AppLock with the same face check that the Windows lock screen uses.
+/// The check runs in the Face Lock service (camera burst, face match and
+/// turn-and-return), so the face data never leaves this PC.
 /// </summary>
 public class FaceLockService : IDisposable
 {
+    private const string PipeName = "AppLockFaceUnlock";
+
     private readonly List<FaceLockAttemptLogEntry> _attemptLog = new();
     private readonly object _logLock = new();
     private DateTimeOffset _lastCooldownCheck = DateTimeOffset.MinValue;
@@ -21,51 +26,20 @@ public class FaceLockService : IDisposable
     private DateTimeOffset? _cooldownUntil;
     private bool _isDisabledUntilPasswordEntry;
 
-    /// <summary>
-    /// Check if Windows Hello is available on this PC.
-    /// </summary>
-    public async Task<WindowsHelloStatus> CheckWindowsHelloStatusAsync()
-    {
-        try
-        {
-            var availability = await UserConsentVerifier.CheckAvailabilityAsync();
-            
-            return new WindowsHelloStatus
-            {
-                IsAvailable = availability == UserConsentVerifierAvailability.Available,
-                Availability = availability,
-                StatusMessage = availability switch
-                {
-                    UserConsentVerifierAvailability.Available => "Windows Hello is available and configured",
-                    UserConsentVerifierAvailability.DeviceNotPresent => "No Windows Hello device found on this PC",
-                    UserConsentVerifierAvailability.NotConfiguredForUser => "Windows Hello is not set up for your account",
-                    UserConsentVerifierAvailability.DisabledByPolicy => "Windows Hello is disabled by your organization",
-                    UserConsentVerifierAvailability.DeviceBusy => "Windows Hello device is currently busy",
-                    _ => $"Windows Hello status: {availability}"
-                },
-                CanSetupNow = availability == UserConsentVerifierAvailability.NotConfiguredForUser
-            };
-        }
-        catch (Exception ex)
-        {
-            return new WindowsHelloStatus
-            {
-                IsAvailable = false,
-                Availability = UserConsentVerifierAvailability.DeviceNotPresent,
-                StatusMessage = $"Unable to check Windows Hello: {ex.Message}",
-                CanSetupNow = false
-            };
-        }
-    }
+    private static string DataDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AppLock", "FaceLock");
+    private static string FacesFile => Path.Combine(DataDir, "faces.json");
+
+    /// <summary>True when at least one face is registered on this PC.</summary>
+    public static bool IsAvailable => File.Exists(FacesFile);
 
     /// <summary>
-    /// Attempt to verify the user via Face Lock (Windows Hello or BasicRGB).
+    /// Attempt to verify the user via Face Lock.
     /// </summary>
     /// <param name="context">What is being unlocked (for logging)</param>
     /// <param name="settings">Face Lock settings (for cooldown/disable logic)</param>
     public async Task<FaceLockVerificationResult> VerifyAsync(string context, FaceLockSettings settings)
     {
-        // Check if Face Lock is enabled
         if (!settings.Enabled || settings.Backend == FaceLockBackend.None)
         {
             return new FaceLockVerificationResult
@@ -76,34 +50,9 @@ public class FaceLockService : IDisposable
             };
         }
 
-        // Route to appropriate backend
-        if (settings.Backend == FaceLockBackend.WindowsHello)
-        {
-            return await VerifyWindowsHelloAsync(context, settings);
-        }
-        else if (settings.Backend == FaceLockBackend.BasicRgb)
-        {
-            return await VerifyBasicRgbAsync(context, settings);
-        }
-
-        return new FaceLockVerificationResult
-        {
-            Success = false,
-            Reason = "Unknown Face Lock backend",
-            ShouldFallbackToPassword = true
-        };
-    }
-
-    /// <summary>
-    /// Verify using Windows Hello (fingerprint, face, PIN).
-    /// </summary>
-    private async Task<FaceLockVerificationResult> VerifyWindowsHelloAsync(string context, FaceLockSettings settings)
-    {
-
-        // Check if disabled due to too many failures
         if (_isDisabledUntilPasswordEntry)
         {
-            LogAttempt(false, FaceLockBackend.WindowsHello, "Disabled until password entry", context);
+            LogAttempt(false, FaceLockBackend.ScreenFace, "Disabled until password entry", context);
             return new FaceLockVerificationResult
             {
                 Success = false,
@@ -113,11 +62,10 @@ public class FaceLockService : IDisposable
             };
         }
 
-        // Check cooldown
         if (_cooldownUntil.HasValue && DateTimeOffset.UtcNow < _cooldownUntil.Value)
         {
             var remainingSeconds = (int)(_cooldownUntil.Value - DateTimeOffset.UtcNow).TotalSeconds;
-            LogAttempt(false, FaceLockBackend.WindowsHello, $"Cooldown active ({remainingSeconds}s remaining)", context);
+            LogAttempt(false, FaceLockBackend.ScreenFace, $"Cooldown active ({remainingSeconds}s remaining)", context);
             return new FaceLockVerificationResult
             {
                 Success = false,
@@ -127,19 +75,35 @@ public class FaceLockService : IDisposable
             };
         }
 
-        // Attempt Windows Hello verification
+        return await VerifyFaceAsync(context, settings);
+    }
+
+    // The service takes the pictures, matches the face and checks the head turn,
+    // exactly as it does for the Windows lock screen.
+    private async Task<FaceLockVerificationResult> VerifyFaceAsync(string context, FaceLockSettings settings)
+    {
+        if (!IsAvailable)
+        {
+            const string notSetUp = "Face Lock is not set up. Add your face in Settings, then try again.";
+            LogAttempt(false, FaceLockBackend.ScreenFace, "Not set up", context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = notSetUp,
+                ShouldFallbackToPassword = true
+            };
+        }
+
         try
         {
-            var result = await UserConsentVerifier.RequestVerificationAsync($"AppLock: {context}");
+            string response = await AskServiceAsync();
 
-            if (result == UserConsentVerificationResult.Verified)
+            if (response.StartsWith("PASS", StringComparison.Ordinal))
             {
-                // Success - reset failure counters
                 _recentFailureCount = 0;
                 _cooldownUntil = null;
                 _isDisabledUntilPasswordEntry = false;
-                LogAttempt(true, FaceLockBackend.WindowsHello, "Verified", context);
-
+                LogAttempt(true, FaceLockBackend.ScreenFace, "Verified", context);
                 return new FaceLockVerificationResult
                 {
                     Success = true,
@@ -147,46 +111,69 @@ public class FaceLockService : IDisposable
                     ShouldFallbackToPassword = false
                 };
             }
-            else
+
+            string[] lines = response.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            string advice = lines.Length >= 2 && lines[1].Trim().Length > 0
+                ? lines[1].Trim()
+                : "The face did not match. Use your password.";
+
+            // "busy" is not a wrong face, so it does not count toward the limit.
+            if (!advice.Contains("already running", StringComparison.OrdinalIgnoreCase))
             {
-                // Failed or canceled
-                var reason = result switch
-                {
-                    UserConsentVerificationResult.DeviceNotPresent => "Windows Hello device not found",
-                    UserConsentVerificationResult.NotConfiguredForUser => "Windows Hello not configured",
-                    UserConsentVerificationResult.DisabledByPolicy => "Disabled by policy",
-                    UserConsentVerificationResult.DeviceBusy => "Device busy",
-                    UserConsentVerificationResult.RetriesExhausted => "Too many attempts",
-                    UserConsentVerificationResult.Canceled => "Canceled by user",
-                    _ => $"Verification failed: {result}"
-                };
-
-                // Only count actual failures (not cancelations) toward cooldown/disable
-                if (result != UserConsentVerificationResult.Canceled)
-                {
-                    HandleFailure(settings);
-                }
-
-                LogAttempt(false, FaceLockBackend.WindowsHello, reason, context);
-
-                return new FaceLockVerificationResult
-                {
-                    Success = false,
-                    Reason = reason,
-                    ShouldFallbackToPassword = true
-                };
+                HandleFailure(settings);
             }
-        }
-        catch (Exception ex)
-        {
-            LogAttempt(false, FaceLockBackend.WindowsHello, $"Exception: {ex.Message}", context);
+
+            LogAttempt(false, FaceLockBackend.ScreenFace, lines.Length > 0 ? lines[0].Trim() : "No answer", context);
             return new FaceLockVerificationResult
             {
                 Success = false,
-                Reason = $"Face Lock error: {ex.Message}",
+                Reason = advice,
                 ShouldFallbackToPassword = true
             };
         }
+        catch (TimeoutException)
+        {
+            LogAttempt(false, FaceLockBackend.ScreenFace, "Service timeout", context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = "The face check took too long. Use your password.",
+                ShouldFallbackToPassword = true
+            };
+        }
+        catch (Exception ex)
+        {
+            LogAttempt(false, FaceLockBackend.ScreenFace, "Service error: " + ex.Message, context);
+            return new FaceLockVerificationResult
+            {
+                Success = false,
+                Reason = "The Face Lock service is not running. Use your password.",
+                ShouldFallbackToPassword = true
+            };
+        }
+    }
+
+    // Asks the service for a face check and waits for PASS or DENY with a reason.
+    private static async Task<string> AskServiceAsync()
+    {
+        using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        try
+        {
+            await pipe.ConnectAsync(3000, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new TimeoutException();
+        }
+
+        byte[] request = Encoding.UTF8.GetBytes("verify");
+        await pipe.WriteAsync(request, cts.Token);
+        await pipe.FlushAsync(cts.Token);
+
+        using var reader = new StreamReader(pipe, Encoding.UTF8);
+        return await reader.ReadToEndAsync(cts.Token);
     }
 
     /// <summary>
@@ -301,84 +288,6 @@ public class FaceLockService : IDisposable
     {
         // Nothing to dispose currently
     }
-
-    /// <summary>
-    /// Verify using Basic Face Unlock (RGB webcam + SFace model).
-    /// </summary>
-    private async Task<FaceLockVerificationResult> VerifyBasicRgbAsync(string context, FaceLockSettings settings)
-    {
-        // Check if disabled due to too many failures
-        if (_isDisabledUntilPasswordEntry)
-        {
-            LogAttempt(false, FaceLockBackend.BasicRgb, "Disabled until password entry", context);
-            return new FaceLockVerificationResult
-            {
-                Success = false,
-                Reason = $"Face Lock disabled after {settings.FailuresBeforeDisable} failures. Enter your password to re-enable.",
-                ShouldFallbackToPassword = true,
-                IsInDisabledState = true
-            };
-        }
-
-        // Check cooldown
-        if (_cooldownUntil.HasValue && DateTimeOffset.UtcNow < _cooldownUntil.Value)
-        {
-            var remainingSeconds = (int)(_cooldownUntil.Value - DateTimeOffset.UtcNow).TotalSeconds;
-            LogAttempt(false, FaceLockBackend.BasicRgb, $"Cooldown active ({remainingSeconds}s remaining)", context);
-            return new FaceLockVerificationResult
-            {
-                Success = false,
-                Reason = $"Too many failed attempts. Try again in {remainingSeconds} seconds.",
-                ShouldFallbackToPassword = true,
-                CooldownRemainingSeconds = remainingSeconds
-            };
-        }
-
-        // Check if enrolled
-        if (string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) || !System.IO.File.Exists(settings.EncryptedEmbeddingPath))
-        {
-            LogAttempt(false, FaceLockBackend.BasicRgb, "Not enrolled", context);
-            return new FaceLockVerificationResult
-            {
-                Success = false,
-                Reason = "Face not enrolled. Go to Settings → Others → Face Lock to enroll your face.",
-                ShouldFallbackToPassword = true
-            };
-        }
-
-        try
-        {
-            // For now, return not implemented - actual camera capture would go here
-            // This would require camera access from the AuthDialog context
-            LogAttempt(false, FaceLockBackend.BasicRgb, "BasicRGB verification from auth dialog not yet implemented", context);
-            return new FaceLockVerificationResult
-            {
-                Success = false,
-                Reason = "Basic Face Unlock from authentication prompt is not yet implemented. Use password for now.",
-                ShouldFallbackToPassword = true
-            };
-        }
-        catch (Exception ex)
-        {
-            HandleFailure(settings);
-            LogAttempt(false, FaceLockBackend.BasicRgb, $"Exception: {ex.Message}", context);
-            return new FaceLockVerificationResult
-            {
-                Success = false,
-                Reason = $"Face Lock error: {ex.Message}",
-                ShouldFallbackToPassword = true
-            };
-        }
-    }
-}
-
-/// <summary>Windows Hello availability status.</summary>
-public class WindowsHelloStatus
-{
-    public bool IsAvailable { get; set; }
-    public UserConsentVerifierAvailability Availability { get; set; }
-    public string StatusMessage { get; set; } = string.Empty;
-    public bool CanSetupNow { get; set; }
 }
 
 /// <summary>Result of a Face Lock verification attempt.</summary>

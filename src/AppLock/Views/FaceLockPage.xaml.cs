@@ -1,7 +1,6 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
-using Microsoft.UI.Xaml.Media.Imaging;
 using AppLock.Services;
 using AppLock.Services.FaceLock;
 using AppLock.Models;
@@ -9,25 +8,14 @@ using System;
 using System.Linq;
 using System.IO;
 using System.Text.Json;
-using System.Security.Cryptography;
 using Windows.System;
-using Windows.Media.Capture;
-using Windows.Media.Capture.Frames;
-using Windows.Media.MediaProperties;
-using Windows.Media.FaceAnalysis;
-using Windows.Graphics.Imaging;
 
 namespace AppLock.Views;
 
 public sealed partial class FaceLockPage : Page
 {
     private FaceLockService _faceLockService;
-    private BasicRgbService? _basicRgbService;
-    private MediaCapture? _mediaCapture;
-    private MediaFrameReader? _frameReader;
-    private WriteableBitmap? _writeableBitmap;
     private bool _isLoading = true;
-    private bool _isEnrolling = false;
 
     public FaceLockPage()
     {
@@ -493,6 +481,7 @@ public sealed partial class FaceLockPage : Page
         }
 
         FaceSpikeEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        StatusText.Text = rows.Count == 0 ? "Not set up" : "Using Face Lock face sign-in";
 
         try
         {
@@ -615,7 +604,7 @@ public sealed partial class FaceLockPage : Page
         RefreshFaceSpikeFaces();
     }
 
-    private async void FaceLockPage_Loaded(object sender, RoutedEventArgs e)
+    private void FaceLockPage_Loaded(object sender, RoutedEventArgs e)
     {
         _isLoading = true;
 
@@ -629,16 +618,6 @@ public sealed partial class FaceLockPage : Page
         FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
         CooldownSecondsBox.Value = settings.CooldownSeconds;
         FailuresBeforeDisableBox.Value = settings.FailuresBeforeDisable;
-        LivenessToggle.IsOn = settings.LivenessRequired;
-        SensitivityComboBox.SelectedIndex = (int)settings.Sensitivity;
-
-        // Check Windows Hello status
-        await RefreshWindowsHelloStatusAsync();
-
-        // Always show Basic Face Unlock option, regardless of Windows Hello availability
-        // Users can choose to use webcam-based face unlock even if they have Windows Hello
-        BasicFaceUnlockCard.Visibility = Visibility.Visible;
-        await InitializeBasicFaceUnlockAsync();
 
         // Load activity log
         RefreshActivityLog();
@@ -649,117 +628,14 @@ public sealed partial class FaceLockPage : Page
         _isLoading = false;
     }
 
-    private async System.Threading.Tasks.Task InitializeBasicFaceUnlockAsync()
-    {
-        try
-        {
-            _basicRgbService = new BasicRgbService();
-            var initialized = await _basicRgbService.InitializeAsync();
-            
-            if (!initialized)
-            {
-                BasicFaceStatusText.Text = "Failed to initialize face recognition. Camera or model not available.";
-                BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
-                EnrollButton.IsEnabled = false;
-                return;
-            }
-
-            // Check if already enrolled
-            var settings = ServiceContainer.Settings.FaceLock;
-            if (!string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) && 
-                File.Exists(settings.EncryptedEmbeddingPath))
-            {
-                BasicFaceStatusText.Text = $"Enrolled on {settings.SetupCompletedUtc?.ToLocalTime():yyyy-MM-dd HH:mm}";
-                BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Green);
-                DeleteFaceDataButton.Visibility = Visibility.Visible;
-                TestBasicFaceButton.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                BasicFaceStatusText.Text = "Not enrolled - click 'Enroll Face' to set up";
-            }
-        }
-        catch (Exception ex)
-        {
-            BasicFaceStatusText.Text = $"Initialization error: {ex.Message}";
-            BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
-            EnrollButton.IsEnabled = false;
-        }
-    }
-
-    private async System.Threading.Tasks.Task RefreshWindowsHelloStatusAsync()
-    {
-        HelloStatusText.Text = "Checking Windows Hello...";
-
-        var status = await _faceLockService.CheckWindowsHelloStatusAsync();
-
-        HelloStatusText.Text = status.StatusMessage;
-
-        if (status.IsAvailable)
-        {
-            HelloStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Green);
-            StatusText.Text = "Using Windows Hello";
-            TestHelloButton.Visibility = Visibility.Visible;
-            SetupHelloButton.Visibility = Visibility.Collapsed;
-
-            // Auto-configure backend if not set
-            if (ServiceContainer.Settings.FaceLock.Backend == Models.FaceLockBackend.None)
-            {
-                ServiceContainer.Settings.FaceLock.Backend = Models.FaceLockBackend.WindowsHello;
-                ServiceContainer.Settings.FaceLock.SetupCompletedUtc = DateTimeOffset.UtcNow;
-                ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-            }
-        }
-        else if (status.CanSetupNow)
-        {
-            HelloStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Orange);
-            StatusText.Text = "Windows Hello not set up";
-            SetupHelloButton.Visibility = Visibility.Visible;
-            TestHelloButton.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            HelloStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
-            StatusText.Text = "Windows Hello not available";
-            SetupHelloButton.Visibility = Visibility.Collapsed;
-            TestHelloButton.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private async void SetupHelloButton_Click(object sender, RoutedEventArgs e)
-    {
-        // Deep link to Windows Hello enrollment
-        await Launcher.LaunchUriAsync(new Uri("ms-settings:signinoptions-launchfaceenrollment"));
-    }
-
-    private async void TestHelloButton_Click(object sender, RoutedEventArgs e)
-    {
-        TestHelloButton.IsEnabled = false;
-        TestHelloButton.Content = "Testing...";
-
-        var result = await _faceLockService.VerifyAsync("Test verification", ServiceContainer.Settings.FaceLock);
-
-        var dialog = new ContentDialog
-        {
-            Title = result.Success ? "Success" : "Failed",
-            Content = result.Reason,
-            CloseButtonText = "OK",
-            XamlRoot = this.XamlRoot
-        };
-
-        await dialog.ShowAsync();
-
-        TestHelloButton.Content = "Test Windows Hello";
-        TestHelloButton.IsEnabled = true;
-
-        RefreshActivityLog();
-    }
-
     private void EnabledToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_isLoading) return;
 
-        ServiceContainer.Settings.FaceLock.Enabled = EnabledToggle.IsOn;
+        var settings = ServiceContainer.Settings.FaceLock;
+        settings.Enabled = EnabledToggle.IsOn;
+        // The lock-screen face check is the only backend now.
+        settings.Backend = EnabledToggle.IsOn ? FaceLockBackend.ScreenFace : FaceLockBackend.None;
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
     }
 
@@ -808,326 +684,6 @@ public sealed partial class FaceLockPage : Page
     {
         _faceLockService.ClearLog();
         RefreshActivityLog();
-    }
-
-    // ── Basic Face Unlock Handlers ────────────────────────────────────────────
-
-    private async void EnrollButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_basicRgbService == null || _isEnrolling) return;
-
-        _isEnrolling = true;
-        EnrollButton.IsEnabled = false;
-        CameraPreviewBorder.Visibility = Visibility.Visible;
-        PreviewInstructionText.Text = "Starting camera...";
-
-        try
-        {
-            // Initialize camera
-            _mediaCapture = new MediaCapture();
-            await _mediaCapture.InitializeAsync(new MediaCaptureInitializationSettings
-            {
-                StreamingCaptureMode = StreamingCaptureMode.Video
-            });
-
-            // Start frame reader for live preview
-            var frameSource = _mediaCapture.FrameSources.FirstOrDefault(fs => fs.Value.Info.MediaStreamType == MediaStreamType.VideoPreview).Value
-                           ?? _mediaCapture.FrameSources.FirstOrDefault(fs => fs.Value.Info.MediaStreamType == MediaStreamType.VideoRecord).Value;
-
-            if (frameSource != null)
-            {
-                _frameReader = await _mediaCapture.CreateFrameReaderAsync(frameSource);
-                _frameReader.FrameArrived += FrameReader_FrameArrived;
-                await _frameReader.StartAsync();
-            }
-
-            PreviewInstructionText.Text = "Look straight at the camera";
-            await System.Threading.Tasks.Task.Delay(1500);
-
-            // Capture first frame
-            var frame1 = await CaptureFrameAsync();
-            if (frame1 == null)
-            {
-                await ShowErrorAsync("Failed to capture image from camera");
-                return;
-            }
-
-            // Liveness check if enabled
-            var settings = ServiceContainer.Settings.FaceLock;
-            if (settings.LivenessRequired)
-            {
-                PreviewInstructionText.Text = "Please blink naturally...";
-                await System.Threading.Tasks.Task.Delay(1500);
-
-                // Capture second frame for liveness
-                var frame2 = await CaptureFrameAsync();
-                if (frame2 == null)
-                {
-                    await ShowErrorAsync("Failed to capture second frame");
-                    return;
-                }
-
-                PreviewInstructionText.Text = "Checking liveness...";
-                var faceDetector = await FaceDetector.CreateAsync();
-                var livenessDetector = new LivenessDetector(faceDetector);
-                var livenessResult = await livenessDetector.DetectBlinkAsync(frame1, frame2);
-
-                if (!livenessResult.Success)
-                {
-                    // Show warning but allow to continue if face was detected in at least one frame
-                    var livenessDialog = new ContentDialog
-                    {
-                        Title = "Liveness Check Failed",
-                        Content = $"{livenessResult.Reason}\n\nYou can:\n- Try again and blink naturally\n- Continue without liveness (less secure)\n- Disable liveness check in settings",
-                        PrimaryButtonText = "Continue Anyway",
-                        SecondaryButtonText = "Try Again",
-                        CloseButtonText = "Cancel",
-                        DefaultButton = ContentDialogButton.Secondary,
-                        XamlRoot = this.XamlRoot
-                    };
-
-                    var result = await livenessDialog.ShowAsync();
-                    if (result == ContentDialogResult.Secondary)
-                    {
-                        // User wants to try again
-                        await CleanupCameraAsync();
-                        CameraPreviewBorder.Visibility = Visibility.Collapsed;
-                        EnrollButton.IsEnabled = true;
-                        _isEnrolling = false;
-                        return;
-                    }
-                    else if (result == ContentDialogResult.None)
-                    {
-                        // User cancelled
-                        await CleanupCameraAsync();
-                        CameraPreviewBorder.Visibility = Visibility.Collapsed;
-                        EnrollButton.IsEnabled = true;
-                        _isEnrolling = false;
-                        return;
-                    }
-                    // Otherwise continue anyway
-                }
-                else
-                {
-                    PreviewInstructionText.Text = $"✓ Liveness confirmed ({livenessResult.Confidence:P0})";
-                    await System.Threading.Tasks.Task.Delay(800);
-                }
-            }
-
-            PreviewInstructionText.Text = "Detecting face...";
-            await System.Threading.Tasks.Task.Delay(500);
-
-            // Detect face (use first frame)
-            var detection = await _basicRgbService.DetectFacesAsync(frame1);
-            if (!detection.Success || detection.FaceCount == 0)
-            {
-                await ShowErrorAsync("No face detected. Please ensure your face is visible and try again.");
-                return;
-            }
-
-            if (detection.FaceCount > 1)
-            {
-                await ShowErrorAsync("Multiple faces detected. Please ensure only your face is in view.");
-                return;
-            }
-
-            PreviewInstructionText.Text = "Generating face embedding...";
-            await System.Threading.Tasks.Task.Delay(500);
-
-            // Generate embedding
-            var embeddingResult = await _basicRgbService.GenerateEmbeddingAsync(frame1);
-            if (!embeddingResult.Success || embeddingResult.Embedding == null)
-            {
-                await ShowErrorAsync($"Failed to generate face embedding: {embeddingResult.ErrorMessage}");
-                return;
-            }
-
-            // Save encrypted embedding
-            PreviewInstructionText.Text = "Saving...";
-            var saved = await SaveEncryptedEmbeddingAsync(embeddingResult.Embedding);
-            if (!saved)
-            {
-                await ShowErrorAsync("Failed to save face data");
-                return;
-            }
-
-            // Update settings
-            ServiceContainer.Settings.FaceLock.Backend = FaceLockBackend.BasicRgb;
-            ServiceContainer.Settings.FaceLock.SetupCompletedUtc = DateTimeOffset.UtcNow;
-            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-
-            PreviewInstructionText.Text = "✓ Enrollment complete!";
-            await System.Threading.Tasks.Task.Delay(1500);
-
-            BasicFaceStatusText.Text = $"Enrolled on {DateTime.Now:yyyy-MM-dd HH:mm}";
-            BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Green);
-            DeleteFaceDataButton.Visibility = Visibility.Visible;
-            TestBasicFaceButton.Visibility = Visibility.Visible;
-
-            var successMessage = settings.LivenessRequired
-                ? "Your face has been enrolled successfully with liveness detection. Remember: this is less secure than Windows Hello and should only be used for convenience."
-                : "Your face has been enrolled successfully. Liveness detection is disabled - this provides minimal security. Enable liveness detection in settings for better (but still not secure) protection.";
-
-            var dialog = new ContentDialog
-            {
-                Title = "Enrollment Complete",
-                Content = successMessage,
-                CloseButtonText = "OK",
-                XamlRoot = this.XamlRoot
-            };
-            await dialog.ShowAsync();
-        }
-        catch (Exception ex)
-        {
-            await ShowErrorAsync($"Enrollment failed: {ex.Message}");
-        }
-        finally
-        {
-            await CleanupCameraAsync();
-            CameraPreviewBorder.Visibility = Visibility.Collapsed;
-            EnrollButton.IsEnabled = true;
-            _isEnrolling = false;
-        }
-    }
-
-    private async void DeleteFaceDataButton_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new ContentDialog
-        {
-            Title = "Delete Face Data",
-            Content = "Are you sure you want to delete your enrolled face data? You'll need to re-enroll to use Basic Face Unlock.",
-            PrimaryButtonText = "Delete",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = this.XamlRoot
-        };
-
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary) return;
-
-        try
-        {
-            var settings = ServiceContainer.Settings.FaceLock;
-            if (!string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) && 
-                File.Exists(settings.EncryptedEmbeddingPath))
-            {
-                File.Delete(settings.EncryptedEmbeddingPath);
-            }
-
-            settings.EncryptedEmbeddingPath = string.Empty;
-            settings.Backend = FaceLockBackend.None;
-            settings.SetupCompletedUtc = null;
-            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-
-            BasicFaceStatusText.Text = "Not enrolled - click 'Enroll Face' to set up";
-            BasicFaceStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White);
-            DeleteFaceDataButton.Visibility = Visibility.Collapsed;
-            TestBasicFaceButton.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception ex)
-        {
-            await ShowErrorAsync($"Failed to delete face data: {ex.Message}");
-        }
-    }
-
-    private async void TestBasicFaceButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_basicRgbService == null) return;
-
-        TestBasicFaceButton.IsEnabled = false;
-        CameraPreviewBorder.Visibility = Visibility.Visible;
-        PreviewInstructionText.Text = "Look at the camera...";
-
-        try
-        {
-            // Initialize camera
-            _mediaCapture = new MediaCapture();
-            await _mediaCapture.InitializeAsync(new MediaCaptureInitializationSettings
-            {
-                StreamingCaptureMode = StreamingCaptureMode.Video
-            });
-
-            // Camera preview removed for simplicity
-            await System.Threading.Tasks.Task.Delay(1500);
-
-            // Capture and test
-            var frame = await CaptureFrameAsync();
-            if (frame == null)
-            {
-                await ShowErrorAsync("Failed to capture image");
-                return;
-            }
-
-            PreviewInstructionText.Text = "Testing...";
-            var detection = await _basicRgbService.DetectFacesAsync(frame);
-            
-            if (!detection.Success || detection.FaceCount == 0)
-            {
-                await ShowErrorAsync("No face detected");
-                return;
-            }
-
-            if (detection.FaceCount > 1)
-            {
-                await ShowErrorAsync("Multiple faces detected");
-                return;
-            }
-
-            var embeddingResult = await _basicRgbService.GenerateEmbeddingAsync(frame);
-            if (!embeddingResult.Success || embeddingResult.Embedding == null)
-            {
-                await ShowErrorAsync($"Failed to generate embedding: {embeddingResult.ErrorMessage}");
-                return;
-            }
-
-            // Load saved embedding and compare
-            var savedEmbedding = await LoadEncryptedEmbeddingAsync();
-            if (savedEmbedding == null)
-            {
-                await ShowErrorAsync("Failed to load enrolled face data");
-                return;
-            }
-
-            var similarity = _basicRgbService.CompareFaces(savedEmbedding, embeddingResult.Embedding);
-            var settings = ServiceContainer.Settings.FaceLock;
-            var isMatch = _basicRgbService.IsMatch(similarity, settings.Sensitivity);
-
-            PreviewInstructionText.Text = isMatch ? "✓ Match!" : "✗ No match";
-            await System.Threading.Tasks.Task.Delay(1500);
-
-            var resultDialog = new ContentDialog
-            {
-                Title = isMatch ? "Match" : "No Match",
-                Content = $"Similarity: {similarity:P1}\nThreshold: {settings.Sensitivity}\nResult: {(isMatch ? "Recognized" : "Not recognized")}",
-                CloseButtonText = "OK",
-                XamlRoot = this.XamlRoot
-            };
-            await resultDialog.ShowAsync();
-        }
-        catch (Exception ex)
-        {
-            await ShowErrorAsync($"Test failed: {ex.Message}");
-        }
-        finally
-        {
-            await CleanupCameraAsync();
-            CameraPreviewBorder.Visibility = Visibility.Collapsed;
-            TestBasicFaceButton.IsEnabled = true;
-        }
-    }
-
-    private void LivenessToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_isLoading) return;
-        ServiceContainer.Settings.FaceLock.LivenessRequired = LivenessToggle.IsOn;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-    }
-
-    private void SensitivityComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isLoading) return;
-        ServiceContainer.Settings.FaceLock.Sensitivity = (FaceSensitivity)SensitivityComboBox.SelectedIndex;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
     }
 
     // ── Per-App Opt-In ─────────────────────────────────────────────────────────
@@ -1199,159 +755,8 @@ public sealed partial class FaceLockPage : Page
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
     }
 
-    // ── Helper Methods ─────────────────────────────────────────────────────────
-
-    private async System.Threading.Tasks.Task<SoftwareBitmap?> CaptureFrameAsync()
-    {
-        if (_mediaCapture == null) return null;
-
-        try
-        {
-            var lowLagCapture = await _mediaCapture.PrepareLowLagPhotoCaptureAsync(
-                ImageEncodingProperties.CreateUncompressed(MediaPixelFormat.Bgra8));
-
-            var capturedPhoto = await lowLagCapture.CaptureAsync();
-            var softwareBitmap = capturedPhoto.Frame.SoftwareBitmap;
-
-            await lowLagCapture.FinishAsync();
-
-            return softwareBitmap;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private async System.Threading.Tasks.Task<bool> SaveEncryptedEmbeddingAsync(float[] embedding)
-    {
-        try
-        {
-            var embeddingData = new FaceEmbeddingData
-            {
-                Embedding = embedding,
-                EnrolledUtc = DateTimeOffset.UtcNow,
-                Version = 1
-            };
-
-            var json = JsonSerializer.Serialize(embeddingData);
-            var jsonBytes = System.Text.Encoding.UTF8.GetBytes(json);
-
-            // Encrypt with DPAPI
-            var encryptedBytes = ProtectedData.Protect(jsonBytes, null, DataProtectionScope.CurrentUser);
-
-            // Save to protected location
-            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var faceLockDir = Path.Combine(appDataPath, "AppLock", "FaceLock");
-            Directory.CreateDirectory(faceLockDir);
-
-            var embeddingPath = Path.Combine(faceLockDir, "embedding.dat");
-            await File.WriteAllBytesAsync(embeddingPath, encryptedBytes);
-
-            ServiceContainer.Settings.FaceLock.EncryptedEmbeddingPath = embeddingPath;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private async System.Threading.Tasks.Task<float[]?> LoadEncryptedEmbeddingAsync()
-    {
-        try
-        {
-            var settings = ServiceContainer.Settings.FaceLock;
-            if (string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) || 
-                !File.Exists(settings.EncryptedEmbeddingPath))
-            {
-                return null;
-            }
-
-            var encryptedBytes = await File.ReadAllBytesAsync(settings.EncryptedEmbeddingPath);
-            var jsonBytes = ProtectedData.Unprotect(encryptedBytes, null, DataProtectionScope.CurrentUser);
-            var json = System.Text.Encoding.UTF8.GetString(jsonBytes);
-
-            var embeddingData = JsonSerializer.Deserialize<FaceEmbeddingData>(json);
-            return embeddingData?.Embedding;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private System.Threading.Tasks.Task CleanupCameraAsync()
-    {
-        if (_frameReader != null)
-        {
-            try
-            {
-                _frameReader.FrameArrived -= FrameReader_FrameArrived;
-                _frameReader.Dispose();
-            }
-            catch { }
-            _frameReader = null;
-        }
-
-        if (_mediaCapture != null)
-        {
-            try
-            {
-                _mediaCapture.Dispose();
-            }
-            catch { }
-            _mediaCapture = null;
-        }
-
-        _writeableBitmap = null;
-        return System.Threading.Tasks.Task.CompletedTask;
-    }
-
-    private void FrameReader_FrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
-    {
-        using var frame = sender.TryAcquireLatestFrame();
-        if (frame?.VideoMediaFrame?.SoftwareBitmap == null) return;
-
-        var bmp = frame.VideoMediaFrame.SoftwareBitmap;
-        if (bmp.BitmapPixelFormat != BitmapPixelFormat.Bgra8 || bmp.BitmapAlphaMode != BitmapAlphaMode.Premultiplied)
-        {
-            bmp = SoftwareBitmap.Convert(bmp, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-        }
-
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            try
-            {
-                if (_writeableBitmap == null || _writeableBitmap.PixelWidth != bmp.PixelWidth || _writeableBitmap.PixelHeight != bmp.PixelHeight)
-                {
-                    _writeableBitmap = new WriteableBitmap(bmp.PixelWidth, bmp.PixelHeight);
-                    PreviewImage.Source = _writeableBitmap;
-                }
-
-                bmp.CopyToBuffer(_writeableBitmap.PixelBuffer);
-                _writeableBitmap.Invalidate();
-            }
-            catch { }
-        });
-    }
-
-    private async System.Threading.Tasks.Task ShowErrorAsync(string message)
-    {
-        var dialog = new ContentDialog
-        {
-            Title = "Error",
-            Content = message,
-            CloseButtonText = "OK",
-            XamlRoot = this.XamlRoot
-        };
-        await dialog.ShowAsync();
-    }
-
     private void FaceLockPage_Unloaded(object sender, RoutedEventArgs e)
     {
-        _ = CleanupCameraAsync();
-        _basicRgbService?.Dispose();
         _faceLockService?.Dispose();
     }
 
@@ -1360,13 +765,5 @@ public sealed partial class FaceLockPage : Page
         base.OnNavigatedFrom(e);
         _faceLockService?.Dispose();
     }
-}
-
-/// <summary>Encrypted face embedding storage format.</summary>
-internal class FaceEmbeddingData
-{
-    public float[] Embedding { get; set; } = Array.Empty<float>();
-    public DateTimeOffset EnrolledUtc { get; set; }
-    public int Version { get; set; }
 }
 

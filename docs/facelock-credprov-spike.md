@@ -953,3 +953,22 @@ before the user was ready.
 
 Checked: the provider builds and the DLL is installed at
 `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:39). Not yet checked at the lock screen.
+
+## 45. AppLock's own lock prompt uses the same face check
+
+The Face Lock page no longer shows the old Windows Hello card or the Basic Face Unlock (RGB webcam) card.
+Their code went with them: camera preview, enroll, delete, test, liveness switch and sensitivity combo.
+
+- The master switch "Use Face Lock for AppLock prompts" now turns on the lock-screen face check for AppLock's
+  own lock screen and app-block prompts.
+- The app does not open the camera itself. It asks the service over the pipe: it sends `verify` and gets
+  `PASS` or `DENY` with the same advice the lock screen shows. The stored password is never sent to the app;
+  only LogonUI can receive it.
+- The pipe now allows authenticated users read/write (`NamedPipeServerStreamAcl`), so the app can connect.
+- The probe cannot open the camera from a normal user process: tested from the shell, `ReadSample` failed on
+  the first call. The service can, so the check stays in the service.
+- Settings: new backend value `ScreenFace`; turning the switch on sets it, turning it off sets `None`.
+
+Tested: a real `verify` from the user's shell connected, the service matched the face (`score=0.9790`) and
+answered `DENY` with "Turn your head to one side, then back" because the head did not move. The path works.
+Not yet tested from the app window.

@@ -117,12 +117,15 @@ public enum FaceLockBackend
     WindowsHello,
 
     /// <summary>
-    /// RGB webcam with face embedding model (DEFERRED, not implemented).
-    /// Reason: InsightFace models have non-commercial license restrictions.
-    /// Future: May implement with OpenFace (Apache 2.0) or other permissive model.
-    /// Reserved to avoid enum value conflicts if implemented later.
+    /// RGB webcam with face embedding model (old path, no longer shown in the app).
     /// </summary>
-    BasicRgb
+    BasicRgb,
+
+    /// <summary>
+    /// The face check from the Windows lock screen: the same stored faces,
+    /// camera tool and matcher are used to unlock AppLock.
+    /// </summary>
+    ScreenFace
 }
 
 /// <summary>Log entry for a Face Lock authentication attempt.</summary>

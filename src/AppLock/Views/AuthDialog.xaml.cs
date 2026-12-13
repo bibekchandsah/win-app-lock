@@ -504,18 +504,8 @@ public sealed partial class AuthDialog : ContentDialog
             return;
         }
 
-        // Check if Face Lock is configured
-        bool isConfigured = false;
-        if (settings.Backend == FaceLockBackend.WindowsHello)
-        {
-            var helloStatus = await _faceLockService.CheckWindowsHelloStatusAsync();
-            isConfigured = helloStatus.IsAvailable;
-        }
-        else if (settings.Backend == FaceLockBackend.BasicRgb)
-        {
-            isConfigured = !string.IsNullOrEmpty(settings.EncryptedEmbeddingPath) &&
-                          System.IO.File.Exists(settings.EncryptedEmbeddingPath);
-        }
+        // The face check needs the installed face tools and a stored face.
+        bool isConfigured = FaceLockService.IsAvailable;
 
         if (!isConfigured)
         {
@@ -542,11 +532,7 @@ public sealed partial class AuthDialog : ContentDialog
         {
             FaceLockButton.Visibility = Visibility.Visible;
 
-            // Update button text based on backend
-            var backend = ServiceContainer.Settings.FaceLock.Backend;
-            FaceLockButtonText.Text = backend == FaceLockBackend.BasicRgb
-                ? "Use Face Lock (Basic)"
-                : "Use Face Lock";
+            FaceLockButtonText.Text = "Use Face Lock";
         }
         else
         {
