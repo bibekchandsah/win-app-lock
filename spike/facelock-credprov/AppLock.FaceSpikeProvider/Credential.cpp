@@ -402,7 +402,7 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _attempting(0), _previewNext(0), _previewTime{},
-      _status(L"Click the arrow to try your face."),
+      _status(L"Look at the camera, then turn your head to one side and back."),
       _largeText(L"Face Lock"),
       _sid(), _pProvider(nullptr)
 {
@@ -605,7 +605,10 @@ STDMETHODIMP CProviderCredential::UnAdvise()
 
 STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
 {
-    if (pbAutoLogon) *pbAutoLogon = FALSE;   // never sign in without a click
+    // The user picked the face icon, so the check starts at once: LogonUI asks
+    // for the sign-in data directly and the arrow is not needed. A failed check
+    // keeps the tile, with the reason, and the arrow still starts a new try.
+    if (pbAutoLogon) *pbAutoLogon = TRUE;
     return S_OK;
 }
 

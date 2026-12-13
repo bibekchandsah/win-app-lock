@@ -924,3 +924,17 @@ message loop, so the timer never fired and the face option stayed hidden until t
 
 Checked: the provider builds and the DLL is installed at
 `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:27). Not yet checked at the lock screen.
+
+## 43. Picking the face icon starts the check
+
+- `SetSelected` now returns `pbAutoLogon = TRUE`, so LogonUI asks for the sign-in data as soon as the
+  user picks the face icon. The arrow is no longer needed on the normal path.
+- The first message is now the instruction itself: "Look at the camera, then turn your head to one side and
+  back."
+- A failed check still returns `CPGSR_NO_CREDENTIAL_NOT_FINISHED` with the reason, so the tile stays and
+  the arrow starts a new try.
+- Windows remembers the last sign-in option, so after a face unlock the next lock screen may select the face
+  icon and start the check with no click at all.
+
+Checked: the provider builds and the DLL is installed at
+`C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:32). Not yet checked at the lock screen.
