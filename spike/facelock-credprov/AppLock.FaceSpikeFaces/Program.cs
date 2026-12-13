@@ -110,7 +110,7 @@ internal static class Program
         }
 
         string quoted = string.Join(" ", frames.ConvertAll(f => "\"" + f + "\""));
-        string matchOut = Run(MatchExe, $"\"{ModelFile}\" --match-list \"{StoreFile}\" {quoted} --threshold 0.75");
+        string matchOut = Run(MatchExe, $"\"{ModelFile}\" --match-list \"{StoreFile}\" {quoted} --threshold 0.72");
         string moveOut = frames.Count >= 2 ? Run(MatchExe, $"\"{ModelFile}\" --move {quoted}") : string.Empty;
 
         string text = Describe(matchOut, moveOut);
@@ -205,7 +205,7 @@ internal static class Program
 
         if (threshold <= 0 && tileDisable <= 0 && cooldown <= 0 && after <= 0) return;
 
-        double currentThreshold = 0.75;
+        double currentThreshold = 0.72;
         int currentDisable = 10, currentCooldown = 15, currentAfter = 5;
         if (File.Exists(PolicyFile))
         {

@@ -657,7 +657,7 @@ internal static class Program
             }
         }
         catch { }
-        return 0.75;
+        return 0.72;   // Balanced: measured real tries land between 0.70 and 0.94
     }
 
     // The camera can serve one owner at a time, so the preview gives it up for the try

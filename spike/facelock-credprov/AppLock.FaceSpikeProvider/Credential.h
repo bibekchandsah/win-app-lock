@@ -56,6 +56,7 @@ private:
     FILETIME _cameraTime;
     HANDLE _previewThread;
     volatile LONG _previewStop;
+    volatile LONG _attempting;   // 1 while GetSerialization runs, so the tile does not refresh
     CRITICAL_SECTION _previewLock;
     HBITMAP _previewBmps[3];
     void* _previewBits[3];

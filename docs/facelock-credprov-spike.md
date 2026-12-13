@@ -818,3 +818,29 @@ The camera belongs to one owner at a time, so `TryFaceAsync` stops the preview p
 runs the try, and starts the preview again in a `finally` block.
 
 The provider now waits 13 s for the pipe answer instead of 9 s.
+
+## 37. Why no warning showed, and what changed
+
+Logs from the user's tries at 09:36 showed the service answering every try (`match fail best=bibek
+score=0.7524 ... face-mismatch`) and then `pipe error: Pipe is broken.` Provider log had no `grant-hr`
+line at all. So the try was cancelled before the answer arrived, and a cancelled try shows no message.
+Two causes:
+
+1. The preview thread called `SetFieldBitmap` during the try. That makes LogonUI rebuild the tile and
+   drop the running sign-in.
+2. Each try took 4 to 8 s (camera start, burst, model load twice) with nothing on screen, so the user
+   clicked again, and the new click cancelled the old try.
+
+Changes:
+
+- `_attempting` is set for the whole of `GetSerialization`, and the preview thread does not refresh the
+  tile while it is set.
+- The first thing a try does is put **"Looking at your face... look to one side and back in about 2
+  seconds."** in the status line, so the user knows it is working.
+- After a refusal, the status line is set again with the reason and the camera picture is refreshed.
+- Default match limit is now 0.72 (Balanced), not 0.78 (Strict). Measured real tries: 0.6986, 0.7524,
+  0.7768, 0.8266, 0.8430, 0.9333. Strict refused four of six; Balanced refuses only the 0.6986 one.
+- The app now starts on Balanced, and the test button uses 0.72.
+
+Policy on this PC is now `{"failuresBeforeTileDisabled":10,"matchThreshold":0.72,
+"failuresBeforeCooldown":5,"cooldownSeconds":15}`.

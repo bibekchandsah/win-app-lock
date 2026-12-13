@@ -348,7 +348,9 @@ void CProviderCredential::UpdatePreviewBitmap()
     HBITMAP bmp = _previewBmps[slot];
     LeaveCriticalSection(&_previewLock);
 
-    if (_pEvents)
+    // A tile refresh during a sign-in try makes LogonUI rebuild the tile and drop the try,
+    // so the user then sees no message at all.
+    if (_pEvents && !_attempting)
     {
         ICredentialProviderCredentialEvents* events = _pEvents;
         events->AddRef();
@@ -359,7 +361,7 @@ void CProviderCredential::UpdatePreviewBitmap()
 
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
-      _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
+      _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _attempting(0), _previewNext(0), _previewTime{},
       _status(L"Spike build. The password tile always works.")
 {
     InitializeCriticalSection(&_previewLock);
@@ -679,8 +681,17 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
     if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
 
+    // Mark the try and say what is happening at once, so the user does not click again.
+    InterlockedExchange(&_attempting, 1);
+    if (_pEvents)
+    {
+        _status = L"Looking at your face... look to one side and back in about 2 seconds.";
+        _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
+    }
+
     std::wstring user, password, reason;
     HRESULT hr = RequestGrantFromService(&user, &password, &reason);
+    InterlockedExchange(&_attempting, 0);
     ProviderLog("grant-hr", (long)hr);
 
     if (hr == S_FALSE)
@@ -697,9 +708,10 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
         if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
 
-        // Show what the camera saw, so a dark room or a dirty lens is easy to see.
+        // Show the reason and what the camera saw, so a dark room or a dirty lens is easy to see.
         if (_pEvents)
         {
+            _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
             LoadCameraBitmap();
             if (_hbmpCamera) _pEvents->SetFieldBitmap(this, FLD_TILE_IMAGE, _hbmpCamera);
         }

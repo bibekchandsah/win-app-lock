@@ -17,8 +17,8 @@ public class FaceLockScreenUnlockSettings
     /// <summary>Machine-scope, SYSTEM-readable copy of the embedding. Empty = not provisioned.</summary>
     public string MachineScopedEmbeddingPath { get; set; } = string.Empty;
 
-    /// <summary>Stricter than the in-app default.</summary>
-    public FaceSensitivity Sensitivity { get; set; } = FaceSensitivity.Strict;
+    /// <summary>Balanced: real tries measured 0.70 to 0.94, so Strict refused good tries.</summary>
+    public FaceSensitivity Sensitivity { get; set; } = FaceSensitivity.Balanced;
 
     /// <summary>Face attempts before the tile is disabled for that lock. Password always stays.</summary>
     public int FailuresBeforeTileDisabled { get; set; } = 10;
