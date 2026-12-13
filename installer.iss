@@ -2,7 +2,7 @@
 ; Download Inno Setup from: https://jrsoftware.org/isdl.php
 
 #define MyAppName "AppLock"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "2.0.0"
 #define MyAppPublisher "Bibek Chand Sah"
 #define MyAppURL "https://github.com/bibekchandsah/win-app-lock"
 #define MyAppExeName "AppLock.exe"
@@ -35,10 +35,15 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startupicon"; Description: "Start AppLock automatically when Windows starts"; GroupDescription: "Startup Options:"
+Name: "facelock"; Description: "Install face sign-in at the Windows lock screen (experimental, asks for administrator rights)"; GroupDescription: "Face sign-in:"
 
 [Files]
 ; All self-contained published files
 Source: "publish\x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Face Lock files, copied to a temporary folder and installed with administrator rights
+Source: "spike\facelock-credprov\dist\*"; DestDir: "{tmp}\facelock\payload"; Excludes: "*.pdb,*.xml"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "installer-facelock.ps1"; DestDir: "{tmp}\facelock"; Flags: ignoreversion
+Source: "installer-facelock.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -47,4 +52,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startupicon
 
 [Run]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{tmp}\facelock\installer-facelock.ps1"" -Payload ""{tmp}\facelock\payload"""; StatusMsg: "Installing Face Lock files..."; Flags: waituntilterminated runhidden; Tasks: facelock
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\installer-facelock.ps1"" -Uninstall"; Flags: waituntilterminated runhidden; RunOnceId: "RemoveFaceLock"

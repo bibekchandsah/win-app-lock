@@ -760,3 +760,29 @@ intervals ~0.78 s, one 1.58 s gap
 Costs: the camera light stays on while the screen is locked, and the camera is opened per picture, so the
 rate is about one picture per second, not video. A true video preview needs one open camera and LogonUI
 repaint from a background timer, which was not attempted.
+## 35. Installer with the Face Lock step
+
+`installer.iss` is now version 2.0.0 and has three parts:
+
+- the AppLock app (unchanged, per-user install with `PrivilegesRequired=lowest`);
+- `installer-facelock.ps1`, copied to `{app}` so the uninstaller can find it;
+- the Face Lock files in `{tmp}\facelock\payload`.
+
+Task **Install face sign-in at the Windows lock screen** is off by default. When it is ticked, the setup
+runs `installer-facelock.ps1`. That script asks for administrator rights itself, stops the service, copies
+the files to `C:\Program Files\AppLock\FaceLock`, gives SYSTEM and Users read and execute rights, writes
+`policy.json` (10/0.75/5/15) and `armed.flag` when they are missing, creates and starts
+`AppLockFaceUnlock`, and writes the COM class and the tile key.
+
+`-Uninstall` (used by `[UninstallRun]`) stops and deletes the service, removes both keys, the install folder,
+the data folder and `C:\Users\Public\AppLock`.
+
+Build: `"C:\Program Files\Inno Setup 7\ISCC.exe" installer.iss` gives
+`installer-output\AppLock-Setup-v2.0.0.exe`, 250,198,352 bytes, ISCC exit code 0.
+
+Installed on this PC with `/VERYSILENT /TASKS=desktopicon` (no Face Lock task, because Face Lock was
+already installed): exit code 0, app at `C:\Users\bibek\AppData\Local\Programs\AppLock`, `AppLock.dll` from
+the same build that holds the picture switch, Start menu shortcut points to that exe.
+
+The old MSIX package `Buskysnow.APPLock 1.8.1.0` in `C:\Program Files\WindowsApps` is separate and still
+holds the old code. The setup does not update it; remove it in Settings if it is not used.
