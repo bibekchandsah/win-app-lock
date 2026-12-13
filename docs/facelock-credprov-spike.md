@@ -908,3 +908,19 @@ Checked: the provider builds and the new DLL is installed at
 
 Checked: the provider builds and the DLL is installed at
 `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:17). Not yet checked at the lock screen.
+
+## 42. The face icon comes back after the password link
+
+The first restore used `SetTimer` on the thread that called `CommandLinkClicked`. That thread has no
+message loop, so the timer never fired and the face option stayed hidden until the next lock.
+
+- The link still hides the option (`CredentialsChanged`, 0 credentials).
+- A worker thread now waits 6 s and calls `CredentialsChanged` again through an agile reference to
+  LogonUI's callback (`RoGetAgileReference`), so the call reaches LogonUI from any thread.
+- `_hidden` is a `volatile LONG` touched only with `Interlocked*`, and the provider holds a reference until
+  the worker finishes.
+- New log lines: `advise`, `unadvise`, `agile-reference-failed`, `password-tile-restored` (1 = LogonUI was
+  told, 0 = the callback could not be used).
+
+Checked: the provider builds and the DLL is installed at
+`C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:27). Not yet checked at the lock screen.

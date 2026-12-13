@@ -9,8 +9,10 @@
 #include <cwchar>
 #include <cstdio>
 #include <vector>
+#include <thread>
 
 #pragma comment(lib, "wtsapi32.lib")
+#pragma comment(lib, "ole32.lib")
 
 extern LONG g_cDllRef;
 
@@ -92,7 +94,7 @@ static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* p
 
 CProvider::CProvider()
     : _cRef(1), _pEvents(nullptr), _upAdviseContext(0), _cpus(CPUS_INVALID),
-      _pCredential(nullptr), _bFieldsSet(false), _hidden(false)
+      _pCredential(nullptr), _bFieldsSet(false), _hidden(0)
 {
     InterlockedIncrement(&g_cDllRef);
     ProviderLog("provider-created", 0);
@@ -108,7 +110,6 @@ CProvider::CProvider()
 
 CProvider::~CProvider()
 {
-    KillTimer(nullptr, (UINT_PTR)this);
     if (_pCredential) { _pCredential->Release(); _pCredential = nullptr; }
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     if (_bFieldsSet)
@@ -207,6 +208,7 @@ STDMETHODIMP CProvider::SetSerialization(const CREDENTIAL_PROVIDER_CREDENTIAL_SE
 
 STDMETHODIMP CProvider::Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdviseContext)
 {
+    ProviderLog("advise", 1);
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     _pEvents = pcpe;
     _upAdviseContext = upAdviseContext;
@@ -216,6 +218,7 @@ STDMETHODIMP CProvider::Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdvis
 
 STDMETHODIMP CProvider::UnAdvise()
 {
+    ProviderLog("unadvise", 1);
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     _upAdviseContext = 0;
     return S_OK;
@@ -296,33 +299,48 @@ STDMETHODIMP CProvider::SetUserArray(ICredentialProviderUserArray* users)
 }
 
 // "Use the password tile instead": hide the face option, tell LogonUI to
-// rebuild, and bring the option back after a few seconds.
+// rebuild (it then shows the password tile), and bring the option back after a
+// few seconds.
+//
+// LogonUI calls this from a thread with no message loop, so a timer never fires
+// there. A worker thread with the callback shared through an agile reference
+// always reaches LogonUI, whatever thread it is on.
 void CProvider::UsePasswordTile()
 {
-    if (_hidden) return;
-
-    _hidden = true;
-    AddRef();                       // the timer callback uses this object
+    if (InterlockedCompareExchange(&_hidden, 1, 0) != 0) return;
     ProviderLog("password-tile-requested", 1);
 
-    if (_pEvents) _pEvents->CredentialsChanged(_upAdviseContext);
-
-    if (SetTimer(nullptr, (UINT_PTR)this, 6000, &CProvider::RestoreTimerProc) == 0)
+    IAgileReference* agile = nullptr;
+    if (_pEvents)
     {
-        _hidden = false;
-        if (_pEvents) _pEvents->CredentialsChanged(_upAdviseContext);
-        Release();
+        HRESULT ar = RoGetAgileReference(AGILEREFERENCE_DEFAULT, IID_ICredentialProviderEvents,
+                                         _pEvents, &agile);
+        if (FAILED(ar)) { agile = nullptr; ProviderLog("agile-reference-failed", (long)ar); }
     }
-}
+    UINT_PTR context = _upAdviseContext;
 
-void CALLBACK CProvider::RestoreTimerProc(HWND, UINT, UINT_PTR idEvent, DWORD)
-{
-    CProvider* self = reinterpret_cast<CProvider*>(idEvent);
-    if (!self) return;
+    if (_pEvents) _pEvents->CredentialsChanged(context);
 
-    KillTimer(nullptr, idEvent);
-    self->_hidden = false;
-    if (self->_pEvents) self->_pEvents->CredentialsChanged(self->_upAdviseContext);
-    ProviderLog("password-tile-restored", 1);
-    self->Release();
+    AddRef();   // keep this object alive until the worker has finished
+    std::thread worker([this, agile, context]()
+    {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        Sleep(6000);
+        InterlockedExchange(&_hidden, 0);
+
+        bool told = false;
+        ICredentialProviderEvents* events = nullptr;
+        if (agile && SUCCEEDED(agile->Resolve(IID_ICredentialProviderEvents, (void**)&events)) && events)
+        {
+            events->CredentialsChanged(context);
+            events->Release();
+            told = true;
+        }
+        if (agile) agile->Release();
+        ProviderLog("password-tile-restored", told ? 1 : 0);
+
+        CoUninitialize();
+        Release();
+    });
+    worker.detach();
 }

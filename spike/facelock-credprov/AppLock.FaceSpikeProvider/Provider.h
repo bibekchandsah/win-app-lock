@@ -40,7 +40,6 @@ private:
     ~CProvider();
 
     static bool IsArmed();
-    static void CALLBACK RestoreTimerProc(HWND hwnd, UINT msg, UINT_PTR idEvent, DWORD time);
     void SetFields();
 
     LONG _cRef;
@@ -51,5 +50,5 @@ private:
     CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR _rgFields[FLD_COUNT];
     bool _bFieldsSet;
     std::wstring _sid;    // the signed-in user, for ICredentialProviderCredential2
-    bool _hidden;         // true while the tile is put away for the password
+    volatile LONG _hidden;   // 1 while the face option is put away for the password
 };
