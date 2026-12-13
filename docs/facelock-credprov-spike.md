@@ -891,3 +891,20 @@ title uses `CPFS_DISPLAY_IN_BOTH`, so LogonUI drew it in the corner tile too.
 
 Checked: the provider builds and the new DLL is installed at
 `C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:01). Not yet checked at the lock screen.
+
+## 41. Face icon under the password, and a password link that works
+
+- The credential is now a v2 credential (`ICredentialProviderCredential2`). It returns the SID of the
+  session user, so Windows groups it under that user and shows the face icon in the "Sign-in options"
+  row. The SID comes from `SetUserArray`, or from the session token when LogonUI sends no user array.
+- The tile image field now carries `CPFG_CREDENTIAL_PROVIDER_LOGO`, so the same picture is the option
+  icon. Until the camera has a picture, the tile returns a 72x72 white face in a viewfinder on a
+  transparent background.
+- A hidden `CPFT_SMALL_TEXT` field with `CPFG_CREDENTIAL_PROVIDER_LABEL` names the icon "Face Lock".
+- The text now says "Click the arrow to try your face." The tile has no "Sign in" button, only the arrow.
+- "Use the password tile instead" hides the face option (`CredentialsChanged`, 0 credentials), so
+  LogonUI shows the user's own tile with the password box, PIN and fingerprint. A `SetTimer` callback
+  brings the option back after 6 s; it runs on the LogonUI thread, so no call crosses an apartment.
+
+Checked: the provider builds and the DLL is installed at
+`C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:17). Not yet checked at the lock screen.

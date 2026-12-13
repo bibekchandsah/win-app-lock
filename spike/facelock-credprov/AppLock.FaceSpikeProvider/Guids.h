@@ -15,6 +15,7 @@ enum SPIKE_FIELD_ID
     FLD_SUBMIT_BUTTON,
     FLD_COMMAND_LINK,
     FLD_TILE_IMAGE,
+    FLD_TOOLTIP,      // hidden: name of the icon under "Sign-in options"
     FLD_COUNT
 };
 

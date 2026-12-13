@@ -1,6 +1,7 @@
 #define SECURITY_WIN32
 
 #include "Credential.h"
+#include "Provider.h"
 #include "Guids.h"
 
 #include <ntsecapi.h>
@@ -401,8 +402,9 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _attempting(0), _previewNext(0), _previewTime{},
-      _status(L"Click Sign in to try your face."),
-      _largeText(L"Face Lock")
+      _status(L"Click the arrow to try your face."),
+      _largeText(L"Face Lock"),
+      _sid(), _pProvider(nullptr)
 {
     InitializeCriticalSection(&_previewLock);
     for (int i = 0; i < 3; ++i) { _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
@@ -506,14 +508,17 @@ void CProviderCredential::LoadCameraBitmap()
     _cameraTime = info.ftLastWriteTime;
 }
 
+// A white face inside a scan frame on a transparent background. Windows draws it
+// under "Sign-in options", and the tile shows it until the camera has a picture.
 void CProviderCredential::EnsureLogo()
 {
     if (_hbmpLogo) return;
 
+    const int kSize = 72;
     BITMAPINFO bmi = {};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = 32;
-    bmi.bmiHeader.biHeight = -32;   // top-down
+    bmi.bmiHeader.biWidth = kSize;
+    bmi.bmiHeader.biHeight = -kSize;   // top-down
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -523,15 +528,32 @@ void CProviderCredential::EnsureLogo()
     if (!bmp || !bits) return;
 
     auto* pixels = static_cast<DWORD*>(bits);
-    for (int y = 0; y < 32; ++y)
-        for (int x = 0; x < 32; ++x)
+    ZeroMemory(pixels, kSize * kSize * sizeof(DWORD));
+    auto put = [&](int x, int y)
+    {
+        if (x >= 0 && x < kSize && y >= 0 && y < kSize)
+            pixels[y * kSize + x] = 0xFFFFFFFF;
+    };
+
+    // Corner brackets of a viewfinder.
+    for (int i = 0; i < 15; ++i)
+        for (int t = 0; t < 4; ++t)
         {
-            bool edge = (x < 2 || y < 2 || x > 29 || y > 29);
-            bool eyeRow = (y >= 11 && y <= 13) && ((x >= 8 && x <= 11) || (x >= 20 && x <= 23));
-            bool mouth = (y >= 21 && y <= 23) && (x >= 11 && x <= 20);
-            DWORD color = edge ? 0x00A55E1A    /* dark blue */ :
-                          eyeRow || mouth ? 0x00FFFFFF : 0x00D47800 /* accent blue, BGRA */;
-            pixels[y * 32 + x] = color;
+            put(6 + i, 6 + t);   put(6 + i, 65 - t);
+            put(65 - i, 6 + t);  put(65 - i, 65 - t);
+            put(6 + t, 6 + i);   put(65 - t, 6 + i);
+            put(6 + t, 65 - i);  put(65 - t, 65 - i);
+        }
+
+    // Head, neck and shoulders.
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x)
+        {
+            int hx = x - 36, hy = y - 27;
+            if (hx * hx + hy * hy <= 100) put(x, y);
+            if (x >= 32 && x <= 40 && y >= 35 && y <= 44) put(x, y);
+            int sx = x - 36, sy = y - 60;
+            if (y >= 45 && sx * sx * 121 + sy * sy * 256 <= 121 * 256) put(x, y);
         }
 
     _hbmpLogo = bmp;
@@ -553,9 +575,10 @@ STDMETHODIMP CProviderCredential::QueryInterface(REFIID riid, void** ppv)
 {
     if (!ppv) return E_INVALIDARG;
     *ppv = nullptr;
-    if (riid == IID_IUnknown || riid == IID_ICredentialProviderCredential)
+    if (riid == IID_IUnknown || riid == IID_ICredentialProviderCredential ||
+        riid == IID_ICredentialProviderCredential2)
     {
-        *ppv = static_cast<ICredentialProviderCredential*>(this);
+        *ppv = static_cast<ICredentialProviderCredential2*>(this);
         AddRef();
         return S_OK;
     }
@@ -591,6 +614,15 @@ STDMETHODIMP CProviderCredential::SetDeselected()
     return S_OK;
 }
 
+// Windows needs the SID to put the face icon under the user's own tile.
+STDMETHODIMP CProviderCredential::GetUserSid(PWSTR* ppwszSid)
+{
+    if (!ppwszSid) return E_INVALIDARG;
+    *ppwszSid = nullptr;
+    if (_sid.empty()) return S_FALSE;
+    return AllocString(_sid.c_str(), ppwszSid);
+}
+
 STDMETHODIMP CProviderCredential::GetFieldState(DWORD dwFieldID,
                                                 CREDENTIAL_PROVIDER_FIELD_STATE* pcpfs,
                                                 CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE* pcpfis)
@@ -601,6 +633,9 @@ STDMETHODIMP CProviderCredential::GetFieldState(DWORD dwFieldID,
     *pcpfis = CPFIS_NONE;
     switch (dwFieldID)
     {
+    case FLD_TOOLTIP:
+        *pcpfs = CPFS_HIDDEN;   // only names the icon under "Sign-in options"
+        break;
     case FLD_LARGE_TEXT:
         *pcpfs = CPFS_DISPLAY_IN_BOTH;
         break;
@@ -632,6 +667,8 @@ STDMETHODIMP CProviderCredential::GetStringValue(DWORD dwFieldID, PWSTR* ppwsz)
         return AllocString(L"Use the password tile instead", ppwsz);
     case FLD_TILE_IMAGE:
         return AllocString(L"", ppwsz);
+    case FLD_TOOLTIP:
+        return AllocString(L"Face Lock", ppwsz);
     default:
         return E_INVALIDARG;
     }
@@ -655,8 +692,12 @@ STDMETHODIMP CProviderCredential::GetBitmapValue(DWORD dwFieldID, HBITMAP* phbmp
         }
 
         LoadCameraBitmap();
-        *phbmp = _hbmpCamera;
-        return _hbmpCamera ? S_OK : E_FAIL;
+        if (_hbmpCamera) { *phbmp = _hbmpCamera; return S_OK; }
+
+        // No camera picture yet: the face icon fills the option under "Sign-in options".
+        EnsureLogo();
+        *phbmp = _hbmpLogo;
+        return _hbmpLogo ? S_OK : E_FAIL;
     }
 
     if (dwFieldID != FLD_LARGE_TEXT) return E_INVALIDARG;
@@ -707,12 +748,11 @@ STDMETHODIMP CProviderCredential::CommandLinkClicked(DWORD dwFieldID)
 {
     if (dwFieldID != FLD_COMMAND_LINK) return E_INVALIDARG;
 
-    _status = L"Type your password below. This tile never replaces it.";
     ProviderLog("command-link-clicked", 0);
 
-    // LogonUI repaints only when it is told the field changed.
-    if (_pEvents)
-        _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
+    // Put the face option away for a moment, so LogonUI shows the user's own
+    // tile with the password box, PIN and fingerprint.
+    if (_pProvider) _pProvider->UsePasswordTile();
     return S_OK;
 }
 

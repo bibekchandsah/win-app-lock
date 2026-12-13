@@ -4,11 +4,18 @@
 #include <credentialprovider.h>
 #include <string>
 
+class CProvider;
+
 // One tile: label, status line, sign-in button, and a "use password" link.
-class CProviderCredential : public ICredentialProviderCredential
+// It is a v2 credential, so Windows groups it under the user and shows the
+// face icon in the "Sign-in options" row.
+class CProviderCredential : public ICredentialProviderCredential2
 {
 public:
     CProviderCredential();
+
+    void SetUserSid(const std::wstring& sid) { _sid = sid; }
+    void SetProvider(CProvider* provider) { _pProvider = provider; }
 
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
@@ -20,6 +27,7 @@ public:
     STDMETHOD(UnAdvise)();
     STDMETHOD(SetSelected)(BOOL* pbAutoLogon);
     STDMETHOD(SetDeselected)();
+    STDMETHOD(GetUserSid)(PWSTR* ppwszSid);
     STDMETHOD(GetFieldState)(DWORD dwFieldID, CREDENTIAL_PROVIDER_FIELD_STATE* pcpfs, CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE* pcpfis);
     STDMETHOD(GetStringValue)(DWORD dwFieldID, PWSTR* ppwsz);
     STDMETHOD(GetBitmapValue)(DWORD dwFieldID, HBITMAP* phbmp);
@@ -65,4 +73,6 @@ private:
     std::wstring _status;
     std::wstring _largeText;   // the tile title: a short name, never the message
     ICredentialProviderCredentialEvents* _pEvents;
+    std::wstring _sid;         // the user this tile belongs to, as a string SID
+    CProvider* _pProvider;     // not owned; the provider owns this credential
 };

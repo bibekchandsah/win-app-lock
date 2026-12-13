@@ -2,9 +2,15 @@
 #include "Credential.h"
 #include "Guids.h"
 
+#include <shlguid.h>
+#include <wtsapi32.h>
+#include <sddl.h>
 #include <new>
 #include <cwchar>
 #include <cstdio>
+#include <vector>
+
+#pragma comment(lib, "wtsapi32.lib")
 
 extern LONG g_cDllRef;
 
@@ -24,6 +30,37 @@ void ProviderLog(const char* stage, long value)
     DWORD written = 0;
     WriteFile(h, buffer, (DWORD)n, &written, nullptr);
     CloseHandle(h);
+}
+
+// The user who owns the locked session. LogonUI runs as SYSTEM, so the token of
+// the active session gives the SID even when no user array arrives.
+static std::wstring SessionUserSid()
+{
+    std::wstring result;
+    DWORD session = WTSGetActiveConsoleSessionId();
+    if (session == 0xFFFFFFFF) return result;
+
+    HANDLE token = nullptr;
+    if (!WTSQueryUserToken(session, &token)) return result;
+
+    DWORD size = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    if (size > 0)
+    {
+        std::vector<BYTE> buffer(size);
+        if (GetTokenInformation(token, TokenUser, buffer.data(), size, &size))
+        {
+            auto* user = reinterpret_cast<TOKEN_USER*>(buffer.data());
+            LPWSTR text = nullptr;
+            if (ConvertSidToStringSidW(user->User.Sid, &text))
+            {
+                result = text;
+                LocalFree(text);
+            }
+        }
+    }
+    CloseHandle(token);
+    return result;
 }
 
 static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* pSrc,
@@ -55,17 +92,23 @@ static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* p
 
 CProvider::CProvider()
     : _cRef(1), _pEvents(nullptr), _upAdviseContext(0), _cpus(CPUS_INVALID),
-      _pCredential(nullptr), _bFieldsSet(false)
+      _pCredential(nullptr), _bFieldsSet(false), _hidden(false)
 {
     InterlockedIncrement(&g_cDllRef);
     ProviderLog("provider-created", 0);
     ZeroMemory(_rgFields, sizeof(_rgFields));
     _pCredential = new (std::nothrow) CProviderCredential();
+    if (_pCredential)
+    {
+        _pCredential->SetProvider(this);
+        _pCredential->SetUserSid(SessionUserSid());
+    }
     SetFields();
 }
 
 CProvider::~CProvider()
 {
+    KillTimer(nullptr, (UINT_PTR)this);
     if (_pCredential) { _pCredential->Release(); _pCredential = nullptr; }
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     if (_bFieldsSet)
@@ -82,11 +125,12 @@ void CProvider::SetFields()
     struct Entry { CREDENTIAL_PROVIDER_FIELD_TYPE type; PCWSTR label; };
     const Entry entries[FLD_COUNT] =
     {
-        { CPFT_LARGE_TEXT,    L"Face Lock spike" },
-        { CPFT_SMALL_TEXT,    L"Test tile. The password tile below always works." },
+        { CPFT_LARGE_TEXT,    L"Face Lock" },
+        { CPFT_SMALL_TEXT,    L"Click the arrow to try your face." },
         { CPFT_SUBMIT_BUTTON, L"Sign in" },
         { CPFT_COMMAND_LINK,  L"Use the password tile instead" },
-        { CPFT_TILE_IMAGE,    L"Camera picture" },
+        { CPFT_TILE_IMAGE,    L"Face Lock icon" },
+        { CPFT_SMALL_TEXT,    L"Face Lock" },
     };
 
     for (int i = 0; i < FLD_COUNT; ++i)
@@ -100,6 +144,11 @@ void CProvider::SetFields()
         if (_rgFields[i].pszLabel)
             wcscpy_s(_rgFields[i].pszLabel, cch, entries[i].label);
     }
+    // Windows shows the tile image as the icon under "Sign-in options", and
+    // reads the hidden small text as the name of that icon.
+    _rgFields[FLD_TILE_IMAGE].guidFieldType = CPFG_CREDENTIAL_PROVIDER_LOGO;
+    _rgFields[FLD_TOOLTIP].guidFieldType = CPFG_CREDENTIAL_PROVIDER_LABEL;
+
     _bFieldsSet = true;
 }
 
@@ -128,7 +177,7 @@ STDMETHODIMP CProvider::QueryInterface(REFIID riid, void** ppv)
     if (riid == IID_IUnknown || riid == IID_ICredentialProvider)
         *ppv = static_cast<ICredentialProvider*>(this);
     else if (riid == IID_ICredentialProviderSetUserArray)
-        return E_NOINTERFACE;
+        *ppv = static_cast<ICredentialProviderSetUserArray*>(this);
 
     if (*ppv) { AddRef(); return S_OK; }
     return E_NOINTERFACE;
@@ -193,7 +242,7 @@ STDMETHODIMP CProvider::GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault, B
 
     bool show = _pCredential != nullptr &&
                 (_cpus == CPUS_UNLOCK_WORKSTATION || _cpus == CPUS_LOGON) &&
-                IsArmed();
+                IsArmed() && !_hidden;
     ProviderLog("credential-count", show ? 1 : 0);
     *pdwCount = show ? 1u : 0u;
     *pdwDefault = CREDENTIAL_PROVIDER_NO_DEFAULT;
@@ -206,9 +255,74 @@ STDMETHODIMP CProvider::GetCredentialAt(DWORD dwIndex, ICredentialProviderCreden
     if (!ppcpc) return E_INVALIDARG;
     *ppcpc = nullptr;
     if (dwIndex != 0 || !_pCredential) return E_INVALIDARG;
-    if ((_cpus != CPUS_UNLOCK_WORKSTATION && _cpus != CPUS_LOGON) || !IsArmed()) return E_INVALIDARG;
+    if ((_cpus != CPUS_UNLOCK_WORKSTATION && _cpus != CPUS_LOGON) || !IsArmed() || _hidden)
+        return E_INVALIDARG;
 
     _pCredential->AddRef();
     *ppcpc = _pCredential;
     return S_OK;
+}
+
+// LogonUI sends the users it will show. The face tile belongs to the one signed
+// in to this session, so Windows groups it under that user's tile.
+STDMETHODIMP CProvider::SetUserArray(ICredentialProviderUserArray* users)
+{
+    if (!users) return E_INVALIDARG;
+
+    DWORD count = 0;
+    if (SUCCEEDED(users->GetCount(&count)))
+    {
+        ProviderLog("user-array-count", (long)count);
+        for (DWORD i = 0; i < count; ++i)
+        {
+            ICredentialProviderUser* user = nullptr;
+            if (FAILED(users->GetAt(i, &user)) || !user) continue;
+
+            PWSTR sid = nullptr;
+            if (SUCCEEDED(user->GetSid(&sid)) && sid && *sid)
+            {
+                _sid = sid;
+            }
+            if (sid) CoTaskMemFree(sid);
+            user->Release();
+            if (!_sid.empty()) break;
+        }
+    }
+
+    if (_sid.empty()) _sid = SessionUserSid();
+    if (_pCredential) _pCredential->SetUserSid(_sid);
+    ProviderLog("user-sid-found", _sid.empty() ? 0 : 1);
+    return S_OK;
+}
+
+// "Use the password tile instead": hide the face option, tell LogonUI to
+// rebuild, and bring the option back after a few seconds.
+void CProvider::UsePasswordTile()
+{
+    if (_hidden) return;
+
+    _hidden = true;
+    AddRef();                       // the timer callback uses this object
+    ProviderLog("password-tile-requested", 1);
+
+    if (_pEvents) _pEvents->CredentialsChanged(_upAdviseContext);
+
+    if (SetTimer(nullptr, (UINT_PTR)this, 6000, &CProvider::RestoreTimerProc) == 0)
+    {
+        _hidden = false;
+        if (_pEvents) _pEvents->CredentialsChanged(_upAdviseContext);
+        Release();
+    }
+}
+
+void CALLBACK CProvider::RestoreTimerProc(HWND, UINT, UINT_PTR idEvent, DWORD)
+{
+    CProvider* self = reinterpret_cast<CProvider*>(idEvent);
+    if (!self) return;
+
+    KillTimer(nullptr, idEvent);
+    self->_hidden = false;
+    if (self->_pEvents) self->_pEvents->CredentialsChanged(self->_upAdviseContext);
+    ProviderLog("password-tile-restored", 1);
+    self->Release();
 }
