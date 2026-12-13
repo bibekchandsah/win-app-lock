@@ -28,6 +28,9 @@ internal static class Program
     private static string FacesFile => Path.Combine(DataDir, "faces.json");
     private static string FrameFile => Path.Combine(DataDir, "frame.nv12");
     private static string FrameFirst => Path.Combine(DataDir, "frame-first.nv12");
+    private static string BurstPrefix => Path.Combine(DataDir, "burst");
+    private static string PreviewFile => Path.Combine(DataDir, "last.bmp");
+    private static Process? _previewProcess;
     private static string FrameSecond => Path.Combine(DataDir, "frame-second.nv12");
     private static string CooldownFile => Path.Combine(DataDir, "cooldown.json");
     private static string PreviewFlag => Path.Combine(DataDir, "preview.flag");
@@ -205,18 +208,13 @@ internal static class Program
 
                 bool locked = IsLogonUiRunning();
 
-                // Preview on: a fresh picture about once a second while the screen is locked.
-                if (File.Exists(PreviewFlag) && (locked || File.Exists(PreviewTestFlag)) &&
-                    (DateTime.UtcNow - _lastPreviewUtc).TotalMilliseconds >= 250)
-                {
-                    _lastPreviewUtc = DateTime.UtcNow;
-                    if (File.Exists(FrameFile)) { try { File.Delete(FrameFile); } catch { } }
-                    await RunProbeAsync();
-                    continue;
-                }
+                // Preview on: one open camera writes a new picture about once a second,
+                // so the camera light stays steady instead of blinking.
+                bool previewOn = File.Exists(PreviewFlag) && (locked || File.Exists(PreviewTestFlag));
+                EnsurePreviewProcess(previewOn);
 
                 // Every 30 s while the screen is locked, so camera.log has a time line.
-                if (++ticks >= 15)
+                if (!previewOn && ++ticks >= 15)
                 {
                     ticks = 0;
                     if (locked) await RunProbeAsync();
@@ -299,6 +297,98 @@ internal static class Program
             Log("probe error: " + ex.Message);
             File.AppendAllText(Path.Combine(DataDir, "camera.log"), $"\nprobe error: {ex}\n");
         }
+    }
+
+    // One probe for a burst of pictures, all from the same open camera.
+    private static async Task RunBurstAsync(int frames, int intervalMs)
+    {
+        string exe = Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeProbe.exe");
+        if (!File.Exists(exe)) { Log("probe missing: " + exe); return; }
+
+        try
+        {
+            var info = new ProcessStartInfo(exe)
+            {
+                Arguments = $"\"{BurstPrefix}\" --frames {frames} --interval {intervalMs} --bmp \"{PreviewFile}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(info);
+            if (process == null) { Log("burst probe did not start"); return; }
+
+            string output = await process.StandardOutput.ReadToEndAsync();
+            string error = await process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(30000)) { process.Kill(true); output += "\n(burst timeout)"; }
+
+            AppendCameraLog($"\n==== burst {DateTimeOffset.Now:O} exit={process.ExitCode} ====\n{output}{error}");
+        }
+        catch (Exception ex)
+        {
+            Log("burst error: " + ex.Message);
+        }
+    }
+
+    // Keeps one probe process alive, so the camera light stays on while the preview is on.
+    private static void EnsurePreviewProcess(bool wanted)
+    {
+        if (!wanted)
+        {
+            if (_previewProcess != null)
+            {
+                try { if (!_previewProcess.HasExited) _previewProcess.Kill(true); } catch { }
+                try { _previewProcess.Dispose(); } catch { }
+                _previewProcess = null;
+                Log("preview stopped: camera released");
+            }
+            return;
+        }
+
+        if (_previewProcess != null && !_previewProcess.HasExited) return;
+
+        if (_previewProcess != null)
+        {
+            try { _previewProcess.Dispose(); } catch { }
+            _previewProcess = null;
+        }
+
+        string exe = Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeProbe.exe");
+        if (!File.Exists(exe)) { Log("preview: probe missing"); return; }
+
+        try
+        {
+            var info = new ProcessStartInfo(exe)
+            {
+                Arguments = $"\"{Path.Combine(DataDir, "stream")}\" --frames 3600 --interval 900 --bmp \"{PreviewFile}\" --no-nv12",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            _previewProcess = Process.Start(info);
+            Log(_previewProcess == null
+                ? "preview: probe did not start"
+                : "preview started: one camera session, about one picture a second");
+        }
+        catch (Exception ex)
+        {
+            Log("preview error: " + ex.Message);
+        }
+    }
+
+    private static void AppendCameraLog(string text)
+    {
+        try
+        {
+            string path = Path.Combine(DataDir, "camera.log");
+            File.AppendAllText(path, text);
+            var info = new FileInfo(path);
+            if (info.Length > 300 * 1024)
+            {
+                var tail = File.ReadAllLines(path);
+                File.WriteAllLines(path, tail.Skip(Math.Max(0, tail.Length - 1500)));
+            }
+        }
+        catch { }
     }
 
     // NV12 640x480 -> 24-bit BMP. Simple and dependency free.
@@ -570,9 +660,25 @@ internal static class Program
         return 0.75;
     }
 
-    // Takes one camera frame and compares it with every stored face.
-    // Returns "" on a match, or a short reason code.
+    // The camera can serve one owner at a time, so the preview gives it up for the try
+    // and takes it back afterwards.
     private static async Task<string> TryFaceAsync()
+    {
+        EnsurePreviewProcess(false);
+        await Task.Delay(150);
+        try
+        {
+            return await TryFaceCoreAsync();
+        }
+        finally
+        {
+            if (File.Exists(PreviewFlag) && IsLogonUiRunning()) EnsurePreviewProcess(true);
+        }
+    }
+
+    // Takes a burst of camera pictures and compares them with every stored face.
+    // Returns "" on a match, or a short reason code.
+    private static async Task<string> TryFaceCoreAsync()
     {
         string matchExe = Path.Combine(AppContext.BaseDirectory, "match", "AppLock.FaceSpikeMatch.exe");
         string model = Path.Combine(AppContext.BaseDirectory, "match", "face_recognition_sface_2021dec.onnx");
@@ -582,17 +688,27 @@ internal static class Program
         if (!File.Exists(matchExe) || !File.Exists(model)) { Log("face match files missing in " + Path.Combine(AppContext.BaseDirectory, "match")); return "camera"; }
         if (!File.Exists(FacesFile)) { Log("no face registered; face sign-in refused"); return "no-face-registered"; }
 
-        // Never match a picture left over from an earlier attempt.
-        try { File.Delete(frame); } catch { }
+        // A short burst from one open camera. The user can turn the head and come back
+        // in about two seconds, and the camera light does not blink.
+        for (int i = 1; i <= 12; i++) { try { File.Delete($"{BurstPrefix}.{i}.nv12"); } catch { } }
         DateTime startedUtc = DateTime.UtcNow;
+        await RunBurstAsync(7, 300);
 
-        await RunProbeAsync();
-        if (!File.Exists(frame)) { Log("no camera frame; the camera did not answer"); return "camera"; }
-
-        DateTime writtenUtc = File.GetLastWriteTimeUtc(frame);
-        if (writtenUtc < startedUtc.AddSeconds(-1))
+        var burst = new List<string>();
+        for (int i = 1; i <= 7; i++)
         {
-            Log("camera frame is stale; refusing");
+            string path = $"{BurstPrefix}.{i}.nv12";
+            if (File.Exists(path)) burst.Add(path);
+        }
+
+        if (burst.Count < 4)
+        {
+            Log("burst: the camera did not answer enough");
+            return "camera";
+        }
+        if (File.GetLastWriteTimeUtc(burst[^1]) < startedUtc.AddSeconds(-1))
+        {
+            Log("burst pictures are stale; refusing");
             return "camera";
         }
 
@@ -600,7 +716,7 @@ internal static class Program
         {
             var info = new ProcessStartInfo(matchExe)
             {
-                Arguments = $"\"{model}\" --match \"{frame}\" \"{FacesFile}\" --threshold {ReadMatchThreshold().ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+                Arguments = $"\"{model}\" --match-list \"{FacesFile}\" {string.Join(" ", burst.ConvertAll(f => "\"" + f + "\""))} --threshold {ReadMatchThreshold().ToString(System.Globalization.CultureInfo.InvariantCulture)}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -624,42 +740,16 @@ internal static class Program
             Log($"match {(pass ? "pass" : "fail")} {score} {reason}");
             if (!pass) return reason;
 
-            // Liveness: take a second picture and require a small head movement, so a
-            // held photo or a phone screen that does not move is refused.
-            File.Copy(frame, FrameFirst, overwrite: true);
-            try { File.Delete(frame); } catch { }
-            await Task.Delay(1200);   // time for a small head movement
-            await RunProbeAsync();
-
-            if (!File.Exists(frame))
-            {
-                Log("liveness: the camera did not answer for the second picture");
-                return "camera";
-            }
-            if (File.GetLastWriteTimeUtc(frame) < DateTime.UtcNow.AddSeconds(-3))
-            {
-                Log("liveness: second picture is stale");
-                return "camera";
-            }
-
-            File.Copy(frame, FrameSecond, overwrite: true);
-
-            // Third picture: the head must come back, so a still photo cannot pass.
-            try { File.Delete(frame); } catch { }
-            await Task.Delay(1200);
-            await RunProbeAsync();
-            string third = File.Exists(frame) ? frame : string.Empty;
-
-            bool moved = third.Length > 0
-                ? await CheckMovementAsync(matchExe, model, FrameFirst, FrameSecond, third)
-                : await CheckMovementAsync(matchExe, model, FrameFirst, FrameSecond);
+            // Liveness: inside the burst the head must leave the first position and come
+            // back. A held photo, or one small move, is refused.
+            bool moved = await CheckMovementAsync(matchExe, model, burst);
             if (!moved)
             {
-                Log("liveness failed: the face did not move between the two pictures");
+                Log("liveness failed: no turn and return inside the burst");
                 return "no-movement";
             }
 
-            Log("liveness passed: the face moved between the two pictures");
+            Log("liveness passed: the head turned and came back");
             return "";
         }
         catch (Exception ex)
@@ -669,15 +759,13 @@ internal static class Program
         }
     }
 
-    private static async Task<bool> CheckMovementAsync(string matchExe, string model, string first, string second, string? third = null)
+    private static async Task<bool> CheckMovementAsync(string matchExe, string model, List<string> frames)
     {
         try
         {
             var info = new ProcessStartInfo(matchExe)
             {
-                Arguments = third == null
-                    ? $"\"{model}\" --move \"{first}\" \"{second}\""
-                    : $"\"{model}\" --move \"{first}\" \"{second}\" \"{third}\"",
+                Arguments = $"\"{model}\" --move {string.Join(" ", frames.ConvertAll(f => "\"" + f + "\""))}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,

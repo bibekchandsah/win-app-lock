@@ -95,32 +95,23 @@ internal static class Program
             return 2;
         }
 
+        // Same as the lock screen: one camera session, seven pictures 300 ms apart.
         string work = Path.Combine(Path.GetTempPath(), "facespike-test");
         Directory.CreateDirectory(work);
-        string first = Path.Combine(work, "a.nv12");
-        string second = Path.Combine(work, "b.nv12");
-        string third = Path.Combine(work, "c.nv12");
+        foreach (var old in Directory.GetFiles(work, "burst.*.nv12")) { try { File.Delete(old); } catch { } }
 
-        Run(ProbeExe, $"\"{first}\"");
-        Thread.Sleep(1200);
-        Run(ProbeExe, $"\"{second}\"");
-        Thread.Sleep(1200);
-        Run(ProbeExe, $"\"{third}\"");
+        Run(ProbeExe, $"\"{Path.Combine(work, "burst")}\" --frames 7 --interval 300");
 
-        if (!File.Exists(first))
+        var frames = Directory.GetFiles(work, "burst.*.nv12").OrderBy(f => f).ToList();
+        if (frames.Count == 0)
         {
             WriteTest("The camera did not answer. Close other apps that use the camera, then try again.");
             return 4;
         }
 
-        string matchOut = Run(MatchExe, $"\"{ModelFile}\" --match \"{first}\" \"{StoreFile}\" --threshold 0.75");
-        string moveOut = string.Empty;
-        if (File.Exists(second))
-        {
-            moveOut = File.Exists(third)
-                ? Run(MatchExe, $"\"{ModelFile}\" --move \"{first}\" \"{second}\" \"{third}\"")
-                : Run(MatchExe, $"\"{ModelFile}\" --move \"{first}\" \"{second}\"");
-        }
+        string quoted = string.Join(" ", frames.ConvertAll(f => "\"" + f + "\""));
+        string matchOut = Run(MatchExe, $"\"{ModelFile}\" --match-list \"{StoreFile}\" {quoted} --threshold 0.75");
+        string moveOut = frames.Count >= 2 ? Run(MatchExe, $"\"{ModelFile}\" --move {quoted}") : string.Empty;
 
         string text = Describe(matchOut, moveOut);
         WriteTest(text);
@@ -155,7 +146,7 @@ internal static class Program
 
         string tail = moved
             ? "Turn-and-return check passed (" + moveText + ")."
-            : "Turn-and-return check would refuse: turn your head to one side, then back, in about 2 seconds.";
+            : "Turn-and-return check would refuse: look to one side and back in about 2 seconds, in good light.";
 
         return head + " " + tail;
     }

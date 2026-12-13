@@ -110,7 +110,7 @@ static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* passwor
     else
     {
         // The service takes two pictures (about 3 s), so the wait must cover both.
-        ULONGLONG deadline = GetTickCount64() + 9000;
+        ULONGLONG deadline = GetTickCount64() + 13000;   // a burst of pictures plus the match
         for (;;)
         {
             DWORD available = 0;

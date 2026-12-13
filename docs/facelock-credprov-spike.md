@@ -786,3 +786,35 @@ the same build that holds the picture switch, Start menu shortcut points to that
 
 The old MSIX package `Buskysnow.APPLock 1.8.1.0` in `C:\Program Files\WindowsApps` is separate and still
 holds the old code. The setup does not update it; remove it in Settings if it is not used.
+
+## 36. Steady camera light and a natural head turn
+
+Two complaints from the real lock screen: the camera light blinked, and a look to the side and back was
+refused.
+
+**Blink.** The preview opened and closed the camera for every picture. Now one probe process stays alive
+while the preview is on (`--frames 3600 --interval 900 --bmp last.bmp --no-nv12`), so the camera light is
+steady. Measured: 15 pictures in 16 s, 1 probe process, 0 processes after the preview went off.
+
+**Head turn.** Three pictures 1.2 s apart were too easy to miss, and the return had to land between
+pictures 2 and 3. Now the service takes one burst of 7 pictures 300 ms apart (about 2 s of camera time,
+2.9 s including camera start) from one session. The matcher gets all seven:
+
+- `--move <frames...>`: the head must move 3% of the face width away from the first picture, and the last
+  picture must be back within 2% (or 45% of the movement), and within 25% in height.
+- `--match-list <store> <frames...>`: one model load, best score over the burst, so a picture taken
+  mid-turn does not cause a false mismatch.
+
+Measured with the burst build:
+
+| Case | Output | Result |
+|---|---|---|
+| real turn, 7 pictures | `move=0.076 at=6/7 back=0.014 backY=0.037` | moved, test button says the lock screen would unlock |
+| real face in the burst | `best=bibek score=0.7842 frame=5/7 usable=7` | pass at 0.75 |
+| still head, 7 pictures | `move=0.007 ... REASON no-movement` | refused |
+| look aside, no return | `REASON no-return` | refused |
+
+The camera belongs to one owner at a time, so `TryFaceAsync` stops the preview process, waits 150 ms,
+runs the try, and starts the preview again in a `finally` block.
+
+The provider now waits 13 s for the pipe answer instead of 9 s.

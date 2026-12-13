@@ -58,8 +58,9 @@ internal static class Program
         int listIndex = Array.FindIndex(args, a => a.Equals("--list", StringComparison.OrdinalIgnoreCase));
         int matchIndex = Array.FindIndex(args, a => a.Equals("--match", StringComparison.OrdinalIgnoreCase));
         int moveIndex = Array.FindIndex(args, a => a.Equals("--move", StringComparison.OrdinalIgnoreCase));
+        int matchListIndexEarly = Array.FindIndex(args, a => a.Equals("--match-list", StringComparison.OrdinalIgnoreCase));
 
-        if (!Indexed(args, addIndex, 3) && !Indexed(args, listIndex, 2) && !Indexed(args, matchIndex, 3) && !Indexed(args, moveIndex, 3))
+        if (!Indexed(args, addIndex, 3) && !Indexed(args, listIndex, 2) && !Indexed(args, matchIndex, 3) && !Indexed(args, moveIndex, 3) && !Indexed(args, matchListIndexEarly, 3))
         {
             Console.WriteLine("usage: --add <store> <name> <frames...> | --list <store> | --match <frame> <store> [--threshold n] | --move <frame1> <frame2>");
             return 1;
@@ -72,45 +73,106 @@ internal static class Program
         using var session = new LearningModelSession(model);
         double threshold = ReadThreshold(args);
 
-        // Liveness with two or three pictures. With three, the face must move to one side
-        // and come back, which a still photo cannot do.
+        // Liveness from a short burst of pictures (two or more). The head must move away
+        // from the first position by a few percent of the face width, and the last picture
+        // must be back near the first one. A still photo cannot do this.
         if (Indexed(args, moveIndex, 3))
         {
-            var first = DetectBox(args[moveIndex + 1]);
-            var second = DetectBox(args[moveIndex + 2]);
-            bool hasThird = moveIndex + 3 < args.Length && !args[moveIndex + 3].StartsWith("--");
-            var third = hasThird ? DetectBox(args[moveIndex + 3]) : null;
-
-            if (first == null || second == null || (hasThird && third == null))
+            var frames = new List<string>();
+            for (int k = moveIndex + 1; k < args.Length; k++)
             {
-                Console.WriteLine("REASON no-face");
-                Console.WriteLine("RESULT move check failed");
-                return 5;
+                if (args[k].StartsWith("--")) break;
+                frames.Add(args[k]);
             }
 
-            double sign1 = Math.Sign(second.Value.X - first.Value.X);
-            double dx = Math.Abs(second.Value.X - first.Value.X) / (double)first.Value.W;
-            double dy = Math.Abs(second.Value.Y - first.Value.Y) / (double)first.Value.H;
-            double size = Math.Abs(second.Value.W - first.Value.W) / (double)first.Value.W;
-            double move = Math.Max(dx, Math.Max(dy, size));
-            Console.WriteLine($"move={move:F3} (dx={dx:F3} dy={dy:F3} size={size:F3})");
-
-            // Measured: a held phone photo gives 0.000, a real person 0.01-0.07.
-            bool moved = move >= 0.01;
-
-            bool returned = true;
-            if (hasThird)
+            var boxes = new List<(double X, double Y, double W, double H)>();
+            foreach (string frame in frames)
             {
-                double dx1 = second.Value.X - first.Value.X;
-                double dx2 = third.Value.X - second.Value.X;
-                returned = Math.Sign(dx2) == -sign1 && Math.Abs(dx2) >= Math.Abs(dx1) * 0.4;
-                Console.WriteLine($"turn dx1={dx1} dx2={dx2} returned={returned}");
-                moved = moved && Math.Abs(dx1) / (double)first.Value.W >= 0.02 && returned;
+                var box = DetectBox(frame);
+                if (box == null)
+                {
+                    Console.WriteLine("REASON no-face");
+                    Console.WriteLine("RESULT move check failed");
+                    return 5;
+                }
+                boxes.Add(box.Value);
             }
 
-            Console.WriteLine(moved ? "VERDICT moved" : "VERDICT still");
-            if (!moved) Console.WriteLine(hasThird && !returned ? "REASON no-return" : "REASON no-movement");
+            var first = boxes[0];
+            double widest = 0;
+            int widestIndex = 0;
+            for (int i = 1; i < boxes.Count; ++i)
+            {
+                double d = Math.Abs(boxes[i].X - first.X) / first.W;
+                if (d > widest) { widest = d; widestIndex = i; }
+            }
+
+            double back = Math.Abs(boxes[^1].X - first.X) / first.W;
+            double backY = Math.Abs(boxes[^1].Y - first.Y) / first.H;
+            Console.WriteLine($"move={widest:F3} at={widestIndex + 1}/{boxes.Count} back={back:F3} backY={backY:F3}");
+
+            // 3% of the face width is a small, easy look to the side.
+            bool moved = widest >= 0.03;
+            bool returned = back <= Math.Max(0.02, widest * 0.45) && backY <= 0.25;
+
+            if (!moved) Console.WriteLine("VERDICT still");
+            else if (!returned) Console.WriteLine("VERDICT still");
+            else Console.WriteLine("VERDICT moved");
+
+            if (!moved) Console.WriteLine("REASON no-movement");
+            else if (!returned) Console.WriteLine("REASON no-return");
             Console.WriteLine("RESULT move done");
+            return 0;
+        }
+
+        // --match-list <store> <frames...>: one model load, best score over the burst.
+        int matchListIndex = Array.FindIndex(args, a => a.Equals("--match-list", StringComparison.OrdinalIgnoreCase));
+        if (Indexed(args, matchListIndex, 3))
+        {
+            string listStorePath = args[matchListIndex + 1];
+            var listFrames = new List<string>();
+            for (int k = matchListIndex + 2; k < args.Length; k++)
+            {
+                if (args[k].StartsWith("--")) break;
+                listFrames.Add(args[k]);
+            }
+
+            var listStore = FaceStore.Load(listStorePath);
+            if (listStore.Faces.Count == 0) { Console.WriteLine("REASON no-face-registered"); Console.WriteLine("RESULT store empty"); return 4; }
+
+            double listBestScore = -1;
+            StoredFace? listBestFace = null;
+            int bestIndex = 0;
+            int usable = 0;
+            string firstProblem = "no-face";
+
+            for (int f = 0; f < listFrames.Count; ++f)
+            {
+                float[] tensor;
+                try { tensor = Nv12ToTensor(listFrames[f], 640, 480, out _, out _); }
+                catch (Exception ex) { if (usable == 0) firstProblem = ex.Message; continue; }
+                usable++;
+
+                var emb = await EmbedAsync(session, model, tensor);
+                foreach (var face in listStore.Faces)
+                {
+                    var samples = face.Embeddings is { Count: > 0 }
+                        ? face.Embeddings
+                        : (face.Embedding != null ? new List<float[]> { face.Embedding } : new List<float[]>());
+                    foreach (var sample in samples)
+                    {
+                        double score = Cosine(sample, emb);
+                        if (score > listBestScore) { listBestScore = score; listBestFace = face; bestIndex = f; }
+                    }
+                }
+            }
+
+            if (usable == 0) { Console.WriteLine("REASON " + firstProblem); Console.WriteLine("RESULT no usable face in burst"); return 5; }
+
+            Console.WriteLine($"best={(listBestFace?.Name ?? "none")} score={listBestScore:F4} frame={bestIndex + 1}/{listFrames.Count} usable={usable} threshold={threshold:F2}");
+            Console.WriteLine(listBestScore >= threshold ? "VERDICT pass" : "VERDICT fail");
+            if (listBestScore < threshold) Console.WriteLine("REASON face-mismatch");
+            Console.WriteLine("RESULT match-list done");
             return 0;
         }
 
