@@ -7,6 +7,7 @@
 #include <wincodec.h>
 #include <stdio.h>
 #include <string>
+#include <vector>
 
 extern LONG g_cDllRef;
 extern void ProviderLog(const char* stage, long value);
@@ -238,17 +239,144 @@ static HRESULT BuildLogonSerialization(const std::wstring& domain, const std::ws
 
 // ── Credential ───────────────────────────────────────────────────────────────
 
+// Three preallocated pictures are reused, so no bitmap is freed while LogonUI may draw it.
+void CProviderCredential::StartPreviewThread()
+{
+    if (_previewThread) return;
+
+    if (!_previewBmps[0])
+    {
+        BITMAPINFO bmi = {};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = 640;
+        bmi.bmiHeader.biHeight = -480;   // top-down
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+
+        for (int i = 0; i < 3; ++i)
+        {
+            _previewBmps[i] = CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &_previewBits[i], nullptr, 0);
+            if (!_previewBmps[i]) return;
+        }
+    }
+
+    InterlockedExchange(&_previewStop, 0);
+    _previewThread = CreateThread(nullptr, 0, PreviewThreadProc, this, 0, nullptr);
+}
+
+void CProviderCredential::StopPreviewThread()
+{
+    if (!_previewThread) return;
+    InterlockedExchange(&_previewStop, 1);
+    WaitForSingleObject(_previewThread, 3000);
+    CloseHandle(_previewThread);
+    _previewThread = nullptr;
+}
+
+DWORD WINAPI CProviderCredential::PreviewThreadProc(LPVOID param)
+{
+    auto* self = static_cast<CProviderCredential*>(param);
+    while (!self->_previewStop)
+    {
+        Sleep(600);
+        if (self->_previewStop) break;
+        self->UpdatePreviewBitmap();
+    }
+    return 0;
+}
+
+// Reads last.bmp into the next buffer and asks LogonUI to draw it.
+void CProviderCredential::UpdatePreviewBitmap()
+{
+    WIN32_FILE_ATTRIBUTE_DATA info = {};
+    if (!GetFileAttributesExW(SPIKE_PREVIEW_FILE, GetFileExInfoStandard, &info)) return;
+
+    EnterCriticalSection(&_previewLock);
+    bool same = info.ftLastWriteTime.dwLowDateTime == _previewTime.dwLowDateTime &&
+                info.ftLastWriteTime.dwHighDateTime == _previewTime.dwHighDateTime;
+    LeaveCriticalSection(&_previewLock);
+    if (same) return;
+
+    HANDLE file = CreateFileW(SPIKE_PREVIEW_FILE, GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+
+    DWORD size = GetFileSize(file, nullptr);
+    if (size < 54 || size > 4 * 1024 * 1024) { CloseHandle(file); return; }
+
+    std::vector<BYTE> buf(size);
+    DWORD read = 0;
+    BOOL ok = ReadFile(file, buf.data(), size, &read, nullptr);
+    CloseHandle(file);
+    if (!ok || read < 54) return;
+
+    int offset = *reinterpret_cast<int*>(buf.data() + 10);
+    int width = *reinterpret_cast<int*>(buf.data() + 18);
+    int height = *reinterpret_cast<int*>(buf.data() + 22);
+    short bpp = *reinterpret_cast<short*>(buf.data() + 28);
+
+    if (offset <= 0 || offset >= (int)size || width <= 0 || width > 640 ||
+        height <= 0 || height > 480 || (bpp != 24 && bpp != 32) || !_previewBits[0])
+        return;
+
+    int bytesPerPixel = bpp / 8;
+    int srcStride = ((width * bytesPerPixel) + 3) & ~3;
+    if (offset + srcStride * height > (int)read) return;
+
+    EnterCriticalSection(&_previewLock);
+    int slot = _previewNext;
+    _previewNext = (_previewNext + 1) % 3;
+
+    auto* dest = static_cast<BYTE*>(_previewBits[slot]);
+    memset(dest, 0, 640 * 480 * 4);
+
+    for (int y = 0; y < height; ++y)
+    {
+        const BYTE* src = buf.data() + offset + (height - 1 - y) * srcStride;   // BMP rows are bottom-up
+        BYTE* dst = dest + (y * 640) * 4;
+        for (int x = 0; x < width; ++x)
+        {
+            dst[x * 4 + 0] = src[x * bytesPerPixel + 0];
+            dst[x * 4 + 1] = src[x * bytesPerPixel + 1];
+            dst[x * 4 + 2] = src[x * bytesPerPixel + 2];
+            dst[x * 4 + 3] = 255;
+        }
+    }
+
+    _previewTime = info.ftLastWriteTime;
+    HBITMAP bmp = _previewBmps[slot];
+    LeaveCriticalSection(&_previewLock);
+
+    if (_pEvents)
+    {
+        ICredentialProviderCredentialEvents* events = _pEvents;
+        events->AddRef();
+        events->SetFieldBitmap(this, FLD_TILE_IMAGE, bmp);
+        events->Release();
+    }
+}
+
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
-      _pEvents(nullptr),
+      _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
       _status(L"Spike build. The password tile always works.")
 {
+    InitializeCriticalSection(&_previewLock);
+    for (int i = 0; i < 3; ++i) { _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
     InterlockedIncrement(&g_cDllRef);
     EnsureLogo();
 }
 
 CProviderCredential::~CProviderCredential()
 {
+    StopPreviewThread();
+    for (int i = 0; i < 3; ++i)
+    {
+        if (_previewBmps[i]) { DeleteObject(_previewBmps[i]); _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
+    }
+    DeleteCriticalSection(&_previewLock);
+
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     if (_hbmpCamera) { DeleteObject(_hbmpCamera); _hbmpCamera = nullptr; }
     if (_hbmpLogo) { DeleteObject(_hbmpLogo); _hbmpLogo = nullptr; }
@@ -390,11 +518,15 @@ STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pc
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     _pEvents = pcpe;
     if (_pEvents) _pEvents->AddRef();
+
+    // The picture in the tile can then follow the camera about once a second.
+    StartPreviewThread();
     return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::UnAdvise()
 {
+    StopPreviewThread();
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     return S_OK;
 }
@@ -462,8 +594,17 @@ STDMETHODIMP CProviderCredential::GetBitmapValue(DWORD dwFieldID, HBITMAP* phbmp
     *phbmp = nullptr;
 
     // The picture the camera took at the last try, so the user can see what it saw.
+    // When the preview thread runs, the newest of its three buffers is used.
     if (dwFieldID == FLD_TILE_IMAGE)
     {
+        if (_previewThread)
+        {
+            EnterCriticalSection(&_previewLock);
+            HBITMAP live = _previewBmps[(_previewNext + 2) % 3];
+            LeaveCriticalSection(&_previewLock);
+            if (live) { *phbmp = live; return S_OK; }
+        }
+
         LoadCameraBitmap();
         *phbmp = _hbmpCamera;
         return _hbmpCamera ? S_OK : E_FAIL;

@@ -736,3 +736,27 @@ Round trip on the live PC at 02:57.
 So an uninstall really removes everything, and a reinstall brings the same faces and password back from a
 backup. The backup folder `D:\tmp\facelock-backup` holds an encrypted copy of the password and should be
 deleted after the next successful face sign-in.
+
+## 34. Switch for a camera picture at the lock screen
+
+Settings: **Show the camera picture at the lock screen** (`--preview on|off`, helper writes
+`preview.flag` in the data folder and `preview.state` in `C:\Users\Public\AppLock`). Off by default.
+
+On, the service takes a picture about once a second while LogonUI runs; off, the camera is used only when
+the tile is clicked.
+
+How the tile stays current: three 640x480 32-bit pictures are made once and reused in turn, so no bitmap
+is freed while LogonUI may draw it. A thread in the provider reads `last.bmp` every 0.6 s, copies the
+pixels into the next buffer, and calls `SetFieldBitmap`. The thread starts in `Advise` and stops in
+`UnAdvise`.
+
+Measured rate (`last.bmp` write times, 20 s):
+
+```
+09:06:21.001  09:06:21.774  09:06:22.557  09:06:23.347  09:06:24.932 ...
+intervals ~0.78 s, one 1.58 s gap
+```
+
+Costs: the camera light stays on while the screen is locked, and the camera is opened per picture, so the
+rate is about one picture per second, not video. A true video preview needs one open camera and LogonUI
+repaint from a background timer, which was not attempted.

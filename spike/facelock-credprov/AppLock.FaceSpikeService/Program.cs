@@ -30,6 +30,9 @@ internal static class Program
     private static string FrameFirst => Path.Combine(DataDir, "frame-first.nv12");
     private static string FrameSecond => Path.Combine(DataDir, "frame-second.nv12");
     private static string CooldownFile => Path.Combine(DataDir, "cooldown.json");
+    private static string PreviewFlag => Path.Combine(DataDir, "preview.flag");
+    private static string PreviewTestFlag => Path.Combine(DataDir, "preview.test");
+    private static DateTime _lastPreviewUtc = DateTime.MinValue;
     private static string OldEnrollFile => Path.Combine(DataDir, "enroll.json");
     private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
 
@@ -200,11 +203,23 @@ internal static class Program
                     await RunProbeAsync();
                 }
 
+                bool locked = IsLogonUiRunning();
+
+                // Preview on: a fresh picture about once a second while the screen is locked.
+                if (File.Exists(PreviewFlag) && (locked || File.Exists(PreviewTestFlag)) &&
+                    (DateTime.UtcNow - _lastPreviewUtc).TotalMilliseconds >= 250)
+                {
+                    _lastPreviewUtc = DateTime.UtcNow;
+                    if (File.Exists(FrameFile)) { try { File.Delete(FrameFile); } catch { } }
+                    await RunProbeAsync();
+                    continue;
+                }
+
                 // Every 30 s while the screen is locked, so camera.log has a time line.
                 if (++ticks >= 15)
                 {
                     ticks = 0;
-                    if (IsLogonUiRunning()) await RunProbeAsync();
+                    if (locked) await RunProbeAsync();
                 }
 
                 // Not locked (no LogonUI) means the user signed in: start the next lock fresh.

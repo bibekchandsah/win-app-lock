@@ -45,11 +45,22 @@ private:
                                CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs);
     void EnsureLogo();
     void LoadCameraBitmap();
+    void StartPreviewThread();
+    void StopPreviewThread();
+    void UpdatePreviewBitmap();
+    static DWORD WINAPI PreviewThreadProc(LPVOID param);
 
     LONG _cRef;
     HBITMAP _hbmpLogo;
     HBITMAP _hbmpCamera;
     FILETIME _cameraTime;
+    HANDLE _previewThread;
+    volatile LONG _previewStop;
+    CRITICAL_SECTION _previewLock;
+    HBITMAP _previewBmps[3];
+    void* _previewBits[3];
+    int _previewNext;
+    FILETIME _previewTime;
     std::wstring _status;
     ICredentialProviderCredentialEvents* _pEvents;
 };

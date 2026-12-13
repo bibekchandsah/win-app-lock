@@ -436,6 +436,16 @@
                                FontSize="12"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
+                    <ToggleSwitch x:Name="FaceSpikePreviewToggle"
+                                  Header="Show the camera picture at the lock screen"
+                                  OffContent="Off"
+                                  OnContent="On"
+                                  Toggled="FaceSpikePreview_Toggled"/>
+                    <TextBlock TextWrapping="Wrap"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="On: the camera stays on while the screen is locked and the tile shows a new picture about once a second. Off: the camera is used only when you click the tile."/>
+
                     <TextBlock Text="Password for face sign-in" FontWeight="SemiBold" Margin="0,4,0,0"/>
                     <TextBlock TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"

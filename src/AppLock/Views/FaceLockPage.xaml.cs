@@ -38,6 +38,7 @@ public sealed partial class FaceLockPage : Page
     }
 
     private bool _loadingScreenUnlock;
+    private bool _loadingPreview;
 
     // Stricter than the in-app face gate, as the sign-in screen is the whole PC.
     private static double SensitivityThreshold(FaceSensitivity sensitivity) => sensitivity switch
@@ -296,6 +297,57 @@ public sealed partial class FaceLockPage : Page
     {
         RefreshFaceSpikeFaces();
         RefreshFaceSpikePasswordState();
+        RefreshFaceSpikePreviewState();
+    }
+
+    private void RefreshFaceSpikePreviewState()
+    {
+        bool on = false;
+        try
+        {
+            string path = System.IO.Path.Combine(FaceSpikePublicDir, "preview.state");
+            on = System.IO.File.Exists(path) &&
+                 System.IO.File.ReadAllText(path).Trim().TrimStart('\uFEFF') == "on";
+        }
+        catch { }
+
+        _loadingPreview = true;
+        try { FaceSpikePreviewToggle.IsOn = on; } finally { _loadingPreview = false; }
+    }
+
+    private async void FaceSpikePreview_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingPreview) return;
+        if (!System.IO.File.Exists(FaceSpikeHelper))
+        {
+            FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again.";
+            return;
+        }
+
+        bool on = FaceSpikePreviewToggle.IsOn;
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            start.ArgumentList.Add("--preview");
+            start.ArgumentList.Add(on ? "on" : "off");
+
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process != null) await process.WaitForExitAsync();
+
+            FaceSpikeMessageText.Text = on
+                ? "The camera stays on while the screen is locked and the tile shows a new picture about once a second."
+                : "The camera is used only when you click the tile.";
+        }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "The preview setting was not changed: " + ex.Message;
+        }
+
+        RefreshFaceSpikePreviewState();
     }
 
     private static string FaceSpikeProvisionHelper => System.IO.Path.Combine(
@@ -572,6 +624,7 @@ public sealed partial class FaceLockPage : Page
         RefreshScreenUnlockUi();
         RefreshFaceSpikeFaces();
         RefreshFaceSpikePasswordState();
+        RefreshFaceSpikePreviewState();
         EnabledToggle.IsOn = settings.Enabled;
         FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
         CooldownSecondsBox.Value = settings.CooldownSeconds;

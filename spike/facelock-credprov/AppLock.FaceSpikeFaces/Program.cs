@@ -24,6 +24,7 @@ internal static class Program
     private static string PublicTest => Path.Combine(PublicDir, "test.last");
     private static string PolicyFile => Path.Combine(DataDir, "policy.json");
     private static string PublicPolicy => Path.Combine(PublicDir, "policy.state");
+    private static string PreviewFlag => Path.Combine(DataDir, "preview.flag");
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string FramePath => Path.Combine(Path.GetTempPath(), "facespike-add", "probe.nv12");
@@ -47,6 +48,7 @@ internal static class Program
             if (args.Contains("--off", StringComparer.OrdinalIgnoreCase)) return SetTile(false, args);
             if (args.Contains("--status", StringComparer.OrdinalIgnoreCase)) return PrintTileState();
             if (args.Contains("--test", StringComparer.OrdinalIgnoreCase)) return Test();
+            if (args.Contains("--preview", StringComparer.OrdinalIgnoreCase)) return SetPreview(args);
             Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id> | --on | --off | --status");
             return 1;
         }
@@ -55,6 +57,27 @@ internal static class Program
             Console.WriteLine("ERROR " + ex.Message);
             return 1;
         }
+    }
+
+    // Live picture at the lock screen: the service then takes a picture about once a second.
+    private static int SetPreview(string[] args)
+    {
+        int i = Array.FindIndex(args, a => a.Equals("--preview", StringComparison.OrdinalIgnoreCase));
+        string value = i >= 0 && i + 1 < args.Length ? args[i + 1].Trim().ToLowerInvariant() : "";
+        bool on = value is "on" or "1" or "true";
+
+        if (on) File.WriteAllText(PreviewFlag, "on");
+        else try { File.Delete(PreviewFlag); } catch { }
+
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(Path.Combine(PublicDir, "preview.state"), on ? "on" : "off", new UTF8Encoding(false));
+        }
+        catch { }
+
+        Console.WriteLine(on ? "preview on" : "preview off");
+        return 0;
     }
 
     // Takes two pictures now and reports what the lock screen would decide.
@@ -243,6 +266,13 @@ internal static class Program
     {
         bool on = File.Exists(ArmedFlag);
         WriteTileState(on);
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(Path.Combine(PublicDir, "preview.state"),
+                File.Exists(PreviewFlag) ? "on" : "off", new UTF8Encoding(false));
+        }
+        catch { }
         Console.WriteLine(on ? "on" : "off");
         return 0;
     }
