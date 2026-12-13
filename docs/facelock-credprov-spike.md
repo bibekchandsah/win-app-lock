@@ -876,3 +876,18 @@ message vanished.
 - The probe stops after 8 s even if the camera is slow, so the lock screen never waits alone.
 
 Committed with the message file and the single-try lock.
+
+## 40. One message, in the middle only
+
+The lock screen showed the same text twice in the middle and once more in the left corner. The provider
+put the message in the tile title (`FLD_LARGE_TEXT`) and in the status line (`FLD_STATUS_TEXT`), and the
+title uses `CPFS_DISPLAY_IN_BOTH`, so LogonUI drew it in the corner tile too.
+
+- The title is now the fixed short name "Face Lock". The corner tile shows that name, not a message.
+- The message shows only once, in the status line: "Look at the camera, then turn your head to one side and
+  back."
+- After a refusal, only the reason shows, once, in the status line.
+- `message.txt` still gives the status line of a rebuilt tile, so the reason stays.
+
+Checked: the provider builds and the new DLL is installed at
+`C:\Program Files\AppLock\FaceLock\AppLock.FaceSpikeProvider.dll` (10:01). Not yet checked at the lock screen.

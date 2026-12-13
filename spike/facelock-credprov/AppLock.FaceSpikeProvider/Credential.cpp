@@ -401,19 +401,17 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _attempting(0), _previewNext(0), _previewTime{},
-      _status(L"Spike build. The password tile always works."),
-      _largeText(L"AppLock Face Lock")
+      _status(L"Click Sign in to try your face."),
+      _largeText(L"Face Lock")
 {
     InitializeCriticalSection(&_previewLock);
     for (int i = 0; i < 3; ++i) { _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
 
     // A rebuilt tile starts with the last message, not with an empty line.
+    // The title stays a short name, so the message shows only once, in the middle.
     std::wstring last = ReadMessageFile();
     if (!last.empty())
-    {
         _status = last;
-        _largeText = last.length() > 60 ? last.substr(0, 57) + L"..." : last;
-    }
 
     InterlockedIncrement(&g_cDllRef);
     EnsureLogo();
@@ -734,10 +732,8 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     InterlockedExchange(&_attempting, 1);
     if (_pEvents)
     {
-        _status = L"Looking at your face... look to one side and back in about 2 seconds.";
-        _largeText = L"Looking at your face...";
+        _status = L"Look at the camera, then turn your head to one side and back.";
         WriteMessageFile(_status);
-        _pEvents->SetFieldString(this, FLD_LARGE_TEXT, _largeText.c_str());
         _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
     }
 
@@ -761,13 +757,9 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
 
         // Show the reason and what the camera saw, so a dark room or a dirty lens is easy to see.
-        // It goes in the title too, because LogonUI clears the small status line on the next click.
-        _largeText = _status;
-        if (_largeText.length() > 60) _largeText = _largeText.substr(0, 57) + L"...";
         WriteMessageFile(_status);
         if (_pEvents)
         {
-            _pEvents->SetFieldString(this, FLD_LARGE_TEXT, _largeText.c_str());
             _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
             LoadCameraBitmap();
             if (_hbmpCamera) _pEvents->SetFieldBitmap(this, FLD_TILE_IMAGE, _hbmpCamera);
