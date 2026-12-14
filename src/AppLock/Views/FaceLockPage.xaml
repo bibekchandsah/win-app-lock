@@ -45,33 +45,19 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- Title and status -->
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
+            <!-- Title and description -->
+            <StackPanel Spacing="4">
+                <TextBlock
+                    Text="Face Lock"
+                    Style="{StaticResource TitleTextBlockStyle}"
+                    FontWeight="SemiBold"/>
 
-                <FontIcon
-                    Grid.Column="0"
-                    Glyph="&#xE8D4;"
-                    FontSize="32"
-                    Margin="0,0,14,0"
-                    VerticalAlignment="Center"/>
-
-                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                    <TextBlock
-                        Text="Face Lock"
-                        Style="{StaticResource TitleTextBlockStyle}"
-                        FontWeight="SemiBold"/>
-
-                    <TextBlock
-                        x:Name="StatusText"
-                        Text="Not set up"
-                        Style="{StaticResource BodyTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                </StackPanel>
-            </Grid>
+                <TextBlock
+                    Text="Sign in at the Windows lock screen with your face"
+                    Style="{StaticResource BodyTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap"/>
+            </StackPanel>
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

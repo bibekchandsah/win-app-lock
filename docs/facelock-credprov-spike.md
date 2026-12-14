@@ -1099,3 +1099,12 @@ and the sync between the two switches are not viewed or tried yet.
 
 Checked: the app builds with 0 errors (5 old warnings), into `D:/tmp/appbuild/out7/`. The page is not
 viewed yet.
+
+## 54. Face Lock page title without the icon
+
+- The Face Lock icon is gone from the page title, so the page matches Sync and the other card pages.
+- The line under the title is now a fixed description: "Sign in at the Windows lock screen with your face".
+  It no longer changes to "Not set up" or "Using Face Lock face sign-in"; the steps show their own state.
+
+Checked: the app builds with 0 errors (5 old warnings), into `D:/tmp/appbuild/out8/`. The page is not
+viewed yet.

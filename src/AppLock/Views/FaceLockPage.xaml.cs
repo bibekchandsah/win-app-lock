@@ -371,7 +371,6 @@ public sealed partial class FaceLockPage : Page
         }
 
         FaceSpikeEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        StatusText.Text = rows.Count == 0 ? "Not set up" : "Using Face Lock face sign-in";
         _faceCount = rows.Count;
         UpdateSetupState();
 
