@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -620,7 +621,15 @@ public sealed partial class OthersPage : Page
             }
             else if (card.Id == "facelock")
             {
-                Frame.Navigate(typeof(FaceLockPage));
+                // If the page fails to load, say so instead of doing nothing.
+                try
+                {
+                    Frame.Navigate(typeof(FaceLockPage));
+                }
+                catch (Exception ex)
+                {
+                    _ = ShowFaceLockErrorAsync(ex);
+                }
             }
             else if (card.Id == "cameraspike")
             {
@@ -631,6 +640,30 @@ public sealed partial class OthersPage : Page
                 Frame.Navigate(typeof(FaceLockSpikePage));
             }
         }
+    }
+
+    // Writes the failure to a log and tells the user, so a dead click is never silent.
+    private async System.Threading.Tasks.Task ShowFaceLockErrorAsync(Exception ex)
+    {
+        try
+        {
+            var dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppLock", "Logs");
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.AppendAllText(
+                System.IO.Path.Combine(dir, "facelock-nav.log"),
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\r\n\r\n");
+        }
+        catch { }
+
+        var dialog = new ContentDialog
+        {
+            Title = "Face Lock page did not open",
+            Content = ex.Message,
+            CloseButtonText = "OK",
+            XamlRoot = this.XamlRoot
+        };
+        await dialog.ShowAsync();
     }
 
     private void OpenSyncSettings_Click(object sender, RoutedEventArgs e)
