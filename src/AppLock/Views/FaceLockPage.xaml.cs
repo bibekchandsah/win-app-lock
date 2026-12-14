@@ -1,5 +1,6 @@
 ﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using AppLock.Services;
 using AppLock.Services.FaceLock;
@@ -66,6 +67,18 @@ public sealed partial class FaceLockPage : Page
         Step2DoneText.Text = faceReady ? "Done" : "To do";
         Step3DoneText.Text = ScreenUnlockToggle.IsOn ? "On" : "Off";
         Step2LockedText.Visibility = _passwordStored ? Visibility.Collapsed : Visibility.Visible;
+
+        SetStepBadge(Step1Badge, Step1BadgeText, _passwordStored);
+        SetStepBadge(Step2Badge, Step2BadgeText, faceReady);
+        SetStepBadge(Step3Badge, Step3BadgeText, ScreenUnlockToggle.IsOn);
+    }
+
+    // A finished step gets the accent colour, a pending step stays neutral.
+    private static void SetStepBadge(Border badge, TextBlock number, bool done)
+    {
+        badge.Background = (Brush)Application.Current.Resources[done ? "AccentFillColorDefaultBrush" : "ControlFillColorSecondaryBrush"];
+        badge.BorderBrush = (Brush)Application.Current.Resources[done ? "AccentFillColorDefaultBrush" : "CardStrokeColorDefaultBrush"];
+        number.Foreground = (Brush)Application.Current.Resources[done ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"];
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
@@ -355,19 +368,49 @@ public sealed partial class FaceLockPage : Page
                 ? when.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
                 : row.Created;
 
-            var info = new TextBlock
+            var name = new TextBlock
             {
-                Text = $"{row.Name}  ·  added {added}",
-                VerticalAlignment = VerticalAlignment.Center,
+                Text = row.Name,
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 TextWrapping = TextWrapping.Wrap
             };
-            var remove = new Button { Content = "Remove", Tag = row.Id };
+            var addedText = new TextBlock
+            {
+                Text = "Added " + added,
+                FontSize = 11,
+                Foreground = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"]
+            };
+            var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(name);
+            text.Children.Add(addedText);
+
+            var remove = new Button
+            {
+                Content = "Remove",
+                Tag = row.Id,
+                VerticalAlignment = VerticalAlignment.Center
+            };
             remove.Click += FaceSpikeRemove_Click;
 
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            line.Children.Add(info);
-            line.Children.Add(remove);
-            FaceSpikeFacesPanel.Children.Add(line);
+            var grid = new Grid { ColumnSpacing = 12 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(text, 0);
+            Grid.SetColumn(remove, 1);
+            grid.Children.Add(text);
+            grid.Children.Add(remove);
+
+            var card = new Border
+            {
+                Background = (Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"],
+                BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 10, 14, 10),
+                Child = grid
+            };
+            FaceSpikeFacesPanel.Children.Add(card);
         }
 
         FaceSpikeEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

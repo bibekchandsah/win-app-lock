@@ -83,214 +83,287 @@
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
-                CornerRadius="8"
-                Padding="20">
-                <StackPanel Spacing="16">
-                    <TextBlock
-                        Text="Set up face sign-in"
-                        Style="{StaticResource SubtitleTextBlockStyle}"/>
-                    <TextBlock
-                        Text="Do the steps in order. Each step unlocks the next one."
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        TextWrapping="Wrap"/>
+                CornerRadius="8">
+                <StackPanel>
 
-                    <!-- Step 1 -->
-                    <StackPanel Spacing="8">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Border Grid.Column="0" Width="24" Height="24" CornerRadius="12"
-                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                    VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="1" FontSize="12" Foreground="White"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-
-                            <TextBlock Grid.Column="1" Text="Save your Windows password"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}"
-                                       VerticalAlignment="Center"/>
-
-                            <TextBlock x:Name="Step1DoneText" Grid.Column="2" Text="To do"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       VerticalAlignment="Center"/>
-                        </Grid>
-
-                        <TextBlock TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="Face sign-in needs a copy of your Windows password on this PC. It is encrypted for this PC only. Remove it at any time; face sign-in then stops."/>
-
-                        <TextBlock x:Name="FaceSpikePasswordStateText"
-                                   Text="Checking the stored password..."
-                                   TextWrapping="Wrap"/>
-
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PasswordBox x:Name="FaceSpikePasswordBox" Width="200" PlaceholderText="Windows password"
-                                         PasswordChanged="FaceSpikePasswordBox_PasswordChanged"/>
-                            <Button x:Name="FaceSpikeSavePasswordButton" Content="Save password" Click="FaceSpikeSavePassword_Click"/>
-                            <Button x:Name="FaceSpikeRemovePasswordButton" Content="Remove saved password" Click="FaceSpikeRemovePassword_Click"/>
-                        </StackPanel>
-
-                        <TextBlock x:Name="FaceSpikePasswordMessageText"
-                                   TextWrapping="Wrap"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <!-- Card header -->
+                    <StackPanel Padding="20,18,20,16" Spacing="4">
+                        <TextBlock
+                            Text="Set up face sign-in"
+                            Style="{StaticResource SubtitleTextBlockStyle}"/>
+                        <TextBlock
+                            Text="Do the steps in order. Each step unlocks the next one."
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap"/>
                     </StackPanel>
 
-                    <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
 
-                    <!-- Step 2 -->
-                    <StackPanel Spacing="8">
-                        <Grid>
+                    <StackPanel Padding="20" Spacing="20">
+
+                        <!-- Step 1 -->
+                        <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0" Width="24" Height="24" CornerRadius="12"
-                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                    VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="2" FontSize="12" Foreground="White"
+                            <Border x:Name="Step1Badge" Width="28" Height="28" CornerRadius="14"
+                                    VerticalAlignment="Top"
+                                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1">
+                                <TextBlock x:Name="Step1BadgeText" Text="1" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
 
-                            <TextBlock Grid.Column="1" Text="Add your face"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}"
-                                       VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Spacing="10">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Save your Windows password"
+                                               Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <Border Grid.Column="1" CornerRadius="10" Padding="8,2"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1">
+                                        <TextBlock x:Name="Step1DoneText" Text="To do" FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Border>
+                                </Grid>
 
-                            <TextBlock x:Name="Step2DoneText" Grid.Column="2" Text="To do"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       VerticalAlignment="Center"/>
-                        </Grid>
+                                <TextBlock TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="Face sign-in needs a copy of your Windows password on this PC. It is encrypted for this PC only. Remove it at any time; face sign-in then stops."/>
 
-                        <TextBlock TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="You can add more than one face, for example yours and a family member's. Each face can unlock this PC."/>
-
-                        <TextBlock x:Name="Step2LockedText"
-                                   Text="Save your password in step 1 first."
-                                   TextWrapping="Wrap"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-
-                        <StackPanel x:Name="FaceSpikeFacesPanel" Spacing="6"/>
-                        <TextBlock x:Name="FaceSpikeEmptyText"
-                                   Text="No face is registered yet."
-                                   FontStyle="Italic"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Visibility="Collapsed"/>
-
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBox x:Name="FaceSpikeNameBox" Width="200" PlaceholderText="Name (for example: Me)"/>
-                            <Button x:Name="FaceSpikeAddButton" Content="Add face" Click="FaceSpikeAdd_Click"/>
-                            <Button x:Name="FaceSpikeTestButton" Content="Test my face" Click="FaceSpikeTest_Click"/>
-                            <Button x:Name="FaceSpikeRefreshButton" Content="Refresh" Click="FaceSpikeRefresh_Click"/>
-                        </StackPanel>
-
-                        <TextBlock x:Name="FaceSpikeMessageText"
-                                   TextWrapping="Wrap"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    </StackPanel>
-
-                    <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}"/>
-
-                    <!-- Step 3 -->
-                    <StackPanel Spacing="8">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Border Grid.Column="0" Width="24" Height="24" CornerRadius="12"
-                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                    VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="3" FontSize="12" Foreground="White"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-
-                            <TextBlock Grid.Column="1" Text="Turn on face sign-in at the lock screen"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}"
-                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
-
-                            <TextBlock x:Name="Step3DoneText" Grid.Column="2" Text="Off"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       VerticalAlignment="Center"/>
-                        </Grid>
-
-                        <InfoBar
-                            Severity="Warning"
-                            IsOpen="True"
-                            IsClosable="False"
-                            Title="Face sign-in stores your Windows password"
-                            Message="To sign in with your face, AppLock must keep a copy of your Windows account password on this PC, unlocked by your face. Anyone with administrator or SYSTEM access can recover it. The normal password tile always stays. This is not Windows Hello security."/>
-
-                        <!-- Switch sits at the right end, like the Sync page rows. -->
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="Allow face sign-in at the Windows lock screen"
-                                           FontSize="13"
-                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                <TextBlock x:Name="FaceSpikePasswordStateText"
+                                           Text="Checking the stored password..."
+                                           FontSize="12"
                                            TextWrapping="Wrap"/>
-                                <TextBlock x:Name="ScreenUnlockStatusText"
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <PasswordBox x:Name="FaceSpikePasswordBox" Width="220"
+                                                 PlaceholderText="Windows password"
+                                                 PasswordChanged="FaceSpikePasswordBox_PasswordChanged"/>
+                                    <Button x:Name="FaceSpikeSavePasswordButton" Content="Save password"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Click="FaceSpikeSavePassword_Click"/>
+                                    <Button x:Name="FaceSpikeRemovePasswordButton" Content="Remove saved password"
+                                            Click="FaceSpikeRemovePassword_Click"/>
+                                </StackPanel>
+
+                                <TextBlock x:Name="FaceSpikePasswordMessageText"
+                                           TextWrapping="Wrap"
                                            FontSize="11"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                           TextWrapping="Wrap"/>
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
-
-                            <ToggleSwitch x:Name="ScreenUnlockToggle"
-                                          Grid.Column="1"
-                                          MinWidth="0"
-                                          OnContent=""
-                                          OffContent=""
-                                          VerticalAlignment="Center"
-                                          Toggled="ScreenUnlockToggle_Toggled"
-                                          AutomationProperties.Name="Allow face sign-in at the Windows lock screen"/>
                         </Grid>
 
-                        <Grid ColumnSpacing="12">
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                        <!-- Step 2 -->
+                        <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="Show the camera picture at the lock screen"
-                                           FontSize="13"
-                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                           TextWrapping="Wrap"/>
-                                <TextBlock Text="On: the camera stays on while the screen is locked, so the tile shows the newest camera picture. Off: the camera is used only when you click the tile. The tile never refreshes by itself."
+                            <Border x:Name="Step2Badge" Width="28" Height="28" CornerRadius="14"
+                                    VerticalAlignment="Top"
+                                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1">
+                                <TextBlock x:Name="Step2BadgeText" Text="2" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+
+                            <StackPanel Grid.Column="1" Spacing="10">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Add your face"
+                                               Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <Border Grid.Column="1" CornerRadius="10" Padding="8,2"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1">
+                                        <TextBlock x:Name="Step2DoneText" Text="To do" FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Border>
+                                </Grid>
+
+                                <TextBlock TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="You can add more than one face, for example yours and a family member's. Each face can unlock this PC."/>
+
+                                <TextBlock x:Name="Step2LockedText"
+                                           Text="Save your password in step 1 first."
+                                           TextWrapping="Wrap"
                                            FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+
+                                <StackPanel x:Name="FaceSpikeFacesPanel" Spacing="8"/>
+                                <TextBlock x:Name="FaceSpikeEmptyText"
+                                           Text="No face is registered yet."
+                                           FontSize="12"
+                                           FontStyle="Italic"
                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                           TextWrapping="Wrap"/>
+                                           Visibility="Collapsed"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBox x:Name="FaceSpikeNameBox" Width="220"
+                                             PlaceholderText="Name (for example: Me)"/>
+                                    <Button x:Name="FaceSpikeAddButton" Content="Add face"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Click="FaceSpikeAdd_Click"/>
+                                    <Button x:Name="FaceSpikeTestButton" Content="Test my face"
+                                            Click="FaceSpikeTest_Click"/>
+                                    <Button x:Name="FaceSpikeRefreshButton" Content="Refresh"
+                                            Click="FaceSpikeRefresh_Click"/>
+                                </StackPanel>
+
+                                <TextBlock x:Name="FaceSpikeMessageText"
+                                           TextWrapping="Wrap"
+                                           FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
-
-                            <ToggleSwitch x:Name="FaceSpikePreviewToggle"
-                                          Grid.Column="1"
-                                          MinWidth="0"
-                                          OnContent=""
-                                          OffContent=""
-                                          VerticalAlignment="Center"
-                                          Toggled="FaceSpikePreview_Toggled"
-                                          AutomationProperties.Name="Show the camera picture at the lock screen"/>
                         </Grid>
-                    </StackPanel>
 
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                        <!-- Step 3 -->
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border x:Name="Step3Badge" Width="28" Height="28" CornerRadius="14"
+                                    VerticalAlignment="Top"
+                                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1">
+                                <TextBlock x:Name="Step3BadgeText" Text="3" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+
+                            <StackPanel Grid.Column="1" Spacing="10">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Turn on face sign-in at the lock screen"
+                                               Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <Border Grid.Column="1" CornerRadius="10" Padding="8,2"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1">
+                                        <TextBlock x:Name="Step3DoneText" Text="Off" FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Border>
+                                </Grid>
+
+                                <!-- Compact warning: lighter than a full InfoBar -->
+                                <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,12">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE7BA;" FontSize="16"
+                                                  Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                  VerticalAlignment="Top" Margin="0,1,0,0"/>
+                                        <StackPanel Grid.Column="1" Spacing="4">
+                                            <TextBlock Text="Face sign-in stores your Windows password"
+                                                       FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock FontSize="12" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       Text="To sign in with your face, AppLock must keep a copy of your Windows account password on this PC, unlocked by your face. Anyone with administrator or SYSTEM access can recover it. The normal password tile always stays. This is not Windows Hello security."/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Switch rows, same treatment as the Sync page -->
+                                <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,10">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="Allow face sign-in at the Windows lock screen"
+                                                       FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="ScreenUnlockStatusText"
+                                                       FontSize="11"
+                                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                       TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="ScreenUnlockToggle"
+                                                      Grid.Column="1"
+                                                      MinWidth="0"
+                                                      OnContent=""
+                                                      OffContent=""
+                                                      VerticalAlignment="Center"
+                                                      Toggled="ScreenUnlockToggle_Toggled"
+                                                      AutomationProperties.Name="Allow face sign-in at the Windows lock screen"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,10">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="Show the camera picture at the lock screen"
+                                                       FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock Text="On: the camera stays on while the screen is locked, so the tile shows the newest camera picture. Off: the camera is used only when you click the tile. The tile never refreshes by itself."
+                                                       FontSize="11"
+                                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                       TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="FaceSpikePreviewToggle"
+                                                      Grid.Column="1"
+                                                      MinWidth="0"
+                                                      OnContent=""
+                                                      OffContent=""
+                                                      VerticalAlignment="Center"
+                                                      Toggled="FaceSpikePreview_Toggled"
+                                                      AutomationProperties.Name="Show the camera picture at the lock screen"/>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
