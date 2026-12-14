@@ -972,3 +972,21 @@ Their code went with them: camera preview, enroll, delete, test, liveness switch
 Tested: a real `verify` from the user's shell connected, the service matched the face (`score=0.9790`) and
 answered `DENY` with "Turn your head to one side, then back" because the head did not move. The path works.
 Not yet tested from the app window.
+
+## 46. Ordered setup, one admin restart, no terminals
+
+The Face Lock page ran the face helpers with `runas` from a normal app, so every action (save password, add
+face, test, preview, lock-screen switch) opened a UAC prompt and a console window.
+
+- The page now follows the BitLocker page: when the app is not elevated, a warning banner shows a
+  "Restart as administrator" button. The controls stay disabled until the app restarts elevated. No helper
+  starts from a normal process.
+- When the app runs as administrator, helpers start as child processes with `UseShellExecute = false` and
+  `CreateNoWindow = true`. They inherit the admin token, so no UAC prompt appears and no terminal opens.
+- The setup is now ordered: 1) save the Windows password, 2) add a face, 3) turn on lock-screen sign-in.
+  Each step unlocks the next. The app-unlock switch needs a face too.
+- The old hidden "Prepare sign-in copy" / "Remove sign-in copy" buttons and their handlers are removed.
+- Each step shows "To do" or "Done"; step 3 shows "On" or "Off".
+
+Checked: the app builds with 0 errors. Not yet run, so the banner, the step order and the hidden helpers
+still need a check on the user's PC.

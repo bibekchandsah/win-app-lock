@@ -27,6 +27,91 @@ public sealed partial class FaceLockPage : Page
 
     private bool _loadingScreenUnlock;
     private bool _loadingPreview;
+    private bool _isAdmin;
+    private bool _passwordStored;
+    private int _faceCount;
+
+    // Helpers run as a child of this app, so they need no UAC prompt and no console window.
+    // The app must already run as administrator; otherwise the page disables the controls.
+    private static System.Diagnostics.ProcessStartInfo HelperStart(string exe, params string[] args)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (string arg in args) start.ArgumentList.Add(arg);
+        return start;
+    }
+
+    // Follows the BitLocker page: no per-action UAC prompts, one restart as administrator.
+    private void UpdateSetupState()
+    {
+        _isAdmin = ServiceContainer.BitLockerSupportService.IsElevated;
+        AdminInfoBar.IsOpen = !_isAdmin;
+
+        bool faceReady = _faceCount > 0;
+
+        FaceSpikePasswordBox.IsEnabled = _isAdmin;
+        FaceSpikeSavePasswordButton.IsEnabled = _isAdmin;
+        FaceSpikeRemovePasswordButton.IsEnabled = _isAdmin && _passwordStored;
+
+        FaceSpikeNameBox.IsEnabled = _isAdmin && _passwordStored;
+        FaceSpikeAddButton.IsEnabled = _isAdmin && _passwordStored;
+        FaceSpikeTestButton.IsEnabled = _isAdmin && faceReady;
+        FaceSpikeRefreshButton.IsEnabled = _isAdmin;
+        FaceSpikePreviewToggle.IsEnabled = _isAdmin && faceReady;
+
+        ScreenUnlockToggle.IsEnabled = _isAdmin && _passwordStored && faceReady;
+        EnabledToggle.IsEnabled = faceReady;
+
+        Step1DoneText.Text = _passwordStored ? "Done" : "To do";
+        Step2DoneText.Text = faceReady ? "Done" : "To do";
+        Step3DoneText.Text = ScreenUnlockToggle.IsOn ? "On" : "Off";
+        Step2LockedText.Visibility = _passwordStored ? Visibility.Collapsed : Visibility.Visible;
+        AppUnlockHintText.Visibility = faceReady ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void RestartAsAdminButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (ServiceContainer.BitLockerSupportService.IsElevated) return;
+
+            var exe = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+            if (exe == null) return;
+
+            var psi = new System.Diagnostics.ProcessStartInfo(exe)
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+
+            ProcessProtectionService.SignalAuthorizedExit();
+            ProcessProtectionService.UnprotectCurrentProcess();
+
+            var process = System.Diagnostics.Process.Start(psi);
+            if (process == null) return;
+
+            await System.Threading.Tasks.Task.Delay(300);
+
+            if (App.MainWindowInstance != null)
+            {
+                DispatcherQueue.TryEnqueue(() => App.MainWindowInstance.Close());
+            }
+            else
+            {
+                ServiceContainer.Reset();
+                Environment.Exit(0);
+            }
+        }
+        catch (OperationCanceledException) { /* user cancelled the UAC prompt */ }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "AppLock was not restarted: " + ex.Message;
+            AdminInfoBar.IsOpen = true;
+        }
+    }
 
     // Stricter than the in-app face gate, as the sign-in screen is the whole PC.
     private static double SensitivityThreshold(FaceSensitivity sensitivity) => sensitivity switch
@@ -38,9 +123,6 @@ public sealed partial class FaceLockPage : Page
 
     private void RefreshScreenUnlockUi()
     {
-        var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
-        bool enrolled = !string.IsNullOrEmpty(ServiceContainer.Settings.FaceLock.EncryptedEmbeddingPath);
-
         // The switch follows the installed tile, not only the saved setting.
         bool tileOn = false;
         try
@@ -70,13 +152,20 @@ public sealed partial class FaceLockPage : Page
         ScreenUnlockStatusText.Text = tileOn
             ? "On. The Face Lock tile shows at the Windows lock screen." + limit + " The password tile always works."
             : "Off. Turn this on to show the Face Lock tile at the lock screen.";
-        ProvisionScreenUnlockButton.IsEnabled = enrolled;
-        RemoveScreenUnlockButton.IsEnabled = su.IsProvisioned || su.Enabled;
     }
 
     private async void ScreenUnlockToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loadingScreenUnlock) return;
+
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            _loadingScreenUnlock = true;
+            try { ScreenUnlockToggle.IsOn = false; } finally { _loadingScreenUnlock = false; }
+            UpdateSetupState();
+            return;
+        }
+
         var settings = ServiceContainer.Settings.FaceLock;
         var su = settings.ScreenUnlock;
 
@@ -86,6 +175,7 @@ public sealed partial class FaceLockPage : Page
             ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
             await RunTileCommandAsync(false);
             RefreshScreenUnlockUi();
+            UpdateSetupState();
             return;
         }
 
@@ -122,6 +212,7 @@ public sealed partial class FaceLockPage : Page
             {
                 _loadingScreenUnlock = true;
                 try { ScreenUnlockToggle.IsOn = false; } finally { _loadingScreenUnlock = false; }
+                UpdateSetupState();
                 return;
             }
 
@@ -132,6 +223,7 @@ public sealed partial class FaceLockPage : Page
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
         await RunTileCommandAsync(true);
         RefreshScreenUnlockUi();
+        UpdateSetupState();
     }
 
     // Turns the installed lock-screen tile on or off through the helper.
@@ -145,28 +237,23 @@ public sealed partial class FaceLockPage : Page
 
         try
         {
-            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            start.ArgumentList.Add(on ? "--on" : "--off");
+            var args = new System.Collections.Generic.List<string> { on ? "--on" : "--off" };
 
             if (on)
             {
-                // The saved settings become the service policy in the same elevated step.
+                // The saved settings become the service policy in the same step.
                 var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
-                start.ArgumentList.Add("--threshold");
-                start.ArgumentList.Add(SensitivityThreshold(su.Sensitivity).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
-                start.ArgumentList.Add("--tile-disable");
-                start.ArgumentList.Add(su.FailuresBeforeTileDisabled.ToString());
-                start.ArgumentList.Add("--cooldown");
-                start.ArgumentList.Add(su.CooldownSeconds.ToString());
-                start.ArgumentList.Add("--after");
-                start.ArgumentList.Add(su.FailuresBeforeCooldown.ToString());
+                args.Add("--threshold");
+                args.Add(SensitivityThreshold(su.Sensitivity).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                args.Add("--tile-disable");
+                args.Add(su.FailuresBeforeTileDisabled.ToString());
+                args.Add("--cooldown");
+                args.Add(su.CooldownSeconds.ToString());
+                args.Add("--after");
+                args.Add(su.FailuresBeforeCooldown.ToString());
             }
 
-            using var process = System.Diagnostics.Process.Start(start);
+            using var process = System.Diagnostics.Process.Start(HelperStart(FaceSpikeHelper, args.ToArray()));
             if (process != null) await process.WaitForExitAsync();
 
             // The settings model records what the service now uses.
@@ -189,78 +276,6 @@ public sealed partial class FaceLockPage : Page
         {
             ScreenUnlockStatusText.Text = "The lock-screen tile was not changed: " + ex.Message;
         }
-    }
-
-    private async void ProvisionScreenUnlock_Click(object sender, RoutedEventArgs e)
-    {
-        var settings = ServiceContainer.Settings.FaceLock;
-        string source = settings.EncryptedEmbeddingPath;
-        if (string.IsNullOrEmpty(source) || !System.IO.File.Exists(source))
-        {
-            ScreenUnlockStatusText.Text = "Enroll your face in Basic Face Unlock first.";
-            return;
-        }
-
-        string helper = System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceUnlockSetup.exe");
-        if (!System.IO.File.Exists(helper))
-        {
-            ScreenUnlockStatusText.Text = "Setup file missing: " + helper;
-            return;
-        }
-
-        try
-        {
-            var start = new System.Diagnostics.ProcessStartInfo(
-                helper, $"--provision \"{source}\" --sensitivity {settings.ScreenUnlock.Sensitivity}")
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            using var process = System.Diagnostics.Process.Start(start);
-            if (process != null) await process.WaitForExitAsync();
-
-            string path = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "AppLock", "FaceUnlock", "embedding.dat");
-            if (System.IO.File.Exists(path))
-            {
-                settings.ScreenUnlock.MachineScopedEmbeddingPath = path;
-                settings.ScreenUnlock.ProvisionedUtc = DateTimeOffset.UtcNow;
-                ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-            }
-        }
-        catch (Exception ex)
-        {
-            ScreenUnlockStatusText.Text = "Sign-in copy was not made: " + ex.Message;
-            return;
-        }
-        RefreshScreenUnlockUi();
-    }
-
-    private async void RemoveScreenUnlock_Click(object sender, RoutedEventArgs e)
-    {
-        string helper = System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceUnlockSetup.exe");
-        if (System.IO.File.Exists(helper))
-        {
-            try
-            {
-                var start = new System.Diagnostics.ProcessStartInfo(helper, "--remove") { UseShellExecute = true, Verb = "runas" };
-                using var process = System.Diagnostics.Process.Start(start);
-                if (process != null) await process.WaitForExitAsync();
-            }
-            catch (Exception ex)
-            {
-                ScreenUnlockStatusText.Text = "Sign-in copy was not removed: " + ex.Message;
-                return;
-            }
-        }
-
-        var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
-        su.Enabled = false;
-        su.MachineScopedEmbeddingPath = string.Empty;
-        su.ProvisionedUtc = null;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-        RefreshScreenUnlockUi();
     }
 
     // Face list for the lock-screen spike. The helper writes a name-only list to C:\Users\Public\AppLock
@@ -312,18 +327,19 @@ public sealed partial class FaceLockPage : Page
             return;
         }
 
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            _loadingPreview = true;
+            try { FaceSpikePreviewToggle.IsOn = false; } finally { _loadingPreview = false; }
+            UpdateSetupState();
+            return;
+        }
+
         bool on = FaceSpikePreviewToggle.IsOn;
         try
         {
-            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            start.ArgumentList.Add("--preview");
-            start.ArgumentList.Add(on ? "on" : "off");
-
-            using var process = System.Diagnostics.Process.Start(start);
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeHelper, "--preview", on ? "on" : "off"));
             if (process != null) await process.WaitForExitAsync();
 
             FaceSpikeMessageText.Text = on
@@ -350,16 +366,18 @@ public sealed partial class FaceLockPage : Page
                 ? System.IO.File.ReadAllText(statePath).Trim().TrimStart('\uFEFF')
                 : string.Empty;
 
-            bool stored = state == "stored";
-            FaceSpikePasswordStateText.Text = stored
-                ? "A password is stored for face sign-in. You can remove it at any time."
-                : "No password is stored, so the face tile cannot sign you in yet.";
-            FaceSpikeRemovePasswordButton.IsEnabled = stored;
+            _passwordStored = state == "stored";
+            FaceSpikePasswordStateText.Text = _passwordStored
+                ? "Saved. Face sign-in has a password copy for this PC. You can remove it at any time."
+                : "Not saved yet. Save your Windows password to continue.";
         }
         catch
         {
+            _passwordStored = false;
             FaceSpikePasswordStateText.Text = "The password state could not be read.";
         }
+
+        UpdateSetupState();
     }
 
     private async void FaceSpikeSavePassword_Click(object sender, RoutedEventArgs e)
@@ -375,6 +393,12 @@ public sealed partial class FaceLockPage : Page
             FaceSpikePasswordMessageText.Text = "The password tool is not installed: " + FaceSpikeProvisionHelper;
             return;
         }
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            FaceSpikePasswordMessageText.Text = "Restart AppLock as administrator first. Use the button at the top of this page.";
+            UpdateSetupState();
+            return;
+        }
 
         FaceSpikeSavePasswordButton.IsEnabled = false;
         string temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "facespike-password.tmp");
@@ -382,18 +406,9 @@ public sealed partial class FaceLockPage : Page
         {
             System.IO.File.WriteAllText(temp, password, new System.Text.UTF8Encoding(false));
 
-            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeProvisionHelper)
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            start.ArgumentList.Add("--set");
-            start.ArgumentList.Add("--user");
-            start.ArgumentList.Add(Environment.UserName);
-            start.ArgumentList.Add("--password-file");
-            start.ArgumentList.Add(temp);
-
-            using var process = System.Diagnostics.Process.Start(start);
+            using var process = System.Diagnostics.Process.Start(HelperStart(
+                FaceSpikeProvisionHelper,
+                "--set", "--user", Environment.UserName, "--password-file", temp));
             if (process != null) await process.WaitForExitAsync();
 
             FaceSpikePasswordBox.Password = string.Empty;
@@ -419,17 +434,17 @@ public sealed partial class FaceLockPage : Page
             FaceSpikePasswordMessageText.Text = "The password tool is not installed: " + FaceSpikeProvisionHelper;
             return;
         }
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            FaceSpikePasswordMessageText.Text = "Restart AppLock as administrator first. Use the button at the top of this page.";
+            UpdateSetupState();
+            return;
+        }
 
         try
         {
-            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeProvisionHelper)
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            start.ArgumentList.Add("--remove");
-
-            using var process = System.Diagnostics.Process.Start(start);
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeProvisionHelper, "--remove"));
             if (process != null) await process.WaitForExitAsync();
 
             FaceSpikePasswordMessageText.Text = "The saved password is removed. The password tile always works.";
@@ -482,6 +497,8 @@ public sealed partial class FaceLockPage : Page
 
         FaceSpikeEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         StatusText.Text = rows.Count == 0 ? "Not set up" : "Using Face Lock face sign-in";
+        _faceCount = rows.Count;
+        UpdateSetupState();
 
         try
         {
@@ -503,21 +520,24 @@ public sealed partial class FaceLockPage : Page
             FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again, then open this page.";
             return;
         }
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            FaceSpikeMessageText.Text = "Restart AppLock as administrator first. Use the button at the top of this page.";
+            UpdateSetupState();
+            return;
+        }
+        if (!_passwordStored)
+        {
+            FaceSpikeMessageText.Text = "Save your password in step 1 first.";
+            return;
+        }
 
         FaceSpikeAddButton.IsEnabled = false;
-        FaceSpikeMessageText.Text = "Look at the camera. Accept the Windows administrator prompt if it appears.";
+        FaceSpikeMessageText.Text = "Look at the camera. The camera light turns off when the picture is taken.";
         try
         {
-            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            start.ArgumentList.Add("--add");
-            start.ArgumentList.Add("--name");
-            start.ArgumentList.Add(name);
-
-            using var process = System.Diagnostics.Process.Start(start);
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeHelper, "--add", "--name", name));
             if (process != null) await process.WaitForExitAsync();
         }
         catch (Exception ex)
@@ -541,18 +561,24 @@ public sealed partial class FaceLockPage : Page
             return;
         }
 
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            FaceSpikeMessageText.Text = "Restart AppLock as administrator first. Use the button at the top of this page.";
+            UpdateSetupState();
+            return;
+        }
+        if (_faceCount == 0)
+        {
+            FaceSpikeMessageText.Text = "Add a face first.";
+            return;
+        }
+
         FaceSpikeTestButton.IsEnabled = false;
         FaceSpikeMessageText.Text = "Look at the camera. Two pictures are taken.";
         try
         {
-            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            start.ArgumentList.Add("--test");
-
-            using var process = System.Diagnostics.Process.Start(start);
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeHelper, "--test"));
             if (process != null) await process.WaitForExitAsync();
         }
         catch (Exception ex)
@@ -581,19 +607,17 @@ public sealed partial class FaceLockPage : Page
             FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again, then open this page.";
             return;
         }
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            FaceSpikeMessageText.Text = "Restart AppLock as administrator first. Use the button at the top of this page.";
+            UpdateSetupState();
+            return;
+        }
 
         try
         {
-            var start = new System.Diagnostics.ProcessStartInfo(FaceSpikeHelper)
-            {
-                UseShellExecute = true,
-                Verb = "runas"
-            };
-            start.ArgumentList.Add("--remove");
-            start.ArgumentList.Add("--id");
-            start.ArgumentList.Add(id);
-
-            using var process = System.Diagnostics.Process.Start(start);
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeHelper, "--remove", "--id", id));
             if (process != null) await process.WaitForExitAsync();
         }
         catch (Exception ex)
@@ -625,6 +649,7 @@ public sealed partial class FaceLockPage : Page
         // Load per-app opt-in list
         LoadPerAppOptIn();
 
+        UpdateSetupState();
         _isLoading = false;
     }
 
