@@ -382,6 +382,12 @@ public sealed partial class MainWindow : Window
                         pageType == typeof(SpeedMeterPage) ||
                         pageType == typeof(PcCheckerPage) ||
                         pageType == typeof(RingLightPage) ||
+                        pageType == typeof(CustomNotificationPage) ||
+                        pageType == typeof(WifiPasswordsPage) ||
+                        pageType == typeof(SyncSettingsPage) ||
+                        pageType == typeof(CameraPage) ||
+                        pageType == typeof(FaceLockPage) ||
+                        pageType == typeof(HardwareTestsPage) ||
                         pageType == typeof(Views.WindowIslandSettingsPage);
 
         bool isDark = IsDarkMode;
