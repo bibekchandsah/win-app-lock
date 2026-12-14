@@ -12980,6 +12980,12 @@ public sealed partial class WindowIslandWindow : Window
 
     private void StartChatIdleTimer()
     {
+        int minutes = WindowIslandChatManager.ClampIdleMinutes(_settings.ChatIdleMinutes);
+        if (minutes <= 0)
+        {
+            _chatIdleTimer?.Stop();
+            return;
+        }
         if (_chatIdleTimer == null)
         {
             _chatIdleTimer = DispatcherQueue.CreateTimer();
@@ -12992,7 +12998,6 @@ public sealed partial class WindowIslandWindow : Window
                 }
             };
         }
-        int minutes = WindowIslandChatManager.ClampIdleMinutes(_settings.ChatIdleMinutes);
         _chatIdleTimer.Interval = TimeSpan.FromMinutes(minutes);
         _chatIdleTimer.Stop();
         _chatIdleTimer.Start();

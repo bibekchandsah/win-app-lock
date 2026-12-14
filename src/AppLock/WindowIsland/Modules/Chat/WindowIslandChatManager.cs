@@ -148,10 +148,11 @@ public static class WindowIslandChatManager
     }
 
     /// <summary>
-    /// Clamps idle minutes to valid range (1 - 60).
+    /// Clamps idle minutes to valid range (0 = Never, or 1 - 60).
     /// </summary>
     public static int ClampIdleMinutes(int minutes)
     {
+        if (minutes <= 0) return 0;
         if (minutes < MinIdleMinutes) return MinIdleMinutes;
         if (minutes > MaxIdleMinutes) return MaxIdleMinutes;
         return minutes;
