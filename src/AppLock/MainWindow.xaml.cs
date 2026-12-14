@@ -1969,7 +1969,7 @@ public sealed partial class MainWindow : Window
 
             ServiceContainer.TrayService.RestartAsAdminRequested += (s, e) =>
             {
-                DispatcherQueue.TryEnqueue(RestartAsAdministrator);
+                DispatcherQueue.TryEnqueue(() => TryRestartAsAdministrator());
             };
             
             ServiceContainer.TrayService.ProtectionToggleRequested += (s, newState) =>
@@ -2689,17 +2689,18 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Restarts AppLock elevated from the tray menu. If the app is already elevated this is just a restart;
-    /// if the UAC prompt is dismissed nothing happens and the app keeps running.
+    /// Restarts AppLock elevated from the tray menu or a page button. If the app is already elevated this is
+    /// just a restart; if the UAC prompt is dismissed nothing happens and the app keeps running.
+    /// Returns false when the elevated instance did not start, so the caller can tell the user.
     /// </summary>
-    private void RestartAsAdministrator()
+    public bool TryRestartAsAdministrator()
     {
         try
         {
             if (AppLock.Services.KeyboardService.IsAdministrator())
             {
                 RestartApplication();
-                return;
+                return true;
             }
 
             var exe = Environment.ProcessPath;
@@ -2708,7 +2709,7 @@ public sealed partial class MainWindow : Window
                 exe = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
             }
 
-            if (string.IsNullOrEmpty(exe)) return;
+            if (string.IsNullOrEmpty(exe)) return false;
 
             var startInfo = new System.Diagnostics.ProcessStartInfo(exe)
             {
@@ -2718,19 +2719,25 @@ public sealed partial class MainWindow : Window
             };
 
             var process = System.Diagnostics.Process.Start(startInfo);
-            if (process == null) return;
+            if (process == null) return false;
 
-            // The elevated instance waits for this process's single-instance mutex, so exiting cleanly lets it take over.
+            try { AppLock.Services.LogService.LogAction("app", "restart as administrator requested"); } catch { }
+
+            // The elevated instance waits for this process's single-instance mutex, so the normal exit path
+            // (which sets _isExplicitExit, so nothing cancels the close) lets it take over.
             ExitApplicationCleanly();
+            return true;
         }
         catch (System.ComponentModel.Win32Exception)
         {
             // The user dismissed the UAC prompt: keep running unelevated.
             System.Diagnostics.Debug.WriteLine("[MainWindow] Restart as administrator cancelled by the user");
+            return false;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[MainWindow] Restart as administrator failed: {ex.Message}");
+            return false;
         }
     }
 

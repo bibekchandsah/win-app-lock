@@ -72,40 +72,49 @@ public sealed partial class FaceLockPage : Page
         AppUnlockHintText.Visibility = faceReady ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private async void RestartAsAdminButton_Click(object sender, RoutedEventArgs e)
+    // Uses the same restart path as the tray menu: start the elevated copy, then run the full exit teardown.
+    // Calling Window.Close() here instead was cancelled by the app's normal close guard, so the old window
+    // stayed open and the new copy gave up waiting for the single-instance lock.
+    private void RestartAsAdminButton_Click(object sender, RoutedEventArgs e)
     {
+        if (ServiceContainer.BitLockerSupportService.IsElevated) return;
+
+        if (App.MainWindowInstance is MainWindow mainWindow)
+        {
+            if (!mainWindow.TryRestartAsAdministrator())
+            {
+                FaceSpikeMessageText.Text = "AppLock did not restart. Choose Yes on the administrator prompt.";
+                AdminInfoBar.IsOpen = true;
+            }
+            return;
+        }
+
+        // No main window to hand the restart to: start the elevated copy and end this process.
         try
         {
-            if (ServiceContainer.BitLockerSupportService.IsElevated) return;
-
-            var exe = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-            if (exe == null) return;
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe)) return;
 
             var psi = new System.Diagnostics.ProcessStartInfo(exe)
             {
                 UseShellExecute = true,
-                Verb = "runas"
+                Verb = "runas",
+                WorkingDirectory = System.IO.Path.GetDirectoryName(exe)
             };
 
             ProcessProtectionService.SignalAuthorizedExit();
             ProcessProtectionService.UnprotectCurrentProcess();
 
-            var process = System.Diagnostics.Process.Start(psi);
-            if (process == null) return;
+            if (System.Diagnostics.Process.Start(psi) == null) return;
 
-            await System.Threading.Tasks.Task.Delay(300);
-
-            if (App.MainWindowInstance != null)
-            {
-                DispatcherQueue.TryEnqueue(() => App.MainWindowInstance.Close());
-            }
-            else
-            {
-                ServiceContainer.Reset();
-                Environment.Exit(0);
-            }
+            ServiceContainer.Reset();
+            Environment.Exit(0);
         }
-        catch (OperationCanceledException) { /* user cancelled the UAC prompt */ }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            FaceSpikeMessageText.Text = "AppLock did not restart. Choose Yes on the administrator prompt.";
+            AdminInfoBar.IsOpen = true;
+        }
         catch (Exception ex)
         {
             FaceSpikeMessageText.Text = "AppLock was not restarted: " + ex.Message;

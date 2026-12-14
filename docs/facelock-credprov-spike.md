@@ -990,3 +990,19 @@ face, test, preview, lock-screen switch) opened a UAC prompt and a console windo
 
 Checked: the app builds with 0 errors. Not yet run, so the banner, the step order and the hidden helpers
 still need a check on the user's PC.
+
+## 47. "Restart as administrator" that really restarts
+
+The Face Lock banner button started the elevated copy, then called `Window.Close()` on the running window.
+The app cancels a close while `_isExplicitExit` is false and runs its normal close request instead (exit
+password or minimize to tray). So the old window stayed, the elevated copy waited 8 s for the single-instance
+mutex, and it exited. The result was an app that did not close and did not come back elevated.
+
+- `TryRestartAsAdministrator()` in `MainWindow` is now public and returns `false` when the UAC prompt is
+  dismissed. It starts the elevated copy with the working directory set, then calls the app's own
+  `ExitApplicationCleanly()`, which sets `_isExplicitExit` and runs the full teardown.
+- The tray menu and the Face Lock page use this one method. If it returns `false`, the page keeps running
+  and shows "AppLock did not restart. Choose Yes on the administrator prompt."
+- The Face Lock page no longer calls `Window.Close()`.
+
+Checked: the app builds with 0 errors. The restart still needs a check on the user's PC.
