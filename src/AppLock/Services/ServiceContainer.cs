@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -59,7 +59,6 @@ public static class ServiceContainer
     private static ClipboardExportService? _clipboardExportService;
     private static AppLock.Services.RingLight.RingLightService? _ringLightService;
     private static AppLock.Camera.ICameraService? _cameraService;
-    private static AppLock.Services.FaceLock.FaceLockService? _faceLockService;
     private static AppLock.Services.VolumeMixer.VolumeOverlayService? _volumeOverlayService;
     private static AppLock.Services.VolumeMixer.VolumeMixerHotkeyManager? _volumeMixerHotkeyManager;
     private static AppLock.Services.VolumeMixer.MuteScheduleService? _muteScheduleService;
@@ -2180,16 +2179,6 @@ public static class ServiceContainer
     }
 
     // ── Face Lock ─────────────────────────────────────────────────────────────
-
-    public static AppLock.Services.FaceLock.FaceLockService FaceLockService
-    {
-        get
-        {
-            if (_faceLockService == null)
-                _faceLockService = new AppLock.Services.FaceLock.FaceLockService();
-            return _faceLockService;
-        }
-    }
 
     // ── Speed Meter ───────────────────────────────────────────────────────────
 

@@ -282,9 +282,7 @@
                     <TextBlock TextWrapping="Wrap">
                         <Run FontWeight="SemiBold" Text="Face Lock CAN unlock:"/>
                         <LineBreak/>
-                        <Run Text="• AppLock's own lock screen"/>
-                        <LineBreak/>
-                        <Run Text="• App-block prompts (if you opt in per app)"/>
+                        <Run Text="• The Windows sign-in screen, with the Face Lock tile"/>
                     </TextBlock>
 
                     <TextBlock TextWrapping="Wrap">
@@ -300,136 +298,6 @@
                         <LineBreak/>
                         <Run Text="• Sync remote actions"/>
                     </TextBlock>
-                </StackPanel>
-            </Border>
-
-            <!-- Failure & Cooldown Settings -->
-            <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="16">
-                <StackPanel Spacing="12">
-                    <TextBlock
-                        Text="Security Settings"
-                        Style="{StaticResource SubtitleTextBlockStyle}"/>
-
-                    <TextBlock
-                        Text="Consecutive failures before cooldown"
-                        Style="{StaticResource BodyTextBlockStyle}"/>
-                    <NumberBox
-                        x:Name="FailuresBeforeCooldownBox"
-                        Minimum="1"
-                        Maximum="10"
-                        SpinButtonPlacementMode="Inline"
-                        ValueChanged="FailuresBeforeCooldownBox_ValueChanged"/>
-
-                    <TextBlock
-                        Text="Cooldown duration (seconds)"
-                        Style="{StaticResource BodyTextBlockStyle}"/>
-                    <NumberBox
-                        x:Name="CooldownSecondsBox"
-                        Minimum="10"
-                        Maximum="300"
-                        SpinButtonPlacementMode="Inline"
-                        ValueChanged="CooldownSecondsBox_ValueChanged"/>
-
-                    <TextBlock
-                        Text="Failures before Face Lock is disabled (requires password to re-enable)"
-                        Style="{StaticResource BodyTextBlockStyle}"/>
-                    <NumberBox
-                        x:Name="FailuresBeforeDisableBox"
-                        Minimum="3"
-                        Maximum="20"
-                        SpinButtonPlacementMode="Inline"
-                        ValueChanged="FailuresBeforeDisableBox_ValueChanged"/>
-                </StackPanel>
-            </Border>
-
-            <!-- Activity Log -->
-            <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="16">
-                <StackPanel Spacing="12">
-                    <Grid>
-                        <TextBlock
-                            Text="Activity Log"
-                            Style="{StaticResource SubtitleTextBlockStyle}"
-                            VerticalAlignment="Center"/>
-
-                        <Button
-                            Content="Clear Log"
-                            HorizontalAlignment="Right"
-                            Click="ClearLogButton_Click"/>
-                    </Grid>
-
-                    <ListView
-                        x:Name="ActivityLogList"
-                        MaxHeight="300"
-                        SelectionMode="None">
-                        <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Padding="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="{Binding Context}" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Reason}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    </StackPanel>
-
-                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                                        <TextBlock Text="{Binding TimeUtc}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        <TextBlock Text="{Binding Success}" FontSize="12"/>
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-
-                    <TextBlock
-                        x:Name="NoLogEntriesText"
-                        Text="No authentication attempts yet"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        HorizontalAlignment="Center"
-                        Visibility="Collapsed"/>
-                </StackPanel>
-            </Border>
-
-            <!-- Per-App Opt-In -->
-            <Border
-                x:Name="PerAppOptInCard"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="16"
-                Visibility="Collapsed">
-                <StackPanel Spacing="12">
-                    <TextBlock
-                        Text="Apps that accept Face Lock"
-                        Style="{StaticResource SubtitleTextBlockStyle}"/>
-
-                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                        Choose which blocked apps can be unlocked with Face Lock. Only apps you check here will show the Face Lock option when blocked.
-                    </TextBlock>
-
-                    <StackPanel x:Name="OptInAppsPanel" Spacing="4">
-                        <!-- Dynamically populated with app checkboxes -->
-                    </StackPanel>
-
-                    <TextBlock
-                        x:Name="NoProtectedAppsText"
-                        Text="No protected apps configured yet. Add apps in the Protection page."
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        FontStyle="Italic"
-                        Visibility="Collapsed"/>
                 </StackPanel>
             </Border>
 

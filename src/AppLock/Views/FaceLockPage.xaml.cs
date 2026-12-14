@@ -2,7 +2,6 @@
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using AppLock.Services;
-using AppLock.Services.FaceLock;
 using AppLock.Models;
 using System;
 using System.Linq;
@@ -14,15 +13,12 @@ namespace AppLock.Views;
 
 public sealed partial class FaceLockPage : Page
 {
-    private FaceLockService _faceLockService;
     private bool _isLoading = true;
 
     public FaceLockPage()
     {
         InitializeComponent();
-        _faceLockService = new FaceLockService();
         Loaded += FaceLockPage_Loaded;
-        Unloaded += FaceLockPage_Unloaded;
     }
 
     private bool _loadingScreenUnlock;
@@ -651,151 +647,12 @@ public sealed partial class FaceLockPage : Page
     {
         _isLoading = true;
 
-        // Load current settings
-        var settings = ServiceContainer.Settings.FaceLock;
         RefreshScreenUnlockUi();
         RefreshFaceSpikeFaces();
         RefreshFaceSpikePasswordState();
         RefreshFaceSpikePreviewState();
-        FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
-        CooldownSecondsBox.Value = settings.CooldownSeconds;
-        FailuresBeforeDisableBox.Value = settings.FailuresBeforeDisable;
-
-        // Load activity log
-        RefreshActivityLog();
-
-        // Load per-app opt-in list
-        LoadPerAppOptIn();
 
         UpdateSetupState();
         _isLoading = false;
     }
-
-    private void FailuresBeforeCooldownBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
-    {
-        if (_isLoading || double.IsNaN(args.NewValue)) return;
-
-        ServiceContainer.Settings.FaceLock.FailuresBeforeCooldown = (int)args.NewValue;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-    }
-
-    private void CooldownSecondsBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
-    {
-        if (_isLoading || double.IsNaN(args.NewValue)) return;
-
-        ServiceContainer.Settings.FaceLock.CooldownSeconds = (int)args.NewValue;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-    }
-
-    private void FailuresBeforeDisableBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
-    {
-        if (_isLoading || double.IsNaN(args.NewValue)) return;
-
-        ServiceContainer.Settings.FaceLock.FailuresBeforeDisable = (int)args.NewValue;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-    }
-
-    private void RefreshActivityLog()
-    {
-        var entries = _faceLockService.GetRecentAttempts(50);
-
-        if (entries.Any())
-        {
-            ActivityLogList.ItemsSource = entries;
-            ActivityLogList.Visibility = Visibility.Visible;
-            NoLogEntriesText.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            ActivityLogList.Visibility = Visibility.Collapsed;
-            NoLogEntriesText.Visibility = Visibility.Visible;
-        }
-    }
-
-    private void ClearLogButton_Click(object sender, RoutedEventArgs e)
-    {
-        _faceLockService.ClearLog();
-        RefreshActivityLog();
-    }
-
-    // ── Per-App Opt-In ─────────────────────────────────────────────────────────
-
-    private void LoadPerAppOptIn()
-    {
-        OptInAppsPanel.Children.Clear();
-
-        // Get all protected apps from Settings.LockRules
-        var protectedApps = ServiceContainer.Settings.LockRules
-            .Where(r => r.Type == LockRuleType.ProcessName && !string.IsNullOrWhiteSpace(r.DisplayName))
-            .OrderBy(r => r.DisplayName)
-            .ToList();
-        
-        if (!protectedApps.Any())
-        {
-            NoProtectedAppsText.Visibility = Visibility.Visible;
-            OptInAppsPanel.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        NoProtectedAppsText.Visibility = Visibility.Collapsed;
-        OptInAppsPanel.Visibility = Visibility.Visible;
-
-        var settings = ServiceContainer.Settings.FaceLock;
-
-        foreach (var app in protectedApps)
-        {
-            var checkBox = new CheckBox
-            {
-                Content = app.DisplayName,
-                IsChecked = settings.OptedInAppIds.Contains(app.Id.ToString()),
-                Tag = app.Id.ToString(),
-                Margin = new Thickness(0, 4, 0, 4)
-            };
-
-            checkBox.Checked += OptInCheckBox_Changed;
-            checkBox.Unchecked += OptInCheckBox_Changed;
-
-            OptInAppsPanel.Children.Add(checkBox);
-        }
-
-        // Show the card if Face Lock is enabled
-        if (settings.Enabled && settings.Backend != FaceLockBackend.None)
-        {
-            PerAppOptInCard.Visibility = Visibility.Visible;
-        }
-    }
-
-    private void OptInCheckBox_Changed(object sender, RoutedEventArgs e)
-    {
-        if (sender is not CheckBox checkBox || checkBox.Tag is not string appId)
-            return;
-
-        var settings = ServiceContainer.Settings.FaceLock;
-
-        if (checkBox.IsChecked == true)
-        {
-            if (!settings.OptedInAppIds.Contains(appId))
-            {
-                settings.OptedInAppIds.Add(appId);
-            }
-        }
-        else
-        {
-            settings.OptedInAppIds.Remove(appId);
-        }
-
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-    }
-
-    private void FaceLockPage_Unloaded(object sender, RoutedEventArgs e)
-    {
-        _faceLockService?.Dispose();
-    }
-
-    protected override void OnNavigatedFrom(NavigationEventArgs e)
-    {
-        base.OnNavigatedFrom(e);
-        _faceLockService?.Dispose();
-    }
 }
-

@@ -1028,3 +1028,30 @@ Checked: the app builds with 0 errors. The new page layout is not viewed yet.
   again later.
 
 Checked: the app builds with 0 errors (5 old warnings). The new page layout is not viewed yet.
+
+## 50. The old in-app face check is gone completely
+
+The old app face check used a different mechanism from the lock-screen tile: a pipe call from the app to the
+service, with its own cooldown, disable limit, activity log and per-app opt-in list. It is now removed, and
+that feature gets built again later on the lock-screen logic.
+
+Removed:
+- The "Use Face Lock" button and its state note in the password dialog (`AuthDialog`), with
+  `InitializeFaceLockAsync`, `UpdateAuthMethodVisibility`, the button handler and the failure-counter reset.
+- The `Context`/`AppId` opt-in check in the dialog. Callers still set `Context`, but it no longer shows a face
+  button.
+- `FaceLockService.cs` (pipe client, cooldown, disable, attempt log) and `BasicRgbService.cs` (unused old RGB
+  path).
+- `ServiceContainer.FaceLockService`.
+- `FaceLockSettings`: `Enabled`, `Backend`, `UnlockAppLockScreen`, `OptedInAppIds`, the failure and cooldown
+  limits, the log limit and the deferred BasicRgb fields. Only `ScreenUnlock` remains, plus the
+  `FaceSensitivity` enum that the tile uses.
+- `FaceLockBackend` and `FaceLockAttemptLogEntry` models, and the `AllowsFaceLock`/`GetDescription` helpers.
+- The Face Lock page cards "Security Settings", "Activity Log" and "Apps that accept Face Lock", with their
+  code. The "What Face Lock Can and Can't Do" card now lists the Windows sign-in screen only.
+
+Kept: the service command `verify` and the pipe `AppLockFaceUnlock`. The lock-screen credential provider uses
+both, so face sign-in at the lock screen is not affected.
+
+Checked: the app builds with 0 errors (5 old warnings). The page and the dialog are not viewed yet. The
+service, the credential provider and the installer are unchanged.

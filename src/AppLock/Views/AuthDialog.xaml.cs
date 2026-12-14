@@ -1,8 +1,7 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
 using AppLock.Services;
-using AppLock.Services.FaceLock;
 using AppLock.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -21,11 +20,9 @@ public sealed partial class AuthDialog : ContentDialog
 
     private readonly AuthService _authService;
     private readonly HelloService _helloService;
-    private readonly FaceLockService _faceLockService;
     private AuthStep _currentStep = AuthStep.Password;
     private System.Threading.CancellationTokenSource? _helloCts;
     private AuthContext _authContext = AuthContext.General;
-    private string? _appId; // For app-block context
 
     public bool IsAuthenticated { get; private set; }
 
@@ -43,17 +40,7 @@ public sealed partial class AuthDialog : ContentDialog
         set
         {
             _authContext = value;
-            UpdateAuthMethodVisibility();
         }
-    }
-
-    /// <summary>
-    /// For app-block context, the app ID to check against opt-in list.
-    /// </summary>
-    public string? AppId
-    {
-        get => _appId;
-        set => _appId = value;
     }
 
     /// <summary>
@@ -70,11 +57,9 @@ public sealed partial class AuthDialog : ContentDialog
     {
         _authService = authService;
         _helloService = ServiceContainer.HelloService;
-        _faceLockService = ServiceContainer.FaceLockService;
         InitializeComponent();
         CheckLockout();
         _ = InitializeWindowsHelloAsync();
-        _ = InitializeFaceLockAsync();
 
         ApplyTheme();
         Loaded += (s, e) =>
@@ -184,9 +169,6 @@ public sealed partial class AuthDialog : ContentDialog
             var isValid = _authService.VerifyPassword(password);
             if (isValid)
             {
-                // Reset Face Lock failure counters on successful password entry
-                _faceLockService.ResetFailureCounters();
-                
                 IsAuthenticated = true;
                 PasswordBox.Password = string.Empty;
                 Hide();
@@ -473,120 +455,6 @@ public sealed partial class AuthDialog : ContentDialog
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Cancel Windows Hello error: {ex.Message}");
-        }
-    }
-
-    // ── Face Lock Methods ──────────────────────────────────────────────────────
-
-    private async Task InitializeFaceLockAsync()
-    {
-        // Check if Face Lock is enabled and available
-        var settings = ServiceContainer.Settings.FaceLock;
-        if (!settings.Enabled)
-        {
-            return;
-        }
-
-        // Check the current authentication state
-        var state = _faceLockService.GetCurrentState();
-        
-        if (state.IsDisabledUntilPassword)
-        {
-            FaceLockStatusBorder.Visibility = Visibility.Visible;
-            FaceLockStatusText.Text = "Face Lock is disabled after too many failed attempts. Enter your password to re-enable.";
-            return;
-        }
-
-        if (state.CooldownRemainingSeconds > 0)
-        {
-            FaceLockStatusBorder.Visibility = Visibility.Visible;
-            FaceLockStatusText.Text = $"Face Lock cooldown: {state.CooldownRemainingSeconds}s remaining. Use password instead.";
-            return;
-        }
-
-        // The face check needs the installed face tools and a stored face.
-        bool isConfigured = FaceLockService.IsAvailable;
-
-        if (!isConfigured)
-        {
-            return;
-        }
-
-        UpdateAuthMethodVisibility();
-    }
-
-    private void UpdateAuthMethodVisibility()
-    {
-        // Check if Face Lock is allowed for this context
-        bool faceLockAllowed = _authContext.AllowsFaceLock();
-
-        // If app-block context, check if app opted in
-        if (_authContext == AuthContext.AppBlock && !string.IsNullOrEmpty(_appId))
-        {
-            var settings = ServiceContainer.Settings.FaceLock;
-            faceLockAllowed = faceLockAllowed && settings.OptedInAppIds.Contains(_appId);
-        }
-
-        // Show Face Lock button only if allowed and enabled
-        if (faceLockAllowed && ServiceContainer.Settings.FaceLock.Enabled)
-        {
-            FaceLockButton.Visibility = Visibility.Visible;
-
-            FaceLockButtonText.Text = "Use Face Lock";
-        }
-        else
-        {
-            FaceLockButton.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private async void FaceLockButton_Click(object sender, RoutedEventArgs e)
-    {
-        ErrorText.Visibility = Visibility.Collapsed;
-        FaceLockButton.IsEnabled = false;
-
-        try
-        {
-            var settings = ServiceContainer.Settings.FaceLock;
-            var contextDescription = _authContext.GetDescription();
-            var result = await _faceLockService.VerifyAsync($"Face Lock - {contextDescription}", settings);
-
-            if (result.Success)
-            {
-                // Success! Reset failure counters and unlock
-                _faceLockService.ResetFailureCounters();
-                IsAuthenticated = true;
-                Hide();
-                return;
-            }
-
-            // Handle failure
-            ErrorText.Text = $"Face Lock failed: {result.Reason}";
-            ErrorText.Visibility = Visibility.Visible;
-
-            // Check if now in cooldown or disabled
-            var state = _faceLockService.GetCurrentState();
-            if (state.IsDisabledUntilPassword)
-            {
-                FaceLockButton.Visibility = Visibility.Collapsed;
-                FaceLockStatusBorder.Visibility = Visibility.Visible;
-                FaceLockStatusText.Text = "Face Lock disabled after too many failures. Enter your password to re-enable.";
-            }
-            else if (state.CooldownRemainingSeconds > 0)
-            {
-                FaceLockButton.Visibility = Visibility.Collapsed;
-                FaceLockStatusBorder.Visibility = Visibility.Visible;
-                FaceLockStatusText.Text = $"Face Lock cooldown: {state.CooldownRemainingSeconds}s remaining. Use password instead.";
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorText.Text = $"Face Lock error: {ex.Message}";
-            ErrorText.Visibility = Visibility.Visible;
-        }
-        finally
-        {
-            FaceLockButton.IsEnabled = true;
         }
     }
 }
