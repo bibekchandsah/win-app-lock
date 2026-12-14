@@ -274,7 +274,7 @@
                                            FontSize="13"
                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                            TextWrapping="Wrap"/>
-                                <TextBlock Text="On: the camera stays on while the screen is locked and the tile shows a new picture about once a second. Off: the camera is used only when you click the tile."
+                                <TextBlock Text="On: the camera stays on while the screen is locked, so the tile shows the newest camera picture. Off: the camera is used only when you click the tile. The tile never refreshes by itself."
                                            FontSize="11"
                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                            TextWrapping="Wrap"/>

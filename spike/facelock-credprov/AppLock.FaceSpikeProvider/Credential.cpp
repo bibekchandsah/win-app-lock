@@ -322,11 +322,10 @@ DWORD WINAPI CProviderCredential::PreviewThreadProc(LPVOID param)
     return 0;
 }
 
-// Reads last.bmp into the next buffer and asks LogonUI to draw it.
+// Reads last.bmp into the next buffer. GetBitmapValue hands the newest buffer to LogonUI.
 void CProviderCredential::UpdatePreviewBitmap()
 {
-    // Only when the user turned the picture preview on. A repaint from this thread makes
-    // LogonUI rebuild the tile, which clears the message and drops a running try.
+    // Only when the user turned the picture preview on.
     if (GetFileAttributesW(SPIKE_PREVIEW_FLAG) == INVALID_FILE_ATTRIBUTES) return;
 
     WIN32_FILE_ATTRIBUTE_DATA info = {};
@@ -385,23 +384,16 @@ void CProviderCredential::UpdatePreviewBitmap()
     }
 
     _previewTime = info.ftLastWriteTime;
-    HBITMAP bmp = _previewBmps[slot];
     LeaveCriticalSection(&_previewLock);
 
-    // A tile refresh during a sign-in try makes LogonUI rebuild the tile and drop the try,
-    // so the user then sees no message at all.
-    if (_pEvents && !_attempting)
-    {
-        ICredentialProviderCredentialEvents* events = _pEvents;
-        events->AddRef();
-        events->SetFieldBitmap(this, FLD_TILE_IMAGE, bmp);
-        events->Release();
-    }
+    // The newest picture is only kept in the buffer for GetBitmapValue. It is not pushed with
+    // SetFieldBitmap: every push makes LogonUI rebuild the tile, which clears the message and
+    // drops a running try. Pushing once a second made the lock screen refresh without end.
 }
 
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
-      _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _attempting(0), _previewNext(0), _previewTime{},
+      _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
       _status(L"Look at the camera, then turn your head to one side and back."),
       _largeText(L"Face Lock"),
       _sid(), _pProvider(nullptr)
@@ -775,8 +767,7 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
     if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
 
-    // Mark the try and say what is happening at once, so the user does not click again.
-    InterlockedExchange(&_attempting, 1);
+    // Say what is happening at once, so the user does not click again.
     if (_pEvents)
     {
         _status = L"Look at the camera, then turn your head to one side and back.";
@@ -786,7 +777,6 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
 
     std::wstring user, password, reason;
     HRESULT hr = RequestGrantFromService(&user, &password, &reason);
-    InterlockedExchange(&_attempting, 0);
     ProviderLog("grant-hr", (long)hr);
 
     if (hr == S_FALSE)

@@ -1108,3 +1108,21 @@ viewed yet.
 
 Checked: the app builds with 0 errors (5 old warnings), into `D:/tmp/appbuild/out8/`. The page is not
 viewed yet.
+
+## 55. The lock screen no longer refreshes while the preview is on
+
+- Cause: the preview thread called `ICredentialProviderCredentialEvents::SetFieldBitmap` about once a
+  second. Each call makes LogonUI rebuild the credential tile, and the rebuilt tile starts its own preview
+  thread, which pushed again. The lock screen therefore repainted without end and never kept the status
+  message.
+- Fix: the preview thread now only reads `last.bmp` into its three reused buffers. `GetBitmapValue` gives
+  the newest buffer to LogonUI, so the tile shows a recent picture whenever Windows draws it (tile selected,
+  a try starts, a try fails). Nothing pushes a bitmap any more, so the message stays and a running try is
+  not dropped.
+- The unused `_attempting` flag and its two writes are gone.
+- The switch note and the message on the page now say the tile shows the newest camera picture and does not
+  refresh by itself. The camera stays on while the screen is locked, as before.
+
+Checked: the provider DLL builds with 0 warnings and 0 errors, the app builds with 0 errors (5 old
+warnings), and the new DLL is copied to `C:\Program Files\AppLock\FaceLock` (10:45). Not tested at the
+lock screen yet.
