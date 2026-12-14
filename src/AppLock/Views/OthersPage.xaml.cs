@@ -7,6 +7,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using AppLock.Services;
+using AppLock.Services.FaceLock;
 
 namespace AppLock.Views;
 
@@ -26,6 +27,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
     public DataTemplate? PcCheckerTemplate { get; set; }
     public DataTemplate? WindowIslandTemplate { get; set; }
     public DataTemplate? SyncTemplate { get; set; }
+    public DataTemplate? FaceLockTemplate { get; set; }
 
     protected override DataTemplate? SelectTemplateCore(object item)
     {
@@ -46,6 +48,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
                 "pcchecker" => PcCheckerTemplate,
                 "windowisland" => WindowIslandTemplate, // Windows Native Island
                 "sync" => SyncTemplate,
+                "facelock" => FaceLockTemplate,
                 _ => null
             };
         }
@@ -67,6 +70,7 @@ public sealed partial class OthersPage : Page
 
     // Guards the programmatic IsOn revert below from re-entering the Toggled handler.
     private bool _syncingKeyboardToggle;
+    private bool _syncingFaceLockToggle;
 
     private double _savedScrollOffset;
 
@@ -83,6 +87,8 @@ public sealed partial class OthersPage : Page
         // The switch can also be flipped on the Custom Notification page, so pick the saved value
         // back up whenever the card list is shown again.
         UpdateCustomNotificationCardState();
+        // The switch also lives on the Face Lock page, so pick its real value back up.
+        RefreshFaceLockCardState();
         // Restore scroll position after returning from a sub-page
         if (_savedScrollOffset > 0 && CardsScrollViewer != null)
         {
@@ -185,6 +191,7 @@ public sealed partial class OthersPage : Page
         UpdateSpeedMeterCardState();
         UpdateWindowIslandCardState();
         UpdateSyncCardState();
+        RefreshFaceLockCardState();
         _ = RefreshCameraCardAsync();
     }
 
@@ -513,7 +520,7 @@ public sealed partial class OthersPage : Page
                 Order = 65,
                 Icon = "\uE8D4", // Face recognition / ContactInfo glyph
                 Title = "Face Lock",
-                Description = "Unlock AppLock with Windows Hello face recognition",
+                Description = "Sign in at the Windows lock screen with your face",
                 Status = "Not set up",
                 StatusVisibility = Visibility.Visible
             },
@@ -729,6 +736,8 @@ public sealed partial class OthersPage : Page
         // The quick-settings panel is built on demand, so read the live input state first; otherwise it
         // can show whatever value the card had when the page was opened.
         if (card.IsKeyboardCard) RefreshKeyboardCardFromHardware();
+        // The Face Lock switch can be changed on its page, so read the installed tile before showing it.
+        if (card.Id == "facelock") RefreshFaceLockCardState();
 
         var content = new ContentControl
         {
@@ -822,6 +831,51 @@ public sealed partial class OthersPage : Page
 
             card.KeyboardEnabled = enable;
         }
+    }
+
+    /// <summary>The card switch and the Face Lock page switch share one installed tile.</summary>
+    private async void FaceLockScreenUnlockToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncingFaceLockToggle) return;
+        if (sender is not ToggleSwitch toggle || toggle.DataContext is not UtilityCard card) return;
+
+        var result = await FaceLockTile.SetAsync(toggle.IsOn, XamlRoot);
+
+        card.FaceLockScreenUnlockEnabled = result.IsOn;
+        card.FaceLockStatusText = result.Message;
+
+        _syncingFaceLockToggle = true;
+        try { toggle.IsOn = result.IsOn; } finally { _syncingFaceLockToggle = false; }
+
+        UpdateFaceLockCardStatus();
+    }
+
+    /// <summary>Reads the installed tile, so the card never disagrees with the Face Lock page.</summary>
+    private void RefreshFaceLockCardState()
+    {
+        var card = Cards.FirstOrDefault(c => c.Id == "facelock");
+        if (card is null) return;
+
+        bool on = FaceLockTile.IsTileOn();
+        card.FaceLockScreenUnlockEnabled = on;
+        card.FaceLockStatusText = FaceLockTile.StatusText(on);
+        UpdateFaceLockCardStatus();
+    }
+
+    private void UpdateFaceLockCardStatus()
+    {
+        var card = Cards.FirstOrDefault(c => c.Id == "facelock");
+        if (card is null) return;
+
+        card.Status = FaceLockTile.FaceCount() == 0
+            ? "Not set up"
+            : (FaceLockTile.IsTileOn() ? "On" : "Off");
+        card.StatusVisibility = Visibility.Visible;
+    }
+
+    private void OpenFaceLockSettings_Click(object sender, RoutedEventArgs e)
+    {
+        Frame.Navigate(typeof(FaceLockPage));
     }
 
     /// <summary>Reads the actual input state so the card never disagrees with the Keyboard page.</summary>
@@ -1031,6 +1085,34 @@ public class UtilityCard : INotifyPropertyChanged
             if (_windowIslandEnabled != value)
             {
                 _windowIslandEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private bool _faceLockScreenUnlockEnabled;
+    public bool FaceLockScreenUnlockEnabled
+    {
+        get => _faceLockScreenUnlockEnabled;
+        set
+        {
+            if (_faceLockScreenUnlockEnabled != value)
+            {
+                _faceLockScreenUnlockEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private string _faceLockStatusText = string.Empty;
+    public string FaceLockStatusText
+    {
+        get => _faceLockStatusText;
+        set
+        {
+            if (_faceLockStatusText != value)
+            {
+                _faceLockStatusText = value;
                 OnPropertyChanged();
             }
         }

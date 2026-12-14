@@ -1068,3 +1068,23 @@ service, the credential provider and the installer are unchanged.
 
 Checked: the app builds with 0 errors (5 old warnings) after a clean rebuild, into `D:/tmp/appbuild/out5/`.
 The Others page is not viewed yet.
+
+## 52. Face Lock switch in the card quick settings
+
+- New `Services/FaceLock/FaceLockTile.cs` holds the one path to the lock-screen tile: it reads
+  `tile.state`, `password.state`, `faces.public` and `policy.state` from `C:\Users\Public\AppLock`, checks
+  admin rights, the saved password and a registered face, shows the password-release warning once, runs
+  `AppLock.FaceSpikeFaces.exe --on/--off`, and saves the settings.
+- The Face Lock page now calls this class for its switch and its status line. Its own copy of that code,
+  `RunTileCommandAsync` and the threshold helper, is gone. The page looks the same.
+- The Others card has a quick-settings template again: the switch "Allow face sign-in at the Windows lock
+  screen", the state line under it, and an "Open Face Lock settings" button. Before this, the panel showed
+  the raw text `AppLock.Views.UtilityCard`.
+- The card reads the installed tile when the page loads, when it is shown again, and each time the panel
+  opens, so a change made on the Face Lock page shows up on the card and the other way round. A refused
+  change (no admin rights, no saved password, no face) moves the switch back and says why.
+- The card description now says "Sign in at the Windows lock screen with your face", and the status line
+  reads "Not set up", "On" or "Off".
+
+Checked: the app builds with 0 errors (5 old warnings), into `D:/tmp/appbuild/out6/`. The flyout, the switch
+and the sync between the two switches are not viewed or tried yet.

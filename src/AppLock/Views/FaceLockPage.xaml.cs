@@ -2,6 +2,7 @@
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using AppLock.Services;
+using AppLock.Services.FaceLock;
 using AppLock.Models;
 using System;
 using System.Linq;
@@ -117,188 +118,35 @@ public sealed partial class FaceLockPage : Page
         }
     }
 
-    // Stricter than the in-app face gate, as the sign-in screen is the whole PC.
-    private static double SensitivityThreshold(FaceSensitivity sensitivity) => sensitivity switch
-    {
-        FaceSensitivity.Strict => 0.78,
-        FaceSensitivity.Lenient => 0.65,
-        _ => 0.72
-    };
-
+    // The shared controller reads the installed tile, so this page and the Others card always agree.
     private void RefreshScreenUnlockUi()
     {
-        // The switch follows the installed tile, not only the saved setting.
-        bool tileOn = false;
-        try
-        {
-            string statePath = System.IO.Path.Combine(FaceSpikePublicDir, "tile.state");
-            tileOn = System.IO.File.Exists(statePath) &&
-                     System.IO.File.ReadAllText(statePath).Trim().TrimStart('\uFEFF') == "on";
-        }
-        catch { }
+        bool tileOn = FaceLockTile.IsTileOn();
 
         _loadingScreenUnlock = true;
         try { ScreenUnlockToggle.IsOn = tileOn; } finally { _loadingScreenUnlock = false; }
 
-        string limit = string.Empty;
-        try
-        {
-            string policyPath = System.IO.Path.Combine(FaceSpikePublicDir, "policy.state");
-            if (System.IO.File.Exists(policyPath))
-            {
-                string policy = System.IO.File.ReadAllText(policyPath).Trim().TrimStart('\uFEFF');
-                if (policy.Contains("threshold=", StringComparison.Ordinal))
-                    limit = " Face limit: " + policy.Split("threshold=")[1].Split(' ')[0] + ".";
-            }
-        }
-        catch { }
-
-        ScreenUnlockStatusText.Text = tileOn
-            ? "On. The Face Lock tile shows at the Windows lock screen." + limit + " The password tile always works."
-            : "Off. Turn this on to show the Face Lock tile at the lock screen.";
+        ScreenUnlockStatusText.Text = FaceLockTile.StatusText(tileOn);
     }
 
     private async void ScreenUnlockToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loadingScreenUnlock) return;
 
-        if (!ServiceContainer.BitLockerSupportService.IsElevated)
-        {
-            _loadingScreenUnlock = true;
-            try { ScreenUnlockToggle.IsOn = false; } finally { _loadingScreenUnlock = false; }
-            UpdateSetupState();
-            return;
-        }
+        var result = await FaceLockTile.SetAsync(ScreenUnlockToggle.IsOn, XamlRoot);
 
-        var settings = ServiceContainer.Settings.FaceLock;
-        var su = settings.ScreenUnlock;
+        _loadingScreenUnlock = true;
+        try { ScreenUnlockToggle.IsOn = result.IsOn; } finally { _loadingScreenUnlock = false; }
 
-        if (!ScreenUnlockToggle.IsOn)
-        {
-            su.Enabled = false;
-            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-            await RunTileCommandAsync(false);
-            RefreshScreenUnlockUi();
-            UpdateSetupState();
-            return;
-        }
-
-        if (!su.AcknowledgedPasswordReleaseWarning)
-        {
-            var accept = new CheckBox
-            {
-                Content = "I understand that AppLock will keep a copy of my Windows password on this PC, and that a local administrator can recover it."
-            };
-            var dialog = new ContentDialog
-            {
-                Title = "Turn on face sign-in?",
-                Content = new StackPanel
-                {
-                    Spacing = 10,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            TextWrapping = TextWrapping.Wrap,
-                            Text = "This is not Windows Hello. Your face only unlocks a stored copy of your Windows password. Anyone with administrator or SYSTEM access to this PC can take that copy. Your password and PIN tiles always stay and always work."
-                        },
-                        accept
-                    }
-                },
-                PrimaryButtonText = "I understand",
-                CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = XamlRoot
-            };
-
-            var result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary || accept.IsChecked != true)
-            {
-                _loadingScreenUnlock = true;
-                try { ScreenUnlockToggle.IsOn = false; } finally { _loadingScreenUnlock = false; }
-                UpdateSetupState();
-                return;
-            }
-
-            su.AcknowledgedPasswordReleaseWarning = true;
-        }
-
-        su.Enabled = true;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-        await RunTileCommandAsync(true);
         RefreshScreenUnlockUi();
+        ScreenUnlockStatusText.Text = result.Message;
         UpdateSetupState();
     }
 
-    // Turns the installed lock-screen tile on or off through the helper.
-    private async System.Threading.Tasks.Task RunTileCommandAsync(bool on)
-    {
-        if (!System.IO.File.Exists(FaceSpikeHelper))
-        {
-            ScreenUnlockStatusText.Text = "The face tool is not installed. Run the app installer again.";
-            return;
-        }
+    // The helper writes a name-only list to C:\Users\Public\AppLock, so this page reads it without admin.
+    private static string FaceSpikePublicDir => FaceLockTile.PublicDir;
 
-        try
-        {
-            var args = new System.Collections.Generic.List<string> { on ? "--on" : "--off" };
-
-            if (on)
-            {
-                // The saved settings become the service policy in the same step.
-                var su = ServiceContainer.Settings.FaceLock.ScreenUnlock;
-                args.Add("--threshold");
-                args.Add(SensitivityThreshold(su.Sensitivity).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
-                args.Add("--tile-disable");
-                args.Add(su.FailuresBeforeTileDisabled.ToString());
-                args.Add("--cooldown");
-                args.Add(su.CooldownSeconds.ToString());
-                args.Add("--after");
-                args.Add(su.FailuresBeforeCooldown.ToString());
-            }
-
-            using var process = System.Diagnostics.Process.Start(HelperStart(FaceSpikeHelper, args.ToArray()));
-            if (process != null) await process.WaitForExitAsync();
-
-            // The settings model records what the service now uses.
-            var screenSettings = ServiceContainer.Settings.FaceLock.ScreenUnlock;
-            if (on)
-            {
-                screenSettings.MachineScopedEmbeddingPath = System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "AppLock", "FaceLock", "faces.json");
-                screenSettings.ProvisionedUtc = DateTimeOffset.UtcNow;
-            }
-            else
-            {
-                screenSettings.MachineScopedEmbeddingPath = string.Empty;
-                screenSettings.ProvisionedUtc = null;
-            }
-            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-        }
-        catch (Exception ex)
-        {
-            ScreenUnlockStatusText.Text = "The lock-screen tile was not changed: " + ex.Message;
-        }
-    }
-
-    // Face list for the lock-screen spike. The helper writes a name-only list to C:\Users\Public\AppLock
-    // so this page can read it without administrator rights.
-    private static string FaceSpikePublicDir => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "..", "AppLock");
-
-    // The helper is installed for the lock screen, not next to the app.
-    private static string FaceSpikeHelper
-    {
-        get
-        {
-            string beside = System.IO.Path.Combine(AppContext.BaseDirectory, "AppLock.FaceSpikeFaces.exe");
-            if (System.IO.File.Exists(beside)) return beside;
-            string installed = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "FaceLock", "AppLock.FaceSpikeFaces.exe");
-            return System.IO.File.Exists(installed) ? installed : beside;
-        }
-    }
+    private static string FaceSpikeHelper => FaceLockTile.HelperPath;
 
     private void FaceSpikeRefresh_Click(object sender, RoutedEventArgs e)
     {

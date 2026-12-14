@@ -335,6 +335,40 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Face Lock Card Template -->
+        <DataTemplate x:Key="FaceLockTemplate" x:DataType="local:UtilityCard">
+            <StackPanel Spacing="10" Margin="0,8,0,0">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Allow face sign-in at the Windows lock screen"
+                                   FontSize="13"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock Text="{x:Bind FaceLockStatusText, Mode=OneWay}"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsOn="{x:Bind FaceLockScreenUnlockEnabled, Mode=OneWay}"
+                                  Toggled="FaceLockScreenUnlockToggle_Toggled"
+                                  MinWidth="0"
+                                  OffContent=""
+                                  OnContent=""
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="Allow face sign-in at the Windows lock screen"/>
+                </Grid>
+                <Button Content="Open Face Lock settings"
+                        Click="OpenFaceLockSettings_Click"
+                        HorizontalAlignment="Left"
+                        AutomationProperties.Name="Open Face Lock settings"/>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- Template Selector -->
         <local:CardContentTemplateSelector x:Key="CardContentSelector"
                                            BrightnessTemplate="{StaticResource BrightnessTemplate}"
@@ -349,7 +383,8 @@
                                            SpeedMeterTemplate="{StaticResource SpeedMeterTemplate}"
                                            PcCheckerTemplate="{StaticResource PcCheckerTemplate}"
                                            WindowIslandTemplate="{StaticResource WindowIslandTemplate}"
-                                           SyncTemplate="{StaticResource SyncTemplate}"/>
+                                           SyncTemplate="{StaticResource SyncTemplate}"
+                                           FaceLockTemplate="{StaticResource FaceLockTemplate}"/>
     </Page.Resources>
 
     <Grid Padding="24,20,24,24">
