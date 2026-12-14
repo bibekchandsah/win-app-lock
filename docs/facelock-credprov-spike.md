@@ -1088,3 +1088,14 @@ The Others page is not viewed yet.
 
 Checked: the app builds with 0 errors (5 old warnings), into `D:/tmp/appbuild/out6/`. The flyout, the switch
 and the sync between the two switches are not viewed or tried yet.
+
+## 53. Sticky navigation on the Face Lock page
+
+- The Face Lock page now uses the same layout as Sync, Keyboard and Wi-Fi Passwords: a fixed top block with
+  the back arrow and the `Others > Face Lock` breadcrumb, then the title and the status line, and only the
+  cards below it scroll. Before this the whole page scrolled, so the title went out of view.
+- The back button goes back in the frame, or opens the Others page when there is nothing to go back to.
+- The icon, title and status text keep their order; the icon is a little smaller to fit the fixed row.
+
+Checked: the app builds with 0 errors (5 old warnings), into `D:/tmp/appbuild/out7/`. The page is not
+viewed yet.

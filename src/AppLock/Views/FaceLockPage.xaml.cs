@@ -68,6 +68,18 @@ public sealed partial class FaceLockPage : Page
         Step2LockedText.Visibility = _passwordStored ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private void BackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (Frame.CanGoBack)
+        {
+            Frame.GoBack();
+        }
+        else
+        {
+            Frame.Navigate(typeof(OthersPage));
+        }
+    }
+
     // Uses the same restart path as the tray menu: start the elevated copy, then run the full exit teardown.
     // Calling Window.Close() here instead was cancelled by the app's normal close guard, so the old window
     // stayed open and the new copy gave up waiting for the single-instance lock.
