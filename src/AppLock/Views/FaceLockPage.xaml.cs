@@ -66,6 +66,7 @@ public sealed partial class FaceLockPage : Page
         EnabledToggle.IsEnabled = faceReady;
 
         Step1DoneText.Text = _passwordStored ? "Done" : "To do";
+        UpdateSavePasswordButtonLabel();
         Step2DoneText.Text = faceReady ? "Done" : "To do";
         Step3DoneText.Text = ScreenUnlockToggle.IsOn ? "On" : "Off";
         Step2LockedText.Visibility = _passwordStored ? Visibility.Collapsed : Visibility.Visible;
@@ -387,6 +388,17 @@ public sealed partial class FaceLockPage : Page
         }
 
         UpdateSetupState();
+    }
+
+    // "Update password" once a copy is stored, so the button never claims to save it a second time.
+    private void UpdateSavePasswordButtonLabel()
+    {
+        FaceSpikeSavePasswordButton.Content = _passwordStored ? "Update password" : "Save password";
+    }
+
+    private void FaceSpikePasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateSavePasswordButtonLabel();
     }
 
     private async void FaceSpikeSavePassword_Click(object sender, RoutedEventArgs e)

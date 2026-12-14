@@ -1006,3 +1006,13 @@ mutex, and it exited. The result was an app that did not close and did not come 
 - The Face Lock page no longer calls `Window.Close()`.
 
 Checked: the app builds with 0 errors. The restart still needs a check on the user's PC.
+
+## 48. One settings card, and an honest password button
+
+- The separate "Use Face Lock for AppLock prompts" card is gone. Its switch, description and hint now sit at
+  the bottom of the "Set up face sign-in" card, under a divider, after the lock-screen toggles.
+- The password button reads "Save password" while no copy is stored. After a copy is stored it reads
+  "Update password", so it no longer asks to save the same password again.
+- The label refreshes when the stored state is read and when the user types in the password box.
+
+Checked: the app builds with 0 errors. The new page layout is not viewed yet.

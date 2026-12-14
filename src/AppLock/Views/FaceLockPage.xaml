@@ -51,47 +51,6 @@
                 </InfoBar.ActionButton>
             </InfoBar>
 
-            <!-- App unlock toggle -->
-            <Border
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="16">
-                <StackPanel Spacing="8">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" Spacing="4">
-                            <TextBlock
-                                Text="Use Face Lock for AppLock prompts"
-                                Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock
-                                Text="Unlock AppLock screens with your face instead of typing your password"
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextWrapping="Wrap"/>
-                        </StackPanel>
-
-                        <ToggleSwitch
-                            x:Name="EnabledToggle"
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Toggled="EnabledToggle_Toggled"/>
-                    </Grid>
-
-                    <TextBlock
-                        x:Name="AppUnlockHintText"
-                        Text="Add a face below before you turn this on."
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        TextWrapping="Wrap"/>
-                </StackPanel>
-            </Border>
-
             <!-- Setup steps -->
             <Border
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -144,7 +103,8 @@
                                    TextWrapping="Wrap"/>
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PasswordBox x:Name="FaceSpikePasswordBox" Width="200" PlaceholderText="Windows password"/>
+                            <PasswordBox x:Name="FaceSpikePasswordBox" Width="200" PlaceholderText="Windows password"
+                                         PasswordChanged="FaceSpikePasswordBox_PasswordChanged"/>
                             <Button x:Name="FaceSpikeSavePasswordButton" Content="Save password" Click="FaceSpikeSavePassword_Click"/>
                             <Button x:Name="FaceSpikeRemovePasswordButton" Content="Remove saved password" Click="FaceSpikeRemovePassword_Click"/>
                         </StackPanel>
@@ -265,6 +225,42 @@
                                    FontSize="12"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Text="On: the camera stays on while the screen is locked and the tile shows a new picture about once a second. Off: the camera is used only when you click the tile."/>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}"/>
+
+                    <!-- App unlock: belongs with the other face sign-in settings -->
+                    <StackPanel Spacing="8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Spacing="4">
+                                <TextBlock
+                                    Text="Use Face Lock for AppLock prompts"
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                <TextBlock
+                                    Text="Unlock AppLock screens with your face instead of typing your password"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap"/>
+                            </StackPanel>
+
+                            <ToggleSwitch
+                                x:Name="EnabledToggle"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Toggled="EnabledToggle_Toggled"/>
+                        </Grid>
+
+                        <TextBlock
+                            x:Name="AppUnlockHintText"
+                            Text="Add a face in step 2 before you turn this on."
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap"/>
                     </StackPanel>
 
                 </StackPanel>
