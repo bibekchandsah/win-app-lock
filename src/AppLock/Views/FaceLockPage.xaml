@@ -208,59 +208,60 @@
                             Title="Face sign-in stores your Windows password"
                             Message="To sign in with your face, AppLock must keep a copy of your Windows account password on this PC, unlocked by your face. Anyone with administrator or SYSTEM access can recover it. The normal password tile always stays. This is not Windows Hello security."/>
 
-                        <ToggleSwitch x:Name="ScreenUnlockToggle"
-                                      Header="Allow face sign-in at the Windows lock screen"
-                                      Toggled="ScreenUnlockToggle_Toggled"/>
-
-                        <TextBlock x:Name="ScreenUnlockStatusText"
-                                   TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-
-                        <ToggleSwitch x:Name="FaceSpikePreviewToggle"
-                                      Header="Show the camera picture at the lock screen"
-                                      OffContent="Off"
-                                      OnContent="On"
-                                      Toggled="FaceSpikePreview_Toggled"/>
-                        <TextBlock TextWrapping="Wrap"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="On: the camera stays on while the screen is locked and the tile shows a new picture about once a second. Off: the camera is used only when you click the tile."/>
-                    </StackPanel>
-
-                    <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}"/>
-
-                    <!-- App unlock: belongs with the other face sign-in settings -->
-                    <StackPanel Spacing="8">
-                        <Grid>
+                        <!-- Switch sits at the right end, like the Sync page rows. -->
+                        <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Column="0" Spacing="4">
-                                <TextBlock
-                                    Text="Use Face Lock for AppLock prompts"
-                                    Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                                <TextBlock
-                                    Text="Unlock AppLock screens with your face instead of typing your password"
-                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    TextWrapping="Wrap"/>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Allow face sign-in at the Windows lock screen"
+                                           FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock x:Name="ScreenUnlockStatusText"
+                                           FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                           TextWrapping="Wrap"/>
                             </StackPanel>
 
-                            <ToggleSwitch
-                                x:Name="EnabledToggle"
-                                Grid.Column="1"
-                                VerticalAlignment="Center"
-                                Toggled="EnabledToggle_Toggled"/>
+                            <ToggleSwitch x:Name="ScreenUnlockToggle"
+                                          Grid.Column="1"
+                                          MinWidth="0"
+                                          OnContent=""
+                                          OffContent=""
+                                          VerticalAlignment="Center"
+                                          Toggled="ScreenUnlockToggle_Toggled"
+                                          AutomationProperties.Name="Allow face sign-in at the Windows lock screen"/>
                         </Grid>
 
-                        <TextBlock
-                            x:Name="AppUnlockHintText"
-                            Text="Add a face in step 2 before you turn this on."
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextWrapping="Wrap"/>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Show the camera picture at the lock screen"
+                                           FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="On: the camera stays on while the screen is locked and the tile shows a new picture about once a second. Off: the camera is used only when you click the tile."
+                                           FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+
+                            <ToggleSwitch x:Name="FaceSpikePreviewToggle"
+                                          Grid.Column="1"
+                                          MinWidth="0"
+                                          OnContent=""
+                                          OffContent=""
+                                          VerticalAlignment="Center"
+                                          Toggled="FaceSpikePreview_Toggled"
+                                          AutomationProperties.Name="Show the camera picture at the lock screen"/>
+                        </Grid>
                     </StackPanel>
 
                 </StackPanel>

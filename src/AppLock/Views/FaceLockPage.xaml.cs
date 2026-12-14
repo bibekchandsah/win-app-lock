@@ -63,14 +63,12 @@ public sealed partial class FaceLockPage : Page
         FaceSpikePreviewToggle.IsEnabled = _isAdmin && faceReady;
 
         ScreenUnlockToggle.IsEnabled = _isAdmin && _passwordStored && faceReady;
-        EnabledToggle.IsEnabled = faceReady;
 
         Step1DoneText.Text = _passwordStored ? "Done" : "To do";
         UpdateSavePasswordButtonLabel();
         Step2DoneText.Text = faceReady ? "Done" : "To do";
         Step3DoneText.Text = ScreenUnlockToggle.IsOn ? "On" : "Off";
         Step2LockedText.Visibility = _passwordStored ? Visibility.Collapsed : Visibility.Visible;
-        AppUnlockHintText.Visibility = faceReady ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // Uses the same restart path as the tray menu: start the elevated copy, then run the full exit teardown.
@@ -659,7 +657,6 @@ public sealed partial class FaceLockPage : Page
         RefreshFaceSpikeFaces();
         RefreshFaceSpikePasswordState();
         RefreshFaceSpikePreviewState();
-        EnabledToggle.IsOn = settings.Enabled;
         FailuresBeforeCooldownBox.Value = settings.FailuresBeforeCooldown;
         CooldownSecondsBox.Value = settings.CooldownSeconds;
         FailuresBeforeDisableBox.Value = settings.FailuresBeforeDisable;
@@ -672,17 +669,6 @@ public sealed partial class FaceLockPage : Page
 
         UpdateSetupState();
         _isLoading = false;
-    }
-
-    private void EnabledToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_isLoading) return;
-
-        var settings = ServiceContainer.Settings.FaceLock;
-        settings.Enabled = EnabledToggle.IsOn;
-        // The lock-screen face check is the only backend now.
-        settings.Backend = EnabledToggle.IsOn ? FaceLockBackend.ScreenFace : FaceLockBackend.None;
-        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
     }
 
     private void FailuresBeforeCooldownBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)

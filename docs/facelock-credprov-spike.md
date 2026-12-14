@@ -1016,3 +1016,15 @@ Checked: the app builds with 0 errors. The restart still needs a check on the us
 - The label refreshes when the stored state is read and when the user types in the password box.
 
 Checked: the app builds with 0 errors. The new page layout is not viewed yet.
+
+## 49. Switch at the right end, and the AppLock-prompts UI removed
+
+- The two lock-screen switches now use the same row as the Sync page: the label and its note on the left, the
+  switch at the right end, with no "On" or "Off" text beside the switch. The note under each label tells the
+  state.
+- The "Use Face Lock for AppLock prompts" switch, its hint and its save handler are gone from this page, as
+  asked. The page no longer writes `FaceLock.Enabled` or `FaceLock.Backend`. The app-lock face button in the
+  password dialog stays hidden unless that setting is already on from an earlier build. The feature gets built
+  again later.
+
+Checked: the app builds with 0 errors (5 old warnings). The new page layout is not viewed yet.
