@@ -74,6 +74,8 @@ public sealed class WindowIslandCompositor : IDisposable
     public bool IsOpen => _isOpen;
     public bool IsCard => _isCard;
     public bool IsCommand => _isCommand;
+    public float SizeFactor => _sizeFactor;
+    public float WindowWidthDip => _windowWidthDip;
     public float CurrentFoldedWidthDip { get; private set; } = FoldedWidthDip;
     public float CurrentFoldedHeightDip { get; private set; } = FoldedHeightDip;
 

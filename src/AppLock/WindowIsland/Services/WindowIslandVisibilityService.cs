@@ -83,6 +83,15 @@ public sealed class WindowIslandVisibilityService : IDisposable
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);
 
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hWnd);
+
+    private const int GWL_STYLE = -16;
+    private const int WS_CAPTION = 0x00C00000;
+
     private readonly WindowIslandSettings _settings;
     private readonly Func<(RECT IslandRect, RECT MonitorRect)>? _boundsProvider;
     private readonly IntPtr _ownHwnd;
@@ -357,7 +366,10 @@ public sealed class WindowIslandVisibilityService : IDisposable
                 if (monitorRect.HasValue)
                 {
                     var mon = monitorRect.Value;
-                    if (fgRect.Left <= mon.Left && fgRect.Top <= mon.Top &&
+                    int style = GetWindowLong(fg, GWL_STYLE);
+                    bool isNormalMaximized = IsZoomed(fg) && (style & WS_CAPTION) == WS_CAPTION;
+                    if (!isNormalMaximized &&
+                        fgRect.Left <= mon.Left && fgRect.Top <= mon.Top &&
                         fgRect.Right >= mon.Right && fgRect.Bottom >= mon.Bottom)
                     {
                         ctx.IsFullScreen = true;

@@ -389,18 +389,24 @@
                 </StackPanel>
 
                 <!-- Track name / synced lyrics line (when MediaPillMode is WithName or WithWords) -->
-                <StackPanel x:Name="FoldedTrackInfoPanel"
-                            Orientation="Horizontal"
-                            Spacing="4"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed">
+                <Grid x:Name="FoldedTrackInfoPanel"
+                      ColumnSpacing="4"
+                      VerticalAlignment="Center"
+                      Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
                     <FontIcon x:Name="FoldedTrackNoteIcon"
+                              Grid.Column="0"
                               Glyph="&#xE8D6;"
                               FontSize="10"
                               Foreground="{ThemeResource IslandTextSubtle}"
                               Visibility="Collapsed"
                               VerticalAlignment="Center" />
                     <TextBlock x:Name="FoldedTrackTitle"
+                               Grid.Column="1"
                                Text=""
                                FontFamily="Segoe UI Variable Small"
                                FontWeight="SemiBold"
@@ -410,6 +416,7 @@
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" />
                     <TextBlock x:Name="FoldedTrackArtist"
+                               Grid.Column="2"
                                Text=""
                                FontFamily="Segoe UI Variable Small"
                                FontSize="11"
@@ -417,7 +424,7 @@
                                MaxWidth="110"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" />
-                </StackPanel>
+                </Grid>
 
                 <!-- Folded timer mini (shows ring + countdown when timer is running) -->
                 <StackPanel x:Name="FoldedTimerMini"

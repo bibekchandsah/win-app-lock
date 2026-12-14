@@ -10324,10 +10324,27 @@ public sealed partial class WindowIslandWindow : Window
         }
         else
         {
+            FoldedStandardPill.MaxWidth = double.PositiveInfinity;
+            if (FoldedTrackInfoPanel != null) FoldedTrackInfoPanel.MaxWidth = double.PositiveInfinity;
+            if (FoldedTrackArtist != null) FoldedTrackArtist.MaxWidth = 110;
             FoldedContentStack.InvalidateMeasure();
             FoldedContentStack.Measure(new Windows.Foundation.Size(double.PositiveInfinity, 32));
-            desiredWidth = MathF.Max(WindowIslandCompositor.FoldedWidthDip, (float)FoldedContentStack.DesiredSize.Width + 32f);
+            float sf = MathF.Max(0.5f, _compositor.SizeFactor);
+            float needed = MathF.Max(WindowIslandCompositor.FoldedWidthDip, ((float)FoldedContentStack.DesiredSize.Width + 32f) / sf);
+            desiredWidth = MathF.Min(560f, needed);
             desiredHeight = WindowIslandCompositor.FoldedHeightDip;
+
+            double maxRowW = Math.Max(140, (desiredWidth * sf) - 28);
+            if (FoldedTrackInfoPanel != null && FoldedTrackInfoPanel.Visibility == Visibility.Visible &&
+                FoldedContentStack.DesiredSize.Width > maxRowW)
+            {
+                double otherW = Math.Max(0, FoldedContentStack.DesiredSize.Width - FoldedTrackInfoPanel.DesiredSize.Width);
+                double availTrackW = Math.Max(50, maxRowW - otherW);
+                FoldedTrackInfoPanel.MaxWidth = availTrackW;
+                if (FoldedTrackArtist != null && availTrackW < 180)
+                    FoldedTrackArtist.MaxWidth = Math.Max(40, availTrackW * 0.35);
+            }
+            FoldedStandardPill.MaxWidth = maxRowW;
         }
         _compositor.SetFoldedSize(desiredWidth, desiredHeight, animate: true);
         if (!_compositor.IsOpen && !_compositor.IsCard && !_compositor.IsCommand)
