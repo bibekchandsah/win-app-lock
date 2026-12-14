@@ -1372,16 +1372,21 @@ public sealed partial class CameraPage
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            bool isCirclePip = (isCameraPip || layer.Type == WatermarkLayerType.Image) && layer.PillCornerRadius >= 180;
+            bool isCircle = (isCameraPip || layer.Type == WatermarkLayerType.Image) && layer.PillCornerRadius >= 180;
             double pipH = isCameraPip ? Math.Max(28, h * (layer.ScalePercent / 100.0)) : double.NaN;
-            double pipW = isCameraPip ? (isCirclePip ? pipH : pipH * (16.0 / 9.0)) : double.NaN;
+            double pipW = isCameraPip ? (isCircle ? pipH : pipH * (16.0 / 9.0)) : double.NaN;
+            double cornerVal = isCameraPip
+                ? (isCircle ? pipH * 0.5 : Math.Min(pipH * 0.5, layer.PillCornerRadius * 0.35))
+                : (layer.Type == WatermarkLayerType.Image
+                    ? (isCircle ? 18 : Math.Min(18, layer.PillCornerRadius * 0.35))
+                    : layer.PillCornerRadius);
             var itemBorder = new Border
             {
                 Child = tb,
                 Width = pipW,
                 Height = pipH,
                 Padding = isCameraPip ? new Thickness(6, 4, 6, 4) : new Thickness(layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1, layer.PillEnabled ? 8 : 2, layer.PillEnabled ? 4 : 1),
-                CornerRadius = new CornerRadius((isCameraPip || layer.Type == WatermarkLayerType.Image) ? (isCirclePip ? pipH * 0.5 : Math.Min(isCameraPip ? pipH * 0.5 : 18, layer.PillCornerRadius * 0.35)) : layer.PillCornerRadius),
+                CornerRadius = new CornerRadius(cornerVal),
                 Background = isCameraPip
                     ? new SolidColorBrush(Color.FromArgb(cameraPipInactive ? (byte)70 : (byte)150, 30, 58, 138))
                     : (layer.PillEnabled
