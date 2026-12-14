@@ -1055,3 +1055,16 @@ both, so face sign-in at the lock screen is not affected.
 
 Checked: the app builds with 0 errors (5 old warnings). The page and the dialog are not viewed yet. The
 service, the credential provider and the installer are unchanged.
+
+## 51. Spike cards removed
+
+- The "Camera Spike Test" card and the "Face Lock Spike" card are gone from the Others page, with their two
+  click branches.
+- Deleted the pages `CameraSpikeDebugPage` and `FaceLockSpikePage`, the `FaceLockSpikeService` and the unused
+  `LivenessDetector`.
+- `CameraSpikeDebugPage` left the search exclude list in `MainWindow.xaml.cs`, because the type is gone.
+- Not touched: the Camera card and its page and settings, the Face Lock card and its page and settings, the
+  shared `CameraEnumerator`/`CameraInfo` code, and the service.
+
+Checked: the app builds with 0 errors (5 old warnings) after a clean rebuild, into `D:/tmp/appbuild/out5/`.
+The Others page is not viewed yet.

@@ -519,26 +519,6 @@ public sealed partial class OthersPage : Page
             },
             new UtilityCard
             {
-                Id = "cameraspike",
-                Order = 99,
-                Icon = "\uE714", // Camera glyph
-                Title = "Camera Spike Test",
-                Description = "Test camera capabilities for Milestone 1",
-                Status = "DEBUG",
-                StatusVisibility = Visibility.Visible
-            },
-            new UtilityCard
-            {
-                Id = "facelockspike",
-                Order = 98,
-                Icon = "\uE8D4", // Face recognition / ContactInfo glyph
-                Title = "Face Lock Spike",
-                Description = "Evaluate Windows Hello and Face Detection feasibility",
-                Status = "SPIKE M1",
-                StatusVisibility = Visibility.Visible
-            },
-            new UtilityCard
-            {
                 Id = "sync",
                 Order = 100,
                 Icon = "\uE753", // Cloud / sync glyph
@@ -630,14 +610,6 @@ public sealed partial class OthersPage : Page
                 {
                     _ = ShowFaceLockErrorAsync(ex);
                 }
-            }
-            else if (card.Id == "cameraspike")
-            {
-                Frame.Navigate(typeof(CameraSpikeDebugPage));
-            }
-            else if (card.Id == "facelockspike")
-            {
-                Frame.Navigate(typeof(FaceLockSpikePage));
             }
         }
     }

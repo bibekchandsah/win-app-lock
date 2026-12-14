@@ -762,7 +762,6 @@ public sealed partial class MainWindow : Window
     private static readonly HashSet<Type> ExcludedSearchPages = new()
     {
         typeof(FirstRunPage),
-        typeof(CameraSpikeDebugPage),
         typeof(Views.Vault.VaultBrowserPage),
     };
 
