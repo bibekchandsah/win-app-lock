@@ -509,7 +509,8 @@ void CProviderCredential::ScannerLoop()
         DoScanTry();
     }
 
-    ClearGrant();
+    // Do not clear a matched credential here: LogonUI rebuilds the tiles after
+    // the auto logon signal, and GetSerialization must still find it.
     ProviderLog("scanner-loop", 0);
     CoUninitialize();
 }
@@ -918,8 +919,9 @@ STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pc
 
 STDMETHODIMP CProviderCredential::UnAdvise()
 {
+    // Keep a matched credential: LogonUI unadvises the old tile and advises the
+    // new one before it calls GetSerialization for the auto logon.
     InterlockedExchange(&_scanWant, 0);
-    ClearGrant();
     StopScanner();
     StopOverlay();
     StopPreviewThread();

@@ -1241,7 +1241,11 @@ PIN or fingerprint tile while the face checks ran. The log shows seven tries fro
 - `E_ACCESSDENIED` is a failure HRESULT, so the DENY branch in `DoScanTry` must come before the
   generic failure branch. With the wrong order a normal miss showed "The Face Lock service is not
   available" and stopped the scanner after one try.
+- LogonUI unadvises the old tile and advises the new one before it calls `GetSerialization` for the
+  auto logon. The matched credential must survive that rebuild: neither `UnAdvise` nor the end of the
+  scanner thread clears it. It is cleared when it is used, when the user picks another option, or
+  after 15 s.
 
 Checked: the provider DLL builds with 0 warnings and 0 errors, and the new DLL is copied to
 `C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist` (MD5
-`1fd5eeb1bee621f3de81699d8d038de2`). Not tested at the real lock screen yet.
+`55167adff5550458ecd84a874af7c723`). Not tested at the real lock screen yet.
