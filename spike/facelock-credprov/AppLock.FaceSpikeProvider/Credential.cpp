@@ -560,21 +560,27 @@ void CProviderCredential::DoScanTry()
         return;
     }
 
+    // E_ACCESSDENIED is a failure HRESULT too, so this branch must come before
+    // the generic failure branch. The service sends the reason, and may ask for
+    // a wait.
+    if (hr == E_ACCESSDENIED)
+    {
+        const std::wstring text = reason.empty()
+            ? L"The face did not match. Use your password tile below."
+            : reason;
+        SetStatus(text);
+        const DWORD delay = RetryDelayFor(text);
+        _retryAfter = GetTickCount64() + delay;
+        ProviderLog("scan-retry-delay", (long)delay);
+        return;
+    }
+
     if (FAILED(hr))
     {
         InterlockedExchange(&_scanWant, 0);
         SetStatus(L"The Face Lock service is not available. Use your password.");
         return;
     }
-
-    // E_ACCESSDENIED: the service sends the reason, and may ask for a wait.
-    const std::wstring text = reason.empty()
-        ? L"The face did not match. Use your password tile below."
-        : reason;
-    SetStatus(text);
-    const DWORD delay = RetryDelayFor(text);
-    _retryAfter = GetTickCount64() + delay;
-    ProviderLog("scan-retry-delay", (long)delay);
 }
 
 void CProviderCredential::ClearGrant()

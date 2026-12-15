@@ -1238,7 +1238,10 @@ PIN or fingerprint tile while the face checks ran. The log shows seven tries fro
   `scan-retry-delay`, `auto-logon-signal`, `auto-logon-signalled`, `credential-count-auto-logon`,
   `try-arrow-scan`, `serialization-from-scan`.
 - The arrow still starts a new 2-minute window when the scanner has stopped.
+- `E_ACCESSDENIED` is a failure HRESULT, so the DENY branch in `DoScanTry` must come before the
+  generic failure branch. With the wrong order a normal miss showed "The Face Lock service is not
+  available" and stopped the scanner after one try.
 
 Checked: the provider DLL builds with 0 warnings and 0 errors, and the new DLL is copied to
 `C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist` (MD5
-`af2dc5555b7e558d4fd926a1b53ec2a3`). Not tested at the real lock screen yet.
+`1fd5eeb1bee621f3de81699d8d038de2`). Not tested at the real lock screen yet.
