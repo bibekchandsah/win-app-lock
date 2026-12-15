@@ -18,21 +18,18 @@ public:
     // Hides the face option for a moment, so LogonUI shows the password tile.
     void UsePasswordTile();
 
-    // True only when the user picks the face icon. Windows also selects the last
-    // sign-in option by itself at each lock, and that must not start a try.
-    bool AutoStartAllowed() const;
-
-    // After a failed face try the next try starts by itself. A worker waits a
-    // moment, then asks LogonUI to read the tiles again and mark the face tile as
-    // the default that starts an auto logon, so LogonUI calls GetSerialization
-    // directly. generation: the retry session that scheduled this worker.
-    void ScheduleAutoRetry(DWORD delayMs, LONG generation);
-    LONG RetryGeneration() const;
-    // A new try session: any retry that is still waiting for its delay is dropped.
-    void BeginRetrySession();
-    // True when this GetSerialization call is the retry the provider asked for.
-    bool ConsumeAutoRetry();
+    // The background scanner matched a face: ask LogonUI to read the tiles again
+    // and start an auto logon with the face tile once. GetSerialization then
+    // returns the stored credential at once. Called from the scanner thread.
+    void SignalAutoLogon();
+    void ClearAutoLogon();
     bool TileHidden() const;
+
+    // The user picked the password tile in this lock session. The face tile then
+    // stops being the default, so it does not take the selection back while the
+    // user types the password. Picking the face icon clears this again.
+    void PasswordChosen();
+    void ClearPasswordChoice();
 
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
@@ -57,6 +54,7 @@ private:
 
     static bool IsArmed();
     void SetFields();
+    ICredentialProviderEvents* AcquireEvents();
 
     LONG _cRef;
     ICredentialProviderEvents* _pEvents;
@@ -67,9 +65,8 @@ private:
     bool _bFieldsSet;
     std::wstring _sid;    // the signed-in user, for ICredentialProviderCredential2
     volatile LONG _hidden;   // 1 while the face option is put away for the password
-    ULONGLONG _advisedAt;    // tick count when LogonUI connected its callback
-    volatile LONG _retryGen; // retry session counter; a waiting retry becomes stale when it changes
-    volatile LONG _autoRetryDue;   // 1 while the next enumeration must auto-start a try
-    ULONGLONG _autoRetryUntil;     // tick count when that flag stops being valid
-    volatile LONG _retryWorker;    // 1 while a retry worker is waiting
+    volatile LONG _passwordChosen; // 1 after the user picked the password tile in this lock session
+    volatile LONG _autoLogonDue;   // 1 while the next enumeration must auto log on once
+    ULONGLONG _autoLogonUntil;     // tick count when that flag stops being valid
+    CRITICAL_SECTION _eventsLock;  // guards _pEvents, which the scanner thread also reads
 };

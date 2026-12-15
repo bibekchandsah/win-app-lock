@@ -383,18 +383,231 @@ bool CProviderCredential::OverlayCopyFrame(void* ctx, void* dst, int width, int 
     return ok;
 }
 
-// The provider's retry worker asks this before it asks LogonUI for the next try.
-bool CProviderCredential::AutoRetryAllowed() const
+// ── Background face scanner ─────────────────────────────────────────────────
+
+ICredentialProviderCredentialEvents* CProviderCredential::AcquireEvents()
 {
-    if (InterlockedCompareExchange(const_cast<volatile LONG*>(&_retryCancelled), 0, 0) != 0) return false;
-    if (_retrySessionStart == 0) return false;
-    return GetTickCount64() - _retrySessionStart < kAutoRetryWindowMs;
+    EnterCriticalSection(&_eventsLock);
+    ICredentialProviderCredentialEvents* events = _pEvents;
+    if (events) events->AddRef();
+    LeaveCriticalSection(&_eventsLock);
+    return events;
 }
 
-void CProviderCredential::StartAutoRetrySession()
+std::wstring CProviderCredential::CopyStatus()
 {
-    _retrySessionStart = GetTickCount64();
-    InterlockedExchange(&_retryCancelled, 0);
+    EnterCriticalSection(&_statusLock);
+    std::wstring text = _status;
+    LeaveCriticalSection(&_statusLock);
+    return text;
+}
+
+// The scanner runs on its own thread, so the message is copied and pushed with
+// the event pointer kept alive for the call.
+void CProviderCredential::SetStatus(const std::wstring& text)
+{
+    EnterCriticalSection(&_statusLock);
+    _status = text;
+    LeaveCriticalSection(&_statusLock);
+    WriteMessageFile(text);
+
+    ICredentialProviderCredentialEvents* events = AcquireEvents();
+    if (events)
+    {
+        events->SetFieldString(this, FLD_STATUS_TEXT, text.c_str());
+        events->Release();
+    }
+}
+
+void CProviderCredential::StartScanner()
+{
+    InterlockedExchange(&_scanStop, 0);
+    if (InterlockedCompareExchange(&_scanRunning, 1, 0) != 0) return;   // one thread only
+
+    if (_pProvider) _pProvider->AddRef();
+    AddRef();   // the thread keeps the credential and the provider alive
+    _scanThread = CreateThread(nullptr, 0, ScannerThreadProc, this, 0, nullptr);
+    if (!_scanThread)
+    {
+        InterlockedExchange(&_scanRunning, 0);
+        if (_pProvider) _pProvider->Release();
+        Release();
+        return;
+    }
+    ProviderLog("scanner-started", 1);
+}
+
+void CProviderCredential::StopScanner()
+{
+    InterlockedExchange(&_scanStop, 1);
+    // The thread may wait for the service (up to 13 s). It holds its own
+    // references and ends by itself; the lock screen must not wait for it.
+    if (_scanThread)
+    {
+        WaitForSingleObject(_scanThread, 200);
+        CloseHandle(_scanThread);
+        _scanThread = nullptr;
+    }
+}
+
+DWORD WINAPI CProviderCredential::ScannerThreadProc(LPVOID param)
+{
+    auto* self = static_cast<CProviderCredential*>(param);
+    self->ScannerLoop();
+    InterlockedExchange(&self->_scanRunning, 0);
+
+    // A new sign-in screen may have asked for the scanner while this thread was
+    // ending. Start it again for that request.
+    if (InterlockedCompareExchange(&self->_scanStop, 0, 0) == 0 &&
+        InterlockedCompareExchange(&self->_scanWant, 0, 0) == 1)
+    {
+        self->StartScanner();
+    }
+
+    if (self->_pProvider) self->_pProvider->Release();
+    self->Release();
+    return 0;
+}
+
+void CProviderCredential::ScannerLoop()
+{
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ProviderLog("scanner-loop", 1);
+
+    while (InterlockedCompareExchange(&_scanStop, 0, 0) == 0)
+    {
+        // A matched face waits for LogonUI. If that does not happen in time,
+        // drop it and look again.
+        if (InterlockedCompareExchange(&_scanGrant, 0, 0) == 1 &&
+            GetTickCount64() - _grantAt > 12000)
+        {
+            ClearGrant();
+        }
+
+        const bool want = InterlockedCompareExchange(&_scanWant, 0, 0) == 1 &&
+                          InterlockedCompareExchange(&_signedIn, 0, 0) == 0 &&
+                          InterlockedCompareExchange(&_scanGrant, 0, 0) == 0;
+        if (!want) { Sleep(100); continue; }
+
+        const ULONGLONG now = GetTickCount64();
+        if (now < _retryAfter) { Sleep(100); continue; }
+
+        if (now >= _scanDeadline)
+        {
+            InterlockedExchange(&_scanWant, 0);
+            SetStatus(L"Face Lock stopped trying. Press the arrow to try again, or use your password.");
+            continue;
+        }
+
+        if (GetFileAttributesW(SPIKE_ARMED_FLAG) == INVALID_FILE_ATTRIBUTES)
+        {
+            InterlockedExchange(&_scanWant, 0);
+            SetStatus(L"Face sign-in is not available now. Use the password tile below.");
+            continue;
+        }
+
+        DoScanTry();
+    }
+
+    ClearGrant();
+    ProviderLog("scanner-loop", 0);
+    CoUninitialize();
+}
+
+void CProviderCredential::DoScanTry()
+{
+    SetStatus(L"Look at the camera, then turn your head to one side and back.");
+
+    std::wstring user, password, reason;
+    HRESULT hr = RequestGrantFromService(&user, &password, &reason);
+    ProviderLog("scan-grant-hr", (long)hr);
+
+    // The user left the face tile or the screen is gone: drop the answer.
+    if (InterlockedCompareExchange(&_scanStop, 0, 0) != 0 ||
+        InterlockedCompareExchange(&_scanWant, 0, 0) != 1 ||
+        InterlockedCompareExchange(&_signedIn, 0, 0) != 0)
+    {
+        if (hr == S_OK) SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
+        return;
+    }
+
+    if (hr == S_OK)
+    {
+        // The user may have picked another option while the service answered.
+        if (InterlockedCompareExchange(&_scanWant, 0, 0) != 1)
+        {
+            SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
+            return;
+        }
+
+        EnterCriticalSection(&_grantLock);
+        _grantUser = user;
+        _grantPassword = password;
+        _grantAt = GetTickCount64();
+        LeaveCriticalSection(&_grantLock);
+        SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
+        InterlockedExchange(&_scanGrant, 1);
+        SetStatus(L"Face matched. Signing in...");
+        ProviderLog("scan-matched", 1);
+        if (_pProvider) _pProvider->SignalAutoLogon();
+        return;
+    }
+
+    if (hr == S_FALSE)
+    {
+        InterlockedExchange(&_scanWant, 0);
+        SetStatus(L"Face sign-in is not available now. Use the password tile below.");
+        return;
+    }
+
+    if (FAILED(hr))
+    {
+        InterlockedExchange(&_scanWant, 0);
+        SetStatus(L"The Face Lock service is not available. Use your password.");
+        return;
+    }
+
+    // E_ACCESSDENIED: the service sends the reason, and may ask for a wait.
+    const std::wstring text = reason.empty()
+        ? L"The face did not match. Use your password tile below."
+        : reason;
+    SetStatus(text);
+    const DWORD delay = RetryDelayFor(text);
+    _retryAfter = GetTickCount64() + delay;
+    ProviderLog("scan-retry-delay", (long)delay);
+}
+
+void CProviderCredential::ClearGrant()
+{
+    EnterCriticalSection(&_grantLock);
+    if (!_grantPassword.empty())
+        SecureZeroMemory(&_grantPassword[0], _grantPassword.size() * sizeof(wchar_t));
+    _grantUser.clear();
+    _grantPassword.clear();
+    _grantAt = 0;
+    LeaveCriticalSection(&_grantLock);
+    InterlockedExchange(&_scanGrant, 0);
+}
+
+bool CProviderCredential::TakeGrant(std::wstring* user, std::wstring* password)
+{
+    bool ready = false;
+    EnterCriticalSection(&_grantLock);
+    if (!_grantUser.empty() && !_grantPassword.empty() && _grantAt != 0 &&
+        GetTickCount64() - _grantAt <= 15000)
+    {
+        *user = _grantUser;
+        *password = _grantPassword;
+        ready = true;
+    }
+    if (!_grantPassword.empty())
+        SecureZeroMemory(&_grantPassword[0], _grantPassword.size() * sizeof(wchar_t));
+    _grantUser.clear();
+    _grantPassword.clear();
+    _grantAt = 0;
+    LeaveCriticalSection(&_grantLock);
+    InterlockedExchange(&_scanGrant, 0);
+    return ready;
 }
 
 DWORD WINAPI CProviderCredential::PreviewThreadProc(LPVOID param)
@@ -484,12 +697,17 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
-      _previewSerial(0), _previewReady(0), _retryCancelled(0), _signedIn(0), _retrySessionStart(0),
+      _previewSerial(0), _previewReady(0), _signedIn(0),
+      _scanThread(nullptr), _scanStop(0), _scanWant(0), _scanGrant(0), _scanRunning(0),
+      _scanDeadline(0), _retryAfter(0), _grantAt(0),
       _status(L"Look at the camera, then turn your head to one side and back."),
       _largeText(L"Face Lock"),
       _sid(), _pProvider(nullptr)
 {
     InitializeCriticalSection(&_previewLock);
+    InitializeCriticalSection(&_grantLock);
+    InitializeCriticalSection(&_statusLock);
+    InitializeCriticalSection(&_eventsLock);
     for (int i = 0; i < 3; ++i) { _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
 
     // A rebuilt tile starts with the last message, not with an empty line.
@@ -504,12 +722,17 @@ CProviderCredential::CProviderCredential()
 
 CProviderCredential::~CProviderCredential()
 {
+    StopScanner();
+    ClearGrant();
     StopOverlay();
     StopPreviewThread();
     for (int i = 0; i < 3; ++i)
     {
         if (_previewBmps[i]) { DeleteObject(_previewBmps[i]); _previewBmps[i] = nullptr; _previewBits[i] = nullptr; }
     }
+    DeleteCriticalSection(&_eventsLock);
+    DeleteCriticalSection(&_statusLock);
+    DeleteCriticalSection(&_grantLock);
     DeleteCriticalSection(&_previewLock);
 
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
@@ -671,46 +894,63 @@ STDMETHODIMP CProviderCredential::QueryInterface(REFIID riid, void** ppv)
 
 STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pcpe)
 {
+    EnterCriticalSection(&_eventsLock);
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     _pEvents = pcpe;
     if (_pEvents) _pEvents->AddRef();
+    LeaveCriticalSection(&_eventsLock);
 
-    // A new sign-in screen: the camera frame comes back and retries may run again.
+    // A new sign-in screen: the camera frame comes back and the scanner may run.
     InterlockedExchange(&_signedIn, 0);
-    InterlockedExchange(&_retryCancelled, 0);
 
     // The picture in the tile can then follow the camera about once a second.
     StartPreviewThread();
     StartOverlay();
+    StartScanner();
     return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::UnAdvise()
 {
-    InterlockedExchange(&_retryCancelled, 1);
+    InterlockedExchange(&_scanWant, 0);
+    ClearGrant();
+    StopScanner();
     StopOverlay();
     StopPreviewThread();
+
+    EnterCriticalSection(&_eventsLock);
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
+    LeaveCriticalSection(&_eventsLock);
     return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
 {
-    // The user picked the face icon, so the check starts at once: LogonUI asks
-    // for the sign-in data directly and the arrow is not needed. A failed check
-    // keeps the tile, with the reason, and the arrow still starts a new try.
-    // A selection that comes right after LogonUI connects is the option Windows
-    // remembered for this user; that one must not start a try by itself.
-    BOOL autoStart = (_pProvider && _pProvider->AutoStartAllowed()) ? TRUE : FALSE;
-    ProviderLog("set-selected-auto-start", autoStart ? 1 : 0);
-    if (pbAutoLogon) *pbAutoLogon = autoStart;
+    // The face tile is chosen, either by the user or by the option Windows
+    // remembered. The scanner looks at the camera on its own thread, and
+    // LogonUI keeps the normal tile view, so the "Sign-in options" row stays
+    // clickable. Windows is not asked to auto log on here: that would hide the
+    // row and start a try before the user can pick another option.
+    if (pbAutoLogon) *pbAutoLogon = FALSE;
+    if (InterlockedCompareExchange(&_signedIn, 0, 0) != 0) return S_OK;
+
+    // The user picked the face icon: the face tile may be the default again.
+    if (_pProvider) _pProvider->ClearPasswordChoice();
+
+    _scanDeadline = GetTickCount64() + kAutoRetryWindowMs;
+    _retryAfter = GetTickCount64() + 600;
+    InterlockedExchange(&_scanWant, 1);
+    StartScanner();
+    ProviderLog("set-selected-scan-start", 1);
     return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::SetDeselected()
 {
-    // The user moved to another sign-in option: stop trying by itself.
-    InterlockedExchange(&_retryCancelled, 1);
+    // The user moved to another sign-in option: stop looking at the camera, and
+    // keep the face tile out of the default spot while the password is in use.
+    InterlockedExchange(&_scanWant, 0);
+    if (_pProvider) _pProvider->PasswordChosen();
     return S_OK;
 }
 
@@ -760,7 +1000,10 @@ STDMETHODIMP CProviderCredential::GetStringValue(DWORD dwFieldID, PWSTR* ppwsz)
     case FLD_LARGE_TEXT:
         return AllocString(_largeText.c_str(), ppwsz);
     case FLD_STATUS_TEXT:
-        return AllocString(_status.c_str(), ppwsz);
+    {
+        const std::wstring status = CopyStatus();
+        return AllocString(status.c_str(), ppwsz);
+    }
     case FLD_SUBMIT_BUTTON:
         return AllocString(L"Sign in", ppwsz);
     case FLD_COMMAND_LINK:
@@ -850,12 +1093,14 @@ STDMETHODIMP CProviderCredential::CommandLinkClicked(DWORD dwFieldID)
 
     ProviderLog("command-link-clicked", 0);
 
-    // Stop looking by itself and put the face option away for a moment, so
+    // Stop looking at the camera and put the face option away for a moment, so
     // LogonUI shows the user's own tile with the password box, PIN and fingerprint.
-    InterlockedExchange(&_retryCancelled, 1);
+    InterlockedExchange(&_scanWant, 0);
+    ClearGrant();
     if (_pProvider)
     {
-        _pProvider->BeginRetrySession();
+        _pProvider->PasswordChosen();
+        _pProvider->ClearAutoLogon();
         _pProvider->UsePasswordTile();
     }
     return S_OK;
@@ -873,119 +1118,55 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
     if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
 
-    // A retry this provider asked for keeps the open retry window. Any other call
-    // is the user starting a try: the window opens again and a retry that was
-    // still waiting for the last try is dropped.
-    const bool autoRetry = _pProvider && _pProvider->ConsumeAutoRetry();
-    if (autoRetry)
-    {
-        if (_retrySessionStart == 0) _retrySessionStart = GetTickCount64();
-    }
-    else
-    {
-        _retrySessionStart = GetTickCount64();
-        InterlockedExchange(&_retryCancelled, 0);
-        if (_pProvider) _pProvider->BeginRetrySession();
-    }
-    ProviderLog("try-auto-retry", autoRetry ? 1 : 0);
+    if (_pProvider) _pProvider->ClearAutoLogon();
 
-    // Say what is happening at once, so the user does not click again.
-    if (_pEvents)
+    // A face matched in the background scanner: sign in with that credential.
+    std::wstring user, password;
+    if (TakeGrant(&user, &password))
     {
-        _status = L"Look at the camera, then turn your head to one side and back.";
-        WriteMessageFile(_status);
-        _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
-    }
+        ProviderLog("serialization-from-scan", 1);
+        InterlockedExchange(&_signedIn, 1);
+        InterlockedExchange(&_scanWant, 0);
 
-    std::wstring user, password, reason;
-    HRESULT hr = RequestGrantFromService(&user, &password, &reason);
-    ProviderLog("grant-hr", (long)hr);
+        // LSA rejects "." as the domain for a local account: use the machine name.
+        wchar_t machine[MAX_COMPUTERNAME_LENGTH + 1] = {};
+        DWORD cchMachine = MAX_COMPUTERNAME_LENGTH + 1;
+        if (!GetComputerNameExW(ComputerNameNetBIOS, machine, &cchMachine))
+            wcscpy_s(machine, L".");
+        ProviderLog("domain-length", (long)wcslen(machine));
 
-    if (hr == S_FALSE)
-    {
-        // No credential, the attempt limit is used, or the tile is not armed.
-        // Retrying cannot help here, so the tile stops and the password works.
-        _status = L"Face sign-in is not available now. Use the password tile below.";
-        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
-        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
-        WriteMessageFile(_status);
-        if (_pEvents) _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
+        HRESULT hr = BuildLogonSerialization(machine, user, password, pcpcs);
+        SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
+        if (FAILED(hr))
+        {
+            InterlockedExchange(&_signedIn, 0);
+            SetStatus(L"Could not prepare the sign-in. Use your password.");
+            const std::wstring status = CopyStatus();
+            if (ppwszOptionalStatusText) AllocString(status.c_str(), ppwszOptionalStatusText);
+            if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
+            return S_OK;
+        }
+
+        ProviderLog("serialization-ready", (long)pcpcs->cbSerialization);
+        ProviderLog("serialization-package", (long)pcpcs->ulAuthenticationPackage);
+        *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
         return S_OK;
     }
 
-    if (hr == E_ACCESSDENIED)
+    // The arrow (or an auto logon call without a matched face): keep the tile
+    // and its message, and make sure the scanner has a fresh time window.
+    if (InterlockedCompareExchange(&_signedIn, 0, 0) == 0)
     {
-        _status = reason.empty() ? L"The face did not match. Use your password tile below." : reason;
-
-        // Keep looking: when Face Lock is on, the next try starts by itself while
-        // the tile stays chosen. It stops when the user picks the password tile,
-        // the switch goes off, the service asks for a wait (the retry waits that
-        // long), or the one-minute window from the first try has ended.
-        const bool cancelled = InterlockedCompareExchange(&_retryCancelled, 0, 0) != 0;
-        const bool inWindow = _retrySessionStart != 0 &&
-                              GetTickCount64() - _retrySessionStart < kAutoRetryWindowMs;
-        const bool willRetry = _pProvider && !cancelled && inWindow;
-        DWORD retryDelay = 0;
-        if (willRetry)
-        {
-            retryDelay = RetryDelayFor(_status);
-        }
-        else if (_pProvider && !cancelled && _retrySessionStart != 0 && !inWindow)
-        {
-            _status = L"Face Lock stopped trying. Press the arrow to try again, or use your password.";
-        }
-
-        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
-        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
-
-        // Show the reason and what the camera saw, so a dark room or a dirty lens is easy to see.
-        WriteMessageFile(_status);
-        if (_pEvents)
-        {
-            _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
-            LoadCameraBitmap();
-            if (_hbmpCamera) _pEvents->SetFieldBitmap(this, FLD_TILE_IMAGE, _hbmpCamera);
-        }
-
-        if (willRetry)
-        {
-            _pProvider->ScheduleAutoRetry(retryDelay, _pProvider->RetryGeneration());
-            ProviderLog("auto-retry-next", (long)retryDelay);
-        }
-        return S_OK;
+        _scanDeadline = GetTickCount64() + kAutoRetryWindowMs;
+        _retryAfter = 0;
+        InterlockedExchange(&_scanWant, 1);
+        StartScanner();
+        ProviderLog("try-arrow-scan", 1);
     }
 
-    if (FAILED(hr))
-    {
-        _status = L"The Face Lock service is not available. Use your password.";
-        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
-        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
-        return S_OK;
-    }
-
-    // LSA rejects "." as the domain for a local account: use the machine name.
-    wchar_t machine[MAX_COMPUTERNAME_LENGTH + 1] = {};
-    DWORD cchMachine = MAX_COMPUTERNAME_LENGTH + 1;
-    if (!GetComputerNameExW(ComputerNameNetBIOS, machine, &cchMachine))
-        wcscpy_s(machine, L".");
-    ProviderLog("domain-length", (long)wcslen(machine));
-
-    hr = BuildLogonSerialization(machine, user, password, pcpcs);
-    SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
-    if (FAILED(hr))
-    {
-        _status = L"Could not prepare the sign-in. Use your password.";
-        if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
-        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
-        return S_OK;
-    }
-
-    ProviderLog("serialization-ready", (long)pcpcs->cbSerialization);
-    ProviderLog("serialization-package", (long)pcpcs->ulAuthenticationPackage);
-    // Windows is signing in now: hide the camera frame and stop all retries.
-    InterlockedExchange(&_signedIn, 1);
-    if (_pProvider) _pProvider->BeginRetrySession();
-    *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
+    const std::wstring status = CopyStatus();
+    if (ppwszOptionalStatusText) AllocString(status.c_str(), ppwszOptionalStatusText);
+    if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
     return S_OK;
 }
 
@@ -999,17 +1180,15 @@ STDMETHODIMP CProviderCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS ntsS
     ProviderLog("report-result-substatus", (long)ntsSubstatus);
 
     // STATUS_SUCCESS means the session is unlocked. Keep the camera frame and the
-    // retries off until LogonUI sets up the next sign-in screen.
+    // scanner off until LogonUI sets up the next sign-in screen.
     InterlockedExchange(&_signedIn, ntsStatus == 0 ? 1 : 0);
+    InterlockedExchange(&_scanWant, 0);
+    ClearGrant();
     if (ntsStatus != 0)
     {
         // The face matched but Windows refused the saved password. Retrying the
         // face would send the same password again, so stop and show the message.
-        InterlockedExchange(&_retryCancelled, 1);
-        _retrySessionStart = 0;
-        if (_pProvider) _pProvider->BeginRetrySession();
-        _status = L"Sign-in failed. The password tile below still works.";
-        WriteMessageFile(_status);
+        SetStatus(L"Sign-in failed. The password tile below still works.");
     }
     return S_OK;
 }

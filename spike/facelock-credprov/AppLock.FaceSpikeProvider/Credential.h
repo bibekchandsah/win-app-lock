@@ -19,14 +19,6 @@ public:
     void SetUserSid(const std::wstring& sid) { _sid = sid; }
     void SetProvider(CProvider* provider) { _pProvider = provider; }
 
-    // True while a face try may start the next try by itself: the tile is still
-    // chosen, the user did not pick the password tile, and the retry window has
-    // not ended. The provider's retry worker calls this.
-    bool AutoRetryAllowed() const;
-    // The lock screen came up with Face Lock on: open the retry window now, so
-    // the first try starts without a click on the tile or the arrow.
-    void StartAutoRetrySession();
-
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
     STDMETHOD_(ULONG, Release)();
@@ -58,9 +50,6 @@ public:
 private:
     ~CProviderCredential();
 
-    HRESULT BuildSerialization(const std::wstring& domain, const std::wstring& user,
-                               const std::wstring& password,
-                               CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs);
     void EnsureLogo();
     void LoadCameraBitmap();
     void StartPreviewThread();
@@ -73,6 +62,21 @@ private:
     void StopOverlay();
     static bool OverlayShouldShow(void* ctx);
     static bool OverlayCopyFrame(void* ctx, void* dst, int width, int height, unsigned* serial);
+
+    // Background face scanner. It looks at the camera while the face tile is
+    // chosen, so the sign-in screen keeps its normal view and the "Sign-in
+    // options" row stays clickable. A match is stored, then the provider asks
+    // LogonUI to sign in with it.
+    void StartScanner();
+    void StopScanner();
+    void ClearGrant();
+    bool TakeGrant(std::wstring* user, std::wstring* password);
+    void SetStatus(const std::wstring& text);
+    std::wstring CopyStatus();
+    ICredentialProviderCredentialEvents* AcquireEvents();
+    static DWORD WINAPI ScannerThreadProc(LPVOID param);
+    void ScannerLoop();
+    void DoScanTry();
 
     LONG _cRef;
     HBITMAP _hbmpLogo;
@@ -87,9 +91,22 @@ private:
     FILETIME _previewTime;
     unsigned _previewSerial;        // changes with every new frame, guarded by _previewLock
     volatile LONG _previewReady;    // 1 after the first camera frame is in the buffers
-    volatile LONG _retryCancelled;  // 1 after the user leaves the face tile or picks the password
     volatile LONG _signedIn;        // 1 while Windows is signing in or the session is unlocked
-    ULONGLONG _retrySessionStart;   // tick count of the try that opened the retry window
+
+    HANDLE _scanThread;
+    volatile LONG _scanStop;        // 1 while the scanner must end
+    volatile LONG _scanWant;        // 1 while the face tile is chosen and the scanner may try
+    volatile LONG _scanGrant;       // 1 while a matched credential waits for GetSerialization
+    volatile LONG _scanRunning;     // 1 while a scanner thread exists
+    ULONGLONG _scanDeadline;        // tick count when this scan window ends
+    ULONGLONG _retryAfter;          // tick count before which no new try may start
+    ULONGLONG _grantAt;             // tick count when the matched credential was stored
+    CRITICAL_SECTION _grantLock;
+    CRITICAL_SECTION _statusLock;
+    CRITICAL_SECTION _eventsLock;
+    std::wstring _grantUser;
+    std::wstring _grantPassword;
+
     CCameraOverlay _overlay;
     std::wstring _status;
     std::wstring _largeText;   // the tile title: a short name, never the message

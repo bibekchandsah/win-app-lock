@@ -1211,3 +1211,34 @@ Checked: the provider DLL builds with 0 warnings and 0 errors, the app builds wi
 warnings) into `D:/tmp/appbuild/out14/`, and the new provider DLL is copied to
 `C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist`. Not tested at the real lock
 screen yet.
+
+## 58. The face check runs in the background, so "Sign-in options" stays usable
+
+The 07:00 run showed the next problem: the automatic tries worked, but the sign-in screen stayed in
+the auto logon view. That view has no "Sign-in options" row, so the user could not pick the password,
+PIN or fingerprint tile while the face checks ran. The log shows seven tries from 07:00:30 to
+07:01:12, each started by `CredentialsChanged` with `pbAutoLogonWithDefault = TRUE`.
+
+- The tries now run on a background scanner thread in the provider, not inside `GetSerialization`.
+  `SetSelected` only starts the scanner and returns `pbAutoLogon = FALSE`, so LogonUI keeps the
+  normal tile view with the message, the password link and the "Sign-in options" row.
+- The face tile is the default while Face Lock is on (`pdwDefault = 0`), so the scanner starts at
+  every lock without a click. It is not submitted.
+- The scanner asks the service for one credential at a time, updates the tile message, waits 1.5 s
+  (or the cooldown the service asks for), and tries again for 2 minutes. It stops when the user picks
+  another sign-in option (`SetDeselected`), clicks the password link, turns Face Lock off, the
+  service answers NONE, or the window ends.
+- On a match the credential is stored and the provider asks for one auto logon (`SignalAutoLogon`).
+  `GetSerialization` then returns the stored credential at once. This is the only auto logon, so the
+  sign-in options row is only gone for the moment of signing in.
+- After the user picks the password tile, the face tile stops being the default for the rest of that
+  lock session (`_passwordChosen`), so it does not take the selection back while the user types.
+  Picking the face icon clears that again.
+- New log lines: `scanner-started`, `scanner-loop`, `scan-grant-hr`, `scan-matched`,
+  `scan-retry-delay`, `auto-logon-signal`, `auto-logon-signalled`, `credential-count-auto-logon`,
+  `try-arrow-scan`, `serialization-from-scan`.
+- The arrow still starts a new 2-minute window when the scanner has stopped.
+
+Checked: the provider DLL builds with 0 warnings and 0 errors, and the new DLL is copied to
+`C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist` (MD5
+`af2dc5555b7e558d4fd926a1b53ec2a3`). Not tested at the real lock screen yet.
