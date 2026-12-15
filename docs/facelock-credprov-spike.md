@@ -1126,3 +1126,52 @@ viewed yet.
 Checked: the provider DLL builds with 0 warnings and 0 errors, the app builds with 0 errors (5 old
 warnings), and the new DLL is copied to `C:\Program Files\AppLock\FaceLock` (10:45). Not tested at the
 lock screen yet.
+
+## 56. Failed face tries retry by themselves, and a camera frame sits at the bottom right
+
+**Auto retry.** After a failed try the tile no longer waits for the arrow. When Face Lock is on and the
+face tile stays chosen:
+
+1. `GetSerialization` shows the reason and returns, so the sign-in screen stays usable.
+2. A worker thread in the provider (`CProvider::ScheduleAutoRetry`) waits 1.5 s, or the cooldown the
+   service asked for plus 1 s, then calls `CredentialsChanged` through an agile reference, as the password
+   restore already does.
+3. For that one enumeration `GetCredentialCount` answers `default = 0` and
+   `pbAutoLogonWithDefault = TRUE`, so LogonUI calls `GetSerialization` on the face tile again. The flag is
+   single-use: `ConsumeAutoRetry` clears it at the start of that call, so a refused credential can never
+   loop by itself. A stale retry expires after 8 s.
+4. When the service answers `NONE` (no credential, attempt limit used, switch off) or does not answer, the
+   tile stops and shows the message. A cooldown answer ("Wait N seconds") is honoured: the next try starts
+   after the wait.
+
+Limits: one retry worker at a time. A new try (arrow or tile pick), the password link, `SetDeselected`,
+`UnAdvise` and a successful serialization bump the retry generation and drop a waiting retry. The window
+is 60 s from the try the user started; after that the tile shows "Face Lock stopped trying. Press the
+arrow to try again, or use your password." The service attempt limit (3 by default, face mismatch only) and
+the cooldown (after 5 counted failures) are unchanged.
+
+New log lines: `try-auto-retry`, `auto-retry-scheduled`, `auto-retry-next`, `auto-retry-signalled`,
+`auto-retry-skipped`, `credential-count-auto-retry`.
+
+**Camera frame.** With the preview switch on, a small card (240x180 at 96 dpi) shows the newest camera
+picture in the bottom-right corner, 24 px from the right and 64 px from the bottom so the lock-screen
+network and power icons stay visible. New files `Overlay.h` and `Overlay.cpp`:
+
+- An own UI thread moves to LogonUI's desktop (the secure Winlogon desktop on the lock screen), takes the
+  Host window from `OnCreatingWindow` for the monitor and DPI, and creates a popup window with
+  `WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`.
+- It never takes focus and never takes a click (`WS_EX_TRANSPARENT`, plus `WM_NCHITTEST` = `HTTRANSPARENT`).
+- Every 250 ms a timer checks whether to show the card: `preview.flag` exists, `armed.flag` exists, a camera
+  frame is in the preview buffers, nobody is signing in, and the password tile is not selected. A new frame
+  number triggers a repaint.
+- GDI+ draws the 640x480 picture into the rounded card (14 px corner radius), a dark backing and a 1.6 px
+  light border on a 32 bpp premultiplied DIB; `UpdateLayeredWindow` puts it on screen.
+- The thread starts in `Advise` and stops in `UnAdvise` and the destructor. The picture comes from the
+  preview thread's three reused buffers through the preview lock.
+
+The Face Lock page switch text now says "Show the camera frame at the lock screen".
+
+Checked: the provider DLL builds with 0 errors (3 old linker warnings for the `.def` exports and the
+`.exp` output name), the app builds with 0 errors (5 old warnings) into `D:/tmp/appbuild/out13/`, and the
+new provider DLL is copied to `C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist`.
+Not tested at the real lock screen yet.

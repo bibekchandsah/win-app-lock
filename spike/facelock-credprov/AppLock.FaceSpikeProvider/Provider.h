@@ -22,6 +22,18 @@ public:
     // sign-in option by itself at each lock, and that must not start a try.
     bool AutoStartAllowed() const;
 
+    // After a failed face try the next try starts by itself. A worker waits a
+    // moment, then asks LogonUI to read the tiles again and mark the face tile as
+    // the default that starts an auto logon, so LogonUI calls GetSerialization
+    // directly. generation: the retry session that scheduled this worker.
+    void ScheduleAutoRetry(DWORD delayMs, LONG generation);
+    LONG RetryGeneration() const;
+    // A new try session: any retry that is still waiting for its delay is dropped.
+    void BeginRetrySession();
+    // True when this GetSerialization call is the retry the provider asked for.
+    bool ConsumeAutoRetry();
+    bool TileHidden() const;
+
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
     STDMETHOD_(ULONG, Release)();
@@ -56,4 +68,8 @@ private:
     std::wstring _sid;    // the signed-in user, for ICredentialProviderCredential2
     volatile LONG _hidden;   // 1 while the face option is put away for the password
     ULONGLONG _advisedAt;    // tick count when LogonUI connected its callback
+    volatile LONG _retryGen; // retry session counter; a waiting retry becomes stale when it changes
+    volatile LONG _autoRetryDue;   // 1 while the next enumeration must auto-start a try
+    ULONGLONG _autoRetryUntil;     // tick count when that flag stops being valid
+    volatile LONG _retryWorker;    // 1 while a retry worker is waiting
 };

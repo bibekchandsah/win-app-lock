@@ -4,6 +4,8 @@
 #include <credentialprovider.h>
 #include <string>
 
+#include "Overlay.h"
+
 class CProvider;
 
 // One tile: label, status line, sign-in button, and a "use password" link.
@@ -16,6 +18,11 @@ public:
 
     void SetUserSid(const std::wstring& sid) { _sid = sid; }
     void SetProvider(CProvider* provider) { _pProvider = provider; }
+
+    // True while a failed face try may start the next try by itself: the tile is
+    // still chosen, the user did not pick the password tile, and the retry window
+    // (one minute) has not ended. The provider's retry worker calls this.
+    bool AutoRetryAllowed() const;
 
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
@@ -58,6 +65,12 @@ private:
     void UpdatePreviewBitmap();
     static DWORD WINAPI PreviewThreadProc(LPVOID param);
 
+    // Camera frame in the bottom-right corner of the sign-in screen.
+    void StartOverlay();
+    void StopOverlay();
+    static bool OverlayShouldShow(void* ctx);
+    static bool OverlayCopyFrame(void* ctx, void* dst, int width, int height, unsigned* serial);
+
     LONG _cRef;
     HBITMAP _hbmpLogo;
     HBITMAP _hbmpCamera;
@@ -69,6 +82,12 @@ private:
     void* _previewBits[3];
     int _previewNext;
     FILETIME _previewTime;
+    unsigned _previewSerial;        // changes with every new frame, guarded by _previewLock
+    volatile LONG _previewReady;    // 1 after the first camera frame is in the buffers
+    volatile LONG _retryCancelled;  // 1 after the user leaves the face tile or picks the password
+    volatile LONG _signedIn;        // 1 while Windows is signing in or the session is unlocked
+    ULONGLONG _retrySessionStart;   // tick count of the try that opened the retry window
+    CCameraOverlay _overlay;
     std::wstring _status;
     std::wstring _largeText;   // the tile title: a short name, never the message
     ICredentialProviderCredentialEvents* _pEvents;

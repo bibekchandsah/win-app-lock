@@ -36,18 +36,20 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <ModuleDefinitionFile>AppLock.FaceSpikeProvider.def</ModuleDefinitionFile>
-      <AdditionalDependencies>ole32.lib;shlwapi.lib;shell32.lib;user32.lib;gdi32.lib;secur32.lib;windowscodecs.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ole32.lib;shlwapi.lib;shell32.lib;user32.lib;gdi32.lib;secur32.lib;windowscodecs.lib;gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Provider.cpp" />
     <ClCompile Include="Credential.cpp" />
+    <ClCompile Include="Overlay.cpp" />
     <ClCompile Include="DllMain.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Provider.h" />
     <ClInclude Include="Credential.h" />
+    <ClInclude Include="Overlay.h" />
     <ClInclude Include="Guids.h" />
   </ItemGroup>
   <ItemGroup>

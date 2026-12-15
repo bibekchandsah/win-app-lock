@@ -13,6 +13,29 @@
 extern LONG g_cDllRef;
 extern void ProviderLog(const char* stage, long value);
 
+// ── Automatic retry after a missed face ─────────────────────────────────────
+
+// Time between the end of one try and the start of the next, so the reason on
+// the tile stays readable for a moment.
+static const DWORD kAutoRetryDelayMs = 1500;
+// How long one session keeps trying by itself, counted from the try the user
+// started. After that the arrow starts a new session.
+static const ULONGLONG kAutoRetryWindowMs = 60000;
+
+// The service limits the rate after several failures and answers
+// "The last try failed. Wait N seconds, then try again." The next try starts
+// when the wait is over. Every other message gets the short delay.
+static DWORD RetryDelayFor(const std::wstring& advice)
+{
+    const wchar_t* prefix = L"Wait ";
+    size_t pos = advice.find(prefix);
+    if (pos == std::wstring::npos) return kAutoRetryDelayMs;
+    int seconds = _wtoi(advice.c_str() + pos + wcslen(prefix));
+    if (seconds < 1) return kAutoRetryDelayMs;
+    if (seconds > 60) seconds = 60;
+    return (DWORD)(seconds + 1) * 1000;
+}
+
 // The negotiation package id. LogonUI rejects the serialization with
 // "The parameter is incorrect" (87) when this is left at 0.
 static ULONG AuthPackage()
@@ -310,6 +333,63 @@ void CProviderCredential::StopPreviewThread()
     _previewThread = nullptr;
 }
 
+// ── Camera frame in the bottom-right corner of the sign-in screen ───────────
+
+void CProviderCredential::StartOverlay()
+{
+    // LogonUI's window tells the overlay which desktop (and monitor) to use.
+    HWND parent = nullptr;
+    if (_pEvents) _pEvents->OnCreatingWindow(&parent);
+    _overlay.Start(parent, this, &CProviderCredential::OverlayShouldShow, &CProviderCredential::OverlayCopyFrame);
+}
+
+void CProviderCredential::StopOverlay()
+{
+    _overlay.Stop();
+}
+
+// The frame shows only while the preview switch is on, Face Lock is armed, a
+// camera picture is ready, and nobody is signing in or using the password tile.
+bool CProviderCredential::OverlayShouldShow(void* ctx)
+{
+    auto* self = static_cast<CProviderCredential*>(ctx);
+    if (InterlockedCompareExchange(&self->_signedIn, 0, 0) != 0) return false;
+    if (InterlockedCompareExchange(&self->_previewReady, 0, 0) == 0) return false;
+    if (self->_pProvider && self->_pProvider->TileHidden()) return false;
+    if (GetFileAttributesW(SPIKE_PREVIEW_FLAG) == INVALID_FILE_ATTRIBUTES) return false;
+    if (GetFileAttributesW(SPIKE_ARMED_FLAG) == INVALID_FILE_ATTRIBUTES) return false;
+    return true;
+}
+
+bool CProviderCredential::OverlayCopyFrame(void* ctx, void* dst, int width, int height, unsigned* serial)
+{
+    auto* self = static_cast<CProviderCredential*>(ctx);
+    if (!dst || width != 640 || height != 480) return false;
+
+    bool ok = false;
+    EnterCriticalSection(&self->_previewLock);
+    if (self->_previewSerial != 0)
+    {
+        int slot = (self->_previewNext + 2) % 3;   // the newest filled buffer
+        if (self->_previewBits[slot])
+        {
+            memcpy(dst, self->_previewBits[slot], (size_t)width * height * 4);
+            if (serial) *serial = self->_previewSerial;
+            ok = true;
+        }
+    }
+    LeaveCriticalSection(&self->_previewLock);
+    return ok;
+}
+
+// The provider's retry worker asks this before it asks LogonUI for the next try.
+bool CProviderCredential::AutoRetryAllowed() const
+{
+    if (InterlockedCompareExchange(const_cast<volatile LONG*>(&_retryCancelled), 0, 0) != 0) return false;
+    if (_retrySessionStart == 0) return false;
+    return GetTickCount64() - _retrySessionStart < kAutoRetryWindowMs;
+}
+
 DWORD WINAPI CProviderCredential::PreviewThreadProc(LPVOID param)
 {
     auto* self = static_cast<CProviderCredential*>(param);
@@ -384,7 +464,10 @@ void CProviderCredential::UpdatePreviewBitmap()
     }
 
     _previewTime = info.ftLastWriteTime;
+    ++_previewSerial;
+    if (_previewSerial == 0) _previewSerial = 1;
     LeaveCriticalSection(&_previewLock);
+    InterlockedExchange(&_previewReady, 1);
 
     // The newest picture is only kept in the buffer for GetBitmapValue. It is not pushed with
     // SetFieldBitmap: every push makes LogonUI rebuild the tile, which clears the message and
@@ -394,6 +477,7 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
+      _previewSerial(0), _previewReady(0), _retryCancelled(0), _signedIn(0), _retrySessionStart(0),
       _status(L"Look at the camera, then turn your head to one side and back."),
       _largeText(L"Face Lock"),
       _sid(), _pProvider(nullptr)
@@ -413,6 +497,7 @@ CProviderCredential::CProviderCredential()
 
 CProviderCredential::~CProviderCredential()
 {
+    StopOverlay();
     StopPreviewThread();
     for (int i = 0; i < 3; ++i)
     {
@@ -583,13 +668,20 @@ STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pc
     _pEvents = pcpe;
     if (_pEvents) _pEvents->AddRef();
 
+    // A new sign-in screen: the camera frame comes back and retries may run again.
+    InterlockedExchange(&_signedIn, 0);
+    InterlockedExchange(&_retryCancelled, 0);
+
     // The picture in the tile can then follow the camera about once a second.
     StartPreviewThread();
+    StartOverlay();
     return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::UnAdvise()
 {
+    InterlockedExchange(&_retryCancelled, 1);
+    StopOverlay();
     StopPreviewThread();
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     return S_OK;
@@ -610,6 +702,8 @@ STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
 
 STDMETHODIMP CProviderCredential::SetDeselected()
 {
+    // The user moved to another sign-in option: stop trying by itself.
+    InterlockedExchange(&_retryCancelled, 1);
     return S_OK;
 }
 
@@ -749,9 +843,14 @@ STDMETHODIMP CProviderCredential::CommandLinkClicked(DWORD dwFieldID)
 
     ProviderLog("command-link-clicked", 0);
 
-    // Put the face option away for a moment, so LogonUI shows the user's own
-    // tile with the password box, PIN and fingerprint.
-    if (_pProvider) _pProvider->UsePasswordTile();
+    // Stop looking by itself and put the face option away for a moment, so
+    // LogonUI shows the user's own tile with the password box, PIN and fingerprint.
+    InterlockedExchange(&_retryCancelled, 1);
+    if (_pProvider)
+    {
+        _pProvider->BeginRetrySession();
+        _pProvider->UsePasswordTile();
+    }
     return S_OK;
 }
 
@@ -767,6 +866,22 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
     if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
     if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
 
+    // A retry this provider asked for keeps the open retry window. Any other call
+    // is the user starting a try: the window opens again and a retry that was
+    // still waiting for the last try is dropped.
+    const bool autoRetry = _pProvider && _pProvider->ConsumeAutoRetry();
+    if (autoRetry)
+    {
+        if (_retrySessionStart == 0) _retrySessionStart = GetTickCount64();
+    }
+    else
+    {
+        _retrySessionStart = GetTickCount64();
+        InterlockedExchange(&_retryCancelled, 0);
+        if (_pProvider) _pProvider->BeginRetrySession();
+    }
+    ProviderLog("try-auto-retry", autoRetry ? 1 : 0);
+
     // Say what is happening at once, so the user does not click again.
     if (_pEvents)
     {
@@ -781,15 +896,38 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
 
     if (hr == S_FALSE)
     {
-        _status = L"The service has no credential for this try.";
+        // No credential, the attempt limit is used, or the tile is not armed.
+        // Retrying cannot help here, so the tile stops and the password works.
+        _status = L"Face sign-in is not available now. Use the password tile below.";
         if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
+        WriteMessageFile(_status);
+        if (_pEvents) _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
         return S_OK;
     }
 
     if (hr == E_ACCESSDENIED)
     {
         _status = reason.empty() ? L"The face did not match. Use your password tile below." : reason;
+
+        // Keep looking: when Face Lock is on, the next try starts by itself while
+        // the tile stays chosen. It stops when the user picks the password tile,
+        // the switch goes off, the service asks for a wait (the retry waits that
+        // long), or the one-minute window from the first try has ended.
+        const bool cancelled = InterlockedCompareExchange(&_retryCancelled, 0, 0) != 0;
+        const bool inWindow = _retrySessionStart != 0 &&
+                              GetTickCount64() - _retrySessionStart < kAutoRetryWindowMs;
+        const bool willRetry = _pProvider && !cancelled && inWindow;
+        DWORD retryDelay = 0;
+        if (willRetry)
+        {
+            retryDelay = RetryDelayFor(_status);
+        }
+        else if (_pProvider && !cancelled && _retrySessionStart != 0 && !inWindow)
+        {
+            _status = L"Face Lock stopped trying. Press the arrow to try again, or use your password.";
+        }
+
         if (ppwszOptionalStatusText) AllocString(_status.c_str(), ppwszOptionalStatusText);
         if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_WARNING;
 
@@ -800,6 +938,12 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
             _pEvents->SetFieldString(this, FLD_STATUS_TEXT, _status.c_str());
             LoadCameraBitmap();
             if (_hbmpCamera) _pEvents->SetFieldBitmap(this, FLD_TILE_IMAGE, _hbmpCamera);
+        }
+
+        if (willRetry)
+        {
+            _pProvider->ScheduleAutoRetry(retryDelay, _pProvider->RetryGeneration());
+            ProviderLog("auto-retry-next", (long)retryDelay);
         }
         return S_OK;
     }
@@ -831,6 +975,9 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
 
     ProviderLog("serialization-ready", (long)pcpcs->cbSerialization);
     ProviderLog("serialization-package", (long)pcpcs->ulAuthenticationPackage);
+    // Windows is signing in now: hide the camera frame and stop all retries.
+    InterlockedExchange(&_signedIn, 1);
+    if (_pProvider) _pProvider->BeginRetrySession();
     *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
     return S_OK;
 }
@@ -839,12 +986,23 @@ STDMETHODIMP CProviderCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS ntsS
                                                PWSTR* ppwszOptionalStatusText,
                                                CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon)
 {
-    UNREFERENCED_PARAMETER(ntsStatus);
-    UNREFERENCED_PARAMETER(ntsSubstatus);
     if (ppwszOptionalStatusText) *ppwszOptionalStatusText = nullptr;
     if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_ERROR;
     ProviderLog("report-result-status", (long)ntsStatus);
     ProviderLog("report-result-substatus", (long)ntsSubstatus);
-    _status = L"Sign-in failed. The password tile below still works.";
+
+    // STATUS_SUCCESS means the session is unlocked. Keep the camera frame and the
+    // retries off until LogonUI sets up the next sign-in screen.
+    InterlockedExchange(&_signedIn, ntsStatus == 0 ? 1 : 0);
+    if (ntsStatus != 0)
+    {
+        // The face matched but Windows refused the saved password. Retrying the
+        // face would send the same password again, so stop and show the message.
+        InterlockedExchange(&_retryCancelled, 1);
+        _retrySessionStart = 0;
+        if (_pProvider) _pProvider->BeginRetrySession();
+        _status = L"Sign-in failed. The password tile below still works.";
+        WriteMessageFile(_status);
+    }
     return S_OK;
 }

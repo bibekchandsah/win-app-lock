@@ -94,7 +94,8 @@ static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* p
 
 CProvider::CProvider()
     : _cRef(1), _pEvents(nullptr), _upAdviseContext(0), _cpus(CPUS_INVALID),
-      _pCredential(nullptr), _bFieldsSet(false), _hidden(0), _advisedAt(0)
+      _pCredential(nullptr), _bFieldsSet(false), _hidden(0), _advisedAt(0),
+      _retryGen(0), _autoRetryDue(0), _autoRetryUntil(0), _retryWorker(0)
 {
     InterlockedIncrement(&g_cDllRef);
     ProviderLog("provider-created", 0);
@@ -220,6 +221,7 @@ STDMETHODIMP CProvider::Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdvis
 STDMETHODIMP CProvider::UnAdvise()
 {
     ProviderLog("unadvise", 1);
+    BeginRetrySession();   // a retry that is still waiting must not start after this
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     _upAdviseContext = 0;
     return S_OK;
@@ -247,10 +249,17 @@ STDMETHODIMP CProvider::GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault, B
     bool show = _pCredential != nullptr &&
                 (_cpus == CPUS_UNLOCK_WORKSTATION || _cpus == CPUS_LOGON) &&
                 IsArmed() && !_hidden;
+    // A retry this provider asked for: LogonUI reads the tiles again and starts
+    // GetSerialization on the face tile at once. Any other time the tile never
+    // signs in by itself.
+    bool autoRetry = show &&
+                     InterlockedCompareExchange(&_autoRetryDue, 0, 0) == 1 &&
+                     GetTickCount64() <= _autoRetryUntil;
     ProviderLog("credential-count", show ? 1 : 0);
+    if (autoRetry) ProviderLog("credential-count-auto-retry", 1);
     *pdwCount = show ? 1u : 0u;
-    *pdwDefault = CREDENTIAL_PROVIDER_NO_DEFAULT;
-    *pbAutoLogonWithDefault = FALSE;   // never sign in by itself
+    *pdwDefault = autoRetry ? 0u : CREDENTIAL_PROVIDER_NO_DEFAULT;
+    *pbAutoLogonWithDefault = autoRetry ? TRUE : FALSE;
     return S_OK;
 }
 
@@ -356,4 +365,86 @@ bool CProvider::AutoStartAllowed() const
     ULONGLONG elapsed = GetTickCount64() - _advisedAt;
     ProviderLog("set-selected-ms", (long)elapsed);
     return elapsed > 3000;
+}
+
+LONG CProvider::RetryGeneration() const
+{
+    return InterlockedCompareExchange(const_cast<volatile LONG*>(&_retryGen), 0, 0);
+}
+
+void CProvider::BeginRetrySession()
+{
+    InterlockedIncrement(&_retryGen);
+    InterlockedExchange(&_autoRetryDue, 0);
+}
+
+bool CProvider::ConsumeAutoRetry()
+{
+    if (InterlockedCompareExchange(&_autoRetryDue, 0, 1) != 1) return false;
+    return GetTickCount64() <= _autoRetryUntil;
+}
+
+bool CProvider::TileHidden() const
+{
+    return InterlockedCompareExchange(const_cast<volatile LONG*>(&_hidden), 0, 0) != 0;
+}
+
+// Keeps looking after a face try fails, so the user does not have to press the
+// arrow after every miss. The worker waits a moment (the reason stays readable on
+// the tile), then tells LogonUI the credential list changed. GetCredentialCount
+// answers with auto logon for the face tile once, and LogonUI calls
+// GetSerialization on it again. Only one worker waits at a time.
+void CProvider::ScheduleAutoRetry(DWORD delayMs, LONG generation)
+{
+    if (InterlockedCompareExchange(&_retryWorker, 1, 0) != 0) return;
+    ProviderLog("auto-retry-scheduled", (long)delayMs);
+
+    IAgileReference* agile = nullptr;
+    if (_pEvents)
+    {
+        HRESULT ar = RoGetAgileReference(AGILEREFERENCE_DEFAULT, IID_ICredentialProviderEvents,
+                                         _pEvents, &agile);
+        if (FAILED(ar)) { agile = nullptr; ProviderLog("agile-reference-failed", (long)ar); }
+    }
+    UINT_PTR context = _upAdviseContext;
+
+    AddRef();   // keep this object alive until the worker has finished
+    std::thread worker([this, agile, context, generation, delayMs]()
+    {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        Sleep(delayMs);
+
+        // The retry is dropped when the user left the face tile, picked the
+        // password tile, the tile was hidden, or a new try session began.
+        bool go = InterlockedCompareExchange(&_retryGen, 0, 0) == generation &&
+                  InterlockedCompareExchange(&_hidden, 0, 0) == 0 &&
+                  _pCredential != nullptr && _pCredential->AutoRetryAllowed();
+
+        if (go)
+        {
+            _autoRetryUntil = GetTickCount64() + 8000;
+            InterlockedExchange(&_autoRetryDue, 1);
+
+            bool told = false;
+            ICredentialProviderEvents* events = nullptr;
+            if (agile && SUCCEEDED(agile->Resolve(IID_ICredentialProviderEvents, (void**)&events)) && events)
+            {
+                events->CredentialsChanged(context);
+                events->Release();
+                told = true;
+            }
+            if (!told) InterlockedExchange(&_autoRetryDue, 0);
+            ProviderLog("auto-retry-signalled", told ? 1 : 0);
+        }
+        else
+        {
+            ProviderLog("auto-retry-skipped", 1);
+        }
+
+        if (agile) agile->Release();
+        CoUninitialize();
+        InterlockedExchange(&_retryWorker, 0);
+        Release();
+    });
+    worker.detach();
 }

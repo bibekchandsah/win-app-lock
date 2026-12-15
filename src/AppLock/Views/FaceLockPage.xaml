@@ -343,9 +343,9 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                            <TextBlock Text="Show the camera picture at the lock screen"
+                                            <TextBlock Text="Show the camera frame at the lock screen"
                                                        FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                            <TextBlock Text="On: the camera stays on while the screen is locked, so the tile shows the newest camera picture. Off: the camera is used only when you click the tile. The tile never refreshes by itself."
+                                            <TextBlock Text="On: the camera stays on while the screen is locked, and a small rounded camera frame shows at the bottom right. Off: the camera is used only when you click the tile."
                                                        FontSize="11"
                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                        TextWrapping="Wrap"/>
@@ -357,7 +357,7 @@
                                                       OffContent=""
                                                       VerticalAlignment="Center"
                                                       Toggled="FaceSpikePreview_Toggled"
-                                                      AutomationProperties.Name="Show the camera picture at the lock screen"/>
+                                                      AutomationProperties.Name="Show the camera frame at the lock screen"/>
                                     </Grid>
                                 </Border>
                             </StackPanel>

@@ -220,7 +220,7 @@ public sealed partial class FaceLockPage : Page
             if (process != null) await process.WaitForExitAsync();
 
             FaceSpikeMessageText.Text = on
-                ? "The camera stays on while the screen is locked. The tile shows the newest picture when Windows draws it, and it does not refresh by itself."
+                ? "The camera stays on while the screen is locked. A small camera frame with rounded corners shows at the bottom right. The tile shows the newest picture when Windows draws it."
                 : "The camera is used only when you click the tile.";
         }
         catch (Exception ex)
