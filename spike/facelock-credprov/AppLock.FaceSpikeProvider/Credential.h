@@ -19,10 +19,13 @@ public:
     void SetUserSid(const std::wstring& sid) { _sid = sid; }
     void SetProvider(CProvider* provider) { _pProvider = provider; }
 
-    // True while a failed face try may start the next try by itself: the tile is
-    // still chosen, the user did not pick the password tile, and the retry window
-    // (one minute) has not ended. The provider's retry worker calls this.
+    // True while a face try may start the next try by itself: the tile is still
+    // chosen, the user did not pick the password tile, and the retry window has
+    // not ended. The provider's retry worker calls this.
     bool AutoRetryAllowed() const;
+    // The lock screen came up with Face Lock on: open the retry window now, so
+    // the first try starts without a click on the tile or the arrow.
+    void StartAutoRetrySession();
 
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();

@@ -18,9 +18,10 @@ extern void ProviderLog(const char* stage, long value);
 // Time between the end of one try and the start of the next, so the reason on
 // the tile stays readable for a moment.
 static const DWORD kAutoRetryDelayMs = 1500;
-// How long one session keeps trying by itself, counted from the try the user
-// started. After that the arrow starts a new session.
-static const ULONGLONG kAutoRetryWindowMs = 60000;
+// How long one session keeps trying by itself, counted from the lock screen
+// coming up or from the try the user started. After that the arrow starts a new
+// session.
+static const ULONGLONG kAutoRetryWindowMs = 120000;
 
 // The service limits the rate after several failures and answers
 // "The last try failed. Wait N seconds, then try again." The next try starts
@@ -388,6 +389,12 @@ bool CProviderCredential::AutoRetryAllowed() const
     if (InterlockedCompareExchange(const_cast<volatile LONG*>(&_retryCancelled), 0, 0) != 0) return false;
     if (_retrySessionStart == 0) return false;
     return GetTickCount64() - _retrySessionStart < kAutoRetryWindowMs;
+}
+
+void CProviderCredential::StartAutoRetrySession()
+{
+    _retrySessionStart = GetTickCount64();
+    InterlockedExchange(&_retryCancelled, 0);
 }
 
 DWORD WINAPI CProviderCredential::PreviewThreadProc(LPVOID param)

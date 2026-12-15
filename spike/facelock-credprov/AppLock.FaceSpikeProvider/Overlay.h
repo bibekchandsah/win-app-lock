@@ -4,7 +4,7 @@
 #include <vector>
 
 // Draws the camera frame for Face Lock in the bottom-right corner of the sign-in
-// screen: a small card with rounded corners and a thin light border.
+// screen: a small circle with a thin light ring.
 //
 // The window belongs to LogonUI's desktop (the secure Winlogon desktop on the
 // lock screen). It is layered, topmost, click-through and never takes focus, so

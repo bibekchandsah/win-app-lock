@@ -215,6 +215,17 @@ STDMETHODIMP CProvider::Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdvis
     _pEvents = pcpe;
     _upAdviseContext = upAdviseContext;
     if (_pEvents) _pEvents->AddRef();
+
+    // Face Lock is on: the lock screen starts looking at the camera by itself a
+    // moment after it comes up, so the user does not pick the tile or press the
+    // arrow. A failed try starts the next one through the same retry worker.
+    if (_pCredential && IsArmed() && !TileHidden())
+    {
+        _pCredential->StartAutoRetrySession();
+        BeginRetrySession();
+        ScheduleAutoRetry(1500, RetryGeneration());
+        ProviderLog("auto-start-scheduled", 1);
+    }
     return S_OK;
 }
 

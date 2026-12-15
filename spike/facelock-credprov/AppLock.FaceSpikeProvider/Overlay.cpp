@@ -14,36 +14,15 @@ extern void ProviderLog(const char* stage, long value);
 static const int kCameraWidth = 640;
 static const int kCameraHeight = 480;
 
-// Card size and margin at 96 dpi. The bottom margin keeps the card above the
-// network / accessibility / power icons in the bottom-right corner.
-static const float kCardWidthDip = 240.0f;
-static const float kCardHeightDip = 180.0f;
+// Round frame size and margin at 96 dpi. The bottom margin keeps the frame above
+// the network / accessibility / power icons in the bottom-right corner.
+static const float kFrameSizeDip = 200.0f;
 static const float kMarginRightDip = 24.0f;
 static const float kMarginBottomDip = 64.0f;
-static const float kCornerRadiusDip = 14.0f;
 
 static const wchar_t* kOverlayClass = L"AppLockFaceCameraFrame";
 static const UINT_PTR kTimerId = 1;
 static const UINT kTimerMs = 250;
-
-// Adds a rounded rectangle to a path with four quarter arcs.
-static void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& r, float radius)
-{
-    float d = radius * 2.0f;
-    if (d > r.Width) d = r.Width;
-    if (d > r.Height) d = r.Height;
-    if (d <= 0.5f)
-    {
-        path.AddRectangle(r);
-        return;
-    }
-
-    path.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
-    path.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
-    path.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0.0f, 90.0f);
-    path.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
-    path.CloseFigure();
-}
 
 CCameraOverlay::CCameraOverlay()
     : _ctx(nullptr), _shouldShow(nullptr), _copyFrame(nullptr), _thread(nullptr),
@@ -186,8 +165,8 @@ void CCameraOverlay::Run()
     if (!dpi) dpi = 96;
 
     _scale = dpi / 96.0f;
-    _w = (int)(kCardWidthDip * _scale + 0.5f);
-    _h = (int)(kCardHeightDip * _scale + 0.5f);
+    _w = (int)(kFrameSizeDip * _scale + 0.5f);
+    _h = _w;   // a circle: the window is square
     const int marginRight = (int)(kMarginRightDip * _scale + 0.5f);
     const int marginBottom = (int)(kMarginBottomDip * _scale + 0.5f);
     _x = mi.rcMonitor.right - _w - marginRight;
@@ -291,30 +270,29 @@ void CCameraOverlay::Paint()
 
             const float w = (float)_w;
             const float h = (float)_h;
-            const float radius = kCornerRadiusDip * _scale;
 
-            Gdiplus::GraphicsPath panel;
-            AddRoundRect(panel, Gdiplus::RectF(0.0f, 0.0f, w, h), radius);
+            Gdiplus::GraphicsPath circle;
+            circle.AddEllipse(0.0f, 0.0f, w, h);
 
-            // Dark backing, so the card is never see-through.
+            // Dark backing, so the circle is never see-through.
             Gdiplus::SolidBrush back(Gdiplus::Color(255, 18, 18, 20));
-            g.FillPath(&back, &panel);
+            g.FillPath(&back, &circle);
 
-            // Camera picture, clipped to the rounded shape.
-            g.SetClip(&panel);
+            // Camera picture, clipped to the circle. The 4:3 picture is cropped to
+            // its centre square (480x480 of 640x480), so the view is not squeezed.
+            g.SetClip(&circle);
             Gdiplus::Bitmap frame(kCameraWidth, kCameraHeight, kCameraWidth * 4,
                                   PixelFormat32bppRGB, _frame.data());
+            const float cropX = (kCameraWidth - kCameraHeight) / 2.0f;
             g.DrawImage(&frame, Gdiplus::RectF(0.0f, 0.0f, w, h),
-                        0.0f, 0.0f, (float)kCameraWidth, (float)kCameraHeight, Gdiplus::UnitPixel);
+                        cropX, 0.0f, (float)kCameraHeight, (float)kCameraHeight, Gdiplus::UnitPixel);
             g.ResetClip();
 
-            // Thin light border, like the Fluent cards on the sign-in screen.
+            // Thin light ring around the circle, like the Fluent cards on the sign-in screen.
             const float penWidth = 1.6f * _scale;
             Gdiplus::Pen border(Gdiplus::Color(210, 255, 255, 255), penWidth);
-            border.SetLineJoin(Gdiplus::LineJoinRound);
             Gdiplus::GraphicsPath edge;
-            AddRoundRect(edge, Gdiplus::RectF(penWidth / 2.0f, penWidth / 2.0f, w - penWidth, h - penWidth),
-                         radius - penWidth / 2.0f);
+            edge.AddEllipse(penWidth / 2.0f, penWidth / 2.0f, w - penWidth, h - penWidth);
             g.DrawPath(&border, &edge);
         }
 

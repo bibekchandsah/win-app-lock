@@ -1175,3 +1175,39 @@ Checked: the provider DLL builds with 0 errors (3 old linker warnings for the `.
 `.exp` output name), the app builds with 0 errors (5 old warnings) into `D:/tmp/appbuild/out13/`, and the
 new provider DLL is copied to `C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist`.
 Not tested at the real lock screen yet.
+
+## 57. The face check starts by itself at the lock screen, and the frame is round
+
+The 06:38-06:43 run was checked against the Winlogon Operational log (event 4 = locked, 5 = unlocked):
+
+| Time | Result |
+|---|---|
+| 06:39:00 | after two `no-return` refusals, the auto retry matched and unlocked the PC |
+| 06:40:55 | tile click, match, unlocked |
+| 06:41:32 | arrow, match, unlocked |
+| 06:41:53 - 06:42:35 | lock screen stayed open with no `try-auto-retry` and no `set-selected`; unlocked with the password |
+| 06:43:36 - 06:43:44 | the same: no face try at all until the password |
+
+So the retry path unlocked the PC, but the first try only started on a tile click or the arrow. After a
+lock with an automatic start expected, nothing happened: the remembered face tile is selected inside the
+first 3 s (`AutoStartAllowed` is false) and the retry window was never opened.
+
+- `CProvider::Advise` now opens the retry window as soon as the sign-in screen comes up
+  (`CProviderCredential::StartAutoRetrySession`) and schedules the same retry worker after 1.5 s.
+  `CredentialsChanged` with `pbAutoLogonWithDefault = TRUE` makes LogonUI call `GetSerialization` on the
+  face tile without a click. A failed try re-arms the worker as before.
+- The retry window is 2 minutes now (was 1 minute), counted from the lock screen coming up or from the
+  last try the user started by hand (tile click or arrow). After that the tile shows the stopped message
+  until the arrow starts a new window.
+- The password link, `SetDeselected`, `UnAdvise` and a new arrow click still cancel the automatic tries.
+- New log line: `auto-start-scheduled`.
+
+**Round frame.** `Overlay.cpp` now draws a 200x200 circle at 96 dpi instead of a 240x180 rounded card. The
+640x480 picture is cropped to its centre 480x480 square and clipped to the circle, with the same dark
+backing and 1.6 px light ring. The position is unchanged: 24 px from the right and 64 px from the bottom.
+The Face Lock page text now says "a small round camera frame shows at the bottom right".
+
+Checked: the provider DLL builds with 0 warnings and 0 errors, the app builds with 0 errors (5 old
+warnings) into `D:/tmp/appbuild/out14/`, and the new provider DLL is copied to
+`C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist`. Not tested at the real lock
+screen yet.
