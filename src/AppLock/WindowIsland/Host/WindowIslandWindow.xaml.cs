@@ -6531,6 +6531,9 @@ public sealed partial class WindowIslandWindow : Window
     }
 
     private void LauncherAddBtn_Click(object sender, RoutedEventArgs e)
+        => OpenAddShortcutDialog();
+
+    private void OpenAddShortcutDialog(string? targetUrl = null)
     {
         _editingShortcutId = null;
         LauncherAddTitle.Text = "A link for the launcher";
@@ -6538,13 +6541,15 @@ public sealed partial class WindowIslandWindow : Window
         var accent = GetSystemAccentColor();
         LauncherAddConfirmBtn.Background = new SolidColorBrush(accent);
         LauncherAddConfirmBtn.Foreground = new SolidColorBrush(GetContrastingForeground(accent));
-        LauncherTargetInput.Text = string.Empty;
+        LauncherTargetInput.Text = targetUrl ?? string.Empty;
         LauncherNameInput.Text = string.Empty;
         LauncherCustomIconInput.Text = string.Empty;
         UpdateLauncherCustomIconPreview(null);
         LauncherUseAppIconCheck.IsChecked = true;
         LauncherAddOverlay.Visibility = Visibility.Visible;
         LauncherTargetInput.Focus(FocusState.Programmatic);
+        if (!string.IsNullOrEmpty(targetUrl))
+            LauncherTargetInput.SelectionStart = LauncherTargetInput.Text.Length;
     }
 
     /// <summary>Opens the same dialog pre-filled, so a shortcut can be corrected instead of redone.</summary>
@@ -6670,6 +6675,60 @@ public sealed partial class WindowIslandWindow : Window
     {
         e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
     }
+
+    private void LauncherAddBtn_DragOver(object sender, DragEventArgs e)
+    {
+        bool hasLink = e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink) ||
+                       e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text);
+        if (!hasLink) return; // files still go to the launcher row
+        e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        e.Handled = true;
+    }
+
+    private async void LauncherAddBtn_Drop(object sender, DragEventArgs e)
+    {
+        try
+        {
+            string? url = await ReadDroppedUrlAsync(e.DataView);
+            if (string.IsNullOrWhiteSpace(url)) return; // files still go to the launcher row
+            e.Handled = true;
+            OpenAddShortcutDialog(url);
+        }
+        catch (Exception ex)
+        {
+            WindowIslandHost.Log("LauncherAddBtn_Drop: " + ex.Message);
+        }
+    }
+
+    private static async Task<string?> ReadDroppedUrlAsync(Windows.ApplicationModel.DataTransfer.DataPackageView dataView)
+    {
+        string? candidate = null;
+        if (dataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink))
+        {
+            var uri = await dataView.GetWebLinkAsync();
+            if (uri != null) candidate = uri.ToString();
+        }
+        if (string.IsNullOrWhiteSpace(candidate) &&
+            dataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+        {
+            candidate = await dataView.GetTextAsync();
+        }
+        if (string.IsNullOrWhiteSpace(candidate)) return null;
+
+        string trimmed = candidate.Trim();
+        if (IsHttpUrl(trimmed)) return trimmed;
+
+        foreach (string part in trimmed.Split(new[] { '\r', '\n', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string token = part.Trim('"', '<', '>', '(', ')');
+            if (IsHttpUrl(token)) return token;
+        }
+        return null;
+    }
+
+    private static bool IsHttpUrl(string value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+           (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     private async void LauncherRow_Drop(object sender, DragEventArgs e)
     {

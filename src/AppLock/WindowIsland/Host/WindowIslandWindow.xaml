@@ -1804,6 +1804,9 @@
                                                 BorderBrush="{ThemeResource IslandBorderStrong}"
                                                 BorderThickness="1"
                                                 CornerRadius="9"
+                                                AllowDrop="True"
+                                                DragOver="LauncherAddBtn_DragOver"
+                                                Drop="LauncherAddBtn_Drop"
                                                 Click="LauncherAddBtn_Click"
                                                 ToolTipService.ToolTip="Add shortcut">
                                             <FontIcon Glyph="&#xE710;" FontSize="11" Foreground="{ThemeResource IslandTextSecondary}" />
