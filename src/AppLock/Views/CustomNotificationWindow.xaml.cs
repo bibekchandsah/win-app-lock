@@ -9,7 +9,9 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -82,6 +84,7 @@ public sealed partial class CustomNotificationWindow : Window
 
     private readonly CustomNotificationSettings _settings;
     private readonly bool _hasActions;
+    private readonly Action? _onClick;
     private DispatcherQueueTimer? _dismissTimer;
 
     /// <summary>Raised after the card has been measured, so the service can place the stack.</summary>
@@ -102,7 +105,8 @@ public sealed partial class CustomNotificationWindow : Window
         IReadOnlyList<CustomNotificationAction>? actions = null,
         string? imagePath = null,
         string? appName = null,
-        CustomNotificationSettings? settingsOverride = null)
+        CustomNotificationSettings? settingsOverride = null,
+        Action? onClick = null)
     {
         InitializeComponent();
 
@@ -110,6 +114,7 @@ public sealed partial class CustomNotificationWindow : Window
         // alerts (Port Watch); otherwise this is the user's global custom notification settings.
         _settings = settingsOverride ?? ServiceContainer.Settings.CustomNotification;
         _hasActions = actions is { Count: > 0 };
+        _onClick = onClick;
 
         ApplySeverity(severity);
         ApplyIcon(iconGlyph, iconImagePath);
@@ -133,6 +138,39 @@ public sealed partial class CustomNotificationWindow : Window
         Card.Loaded += OnLoaded;
         Card.PointerEntered += (_, _) => _dismissTimer?.Stop();
         Card.PointerExited += (_, _) => StartDismissTimer();
+        Card.Tapped += OnCardTapped;
+    }
+
+    /// <summary>
+    /// A click on the banner body opens the page the notification came from. The close button and
+    /// the action buttons handle their own clicks, so a tap inside them is ignored here.
+    /// </summary>
+    private void OnCardTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && IsInsideButton(source)) return;
+
+        _dismissTimer?.Stop();
+        var click = _onClick;
+        Close();
+
+        if (click is null) return;
+        try
+        {
+            click();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CustomNotification] Click action failed: {ex.Message}");
+        }
+    }
+
+    private static bool IsInsideButton(DependencyObject source)
+    {
+        for (DependencyObject? current = source; current != null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is ButtonBase) return true;
+        }
+        return false;
     }
 
     /// <summary>

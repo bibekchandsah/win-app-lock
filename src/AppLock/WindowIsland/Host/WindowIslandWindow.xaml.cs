@@ -2054,6 +2054,27 @@ public sealed partial class WindowIslandWindow : Window
         catch (Exception ex) { WindowIslandHost.Log("PollHover exception: " + ex); }
     }
 
+    /// <summary>
+    /// Shows the island and opens a tab. Used when a custom notification opens the page it came
+    /// from, so the same tab opens whether the island was folded, hidden or on another tab.
+    /// </summary>
+    public void OpenTab(int tabIndex)
+    {
+        if (tabIndex < 0 || tabIndex >= TabCount || _compositor == null) return;
+        if (!_isVisible) SetIslandVisible(true);
+        if (_eventQueue?.HasVisibleCard == true) _eventQueue.Clear();
+
+        if (_compositor.IsCommand)
+        {
+            CommandLayer.IsHitTestVisible = false;
+            FadeVisual(_commandVisual, 0f, IslandMotion.ContentFadeOutMs);
+        }
+
+        SwitchTab(tabIndex, animate: _compositor.IsOpen);
+        Expand();
+        SetForegroundWindow(_hwnd);
+    }
+
     public void Expand()
     {
         if (_compositor == null || _compositor.IsOpen) return;
@@ -10529,10 +10550,27 @@ public sealed partial class WindowIslandWindow : Window
 
             if (_settings.Controls.BtWarningWindowsNotification)
             {
-                ServiceContainer.TrayService.ShowBalloonNotification(
-                    $"{dev.Name} Battery ({pct}%)",
-                    $"{pct}% remaining (below {crossed.Value}%)",
-                    pct <= 20 ? AppLock.Services.NotificationSeverity.Warning : AppLock.Services.NotificationSeverity.Informational);
+                string btTitle = $"{dev.Name} Battery ({pct}%)";
+                string btMessage = $"{pct}% remaining (below {crossed.Value}%)";
+                var btSeverity = pct <= 20
+                    ? AppLock.Services.NotificationSeverity.Warning
+                    : AppLock.Services.NotificationSeverity.Informational;
+
+                if (CustomNotificationService.Settings.Enabled)
+                {
+                    // The click opens Window Island > Controls, where the device battery lives.
+                    CustomNotificationService.Show(
+                        btTitle,
+                        btMessage,
+                        btSeverity,
+                        iconGlyph: devGlyph,
+                        onClick: () => (App.MainWindowInstance as AppLock.MainWindow)
+                            ?.OpenWindowIslandTabFromNotification(TabIndexControls));
+                }
+                else
+                {
+                    ServiceContainer.TrayService.ShowBalloonNotification(btTitle, btMessage, btSeverity);
+                }
             }
 
             if (pct <= 20)

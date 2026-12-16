@@ -75,6 +75,7 @@ public static class PortAlertToast
             NotificationSeverity.Warning,
             iconBadgeGlyph: SeverityBadgeGlyph,
             actions: actions.Count > 0 ? actions : null,
-            appearance: appearance);
+            appearance: appearance,
+            onClick: onDetails);
     }
 }

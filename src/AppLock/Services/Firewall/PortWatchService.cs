@@ -472,22 +472,23 @@ public class PortWatchService : IDisposable
                 if (win is null)
                     return;
 
-                // Restore + force the window in front; Activate alone is refused while AppLock is
-                // in the background, which left the Details dialog behind other windows.
+                // Restore + force the window in front and respect the idle lock: the dialog opens
+                // only after an unlock when AppLock is locked.
                 if (win is MainWindow main)
                 {
-                    main.BringToForeground();
+                    await main.RunUnlockedAsync(async () =>
+                    {
+                        var xamlRoot = (win.Content as FrameworkElement)?.XamlRoot;
+                        if (xamlRoot is null)
+                            return;
+
+                        await PortWatchDetailsDialog.ShowAsync(port, xamlRoot);
+                    });
                 }
                 else
                 {
                     win.Activate();
                 }
-
-                var xamlRoot = (win.Content as FrameworkElement)?.XamlRoot;
-                if (xamlRoot is null)
-                    return;
-
-                await PortWatchDetailsDialog.ShowAsync(port, xamlRoot);
             }
             catch (Exception ex)
             {

@@ -439,7 +439,9 @@ public partial class NetworkScannerViewModel : ObservableObject, IDisposable
                     "New device on your network",
                     message,
                     NotificationSeverity.Warning,
-                    iconBadgeGlyph: WarningBadgeGlyph);
+                    iconBadgeGlyph: WarningBadgeGlyph,
+                    onClick: () => (App.MainWindowInstance as AppLock.MainWindow)
+                        ?.NavigateToInternetAccessPage());
                 return;
             }
 

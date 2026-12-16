@@ -241,6 +241,20 @@ public sealed class WindowIslandHost
         }
     }
 
+    /// <summary>Shows the island and opens the given tab. Used by custom notification clicks.</summary>
+    public void ShowTab(int tabIndex)
+    {
+        if (_window == null) Start();
+
+        void Do()
+        {
+            _window?.OpenTab(tabIndex);
+        }
+
+        if (_uiQueue != null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(Do);
+        else Do();
+    }
+
     public WindowIslandWindow? Window => _window;
 
     public async Task<string> RunBenchmarkAsync(int cycles = 50)

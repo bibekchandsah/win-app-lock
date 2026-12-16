@@ -3042,14 +3042,18 @@ public sealed partial class MainWindow : Window
     public void NavigateToSpeedMeterSettings()
         => _ = NavigateProtectedPageAsync(typeof(Views.SpeedMeterPage));
 
+    public void NavigateToInternetAccessPage()
+        => _ = NavigateProtectedPageAsync(typeof(Views.InternetAccessPage));
+
+    /// <summary>
+    /// Opens a page that a custom notification came from. The page opens only after the app is
+    /// unlocked; when the idle lock has locked AppLock, the password prompt shows first.
+    /// </summary>
     private async Task NavigateProtectedPageAsync(Type pageType)
     {
         try
         {
-            _appWindow?.Show();
-            PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_SHOW);
-            Activate();
-            PInvoke.SetForegroundWindow(_hwnd);
+            BringToForeground();
 
             if (!_isMainAuthenticated)
             {
@@ -3065,6 +3069,56 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[WindowIsland] NavigateProtectedPageAsync error: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Opens a Window Island tab from a custom notification. The idle lock is respected: a locked
+    /// AppLock asks for the password first and opens the tab only after the unlock.
+    /// </summary>
+    public void OpenWindowIslandTabFromNotification(int tabIndex)
+        => _ = OpenWindowIslandTabFromNotificationAsync(tabIndex);
+
+    private async Task OpenWindowIslandTabFromNotificationAsync(int tabIndex)
+    {
+        try
+        {
+            if (!_isMainAuthenticated)
+            {
+                BringToForeground();
+                await ShowLogin();
+                if (!_isMainAuthenticated) return;
+            }
+
+            WindowIsland.Host.WindowIslandHost.Instance.ShowTab(tabIndex);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Notification] OpenWindowIslandTab error: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Brings AppLock forward and unlocks it when the idle lock is active, then runs the action.
+    /// The action does not run when the unlock prompt is cancelled.
+    /// </summary>
+    public async Task RunUnlockedAsync(Func<Task> action)
+    {
+        try
+        {
+            BringToForeground();
+
+            if (!_isMainAuthenticated)
+            {
+                await ShowLogin();
+                if (!_isMainAuthenticated) return;
+            }
+
+            await action();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Notification] RunUnlockedAsync error: {ex.Message}");
         }
     }
 

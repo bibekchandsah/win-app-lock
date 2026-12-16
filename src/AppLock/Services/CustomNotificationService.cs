@@ -274,7 +274,8 @@ public static class CustomNotificationService
         IReadOnlyList<CustomNotificationAction>? actions = null,
         string? imagePath = null,
         string? appName = null,
-        CustomNotificationSettings? appearance = null)
+        CustomNotificationSettings? appearance = null,
+        Action? onClick = null)
     {
         // The app is exiting: nothing new may appear on screen.
         if (s_shuttingDown) return;
@@ -321,7 +322,7 @@ public static class CustomNotificationService
             {
                 var window = new CustomNotificationWindow(
                     title, message, severity, iconGlyph, iconImagePath, iconBadgeGlyph, badges, actions,
-                    imagePath, appName, settings);
+                    imagePath, appName, settings, onClick);
 
                 window.Measured += (_, _) => RepositionActive();
                 window.Closed += (_, _) =>

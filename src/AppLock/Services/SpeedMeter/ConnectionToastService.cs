@@ -49,6 +49,9 @@ public sealed class ConnectionToastService
     /// opacity, margin, animation, layout and sound apply. With it off — or set to draw a native
     /// Windows toast — the speed meter keeps its own themed toasts.
     /// </summary>
+    private static void OpenSpeedMeterPage()
+        => (App.MainWindowInstance as AppLock.MainWindow)?.NavigateToSpeedMeterSettings();
+
     private static bool UsesCustomNotification
     {
         get
@@ -89,7 +92,8 @@ public sealed class ConnectionToastService
                 lost ? NotificationSeverity.Warning : NotificationSeverity.Success,
                 iconBadgeGlyph: lost ? LostGlyph : RestoredGlyph,
                 badges: new[] { lost ? OfflineBadge : OnlineBadge },
-                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
+                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts),
+                onClick: OpenSpeedMeterPage);
             return;
         }
 
@@ -172,7 +176,8 @@ public sealed class ConnectionToastService
                 NotificationSeverity.Warning,
                 iconBadgeGlyph: WarningGlyph,
                 badges: badges,
-                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
+                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts),
+                onClick: OpenSpeedMeterPage);
             return;
         }
 
@@ -227,7 +232,8 @@ public sealed class ConnectionToastService
                 actions: string.IsNullOrWhiteSpace(appName)
                     ? null
                     : new[] { new CustomNotificationAction("Ignore app", () => IgnoreWarningsFor(appName), "\uE711") },
-                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts));
+                appearance: SpeedMeterAlertAppearance.ForCustomBanner(alerts),
+                onClick: OpenSpeedMeterPage);
             return;
         }
 
