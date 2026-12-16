@@ -12,7 +12,7 @@ namespace AppLock.WindowIsland.Modules.Chat;
 /// </summary>
 public static class WindowIslandChatManager
 {
-    public const int MaxChatSites = 6;
+    public const int MaxChatSites = 20;
     public const int MinIdleMinutes = 1;
     public const int MaxIdleMinutes = 60;
     public const int DefaultIdleMinutes = 5;
@@ -81,7 +81,7 @@ public static class WindowIslandChatManager
     }
 
     /// <summary>
-    /// Adds a new chat site to the settings if within bounds (max 6).
+    /// Adds a new chat site to the settings if within bounds (max 20).
     /// </summary>
     public static bool AddChatSite(WindowIslandSettings settings, string name, string url, string icon = "\uE8BD")
     {

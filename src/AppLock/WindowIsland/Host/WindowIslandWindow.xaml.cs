@@ -13710,7 +13710,10 @@ public sealed partial class WindowIslandWindow : Window
         }
         else
         {
-            ChatAddErrorText.Text = "Invalid site name/URL, or max 6 sites reached.";
+            bool atLimit = (_settings.ChatSites?.Count ?? 0) >= WindowIslandChatManager.MaxChatSites;
+            ChatAddErrorText.Text = atLimit
+                ? $"Maximum of {WindowIslandChatManager.MaxChatSites} AI sites reached."
+                : "Invalid site name or URL (must be valid http/https).";
             ChatAddErrorText.Visibility = Visibility.Visible;
         }
     }

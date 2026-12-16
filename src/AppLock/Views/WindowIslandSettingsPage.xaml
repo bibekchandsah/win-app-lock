@@ -1769,7 +1769,7 @@
                             <StackPanel Spacing="10">
                                 <StackPanel Spacing="3">
                                     <TextBlock Text="Custom AI Assistants" Style="{StaticResource IslandSettingTitleStyle}" />
-                                    <TextBlock Text="Add up to 6 AI web assistants (default: Gemini, DeepSeek, ChatGPT). Changes sync with Window Island in real time."
+                                    <TextBlock Text="Add your own AI web assistants (default: Gemini, DeepSeek, ChatGPT). Changes sync with Window Island in real time."
                                                Style="{StaticResource IslandSettingDescStyle}" />
                                 </StackPanel>
 

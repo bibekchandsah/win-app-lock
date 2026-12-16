@@ -324,7 +324,7 @@ public sealed class WindowIslandSettings
     public string MediaPillMode       { get; set; } = "Usual";
 
     // ── Milestone 13: Chat Tab (WebView2) ────────────────────────────────────
-    /// <summary>List of AI chat sites available as sub-tabs (defaults: Gemini, DeepSeek, ChatGPT; max 6).</summary>
+    /// <summary>List of AI chat sites available as sub-tabs (defaults: Gemini, DeepSeek, ChatGPT; max 20).</summary>
     public System.Collections.Generic.List<ChatSite> ChatSites { get; set; } = DefaultChatSites();
 
     /// <summary>Minutes of inactivity after which the WebView2 instance is released (default: 5 min).</summary>
