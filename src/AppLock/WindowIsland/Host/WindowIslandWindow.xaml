@@ -534,6 +534,25 @@
                             VerticalAlignment="Center"
                             Visibility="Collapsed" />
 
+                <!-- Offline / online status indicator -->
+                <StackPanel x:Name="FoldedConnectivityMini"
+                            Orientation="Horizontal"
+                            Spacing="3"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                    <FontIcon x:Name="FoldedConnectivityIcon"
+                              Glyph="&#xE783;"
+                              FontSize="11"
+                              Foreground="#FFFF6B6B"
+                              VerticalAlignment="Center" />
+                    <TextBlock x:Name="FoldedConnectivityText"
+                               Text="Offline"
+                               FontFamily="Segoe UI Variable Small"
+                               FontSize="11"
+                               Foreground="{ThemeResource IslandTextSecondary}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
                 <!-- Milestone 12: Mic / Camera indicators -->
                 <StackPanel x:Name="MicCamDotsContainer"
                             Orientation="Horizontal"
@@ -2070,7 +2089,7 @@
                                 Visibility="Collapsed"
                                 IsHitTestVisible="False">
                             <TextBlock x:Name="ShelfDropHintText"
-                                       Text="Drop files here"
+                                       Text="Drop files or images here"
                                        FontSize="14"
                                        FontWeight="SemiBold"
                                        Foreground="{ThemeResource AccentFillColorDefaultBrush}"
@@ -2084,7 +2103,7 @@
                                       HorizontalScrollBarVisibility="Disabled">
                             <Grid Margin="0,4,0,4">
                                 <TextBlock x:Name="ShelfEmptyText"
-                                           Text="Drop app shortcuts, folders or files here."
+                                           Text="Drop app shortcuts, folders, files or images here."
                                            FontSize="11"
                                            Foreground="{ThemeResource IslandTextHint}"
                                            TextWrapping="Wrap"
@@ -2739,7 +2758,7 @@
 
                                 <!-- Note tabs (horizontally scrollable) -->
                                 <ScrollViewer Grid.Column="0"
-                                              HorizontalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Hidden"
                                               VerticalScrollBarVisibility="Disabled"
                                               HorizontalScrollMode="Enabled">
                                     <StackPanel x:Name="NoteTabStrip"

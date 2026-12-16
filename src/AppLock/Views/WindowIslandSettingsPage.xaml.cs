@@ -427,6 +427,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         CardDownloadsToggle.IsOn  = s.CardDownloadsEnabled;
         CardFileCopyToggle.IsOn   = s.CardFileCopyEnabled;
         CardVpnToggle.IsOn        = s.CardVpnEnabled;
+        CardConnectivityToggle.IsOn = s.CardConnectivityEnabled;
         CardBatteryLowToggle.IsOn = s.CardBatteryLowEnabled;
         RefreshBatteryThresholdsUI();
         CardChargingToggle.IsOn   = s.CardChargingEnabled;
@@ -440,6 +441,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         ShowGpuNotchToggle.IsOn   = s.ShowGpuInNotch;
         ShowDownSpeedNotchToggle.IsOn = s.ShowDownSpeedInNotch;
         ShowUpSpeedNotchToggle.IsOn   = s.ShowUpSpeedInNotch;
+        ShowConnectivityNotchToggle.IsOn = s.ShowConnectivityInNotch;
         SelectComboItem(MediaPlayerStyleBox, s.MediaPlayerStyle);
         _mediaPillMode = string.IsNullOrWhiteSpace(s.MediaPillMode) ? "Usual" : s.MediaPillMode;
         UpdateMediaPillModeButtons();
@@ -819,6 +821,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.CardStayDuration      = TagOf(CardStayBox) ?? s.CardStayDuration;
         s.CardStayCustomMs      = (int)Math.Round(Math.Clamp(CardStayCustomSlider?.Value ?? 4.0, 0.5, 30.0) * 1000.0);
         s.CardVpnEnabled        = CardVpnToggle.IsOn;
+        s.CardConnectivityEnabled = CardConnectivityToggle.IsOn;
         s.CardBatteryLowEnabled = CardBatteryLowToggle.IsOn;
         s.CardChargingEnabled   = CardChargingToggle.IsOn;
         s.CardMicEnabled        = CardMicToggle.IsOn;
@@ -831,6 +834,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.ShowGpuInNotch        = ShowGpuNotchToggle.IsOn;
         s.ShowDownSpeedInNotch  = ShowDownSpeedNotchToggle.IsOn;
         s.ShowUpSpeedInNotch    = ShowUpSpeedNotchToggle.IsOn;
+        s.ShowConnectivityInNotch = ShowConnectivityNotchToggle.IsOn;
         s.MicCamDotsEnabled     = s.MicDotEnabled || s.CamDotEnabled;
         s.MediaPlayerStyle      = TagOf(MediaPlayerStyleBox) ?? s.MediaPlayerStyle;
         s.MediaPillMode         = _mediaPillMode;

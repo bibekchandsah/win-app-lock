@@ -62,6 +62,9 @@ public sealed class WindowIslandSettings
     public bool ShowDownSpeedInNotch { get; set; } = false;
     public bool ShowUpSpeedInNotch   { get; set; } = false;
 
+    /// <summary>Show Offline / Online indicator in folded notch when the connection changes.</summary>
+    public bool ShowConnectivityInNotch { get; set; } = true;
+
     /// <summary>Vertical offset in DIPs from top of screen.</summary>
     public int YOffsetDip { get; set; } = 0;
 
@@ -268,6 +271,9 @@ public sealed class WindowIslandSettings
     // ── Milestone 12: Notification / Alert Card Settings ─────────────────────
     /// <summary>Push a card when VPN connects or disconnects.</summary>
     public bool CardVpnEnabled        { get; set; } = true;
+
+    /// <summary>Push a card when the internet connection drops and when it comes back.</summary>
+    public bool CardConnectivityEnabled { get; set; } = true;
 
     // ── Controls Tab Add-on Settings ─────────────────────────────────────────
     public ControlsSettings Controls  { get; set; } = new();

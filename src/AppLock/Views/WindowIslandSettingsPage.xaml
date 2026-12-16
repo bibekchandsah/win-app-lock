@@ -881,6 +881,22 @@
                                 <ToggleSwitch x:Name="ShowUpSpeedNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
                             </Grid>
                         </Border>
+
+                        <!-- Offline / online status -->
+                        <Border Style="{StaticResource IslandSettingsCardStyle}">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="Offline / online status on folded island" Style="{StaticResource IslandSettingTitleStyle}" />
+                                    <TextBlock Text="Show Offline in the notch while there is no internet connection. When the connection returns, Online shows for a few seconds and then hides."
+                                               Style="{StaticResource IslandSettingDescStyle}" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="ShowConnectivityNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
 
                     <!-- ░░ Clock & Calendar ░░ -->
@@ -1224,6 +1240,21 @@
                                     <TextBlock Text="Notify you on the island when a VPN connection starts or drops." Style="{StaticResource IslandSettingDescStyle}" />
                                 </StackPanel>
                                 <ToggleSwitch x:Name="CardVpnToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Offline / online -->
+                        <Border Style="{StaticResource IslandSettingsCardStyle}">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="Offline / online status" Style="{StaticResource IslandSettingTitleStyle}" />
+                                    <TextBlock Text="Show a card when the internet connection drops and when it comes back. It uses the same connection status as Speed Meter." Style="{StaticResource IslandSettingDescStyle}" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="CardConnectivityToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
                             </Grid>
                         </Border>
 

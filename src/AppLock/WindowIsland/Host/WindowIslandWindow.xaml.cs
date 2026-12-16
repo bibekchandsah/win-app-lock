@@ -266,6 +266,12 @@ public sealed partial class WindowIslandWindow : Window
     // Milestone 6: Clipboard + Shelf
     private WindowIslandClipboardState?       _clipboardState;
     private AppLock.Island.Modules.IslandShelf? _shelf;
+    private AppLock.Services.SpeedMeter.ConnectivityMonitor? _connectivityMonitor;
+    private DQTimer? _connectivityIndicatorTimer;
+    private bool _connectivityIsOnline = true;
+    private bool _connectivityIndicatorVisible;
+    private DQTimer? _dragHoverTimer;
+    private int _dragHoverTabIndex = -1;
 
     // Home tab lyrics: one lookup per track, shown beside the player when a lyric sheet exists.
     private readonly LrclibLyricsService _lyricsService = new();
@@ -462,6 +468,16 @@ public sealed partial class WindowIslandWindow : Window
             TabChatText, TabNoteText, TabCalendarText, TabWeatherText, TabControlsText
         };
 
+        // Dragging files or images over a tab for a moment opens that tab, so the
+        // Shelf tab can be reached without dropping first.
+        foreach (var tabButton in _tabButtons)
+        {
+            tabButton.AllowDrop = true;
+            tabButton.DragOver += OpenLayer_DragOver;
+            tabButton.DragLeave += OpenLayer_DragLeave;
+            tabButton.Drop += OpenLayer_Drop;
+        }
+
         // Wire up weather forecast strips with handledEventsToo=true because WinUI ScrollViewer
         // marks PointerWheelChanged handled internally before XAML instance handlers run.
         WeatherHoursScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(WeatherForecastScroll_PointerWheelChanged), true);
@@ -581,6 +597,18 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.BatteryLowCard     += OnBatteryLowCard;
         WindowIslandNotificationService.Instance.BatteryChargingCard += OnBatteryChargingCard;
         WindowIslandNotificationService.Instance.MicCamStateChanged  += OnMicCamStateChanged;
+
+        // Online / offline card: same Windows connectivity check as Speed Meter.
+        _connectivityMonitor = new AppLock.Services.SpeedMeter.ConnectivityMonitor(DispatcherQueue);
+        _connectivityMonitor.ConnectionChanged += OnConnectivityChanged;
+        _connectivityMonitor.ApplySettings();
+        _connectivityMonitor.Start();
+        _connectivityIsOnline = _connectivityMonitor.IsOnline;
+        _connectivityIndicatorVisible = !_connectivityIsOnline;
+        _connectivityIndicatorTimer = DispatcherQueue.CreateTimer();
+        _connectivityIndicatorTimer.Interval = TimeSpan.FromSeconds(4);
+        _connectivityIndicatorTimer.IsRepeating = false;
+        _connectivityIndicatorTimer.Tick += (_, _) => HideConnectivityIndicatorAfterOnline();
 
         // Milestone 5 (Sync): the Remote chip while a dashboard is open, and a card per remote command.
         ServiceContainer.SyncCommands.CommandCompleted += OnRemoteCommandCompleted;
@@ -841,6 +869,7 @@ public sealed partial class WindowIslandWindow : Window
         ApplyMediaPlayerStyle();
         _screenshotSource?.Start(settings.GetEffectiveScreenshotsFolder());
         _fileCopySource?.SetEnabled(settings.CardFileCopyEnabled);
+        _connectivityMonitor?.ApplySettings();
 
         // Refresh lyrics visibility & toggle state without dropping the cached track lookup.
         ShowLyrics(_currentLyrics);
@@ -960,6 +989,15 @@ public sealed partial class WindowIslandWindow : Window
 
         _eventQueue?.Dispose();
         _eventQueue = null;
+        if (_connectivityMonitor != null)
+        {
+            _connectivityMonitor.ConnectionChanged -= OnConnectivityChanged;
+            _connectivityMonitor.Stop();
+            _connectivityMonitor = null;
+        }
+        _connectivityIndicatorTimer?.Stop();
+        _connectivityIndicatorTimer = null;
+        CancelDragHover();
         if (_lockKeySource != null)
         {
             _lockKeySource.CapsLockChanged   -= OnCapsLockChanged;
@@ -1891,6 +1929,7 @@ public sealed partial class WindowIslandWindow : Window
         if (FoldedDownSpeedMini != null) FoldedDownSpeedMini.Visibility = _settings.ShowDownSpeedInNotch ? Visibility.Visible : Visibility.Collapsed;
         if (FoldedUpSpeedMini != null)   FoldedUpSpeedMini.Visibility   = _settings.ShowUpSpeedInNotch   ? Visibility.Visible : Visibility.Collapsed;
         _homeState?.SetTrackDiskGpu(_settings.ShowDiskInNotch, _settings.ShowGpuInNotch);
+        UpdateConnectivityIndicator();
         UpdateDynamicFoldedWidth();
     }
 
@@ -6145,9 +6184,110 @@ public sealed partial class WindowIslandWindow : Window
         _shelfClearConfirmTimer.Start();
     }
 
+    private void OpenLayer_DragOver(object sender, DragEventArgs e)
+    {
+        bool supported = e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems) ||
+                         e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap);
+        if (!supported)
+        {
+            CancelDragHover();
+            return;
+        }
+
+        int hoverTab = -1;
+        for (int i = 0; i < _tabButtons.Length; i++)
+        {
+            if (IsPointerOver(e, _tabButtons[i]))
+            {
+                hoverTab = i;
+                break;
+            }
+        }
+
+        if (hoverTab < 0 || hoverTab == _activeTab)
+        {
+            CancelDragHover();
+            if (hoverTab >= 0) e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            return;
+        }
+
+        e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        if (hoverTab == _dragHoverTabIndex) return;
+
+        CancelDragHover();
+        _dragHoverTabIndex = hoverTab;
+        _dragHoverTimer ??= DispatcherQueue.CreateTimer();
+        _dragHoverTimer.Interval = TimeSpan.FromMilliseconds(900);
+        _dragHoverTimer.IsRepeating = false;
+        _dragHoverTimer.Tick -= OnDragHoverTabTick;
+        _dragHoverTimer.Tick += OnDragHoverTabTick;
+        _dragHoverTimer.Start();
+    }
+
+    private static bool IsPointerOver(DragEventArgs e, FrameworkElement element)
+    {
+        try
+        {
+            if (element.Visibility != Visibility.Visible || element.ActualWidth <= 0 || element.ActualHeight <= 0) return false;
+            var p = e.GetPosition(element);
+            return p.X >= 0 && p.Y >= 0 && p.X <= element.ActualWidth && p.Y <= element.ActualHeight;
+        }
+        catch { return false; }
+    }
+
+    private void OpenLayer_DragLeave(object sender, DragEventArgs e) => CancelDragHover();
+
+    private void OpenLayer_Drop(object sender, DragEventArgs e) => CancelDragHover();
+
+    private void OnDragHoverTabTick(object? sender, object e)
+    {
+        _dragHoverTimer?.Stop();
+        int idx = _dragHoverTabIndex;
+        _dragHoverTabIndex = -1;
+        if (idx < 0 || idx >= _tabButtons.Length) return;
+        if (_compositor?.IsOpen != true || !_isVisible) return;
+        if (idx == _activeTab) return;
+        if (!IsCursorOverElement(_tabButtons[idx])) return;
+        SwitchTab(idx);
+    }
+
+    private void CancelDragHover()
+    {
+        _dragHoverTimer?.Stop();
+        _dragHoverTabIndex = -1;
+    }
+
+    private bool IsCursorOverElement(FrameworkElement element)
+    {
+        try
+        {
+            if (_hwnd == nint.Zero || element.XamlRoot == null) return false;
+            if (!GetCursorPos(out POINT pt)) return false;
+            double scale = element.XamlRoot.RasterizationScale;
+            var origin = element.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+            var client = new POINT { X = 0, Y = 0 };
+            if (!ClientToScreen(_hwnd, ref client)) return false;
+            double left = client.X + origin.X * scale;
+            double top = client.Y + origin.Y * scale;
+            return pt.X >= left && pt.X <= left + element.ActualWidth * scale &&
+                   pt.Y >= top && pt.Y <= top + element.ActualHeight * scale;
+        }
+        catch { return false; }
+    }
+
     private void ShelfGrid_DragOver(object sender, DragEventArgs e)
     {
-        e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        CancelDragHover();
+        bool supported = e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems) ||
+                         e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap);
+        e.AcceptedOperation = supported
+            ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy
+            : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+        if (!supported)
+        {
+            ShelfDropHint.Visibility = Visibility.Collapsed;
+            return;
+        }
         var accentBrush = new SolidColorBrush(GetSystemAccentColor());
         ShelfDropHint.BorderBrush = accentBrush;
         if (ShelfDropHintText != null) ShelfDropHintText.Foreground = accentBrush;
@@ -6156,27 +6296,113 @@ public sealed partial class WindowIslandWindow : Window
 
     private void ShelfGrid_DragLeave(object sender, DragEventArgs e)
     {
+        CancelDragHover();
         ShelfDropHint.Visibility = Visibility.Collapsed;
     }
 
     private async void ShelfGrid_Drop(object sender, DragEventArgs e)
     {
+        CancelDragHover();
         ShelfDropHint.Visibility = Visibility.Collapsed;
 
         try
         {
+            var paths = new List<string>();
+
             if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
             {
                 var items = await e.DataView.GetStorageItemsAsync();
-                var paths = new List<string>();
                 foreach (var item in items)
-                    paths.Add(item.Path);
+                {
+                    if (!string.IsNullOrEmpty(item.Path))
+                    {
+                        paths.Add(item.Path);
+                    }
+                    else if (item is Windows.Storage.StorageFile file)
+                    {
+                        string? saved = await SaveDroppedStorageFileAsync(file);
+                        if (saved != null) paths.Add(saved);
+                    }
+                }
+            }
 
+            // Images dragged from a browser or another app arrive as a bitmap, not a file.
+            if (paths.Count == 0 &&
+                e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap))
+            {
+                string? imagePath = await SaveDroppedBitmapAsync(e.DataView);
+                if (imagePath != null) paths.Add(imagePath);
+            }
+
+            if (paths.Count > 0)
+            {
                 _shelf?.Add(paths);
                 RefreshShelfUI();
             }
         }
         catch (Exception ex) { WindowIslandHost.Log("ShelfDrop: " + ex.Message); }
+    }
+
+    private static string ShelfDropFolder => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppLock", "island", "shelf");
+
+    private static async Task<string?> SaveDroppedBitmapAsync(Windows.ApplicationModel.DataTransfer.DataPackageView dataView)
+    {
+        try
+        {
+            var bitmapRef = await dataView.GetBitmapAsync();
+            if (bitmapRef == null) return null;
+
+            using var stream = await bitmapRef.OpenReadAsync();
+            using var netStream = stream.AsStreamForRead();
+            using var ms = new MemoryStream();
+            await netStream.CopyToAsync(ms);
+            if (ms.Length == 0) return null;
+            ms.Position = 0;
+
+            Directory.CreateDirectory(ShelfDropFolder);
+            string path = System.IO.Path.Combine(ShelfDropFolder, $"Image {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+            using (var image = new System.Drawing.Bitmap(ms))
+            {
+                image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            return File.Exists(path) ? path : null;
+        }
+        catch (Exception ex)
+        {
+            WindowIslandHost.Log("ShelfDrop bitmap: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static async Task<string?> SaveDroppedStorageFileAsync(Windows.Storage.StorageFile file)
+    {
+        try
+        {
+            Directory.CreateDirectory(ShelfDropFolder);
+            string name = System.IO.Path.GetFileName(file.Name);
+            if (string.IsNullOrWhiteSpace(name)) name = "Dropped file";
+            string path = System.IO.Path.Combine(ShelfDropFolder, name);
+            if (File.Exists(path))
+            {
+                string stem = System.IO.Path.GetFileNameWithoutExtension(name);
+                string ext = System.IO.Path.GetExtension(name);
+                path = System.IO.Path.Combine(ShelfDropFolder, $"{stem} {DateTime.Now:HH.mm.ss}{ext}");
+            }
+
+            using var source = await file.OpenReadAsync();
+            using var netStream = source.AsStreamForRead();
+            using (var target = File.Create(path))
+            {
+                await netStream.CopyToAsync(target);
+            }
+            return File.Exists(path) ? path : null;
+        }
+        catch (Exception ex)
+        {
+            WindowIslandHost.Log("ShelfDrop file: " + ex.Message);
+            return null;
+        }
     }
 
     // ── Milestone 7: Launcher ──────────────────────────────────────────────────
@@ -8523,6 +8749,105 @@ public sealed partial class WindowIslandWindow : Window
     }
 
     // ── Milestone 12: VPN / battery / mic-cam handlers ────────────────────────
+
+    private void OnConnectivityChanged(object? sender, bool online)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            UpdateConnectivityIndicatorFor(online);
+            if (!_settings.CardConnectivityEnabled) return;
+
+            string detail;
+            if (online)
+            {
+                var outage = _connectivityMonitor?.Outages.FirstOrDefault();
+                detail = outage != null && outage.Duration.TotalSeconds >= 1
+                    ? $"Offline for {FormatConnectivityDuration(outage.Duration)}"
+                    : "The internet connection is back";
+            }
+            else
+            {
+                string adapter = _connectivityMonitor?.CurrentProfileName ?? string.Empty;
+                detail = string.IsNullOrWhiteSpace(adapter) ? "No internet connection" : adapter;
+            }
+
+            int stayMs = _settings.GetCardStayMs();
+            if (stayMs <= 0) stayMs = 3500;
+            _eventQueue?.Push(new WindowIslandCard(
+                "connectivity",
+                online ? "\uE73E" : "\uE783",
+                online ? "Back online" : "Connection lost",
+                detail,
+                online ? "#22CC44" : "#FF4444",
+                WindowIslandCardPriority.Connectivity,
+                stayMs));
+        });
+    }
+
+    private static string FormatConnectivityDuration(TimeSpan duration)
+    {
+        if (duration.TotalHours >= 1) return $"{(int)duration.TotalHours} h {duration.Minutes} min";
+        if (duration.TotalMinutes >= 1) return $"{(int)duration.TotalMinutes} min {duration.Seconds} s";
+        return $"{(int)Math.Max(0, duration.TotalSeconds)} s";
+    }
+
+    // Offline stays in the notch until the connection returns. Online shows for a
+    // few seconds after it returns, then hides.
+    private void UpdateConnectivityIndicatorFor(bool online)
+    {
+        _connectivityIsOnline = online;
+        _connectivityIndicatorTimer?.Stop();
+        if (online)
+        {
+            _connectivityIndicatorVisible = _settings.ShowConnectivityInNotch;
+            UpdateConnectivityIndicator();
+            if (_connectivityIndicatorVisible) _connectivityIndicatorTimer?.Start();
+        }
+        else
+        {
+            _connectivityIndicatorVisible = true;
+            UpdateConnectivityIndicator();
+        }
+    }
+
+    private void HideConnectivityIndicatorAfterOnline()
+    {
+        _connectivityIndicatorTimer?.Stop();
+        if (!_connectivityIsOnline) return;
+        _connectivityIndicatorVisible = false;
+        UpdateConnectivityIndicator();
+    }
+
+    private void UpdateConnectivityIndicator()
+    {
+        try
+        {
+            if (FoldedConnectivityMini == null) return;
+            if (!_connectivityIsOnline) _connectivityIndicatorVisible = true;
+
+            bool show = _settings.ShowConnectivityInNotch && _connectivityIndicatorVisible;
+            FoldedConnectivityMini.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show)
+            {
+                if (_connectivityIsOnline)
+                {
+                    FoldedConnectivityIcon.Glyph = "\uE73E";
+                    FoldedConnectivityIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x22, 0xCC, 0x44));
+                    FoldedConnectivityText.Text = "Online";
+                    ToolTipService.SetToolTip(FoldedConnectivityMini, "Online");
+                }
+                else
+                {
+                    FoldedConnectivityIcon.Glyph = "\uE783";
+                    FoldedConnectivityIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xFF, 0x6B, 0x6B));
+                    FoldedConnectivityText.Text = "Offline";
+                    ToolTipService.SetToolTip(FoldedConnectivityMini, "Offline");
+                }
+            }
+            UpdateDynamicFoldedWidth();
+        }
+        catch { }
+    }
 
     private void OnVpnStateChanged(object? sender, VpnStateChangedArgs e)
     {

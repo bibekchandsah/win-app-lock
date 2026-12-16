@@ -19,6 +19,7 @@ public enum WindowIslandCardPriority
     Download = 35,
     Battery = 40,
     Rain = 50,
+    Connectivity = 55,
     Vpn = 60,
     Notification = 70,
     ReminderTimer = 90
