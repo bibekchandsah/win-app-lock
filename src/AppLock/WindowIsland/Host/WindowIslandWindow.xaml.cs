@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
@@ -79,6 +80,37 @@ public sealed partial class WindowIslandWindow : Window
     private static extern nint SetWindowLongPtr(nint hWnd, int nIndex, nint dwNewLong);
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern ushort RegisterClassEx(ref WNDCLASSEX lpwcx);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowEx(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int X, int Y, int nWidth, int nHeight, nint hWndParent, nint hMenu, nint hInstance, nint lpParam);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyWindow(nint hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint DefWindowProc(nint hWnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(nint hWnd, ref POINT lpPoint);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint GetModuleHandleW(string? lpModuleName);
+
+    private delegate nint WindowProc(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WNDCLASSEX
+    {
+        public uint cbSize;
+        public uint style;
+        public WindowProc lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public nint hInstance;
+        public nint hIcon;
+        public nint hCursor;
+        public nint hbrBackground;
+        [MarshalAs(UnmanagedType.LPWStr)] public string? lpszMenuName;
+        [MarshalAs(UnmanagedType.LPWStr)] public string lpszClassName;
+        public nint hIconSm;
+    }
     [DllImport("user32.dll")]
     private static extern bool SetLayeredWindowAttributes(nint hWnd, uint crKey, byte bAlpha, uint dwFlags);
     [DllImport("user32.dll")]
@@ -324,17 +356,33 @@ public sealed partial class WindowIslandWindow : Window
     private volatile string? _cameraMonitorApp;
     private bool _registryCamActive;
 
-    // Milestone 13: Chat (WebView2)
-    private WebView2?                         _chatWebView;
+    // Milestone 13: Chat (WebView2). Each site owns one WebView2 in its own small
+    // popup window, placed over the chat area and owned by the island. Extra
+    // WinUI WebView2 controls in the island did not draw correctly, and several
+    // WebView2 controllers in one parent window do not present. Switching sites
+    // or island tabs only shows and hides the popup windows, so every page keeps
+    // its scroll position, typed text and conversation.
+    private sealed class ChatSiteView
+    {
+        public CoreWebView2Controller Controller = null!;
+        public CoreWebView2             Core       = null!;
+        public nint                     HostHwnd;
+        public bool                     Loaded;
+        public bool                     Visible;
+        public int                      X = -1, Y, W, H;
+        public double                   Scale = 1;
+    }
+    private const string ChatHostClassName = "AppLockChatSiteHost";
+    private const uint   ChatHostStyle      = 0x8000_0000u | 0x0200_0000u | 0x0400_0000u; // WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS
+    private const uint   ChatHostExStyle    = 0x0000_0080u | 0x0000_0008u;               // WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+    private static readonly WindowProc _chatHostWndProc = ChatHostWindowProc;
+    private static bool _chatHostClassRegistered;
+    private readonly Dictionary<string, ChatSiteView> _chatViews = new(StringComparer.OrdinalIgnoreCase);
     private CoreWebView2Environment?          _chatEnv;
-    private bool                              _chatInitializing;
-    private bool                              _chatInitialized;
+    private readonly SemaphoreSlim            _chatInitLock = new(1, 1);
     private DQTimer?                          _chatIdleTimer;
-    private string?                           _chatLastNavigatedUrl;
-    // Last page shown for each site (for the AI chats that is the conversation
-    // URL), so switching back opens the same chat instead of the start page.
-    private readonly Dictionary<string, string> _chatSiteLastUrl = new(StringComparer.OrdinalIgnoreCase);
-    private string?                           _chatCurrentSiteUrl;
+    private bool                              _chatUnavailable;
+    private bool                              _chatLayoutHooked;
 
     // Milestone 15: Visibility rules
     private WindowIslandVisibilityService?    _visibilityService;
@@ -846,8 +894,7 @@ public sealed partial class WindowIslandWindow : Window
         if (!visible)
         {
             if (_compositor?.IsOpen == true) Collapse();
-            if (_chatWebView != null) _chatWebView.Visibility = Visibility.Collapsed;
-            SuspendChatWebView();
+            HideAllChatViews();
         }
         ShowWindow(_hwnd, visible ? 4 : 0 /* SW_HIDE */);
         if (visible)
@@ -855,18 +902,18 @@ public sealed partial class WindowIslandWindow : Window
             PositionAndSize();
             UpdateHitRegion(_compositor?.IsOpen ?? false, _compositor?.IsCard ?? false, _compositor?.IsCommand ?? false);
             SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            if (_chatWebView != null)
+            DispatcherQueue.TryEnqueue(() =>
             {
-                DispatcherQueue.TryEnqueue(() =>
+                if (!_isVisible) return;
+                if (_activeTab == 4 && _compositor?.IsOpen == true)
                 {
-                    if (_chatWebView == null || !_isVisible) return;
-                    _chatWebView.Visibility = Visibility.Visible;
-                    if (_activeTab == 4 && _compositor?.IsOpen == true)
-                    {
-                        ResumeChatWebView();
-                    }
-                });
-            }
+                    ResumeChatWebView();
+                }
+                else
+                {
+                    HideAllChatViews();
+                }
+            });
         }
     }
 
@@ -12791,7 +12838,7 @@ public sealed partial class WindowIslandWindow : Window
                     };
                     delItem.Click += (_, _) =>
                     {
-                        _chatSiteLastUrl.Remove(site.Url);
+                        DisposeChatViewFor(site.Url);
                         WindowIslandChatManager.RemoveChatSite(_settings, index);
                         ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings);
                         WindowIslandHost.Instance.NotifyChatSitesChanged();
@@ -12815,196 +12862,325 @@ public sealed partial class WindowIslandWindow : Window
         _ = EnsureChatWebViewAsync();
     }
 
-    // The last page shown for this site, or its start page on first use.
-    private string GetChatTargetUrl(ChatSite site)
+    private static nint ChatHostWindowProc(nint hWnd, uint msg, nint wParam, nint lParam)
     {
-        if (_chatSiteLastUrl.TryGetValue(site.Url, out var last) && !string.IsNullOrWhiteSpace(last))
-            return last;
-        return site.Url;
+        // Do not paint a background over the WebView2 content.
+        if (msg == WM_ERASEBKGND) return 1;
+        return DefWindowProc(hWnd, msg, wParam, lParam);
     }
 
-    private async Task EnsureChatWebViewAsync()
+    private nint CreateChatHostWindow()
     {
-        if (_chatInitializing) return;
-
-        var activeSite = WindowIslandChatManager.GetActiveSite(_settings);
-        if (_chatWebView != null && _chatInitialized)
+        if (!_chatHostClassRegistered)
         {
-            if (_chatWebView.CoreWebView2 == null || !ChatWebViewHost.Children.Contains(_chatWebView))
+            var wc = new WNDCLASSEX
             {
-                DisposeChatWebView();
-            }
-            else
+                cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>(),
+                lpfnWndProc = _chatHostWndProc,
+                hInstance = GetModuleHandleW(null),
+                lpszClassName = ChatHostClassName
+            };
+            ushort atom = RegisterClassEx(ref wc);
+            if (atom == 0 && Marshal.GetLastWin32Error() != 1410) // 1410 = class already exists
             {
-                try { _chatWebView.CoreWebView2.Resume(); } catch { }
-                _chatWebView.Visibility = Visibility.Collapsed;
-                _chatWebView.Visibility = Visibility.Visible;
-                ChatWebViewHost.UpdateLayout();
-                _chatWebView.InvalidateMeasure();
-                string targetUrl = GetChatTargetUrl(activeSite);
-                if (_chatLastNavigatedUrl != targetUrl)
-                {
-                    _chatLastNavigatedUrl = targetUrl;
-                    _chatCurrentSiteUrl = activeSite.Url;
-                    try
-                    {
-                        ChatSkeletonPanel.Visibility = Visibility.Visible;
-                        _chatWebView.Source = new Uri(targetUrl);
-                    }
-                    catch { }
-                }
-                return;
+                WindowIslandHost.Log("CreateChatHostWindow register error: " + Marshal.GetLastWin32Error());
+                return nint.Zero;
             }
+            _chatHostClassRegistered = true;
         }
 
-        _chatInitializing = true;
-        ChatSkeletonPanel.Visibility = Visibility.Visible;
-        ChatFallbackPanel.Visibility = Visibility.Collapsed;
+        nint host = CreateWindowEx(ChatHostExStyle, ChatHostClassName, string.Empty, ChatHostStyle,
+            0, 0, 1, 1, _hwnd, nint.Zero, GetModuleHandleW(null), nint.Zero);
+        if (host != nint.Zero)
+        {
+            uint cornerPref = DWMWCP_DONOTROUND;
+            DwmSetWindowAttribute(host, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(uint));
+            uint borderColor = DWMWA_COLOR_NONE;
+            DwmSetWindowAttribute(host, DWMWA_BORDER_COLOR, ref borderColor, sizeof(uint));
+        }
+        return host;
+    }
 
+    private void HookChatLayout()
+    {
+        if (_chatLayoutHooked || ChatWebViewHost == null) return;
+        _chatLayoutHooked = true;
+        ChatWebViewHost.SizeChanged += (_, _) => PositionActiveChatView();
+        ChatWebViewHost.LayoutUpdated += (_, _) => PositionActiveChatView();
+    }
+
+    // Screen rectangle (physical pixels) of the chat content inside the island.
+    private bool TryGetChatContentScreenRect(out int x, out int y, out int w, out int h, out double scale)
+    {
+        x = y = w = h = 0;
+        scale = 1;
         try
         {
-            string version = string.Empty;
-            try { version = CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { }
-            if (string.IsNullOrWhiteSpace(version))
+            if (_hwnd == nint.Zero || ChatWebViewHost == null || ChatWebViewHost.XamlRoot == null) return false;
+            scale = ChatWebViewHost.XamlRoot.RasterizationScale;
+            var origin = ChatWebViewHost.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+            var pt = new POINT { X = 0, Y = 0 };
+            if (!ClientToScreen(_hwnd, ref pt)) return false;
+            x = pt.X + (int)Math.Round(origin.X * scale);
+            y = pt.Y + (int)Math.Round(origin.Y * scale);
+            w = (int)Math.Round(ChatWebViewHost.ActualWidth * scale);
+            h = (int)Math.Round(ChatWebViewHost.ActualHeight * scale);
+            return w > 0 && h > 0;
+        }
+        catch { return false; }
+    }
+
+    private void PositionActiveChatView()
+    {
+        if (_chatViews.Count == 0) return;
+        var activeSite = WindowIslandChatManager.GetActiveSite(_settings);
+        if (_chatViews.TryGetValue(activeSite.Url, out var active) && active.Visible)
+        {
+            ShowChatView(active, true);
+        }
+    }
+
+    private void ShowChatView(ChatSiteView view, bool visible)
+    {
+        try
+        {
+            if (!visible)
             {
-                ChatSkeletonPanel.Visibility = Visibility.Collapsed;
-                ChatFallbackPanel.Visibility = Visibility.Visible;
-                _chatInitializing = false;
+                if (view.Visible)
+                {
+                    view.Visible = false;
+                    try { view.Controller.IsVisible = false; } catch { }
+                    if (view.HostHwnd != nint.Zero) ShowWindow(view.HostHwnd, 0 /* SW_HIDE */);
+                }
                 return;
             }
 
-            if (_chatWebView == null)
-            {
-                _chatWebView = new WebView2
-                {
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
-                    AllowDrop = true
-                };
-                _chatWebView.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 26, 26, 26);
-                _chatWebView.NavigationCompleted += (_, _) =>
-                {
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        ChatSkeletonPanel.Visibility = Visibility.Collapsed;
-                    });
-                };
+            if (view.HostHwnd == nint.Zero) return;
+            if (!TryGetChatContentScreenRect(out int x, out int y, out int w, out int h, out double scale)) return;
 
-                ChatWebViewHost.Children.Clear();
-                ChatWebViewHost.Children.Add(_chatWebView);
+            bool boundsChanged = !view.Visible || view.X != x || view.Y != y || view.W != w || view.H != h ||
+                                 Math.Abs(view.Scale - scale) > 0.001;
+            if (!boundsChanged) return;
+
+            view.X = x;
+            view.Y = y;
+            view.W = w;
+            view.H = h;
+            view.Scale = scale;
+            view.Visible = true;
+
+            try { view.Controller.RasterizationScale = scale; } catch { }
+            try { view.Controller.Bounds = new Windows.Foundation.Rect(0, 0, w, h); } catch { }
+
+            int radius = (int)Math.Round(8 * scale);
+            nint rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+            if (rgn != nint.Zero && !SetWindowRgn(view.HostHwnd, rgn, true))
+            {
+                DeleteObject(rgn);
             }
 
-            string userDataFolder = WindowIslandChatManager.GetUserDataFolder();
-            _chatEnv ??= await CoreWebView2Environment.CreateWithOptionsAsync(null, userDataFolder, null);
-            if (_chatWebView == null) return;
-            await _chatWebView.EnsureCoreWebView2Async(_chatEnv);
-            if (_chatWebView?.CoreWebView2 is not { } core) return;
+            SetWindowPos(view.HostHwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            try { view.Controller.IsVisible = true; } catch { }
+        }
+        catch { }
+    }
 
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreDevToolsEnabled = false;
-            core.ProcessFailed += (_, _) =>
-            {
-                DispatcherQueue.TryEnqueue(DisposeChatWebView);
-            };
+    // One WebView2 per site. Each controller lives in its own popup window, so
+    // hiding a page keeps it loaded and showing it again does not reload it.
+    private async Task EnsureChatWebViewAsync()
+    {
+        if (_activeTab != 4 || _compositor?.IsOpen != true || !_isVisible) return;
 
-            _chatInitialized = true;
-            core.SourceChanged += (_, _) =>
+        bool fallback = false;
+        await _chatInitLock.WaitAsync();
+        try
+        {
+            if (_activeTab != 4 || _compositor?.IsOpen != true || !_isVisible) return;
+            HookChatLayout();
+
+            var activeSite = WindowIslandChatManager.GetActiveSite(_settings);
+            string url = activeSite.Url;
+
+            if (!_chatViews.ContainsKey(url) && !_chatUnavailable)
             {
-                try
+                ChatSkeletonPanel.Visibility = Visibility.Visible;
+                ChatFallbackPanel.Visibility = Visibility.Collapsed;
+
+                string version = string.Empty;
+                try { version = CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { }
+                if (string.IsNullOrWhiteSpace(version))
                 {
-                    string source = core.Source;
-                    if (!string.IsNullOrEmpty(_chatCurrentSiteUrl) &&
-                        !string.IsNullOrWhiteSpace(source) &&
-                        source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    _chatUnavailable = true;
+                    fallback = true;
+                }
+                else
+                {
+                    nint hostHwnd = nint.Zero;
+                    bool added = false;
+                    try
                     {
-                        _chatSiteLastUrl[_chatCurrentSiteUrl] = source;
+                        hostHwnd = CreateChatHostWindow();
+                        if (hostHwnd == nint.Zero) throw new InvalidOperationException("chat host window failed");
+
+                        string userDataFolder = WindowIslandChatManager.GetUserDataFolder();
+                        _chatEnv ??= await CoreWebView2Environment.CreateWithOptionsAsync(null, userDataFolder, null);
+                        if (_chatEnv == null) { fallback = true; return; }
+
+                        var windowRef = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)hostHwnd);
+                        var controller = await _chatEnv.CreateCoreWebView2ControllerAsync(windowRef);
+                        var core = controller.CoreWebView2;
+                        var view = new ChatSiteView { Controller = controller, Core = core, HostHwnd = hostHwnd };
+
+                        controller.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 26, 26, 26);
+                        controller.ShouldDetectMonitorScaleChanges = false;
+                        controller.IsVisible = false;
+                        core.Settings.IsStatusBarEnabled = false;
+                        core.Settings.AreDevToolsEnabled = false;
+
+                        _chatViews[url] = view;
+                        added = true;
+
+                        core.NavigationCompleted += (_, _) => DispatcherQueue.TryEnqueue(() =>
+                        {
+                            view.Loaded = true;
+                            if (IsActiveChatUrl(url))
+                            {
+                                ChatSkeletonPanel.Visibility = Visibility.Collapsed;
+                                UpdateChatViewVisibility();
+                            }
+                        });
+                        core.ProcessFailed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+                        {
+                            DisposeChatViewFor(url);
+                            if (_activeTab == 4) _ = EnsureChatWebViewAsync();
+                        });
+
+                        core.Navigate(url);
+                    }
+                    catch (Exception ex)
+                    {
+                        WindowIslandHost.Log("EnsureChatWebViewAsync error: " + ex);
+                        if (added)
+                        {
+                            DisposeChatViewFor(url);
+                        }
+                        else if (hostHwnd != nint.Zero)
+                        {
+                            try { DestroyWindow(hostHwnd); } catch { }
+                        }
+                        fallback = true;
                     }
                 }
-                catch { }
-            };
-
-            string startUrl = GetChatTargetUrl(activeSite);
-            _chatLastNavigatedUrl = startUrl;
-            _chatCurrentSiteUrl = activeSite.Url;
-            _chatWebView.Source = new Uri(startUrl);
-            _chatWebView.InvalidateMeasure();
-        }
-        catch (Exception ex)
-        {
-            WindowIslandHost.Log("EnsureChatWebViewAsync error: " + ex);
-            ChatSkeletonPanel.Visibility = Visibility.Collapsed;
-            ChatFallbackPanel.Visibility = Visibility.Visible;
+            }
         }
         finally
         {
-            _chatInitializing = false;
+            _chatInitLock.Release();
+        }
+
+        if (fallback)
+        {
+            ChatSkeletonPanel.Visibility = Visibility.Collapsed;
+            ChatFallbackPanel.Visibility = Visibility.Visible;
+            return;
+        }
+
+        ChatFallbackPanel.Visibility = Visibility.Collapsed;
+        UpdateChatViewVisibility();
+    }
+
+    private bool IsActiveChatUrl(string url)
+    {
+        var site = WindowIslandChatManager.GetActiveSite(_settings);
+        return string.Equals(site.Url, url, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Shows only the active site's window, and only while the Chat tab is open
+    // in the island. The other pages stay loaded but hidden.
+    private void UpdateChatViewVisibility()
+    {
+        if (_chatViews.Count == 0) return;
+        bool showChat = _isVisible && _activeTab == 4 && _compositor?.IsOpen == true &&
+                        ChatAddOverlay?.Visibility != Visibility.Visible;
+        var activeSite = WindowIslandChatManager.GetActiveSite(_settings);
+        ChatSiteView? active = null;
+        foreach (var pair in _chatViews)
+        {
+            bool visible = showChat && string.Equals(pair.Key, activeSite.Url, StringComparison.OrdinalIgnoreCase);
+            ShowChatView(pair.Value, visible);
+            if (visible) active = pair.Value;
+        }
+        if (showChat && active != null)
+        {
+            ChatSkeletonPanel.Visibility = active.Loaded
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            if (active.Visible)
+            {
+                try { SetWindowPos(active.HostHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } catch { }
+            }
         }
     }
 
-    private async void SuspendChatWebView()
+    private void HideAllChatViews()
     {
-        try
+        foreach (var view in _chatViews.Values)
         {
-            if (_chatWebView?.CoreWebView2 != null)
-            {
-                await _chatWebView.CoreWebView2.TrySuspendAsync();
-            }
+            ShowChatView(view, false);
         }
-        catch { }
+    }
+
+    private void SuspendChatWebView()
+    {
+        HideAllChatViews();
     }
 
     private void ResumeChatWebView()
     {
         try
         {
-            if (_chatInitializing) return;
-
-            if (_chatWebView?.CoreWebView2 != null && ChatWebViewHost.Children.Contains(_chatWebView))
+            if (_activeTab != 4 || _compositor?.IsOpen != true || !_isVisible) return;
+            var activeSite = WindowIslandChatManager.GetActiveSite(_settings);
+            if (_chatViews.ContainsKey(activeSite.Url))
             {
-                _chatWebView.CoreWebView2.Resume();
-                _chatWebView.Visibility = Visibility.Collapsed;
-                _chatWebView.Visibility = Visibility.Visible;
-                ChatWebViewHost.UpdateLayout();
-                _chatWebView.InvalidateMeasure();
+                ChatFallbackPanel.Visibility = Visibility.Collapsed;
+                UpdateChatViewVisibility();
             }
-            else if (_activeTab == 4)
+            else if (!_chatUnavailable)
             {
-                if (_chatWebView != null && !ChatWebViewHost.Children.Contains(_chatWebView))
-                {
-                    DisposeChatWebView();
-                }
                 _ = EnsureChatWebViewAsync();
             }
         }
         catch { }
     }
 
-    private void DisposeChatWebView()
+    private void DisposeChatViewFor(string url)
     {
+        if (!_chatViews.TryGetValue(url, out var view)) return;
+        _chatViews.Remove(url);
+        try { view.Controller.Close(); } catch { }
         try
         {
-            if (_chatWebView != null)
-            {
-                try { _chatWebView.Close(); } catch { }
-                ChatWebViewHost.Children.Clear();
-                _chatWebView = null;
-                _chatInitialized = false;
-                _chatLastNavigatedUrl = null;
-            }
+            if (view.HostHwnd != nint.Zero) DestroyWindow(view.HostHwnd);
         }
         catch { }
     }
 
-    private async void UnloadChatPageToIdle()
+    private void DisposeChatWebView()
+    {
+        foreach (var url in _chatViews.Keys.ToList())
+        {
+            DisposeChatViewFor(url);
+        }
+    }
+
+    // Drops the loaded pages after the idle timeout to free memory. The next
+    // visit to the Chat tab loads the active site again.
+    private void UnloadChatPageToIdle()
     {
         try
         {
-            if (_chatWebView?.CoreWebView2 != null)
-            {
-                _chatLastNavigatedUrl = null;
-                _chatWebView.CoreWebView2.Navigate("about:blank");
-                await _chatWebView.CoreWebView2.TrySuspendAsync();
-            }
+            DisposeChatWebView();
         }
         catch { }
     }
@@ -13050,6 +13226,7 @@ public sealed partial class WindowIslandWindow : Window
         ChatNewNameBox.Text = string.Empty;
         ChatNewUrlBox.Text = string.Empty;
         ChatAddErrorText.Visibility = Visibility.Collapsed;
+        HideAllChatViews();
 
         if (ChatWebViewHost != null)
         {
@@ -13072,6 +13249,7 @@ public sealed partial class WindowIslandWindow : Window
         ChatNewNameBox.Text = site.Name;
         ChatNewUrlBox.Text = site.Url;
         ChatAddErrorText.Visibility = Visibility.Collapsed;
+        HideAllChatViews();
 
         if (ChatWebViewHost != null)
         {
@@ -13090,6 +13268,7 @@ public sealed partial class WindowIslandWindow : Window
         {
             ChatWebViewHost.Visibility = Visibility.Visible;
         }
+        UpdateChatViewVisibility();
     }
 
     private void ChatConfirmAdd_Click(object sender, RoutedEventArgs e)
@@ -13114,11 +13293,7 @@ public sealed partial class WindowIslandWindow : Window
 
                 if (!string.Equals(oldUrl, _settings.ChatSites[editedIndex].Url, StringComparison.OrdinalIgnoreCase))
                 {
-                    _chatSiteLastUrl.Remove(oldUrl);
-                    if (_settings.ActiveChatIndex == editedIndex)
-                    {
-                        _chatLastNavigatedUrl = null; // load the updated URL
-                    }
+                    DisposeChatViewFor(oldUrl);
                 }
 
                 RenderChatSubTabs();
@@ -13177,7 +13352,15 @@ public sealed partial class WindowIslandWindow : Window
 
     private void ChatRefreshBtn_Click(object sender, RoutedEventArgs e)
     {
-        try { _chatWebView?.Reload(); } catch { }
+        try
+        {
+            var active = WindowIslandChatManager.GetActiveSite(_settings);
+            if (_chatViews.TryGetValue(active.Url, out var view))
+            {
+                view.Core.Reload();
+            }
+        }
+        catch { }
     }
 
     private void ChatDownloadWebView2_Click(object sender, RoutedEventArgs e)
