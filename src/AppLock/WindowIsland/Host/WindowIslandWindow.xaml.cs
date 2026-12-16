@@ -9682,7 +9682,11 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         var weather = WindowIslandWeatherService.Instance.CurrentWeather;
-        if (weather != null && !string.IsNullOrWhiteSpace(settings.WeatherCity))
+        // Use the active city (the default city when the list is empty), not the old
+        // WeatherCity text, which stays empty until a city is added.
+        var city = settings.GetActiveCity();
+        bool hasCity = !string.IsNullOrWhiteSpace(city.Name) && (city.Latitude != 0 || city.Longitude != 0);
+        if (weather != null && hasCity)
         {
             FoldedWeatherMini.Visibility = Visibility.Visible;
             FoldedWeatherTemp.Text = WindowIslandWeatherService.FormatTemp(weather.CurrentTempC, settings.WeatherUnits);
