@@ -4,9 +4,6 @@ using System.Runtime.InteropServices;
 using AppLock.Models;
 using AppLock.Services;
 using AppLock.Services.SpeedMeter;
-using Microsoft.UI.Composition;
-using System.Numerics;
-using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -28,6 +25,7 @@ public sealed partial class SpeedWidgetWindow : Window
     private const uint DWMWA_USE_HOSTBACKDROPBRUSH = 17;
     private const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const uint DWMWCP_DONOTROUND = 1;
+    private const uint DWMWCP_ROUNDSMALL = 3;
     private const uint DWMWA_BORDER_COLOR = 34;
     private const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
 
@@ -69,33 +67,6 @@ public sealed partial class SpeedWidgetWindow : Window
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmExtendFrameIntoClientArea(nint hWnd, ref MARGINS pMarInset);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmEnableBlurBehindWindow(nint hWnd, ref DWM_BLURBEHIND pBlurBehind);
-
-    [DllImport("gdi32.dll")]
-    private static extern nint CreateRectRgn(int x1, int y1, int x2, int y2);
-
-    [DllImport("gdi32.dll")]
-    private static extern nint CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
-
-    [DllImport("user32.dll")]
-    private static extern int SetWindowRgn(nint hWnd, nint hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
-
-    [DllImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeleteObject(nint hObject);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DWM_BLURBEHIND
-    {
-        public uint dwFlags;
-        [MarshalAs(UnmanagedType.Bool)]
-        public bool fEnable;
-        public nint hRgnBlur;
-        [MarshalAs(UnmanagedType.Bool)]
-        public bool fTransitionOnMaximized;
-    }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr(nint hWnd, int nIndex);
@@ -225,13 +196,10 @@ public sealed partial class SpeedWidgetWindow : Window
     }
 
     /// <summary>
-    /// Glass uses the acrylic system backdrop and Follow Windows uses Mica; the widget draws its
-    /// own rounded card on top. Without a backdrop those presets only showed the window's black
-    /// default background, which is why opacity seemed to do nothing. Transparent draws no card fill
-    /// at all, so it needs the transparent backdrop for the same reason: otherwise the window's own
-    /// opaque surface is what shows behind the readings.
+    /// Glass and Custom with blur above 0 use the desktop acrylic backdrop; Follow Windows uses
+    /// Mica. The widget draws its own tinted card on top. Other presets use the transparent
+    /// backdrop so the window does not show its opaque black surface.
     /// </summary>
-    private ConfigurableAcrylicBackdrop? _acrylicBackdrop;
     private bool _usingHostBlurChrome;
 
     private void ApplyBackdrop(SpeedMeterSettings? settingsOverride = null)
@@ -249,48 +217,28 @@ public sealed partial class SpeedWidgetWindow : Window
             int blurAmount = Math.Clamp(settings.BlurAmountPercent, 0, 40);
             bool useAcrylicBlur = (isGlass || isCustom) && blurAmount > 0 && acrylic;
             bool useMica = string.Equals(preset, "FollowWindows", StringComparison.OrdinalIgnoreCase) && mica;
-            bool useHostBackdropChrome = useAcrylicBlur || useMica;
 
-            ApplyWindowChrome(useHostBackdropChrome);
+            ApplyWindowChrome(useAcrylicBlur || useMica);
 
+            // Use the built-in backdrops. A custom SystemBackdrop controller subclass did not
+            // render on this window in Windows App SDK 1.5. The widget card adds the tint.
             if (useAcrylicBlur)
             {
-                _acrylicBackdrop ??= new ConfigurableAcrylicBackdrop();
-                var tint = Controls.SpeedWidgetControl.ParseColor(
-                    settings.BackgroundColor,
-                    Windows.UI.Color.FromArgb(255, 0x20, 0x20, 0x20));
-                float opacity = Math.Clamp(settings.BackgroundOpacityPercent, 0, 100) / 100f;
-                float blur = blurAmount / 40f;
-                float tintOpacity = isGlass
-                    ? opacity * (0.15f + 0.45f * blur)
-                    : opacity * (0.10f + 0.55f * blur);
-                float luminosity = 0.15f + 0.65f * blur;
-                _acrylicBackdrop.Update(tint, tintOpacity, luminosity);
-
-                if (!ReferenceEquals(SystemBackdrop, _acrylicBackdrop))
+                if (SystemBackdrop is not Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop)
                 {
-                    SystemBackdrop = _acrylicBackdrop;
+                    SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
                 }
             }
-            else
+            else if (useMica)
             {
-                _acrylicBackdrop = null;
-                if (useMica)
+                if (SystemBackdrop is not Microsoft.UI.Xaml.Media.MicaBackdrop)
                 {
-                    if (SystemBackdrop is not AlwaysActiveMicaBackdrop)
-                    {
-                        SystemBackdrop = new AlwaysActiveMicaBackdrop();
-                    }
-                }
-                else if (SystemBackdrop is not TransparentBackdrop)
-                {
-                    SystemBackdrop = new TransparentBackdrop();
+                    SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
                 }
             }
-
-            if (AppWindow is { } appWindow)
+            else if (SystemBackdrop is not TransparentBackdrop)
             {
-                ApplyWindowRegion(appWindow.Size.Width, appWindow.Size.Height, settings);
+                SystemBackdrop = new TransparentBackdrop();
             }
 
             Widget.SetBackdropAvailable(useMica || useAcrylicBlur);
@@ -298,145 +246,6 @@ public sealed partial class SpeedWidgetWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Backdrop error: {ex.Message}");
-        }
-    }
-
-    private void ApplyWindowRegion(int widthPx, int heightPx, SpeedMeterSettings? settingsOverride = null)
-    {
-        try
-        {
-            var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            if (hWnd == nint.Zero) return;
-
-            if (!_usingHostBlurChrome)
-            {
-                SetWindowRgn(hWnd, nint.Zero, true);
-                return;
-            }
-
-            if (widthPx <= 0 || heightPx <= 0) return;
-
-            var settings = settingsOverride ?? ServiceContainer.Settings.SpeedMeter;
-            double scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
-            int radiusDip = Math.Clamp(settings.CornerRadiusPx, 0, 40);
-            int radiusPx = (int)Math.Round(radiusDip * scale);
-            int maxRadius = Math.Min(widthPx, heightPx) / 2;
-            radiusPx = Math.Clamp(radiusPx, 0, maxRadius);
-            int diam = radiusPx * 2;
-
-            nint rgn = diam > 0
-                ? CreateRoundRectRgn(0, 0, widthPx + 1, heightPx + 1, diam, diam)
-                : CreateRectRgn(0, 0, widthPx, heightPx);
-            if (rgn != nint.Zero)
-            {
-                if (SetWindowRgn(hWnd, rgn, true) == 0)
-                {
-                    DeleteObject(rgn);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Region error: {ex.Message}");
-        }
-    }
-
-    private abstract class AlwaysActiveBackdropBase : SystemBackdrop
-    {
-        private ISystemBackdropControllerWithTargets? _controller;
-        private SystemBackdropConfiguration? _config;
-
-        protected abstract ISystemBackdropControllerWithTargets CreateController();
-        protected virtual void ConfigureController(ISystemBackdropControllerWithTargets controller) { }
-
-        protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
-        {
-            base.OnTargetConnected(connectedTarget, xamlRoot);
-            _controller = CreateController();
-            _config = new SystemBackdropConfiguration
-            {
-                IsInputActive = true,
-                Theme = ResolveBackdropTheme(xamlRoot)
-            };
-            ConfigureController(_controller);
-            _controller.AddSystemBackdropTarget(connectedTarget);
-            _controller.SetSystemBackdropConfiguration(_config);
-        }
-
-        protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
-        {
-            base.OnTargetDisconnected(disconnectedTarget);
-            _controller?.RemoveSystemBackdropTarget(disconnectedTarget);
-            _controller?.Dispose();
-            _controller = null;
-            _config = null;
-        }
-
-        protected override void OnDefaultSystemBackdropConfigurationChanged(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
-        {
-            base.OnDefaultSystemBackdropConfigurationChanged(target, xamlRoot);
-            if (_controller != null && _config != null)
-            {
-                _config.IsInputActive = true;
-                _config.Theme = ResolveBackdropTheme(xamlRoot);
-                _controller.SetSystemBackdropConfiguration(_config);
-            }
-        }
-
-        private static SystemBackdropTheme ResolveBackdropTheme(XamlRoot xamlRoot)
-        {
-            var theme = (xamlRoot?.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
-            return theme switch
-            {
-                ElementTheme.Light => SystemBackdropTheme.Light,
-                ElementTheme.Dark => SystemBackdropTheme.Dark,
-                _ => Application.Current.RequestedTheme == ApplicationTheme.Light
-                    ? SystemBackdropTheme.Light
-                    : SystemBackdropTheme.Dark
-            };
-        }
-
-        protected ISystemBackdropControllerWithTargets? ActiveController => _controller;
-    }
-
-    private sealed class AlwaysActiveMicaBackdrop : AlwaysActiveBackdropBase
-    {
-        protected override ISystemBackdropControllerWithTargets CreateController() => new MicaController();
-    }
-
-    private sealed class ConfigurableAcrylicBackdrop : AlwaysActiveBackdropBase
-    {
-        private Windows.UI.Color _tintColor = Windows.UI.Color.FromArgb(255, 0x20, 0x20, 0x20);
-        private float _tintOpacity = 0.40f;
-        private float _luminosityOpacity = 0.60f;
-
-        public void Update(Windows.UI.Color tintColor, float tintOpacity, float luminosityOpacity)
-        {
-            _tintColor = tintColor;
-            _tintOpacity = Math.Clamp(tintOpacity, 0f, 1f);
-            _luminosityOpacity = Math.Clamp(luminosityOpacity, 0f, 1f);
-            if (ActiveController is DesktopAcrylicController acrylic)
-            {
-                ApplyToController(acrylic);
-            }
-        }
-
-        protected override ISystemBackdropControllerWithTargets CreateController() => new DesktopAcrylicController();
-
-        protected override void ConfigureController(ISystemBackdropControllerWithTargets controller)
-        {
-            if (controller is DesktopAcrylicController acrylic)
-            {
-                ApplyToController(acrylic);
-            }
-        }
-
-        private void ApplyToController(DesktopAcrylicController controller)
-        {
-            controller.TintColor = _tintColor;
-            controller.FallbackColor = _tintColor;
-            controller.TintOpacity = _tintOpacity;
-            controller.LuminosityOpacity = _luminosityOpacity;
         }
     }
 
@@ -454,10 +263,14 @@ public sealed partial class SpeedWidgetWindow : Window
             bool useHostBackdrop = useHostBackdropOverride ?? _usingHostBlurChrome;
             _usingHostBlurChrome = useHostBackdrop;
 
-            uint cornerPref = DWMWCP_DONOTROUND;
+            // DWM rounds the whole window (including the backdrop) for blur presets, since a
+            // custom window region stops the system backdrop from rendering.
+            uint cornerPref = useHostBackdrop ? DWMWCP_ROUNDSMALL : DWMWCP_DONOTROUND;
             DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(uint));
 
-            uint ncPolicy = useHostBackdrop ? DWMNCRP_USEWINDOWSTYLE : DWMNCRP_DISABLED;
+            // The composition backdrop only renders with the minimal chrome: no non-client
+            // rendering policy and no DWM blur-behind call.
+            uint ncPolicy = DWMNCRP_DISABLED;
             DwmSetWindowAttribute(hWnd, DWMWA_NCRENDERING_POLICY, ref ncPolicy, sizeof(uint));
 
             if (useHostBackdrop)
@@ -471,32 +284,6 @@ public sealed partial class SpeedWidgetWindow : Window
 
             var margins = new MARGINS(-1);
             DwmExtendFrameIntoClientArea(hWnd, ref margins);
-
-            if (useHostBackdrop)
-            {
-                var blurOff = new DWM_BLURBEHIND
-                {
-                    dwFlags = 0x00000001, // DWM_BB_ENABLE
-                    fEnable = false,
-                    hRgnBlur = nint.Zero
-                };
-                DwmEnableBlurBehindWindow(hWnd, ref blurOff);
-            }
-            else
-            {
-                nint hRgn = CreateRectRgn(-2, -2, -1, -1);
-                if (hRgn != nint.Zero)
-                {
-                    var blur = new DWM_BLURBEHIND
-                    {
-                        dwFlags = 0x00000001 | 0x00000002, // DWM_BB_ENABLE | DWM_BB_BLURREGION
-                        fEnable = true,
-                        hRgnBlur = hRgn
-                    };
-                    DwmEnableBlurBehindWindow(hWnd, ref blur);
-                    DeleteObject(hRgn);
-                }
-            }
 
             // IsShownInSwitchers=false already keeps it out of Alt+Tab and the taskbar; the volume
             // overlay had WS_EX_TOOLWINDOW make the window invisible here, so it is not applied.
@@ -600,7 +387,6 @@ public sealed partial class SpeedWidgetWindow : Window
             {
                 appWindow.Resize(new SizeInt32(width, height));
             }
-            ApplyWindowRegion(width, height);
             if (!sizeChanged) return;
 
             // Growing downwards must not push the widget off the bottom of the screen.

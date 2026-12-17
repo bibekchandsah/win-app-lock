@@ -163,12 +163,14 @@ public sealed partial class SpeedWidgetControl : UserControl
         }
         else if (hostBlurActive)
         {
-            // The window's acrylic backdrop already paints the blurred desktop behind the
-            // widget. Keep the card only lightly tinted so the blur shows through instead of
-            // covering it with a solid fill.
-            double tintOpacity = opacity * (preset == "Glass" ? 0.22 : 0.18);
+            // The window's acrylic backdrop paints the blurred desktop behind the widget.
+            // The card only adds frost: denser as the blur slider goes up, plus the opacity
+            // setting, so the blur stays visible instead of being covered by a solid fill.
+            double blurNorm = blurAmount / 40.0;
+            double frostOpacity = Math.Clamp(
+                0.05 + 0.35 * blurNorm + opacity * (preset == "Glass" ? 0.30 : 0.25), 0, 0.75);
             Card.Background = new SolidColorBrush(Color.FromArgb(
-                (byte)Math.Round(Math.Clamp(tintOpacity, 0, 1) * 255),
+                (byte)Math.Round(frostOpacity * 255),
                 background.R, background.G, background.B));
         }
         else
