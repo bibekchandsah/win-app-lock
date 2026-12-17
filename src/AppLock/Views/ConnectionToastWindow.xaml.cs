@@ -73,7 +73,7 @@ public sealed partial class ConnectionToastWindow : Window
 
         TitleText.Text = title;
         SubtitleText.Text = subtitle;
-        StatusIcon.Glyph = lost ? "\uE783" : "\uE73E";
+        StatusIcon.Glyph = lost ? "\uF384" : "\uE701";
         StatusIcon.Foreground = new SolidColorBrush(lost
             ? Windows.UI.Color.FromArgb(255, 0xE8, 0x11, 0x23)
             : Windows.UI.Color.FromArgb(255, 0x4A, 0xDE, 0x80));

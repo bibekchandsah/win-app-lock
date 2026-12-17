@@ -18,14 +18,15 @@ public sealed class ConnectionToastService
 {
     private const int MaxToasts = 3;
 
-    // Same glyphs the speed meter's own toasts use.
-    private const string LostGlyph = "\uE783";
-    private const string RestoredGlyph = "\uE73E";
+    // Same glyphs the speed meter's own toasts use: network offline for a lost
+    // connection and Wi-Fi for a restored one.
+    private const string LostGlyph = "\uF384";
+    private const string RestoredGlyph = "\uE701";
     private const string WarningGlyph = "\uE7BA";
 
     // Chips under the message, like the metric chips the resource warnings carry.
     private static readonly CustomNotificationBadge OfflineBadge = new("Offline", LostGlyph);
-    private static readonly CustomNotificationBadge OnlineBadge = new("Online", "\uE701");
+    private static readonly CustomNotificationBadge OnlineBadge = new("Online", RestoredGlyph);
 
     private readonly DispatcherQueue _dispatcher;
     private bool _shutdown;

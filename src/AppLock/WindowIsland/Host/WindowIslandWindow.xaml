@@ -541,7 +541,7 @@
                             VerticalAlignment="Center"
                             Visibility="Collapsed">
                     <FontIcon x:Name="FoldedConnectivityIcon"
-                              Glyph="&#xE783;"
+                              Glyph="&#xF384;"
                               FontSize="11"
                               Foreground="#FFFF6B6B"
                               VerticalAlignment="Center" />

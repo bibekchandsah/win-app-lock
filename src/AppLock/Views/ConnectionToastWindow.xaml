@@ -39,7 +39,7 @@
 
                 <FontIcon x:Name="StatusIcon"
                           Grid.Column="0"
-                          Glyph="&#xE783;"
+                          Glyph="&#xF384;"
                           FontSize="20"
                           VerticalAlignment="Center"/>
 

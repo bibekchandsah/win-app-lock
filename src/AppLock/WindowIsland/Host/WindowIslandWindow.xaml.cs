@@ -272,6 +272,9 @@ public sealed partial class WindowIslandWindow : Window
     private bool _connectivityIndicatorVisible;
     private DQTimer? _dragHoverTimer;
     private int _dragHoverTabIndex = -1;
+    private DQTimer? _chatDragHoverTimer;
+    private int _chatDragHoverIndex = -1;
+    private readonly List<Button> _chatSubTabButtons = new();
 
     // Home tab lyrics: one lookup per track, shown beside the player when a lyric sheet exists.
     private readonly LrclibLyricsService _lyricsService = new();
@@ -3122,7 +3125,7 @@ public sealed partial class WindowIslandWindow : Window
                 CardIconBadge.Width = 34;
                 CardIconBadge.Height = 34;
                 CardIconBadge.CornerRadius = new CornerRadius(17);
-                CardIconBadge.Background = (hasActions || card.Kind == "qr" || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done")
+                CardIconBadge.Background = (hasActions || card.Kind == "qr" || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "connectivity" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done")
                     ? new SolidColorBrush(Windows.UI.Color.FromArgb(42, accentColor.R, accentColor.G, accentColor.B))
                     : new SolidColorBrush(AdaptiveSurfaceColor(34));
                 CardIcon.FontSize = card.Kind == "download-progress" ? 12 : 15;
@@ -6276,6 +6279,61 @@ public sealed partial class WindowIslandWindow : Window
     {
         _dragHoverTimer?.Stop();
         _dragHoverTabIndex = -1;
+        CancelChatDragHover();
+    }
+
+    // While a file is dragged over the Chat tab, hovering an AI site chip
+    // switches to that site after a moment, so the file can be dropped there.
+    private void ChatSiteBtn_DragOver(object sender, DragEventArgs e)
+    {
+        bool supported = e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems) ||
+                         e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap);
+        if (!supported || sender is not Button btn)
+        {
+            CancelChatDragHover();
+            return;
+        }
+
+        e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        int idx = _chatSubTabButtons.IndexOf(btn);
+        int active = Math.Clamp(_settings.ActiveChatIndex, 0, Math.Max(0, (_settings.ChatSites?.Count ?? 1) - 1));
+        if (idx < 0 || idx == active)
+        {
+            CancelChatDragHover();
+            return;
+        }
+        if (idx == _chatDragHoverIndex) return;
+
+        CancelChatDragHover();
+        _chatDragHoverIndex = idx;
+        _chatDragHoverTimer ??= DispatcherQueue.CreateTimer();
+        _chatDragHoverTimer.Interval = TimeSpan.FromMilliseconds(700);
+        _chatDragHoverTimer.IsRepeating = false;
+        _chatDragHoverTimer.Tick -= OnDragHoverChatSiteTick;
+        _chatDragHoverTimer.Tick += OnDragHoverChatSiteTick;
+        _chatDragHoverTimer.Start();
+    }
+
+    private void ChatSiteBtn_DragLeave(object sender, DragEventArgs e) => CancelChatDragHover();
+
+    private void ChatSiteBtn_Drop(object sender, DragEventArgs e) => CancelChatDragHover();
+
+    private void OnDragHoverChatSiteTick(object? sender, object e)
+    {
+        _chatDragHoverTimer?.Stop();
+        int idx = _chatDragHoverIndex;
+        _chatDragHoverIndex = -1;
+        if (idx < 0 || idx >= _chatSubTabButtons.Count) return;
+        if (_compositor?.IsOpen != true || !_isVisible || _activeTab != 4) return;
+        if (idx == _settings.ActiveChatIndex) return;
+        if (!IsCursorOverElement(_chatSubTabButtons[idx])) return;
+        SelectChatSite(idx);
+    }
+
+    private void CancelChatDragHover()
+    {
+        _chatDragHoverTimer?.Stop();
+        _chatDragHoverIndex = -1;
     }
 
     private bool IsCursorOverElement(FrameworkElement element)
@@ -8830,6 +8888,11 @@ public sealed partial class WindowIslandWindow : Window
 
     // ── Milestone 12: VPN / battery / mic-cam handlers ────────────────────────
 
+    // Same glyphs for the event card, the folded notch and the Speed Meter alerts:
+    // Wi-Fi for an active internet connection, network offline for no connection.
+    private const string ConnectivityOnlineGlyph  = "\uE701";
+    private const string ConnectivityOfflineGlyph = "\uF384";
+
     private void OnConnectivityChanged(object? sender, bool online)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -8842,7 +8905,7 @@ public sealed partial class WindowIslandWindow : Window
             {
                 var outage = _connectivityMonitor?.Outages.FirstOrDefault();
                 detail = outage != null && outage.Duration.TotalSeconds >= 1
-                    ? $"Offline for {FormatConnectivityDuration(outage.Duration)}"
+                    ? $"You were offline for {FormatConnectivityDuration(outage.Duration)}"
                     : "The internet connection is back";
             }
             else
@@ -8855,12 +8918,13 @@ public sealed partial class WindowIslandWindow : Window
             if (stayMs <= 0) stayMs = 3500;
             _eventQueue?.Push(new WindowIslandCard(
                 "connectivity",
-                online ? "\uE73E" : "\uE783",
+                online ? ConnectivityOnlineGlyph : ConnectivityOfflineGlyph,
                 online ? "Back online" : "Connection lost",
                 detail,
                 online ? "#22CC44" : "#FF4444",
                 WindowIslandCardPriority.Connectivity,
-                stayMs));
+                stayMs,
+                IsStacked: true));
         });
     }
 
@@ -8911,14 +8975,14 @@ public sealed partial class WindowIslandWindow : Window
             {
                 if (_connectivityIsOnline)
                 {
-                    FoldedConnectivityIcon.Glyph = "\uE73E";
+                    FoldedConnectivityIcon.Glyph = ConnectivityOnlineGlyph;
                     FoldedConnectivityIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x22, 0xCC, 0x44));
                     FoldedConnectivityText.Text = "Online";
                     ToolTipService.SetToolTip(FoldedConnectivityMini, "Online");
                 }
                 else
                 {
-                    FoldedConnectivityIcon.Glyph = "\uE783";
+                    FoldedConnectivityIcon.Glyph = ConnectivityOfflineGlyph;
                     FoldedConnectivityIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xFF, 0x6B, 0x6B));
                     FoldedConnectivityText.Text = "Offline";
                     ToolTipService.SetToolTip(FoldedConnectivityMini, "Offline");
@@ -13191,6 +13255,8 @@ public sealed partial class WindowIslandWindow : Window
     private void RenderChatSubTabs()
     {
         ChatSubTabsPanel.Children.Clear();
+        _chatSubTabButtons.Clear();
+        CancelChatDragHover();
         var sites = _settings.ChatSites ?? WindowIslandSettings.DefaultChatSites();
         int active = Math.Clamp(_settings.ActiveChatIndex, 0, Math.Max(0, sites.Count - 1));
 
@@ -13241,6 +13307,11 @@ public sealed partial class WindowIslandWindow : Window
 
             btn.Content = sp;
             btn.Click += (_, _) => SelectChatSite(index);
+            btn.AllowDrop = true;
+            btn.DragOver += ChatSiteBtn_DragOver;
+            btn.DragLeave += ChatSiteBtn_DragLeave;
+            btn.Drop += ChatSiteBtn_Drop;
+            _chatSubTabButtons.Add(btn);
 
             // Context menu to edit or delete custom sites (sites at index >= 3)
             if (i >= 3)
@@ -13407,6 +13478,16 @@ public sealed partial class WindowIslandWindow : Window
 
             SetWindowPos(view.HostHwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             try { view.Controller.IsVisible = true; } catch { }
+
+            // A WebView2 created in a hidden window does not get a live drop target.
+            // Toggling AllowExternalDrop now that the window is visible asks Chromium
+            // to register it again, so files dropped on the chat page are accepted.
+            try
+            {
+                view.Controller.AllowExternalDrop = false;
+                view.Controller.AllowExternalDrop = true;
+            }
+            catch { }
         }
         catch { }
     }
@@ -13459,6 +13540,7 @@ public sealed partial class WindowIslandWindow : Window
 
                         controller.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 26, 26, 26);
                         controller.ShouldDetectMonitorScaleChanges = false;
+                        try { controller.AllowExternalDrop = true; } catch { }
                         controller.IsVisible = false;
                         core.Settings.IsStatusBarEnabled = false;
                         core.Settings.AreDevToolsEnabled = false;
