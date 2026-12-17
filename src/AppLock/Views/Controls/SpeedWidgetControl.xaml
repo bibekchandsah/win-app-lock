@@ -16,7 +16,27 @@
                 CornerRadius="14"
                 BorderThickness="0"
                 Padding="14,8">
-            <StackPanel x:Name="CardStack" Spacing="5">
+            <Grid>
+                <!-- Simulated blurred desktop for the settings preview (shown only there) -->
+                <Border x:Name="BlurPreviewLayer"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        Margin="-14,-8"
+                        CornerRadius="14">
+                    <Grid>
+                        <Border x:Name="BlurBackdrop" CornerRadius="14">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#E6B84A2B" Offset="0"/>
+                                    <GradientStop Color="#E62B5BB5" Offset="0.5"/>
+                                    <GradientStop Color="#E65E35A8" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border x:Name="BlurFrost" CornerRadius="14"/>
+                    </Grid>
+                </Border>
+                <StackPanel x:Name="CardStack" Spacing="5">
                 <StackPanel x:Name="Row" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
                     <!-- Download -->
                     <StackPanel x:Name="DownBlock" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -154,7 +174,8 @@
                                 AutomationProperties.Name="Next metric"/>
                     </StackPanel>
                 </Border>
-            </StackPanel>
+                </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </UserControl>

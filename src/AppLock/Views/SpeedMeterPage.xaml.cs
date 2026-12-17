@@ -427,7 +427,7 @@ public sealed partial class SpeedMeterPage : Page
         OpacityValueText.Text = $"{(int)Math.Round(OpacitySlider.Value)}%";
         ScaleValueText.Text = $"{(int)Math.Round(ScaleSlider.Value)}%";
         RadiusValueText.Text = $"{(int)Math.Round(RadiusSlider.Value)} px";
-        if (BlurValueText != null) BlurValueText.Text = $"{(int)Math.Round(BlurSlider.Value)} px";
+        if (BlurValueText != null) BlurValueText.Text = $"{(int)Math.Round(Math.Clamp(BlurSlider.Value, 0, 40) / 40.0 * 100)}%";
         if (BlurRow != null)
         {
             bool showBlur = string.Equals(Settings.ThemePreset, "Glass", StringComparison.OrdinalIgnoreCase)

@@ -43,8 +43,14 @@ public sealed partial class SpeedWidgetControl : UserControl
     /// <summary>True when the host window actually paints a Mica/acrylic backdrop behind us.</summary>
     private bool _backdropAvailable = true;
 
-    /// <summary>When true (floating widget window), host window provides DesktopAcrylicBackdrop; when false (in-app preview), control uses AcrylicBrush.</summary>
+    /// <summary>When true (floating widget window), the host window provides the acrylic backdrop.</summary>
     public bool UseHostBackdropBlur { get; set; }
+
+    /// <summary>
+    /// True for the settings page preview. The preview paints a simulated blurred desktop inside
+    /// the card, because an in-app AcrylicBrush does not blur in WinUI 3.
+    /// </summary>
+    public bool IsPreview { get; set; }
 
     private readonly Queue<double> _downHistory = new();
     private readonly Queue<double> _upHistory = new();
@@ -109,6 +115,21 @@ public sealed partial class SpeedWidgetControl : UserControl
         ApplyAppearance(ServiceContainer.Settings.SpeedMeter);
     }
 
+    /// <summary>
+    /// Paints the preview's simulated blur: a colourful desktop gradient behind a frost layer.
+    /// A higher blur value dims the colours and makes the frost denser.
+    /// </summary>
+    private void ApplyBlurPreview(double blurNorm, Color background, double frostAlpha, double radius)
+    {
+        BlurPreviewLayer.Visibility = Visibility.Visible;
+        BlurPreviewLayer.CornerRadius = new CornerRadius(radius);
+        BlurBackdrop.CornerRadius = new CornerRadius(radius);
+        BlurFrost.CornerRadius = new CornerRadius(radius);
+        BlurBackdrop.Opacity = 0.95 - 0.30 * blurNorm;
+        BlurFrost.Background = new SolidColorBrush(
+            Color.FromArgb((byte)Math.Round(Math.Clamp(frostAlpha, 0, 1) * 255), background.R, background.G, background.B));
+    }
+
     /// <summary>Re-applies every appearance setting: preset, colors, opacity, scale, layout, font.</summary>
     public void ApplyAppearance(SpeedMeterSettings settings)
     {
@@ -128,21 +149,17 @@ public sealed partial class SpeedWidgetControl : UserControl
         var isBlurPreset = preset == "Glass" || preset == "Custom";
         int blurAmount = isBlurPreset ? Math.Clamp(settings.BlurAmountPercent, 0, 40) : 0;
         bool hostBlurActive = UseHostBackdropBlur && isBlurPreset && blurAmount > 0 && _backdropAvailable;
+        bool previewBlurActive = IsPreview && !UseHostBackdropBlur && isBlurPreset && blurAmount > 0;
+        BlurPreviewLayer.Visibility = Visibility.Collapsed;
 
-        if (!UseHostBackdropBlur && isBlurPreset && blurAmount > 0)
+        if (previewBlurActive)
         {
             double blurNorm = blurAmount / 40.0;
-            Card.Background = new AcrylicBrush
-            {
-                TintColor = background,
-                FallbackColor = background,
-                TintOpacity = preset == "Glass"
-                    ? opacity * (0.35 + 0.45 * blurNorm)
-                    : opacity * (0.25 + 0.60 * blurNorm),
-                TintLuminosityOpacity = preset == "Glass"
-                    ? 0.25 + 0.55 * blurNorm
-                    : 0.15 + 0.65 * blurNorm
-            };
+            double frostAlpha = Math.Clamp(
+                0.20 + 0.30 * opacity + 0.35 * blurNorm + (preset == "Custom" ? 0.05 : 0), 0, 0.85);
+            Card.Background = new SolidColorBrush(Color.FromArgb(
+                (byte)Math.Round(frostAlpha * 255), background.R, background.G, background.B));
+            ApplyBlurPreview(blurNorm, background, frostAlpha, radius);
         }
         else if (hostBlurActive)
         {

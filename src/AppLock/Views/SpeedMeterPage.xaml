@@ -108,7 +108,7 @@
                                        FontWeight="SemiBold"
                                        FontSize="14"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                            <TextBlock Text="The real widget, updated live with every setting below"
+                            <TextBlock Text="The real widget, updated live with every setting below. Blur is simulated in this preview."
                                        FontSize="12"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextWrapping="Wrap"/>
@@ -135,7 +135,29 @@
                                             Background="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
 
+                                <!-- Colourful mock desktop behind the widget so blur has something to show -->
+                                <Grid HorizontalAlignment="Right"
+                                      VerticalAlignment="Bottom"
+                                      Width="300" Height="140"
+                                      Margin="0,0,8,6"
+                                      IsHitTestVisible="False"
+                                      Opacity="0.9">
+                                    <Ellipse Width="100" Height="100" Fill="#B84A2B"
+                                             HorizontalAlignment="Right" VerticalAlignment="Top"
+                                             Margin="0,4,50,0"/>
+                                    <Ellipse Width="110" Height="110" Fill="#2B5BB5"
+                                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                             Margin="0,0,14,0"/>
+                                    <Ellipse Width="76" Height="76" Fill="#5E35A8"
+                                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                             Margin="0,0,140,18"/>
+                                    <Rectangle Width="80" Height="8" RadiusX="4" RadiusY="4" Fill="#F3F3F3"
+                                               HorizontalAlignment="Right" VerticalAlignment="Top"
+                                               Margin="0,22,150,0" Opacity="0.85"/>
+                                </Grid>
+
                                 <controls:SpeedWidgetControl x:Name="PreviewWidget"
+                                                             IsPreview="True"
                                                              HorizontalAlignment="Right"
                                                              VerticalAlignment="Bottom"
                                                              Margin="0,0,28,24"/>
@@ -344,7 +366,7 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </Grid>
 
-                        <!-- Blur (Custom preset only) -->
+                        <!-- Blur density (Glass and Custom presets) -->
                         <Grid x:Name="BlurRow" ColumnSpacing="12" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="160"/>
@@ -353,7 +375,7 @@
                             </Grid.ColumnDefinitions>
 
                             <TextBlock Grid.Column="0"
-                                       Text="Background blur"
+                                       Text="Blur density"
                                        FontSize="13"
                                        VerticalAlignment="Center"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
@@ -361,6 +383,7 @@
                             <Slider x:Name="BlurSlider"
                                     Grid.Column="1"
                                     VerticalAlignment="Center"
+                                    AutomationProperties.Name="Blur density"
                                     ValueChanged="BlurSlider_ValueChanged"/>
 
                             <TextBlock x:Name="BlurValueText"
