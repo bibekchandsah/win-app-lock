@@ -49,6 +49,17 @@ public sealed class WindowIslandAudio : IDisposable
     private int _lastScanTick;
     private bool _scanned;
 
+    // Endpoint notifications arrive in bursts (one for each role and for every added or
+    // removed endpoint). Pending work is collapsed into one UI pass after a short pause,
+    // and a default-device switch updates the cached list instead of re-reading every
+    // endpoint's name on the UI thread.
+    private readonly object _refreshSync = new();
+    private bool _uiRefreshScheduled;
+    private bool _pendingDeviceListScan;
+    private string? _pendingRenderDefaultId;
+    private bool _pendingRenderNotify;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _refreshTimer;
+
     public WindowIslandAudio(Microsoft.UI.Dispatching.DispatcherQueue? uiQueue = null)
     {
         _uiQueue = uiQueue;
@@ -307,7 +318,17 @@ public sealed class WindowIslandAudio : IDisposable
     {
         bool ok = PolicyConfig.SetDefaultEndpoint(
             deviceId, PolicyConfig.RoleConsole, PolicyConfig.RoleMultimedia, PolicyConfig.RoleCommunications);
-        if (ok) Refresh(forceDeviceScan: true);
+        if (ok)
+        {
+            // Update the cached default flags and open the new endpoint without a full re-scan.
+            lock (_refreshSync)
+            {
+                _pendingRenderDefaultId = deviceId;
+                _pendingRenderNotify = true;
+            }
+            if (_uiQueue != null && _uiQueue.HasThreadAccess) ProcessPendingRefresh();
+            else ScheduleUiRefresh();
+        }
         return ok;
     }
 
@@ -489,32 +510,12 @@ public sealed class WindowIslandAudio : IDisposable
                 bool isNewRenderId = !string.Equals(_lastNotifiedRenderId, defaultDeviceId, StringComparison.Ordinal);
                 _lastNotifiedRenderId = defaultDeviceId;
 
-                string? name = null;
-                try
+                lock (_refreshSync)
                 {
-                    using var dev = _enumerator?.GetDevice(defaultDeviceId);
-                    name = dev?.FriendlyName;
+                    _pendingRenderDefaultId = defaultDeviceId;
+                    if (isNewRenderId) _pendingRenderNotify = true;
                 }
-                catch { }
-
-                // Re-scan on the STA UI thread BEFORE notifying listeners, so Devices and
-                // DefaultDeviceName already reflect the new default device in real time.
-                void ScanAndNotify()
-                {
-                    try { ScanDevices(); } catch { }
-                    if (isNewRenderId && !string.IsNullOrWhiteSpace(name))
-                        DefaultRenderDeviceChanged?.Invoke(name);
-                    RenderDevicesChanged?.Invoke();
-                }
-
-                if (_uiQueue != null)
-                {
-                    _uiQueue.TryEnqueue(ScanAndNotify);
-                }
-                else
-                {
-                    System.Threading.Tasks.Task.Run(ScanAndNotify);
-                }
+                ScheduleUiRefresh();
             }
             else if (flow == DataFlow.Capture && role == Role.Multimedia)
             {
@@ -538,17 +539,114 @@ public sealed class WindowIslandAudio : IDisposable
 
     private void HandleDeviceListChanged()
     {
-        void ScanAndNotify()
+        lock (_refreshSync)
         {
-            try { ScanDevices(); } catch { }
-            RenderDevicesChanged?.Invoke();
-            CaptureDevicesChanged?.Invoke();
+            _pendingDeviceListScan = true;
+        }
+        ScheduleUiRefresh();
+    }
+
+    /// <summary>Schedules one coalesced UI update after the burst of endpoint notifications ends.</summary>
+    private void ScheduleUiRefresh()
+    {
+        if (_uiQueue == null)
+        {
+            System.Threading.Tasks.Task.Run(ProcessPendingRefresh);
+            return;
         }
 
-        if (_uiQueue != null)
-            _uiQueue.TryEnqueue(ScanAndNotify);
-        else
-            System.Threading.Tasks.Task.Run(ScanAndNotify);
+        lock (_refreshSync)
+        {
+            if (_uiRefreshScheduled) return;
+            _uiRefreshScheduled = true;
+        }
+
+        bool queued = _uiQueue.TryEnqueue(() =>
+        {
+            if (_refreshTimer == null)
+            {
+                _refreshTimer = _uiQueue.CreateTimer();
+                _refreshTimer.IsRepeating = false;
+                _refreshTimer.Tick += (_, _) =>
+                {
+                    lock (_refreshSync) { _uiRefreshScheduled = false; }
+                    ProcessPendingRefresh();
+                };
+            }
+            _refreshTimer.Stop();
+            _refreshTimer.Interval = TimeSpan.FromMilliseconds(120);
+            _refreshTimer.Start();
+        });
+
+        if (!queued)
+        {
+            lock (_refreshSync) { _uiRefreshScheduled = false; }
+        }
+    }
+
+    /// <summary>Runs on the UI thread: applies the latest default-device and device-list changes.</summary>
+    private void ProcessPendingRefresh()
+    {
+        bool listScan;
+        string? renderId;
+        bool notify;
+        lock (_refreshSync)
+        {
+            listScan = _pendingDeviceListScan;
+            renderId = _pendingRenderDefaultId;
+            notify = _pendingRenderNotify;
+            _pendingDeviceListScan = false;
+            _pendingRenderDefaultId = null;
+            _pendingRenderNotify = false;
+        }
+
+        try
+        {
+            if (listScan)
+            {
+                ScanDevices();
+                RenderDevicesChanged?.Invoke();
+                CaptureDevicesChanged?.Invoke();
+            }
+
+            if (renderId != null)
+            {
+                bool known = _devices.Any(d => string.Equals(d.Id, renderId, StringComparison.Ordinal));
+                if (!known)
+                {
+                    // A device we have not seen yet: reload the short device list once.
+                    ScanDevices();
+                    RenderDevicesChanged?.Invoke();
+                }
+                else
+                {
+                    bool changed = !string.Equals(_defaultId, renderId, StringComparison.Ordinal);
+                    _defaultId = renderId;
+                    _devices = _devices.Select(d => d with { IsDefault = d.Id == renderId }).ToList();
+                    if (changed || _defaultDevice == null) OpenDefaultDevice();
+                }
+
+                string? name = _devices
+                    .FirstOrDefault(d => string.Equals(d.Id, renderId, StringComparison.Ordinal))?.Name;
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    try
+                    {
+                        using var dev = _enumerator?.GetDevice(renderId);
+                        name = dev?.FriendlyName;
+                    }
+                    catch { }
+                }
+
+                if (notify && !string.IsNullOrWhiteSpace(name))
+                    DefaultRenderDeviceChanged?.Invoke(name);
+                RenderDevicesChanged?.Invoke();
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[IslandVolume] Refresh error: {ex.Message}");
+        }
     }
 
     private sealed class EndpointNotificationClient(WindowIslandAudio owner)
@@ -567,6 +665,9 @@ public sealed class WindowIslandAudio : IDisposable
 
     public void Dispose()
     {
+        try { _refreshTimer?.Stop(); } catch { }
+        _refreshTimer = null;
+
         try { _sessionManager?.Dispose(); } catch { }
         _sessionManager = null;
 

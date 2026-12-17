@@ -346,6 +346,14 @@ public sealed partial class WindowIslandWindow : Window
     private string?                           _controlsMicLastTooltip;
     private string?                           _pendingDefaultMicId;
     private DateTime                          _pendingDefaultMicUntil = DateTime.MinValue;
+    private bool                              _controlsMicDirty = true;
+    private long                              _controlsMicLastScanMs;
+    private const int                         ControlsMicScanIntervalMs = 8000;
+    private readonly System.Collections.Generic.Queue<(string Title, string Message, AppLock.Services.NotificationSeverity Severity, string Glyph)> _btNotificationQueue = new();
+    private DQTimer?                          _btNotificationTimer;
+    private bool                              _btNotificationTimerRunning;
+    private string                            _lastBtCardsSignature = string.Empty;
+    private string                            _lastFoldedBtSignature = string.Empty;
 
     // Milestone 12: Notifications, VPN, battery alert cards, mic/cam dots
     private bool _micDotActive;
@@ -1352,6 +1360,7 @@ public sealed partial class WindowIslandWindow : Window
         }
         if (_activeTab == TabIndexControls)
         {
+            _controlsMicDirty = true;
             RefreshControlsUI();
         }
         else if (_previousTab == TabIndexControls)
@@ -4665,13 +4674,10 @@ public sealed partial class WindowIslandWindow : Window
 
     private void OnCaptureDevicesChanged()
     {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_settings.Controls.ShowMicrophone && (_controlsMicService != null || (_compositor?.IsOpen == true && _activeTab == TabIndexControls)))
-            {
-                RefreshControlsMicrophoneUi();
-            }
-        });
+        // Endpoint changes arrive in bursts (for example while Windows switches the audio
+        // output). Only mark the microphone list as stale; the controls tick refreshes it
+        // once the audio stack is quiet, instead of enumerating endpoints here.
+        _controlsMicDirty = true;
     }
 
     private void OnRenderDevicesChanged()
@@ -10535,6 +10541,16 @@ public sealed partial class WindowIslandWindow : Window
                     ? btDevices.Where(d => d.IsConnected).OrderByDescending(d => d.BatteryPercent.HasValue).ThenBy(d => d.Name).ToList()
                     : new System.Collections.Generic.List<WindowIslandControlsService.IslandBtDevice>();
 
+                string accentHex = $"{accentBrush.Color.R:X2}{accentBrush.Color.G:X2}{accentBrush.Color.B:X2}";
+                string cardSignature =
+                    $"{(btOn ? 1 : 0)}:{(isDark ? 1 : 0)}:{accentHex}:{(_settings.Controls.HideBatteryCardWhenNone ? 1 : 0)}:" +
+                    string.Join("|", connectedDevices.Select(d => $"{d.MacAddress}:{d.Name}:{d.DeviceType}:{d.BatteryPercent?.ToString() ?? string.Empty}"));
+
+                // The controls tick runs every two seconds. Rebuild the cards only when the
+                // devices, their battery levels or the theme changed, not on every tick.
+                if (cardSignature != _lastBtCardsSignature || ControlsBtBatteryContainer.Children.Count == 0)
+                {
+                _lastBtCardsSignature = cardSignature;
                 ControlsBtBatteryContainer.Children.Clear();
                 ControlsBtBatteryContainer.RowDefinitions.Clear();
                 ControlsBtBatteryContainer.ColumnDefinitions.Clear();
@@ -10593,10 +10609,12 @@ public sealed partial class WindowIslandWindow : Window
                     }
                     ControlsBtBatteryContainer.Visibility = _settings.Controls.HideBatteryCardWhenNone ? Visibility.Collapsed : Visibility.Visible;
                 }
+                }
             }
             else if (ControlsBtBatteryContainer != null)
             {
                 ControlsBtBatteryContainer.Visibility = Visibility.Collapsed;
+                _lastBtCardsSignature = string.Empty;
             }
 
             RenderQuickCardsGrid();
@@ -10619,6 +10637,8 @@ public sealed partial class WindowIslandWindow : Window
             if (!_settings.Controls.ShowBtBatteryOnIsland && !_settings.Controls.BtLowBatteryAlert)
             {
                 if (FoldedBtBatteryPanel != null) FoldedBtBatteryPanel.Visibility = Visibility.Collapsed;
+                if (MiniBtBatteryPanel != null) MiniBtBatteryPanel.Visibility = Visibility.Collapsed;
+                _lastFoldedBtSignature = string.Empty;
                 UpdateDynamicFoldedWidth();
                 return;
             }
@@ -10641,36 +10661,41 @@ public sealed partial class WindowIslandWindow : Window
         CheckBtBatteryWarnings(btOn, btDevices);
 
         if (FoldedBtBatteryPanel == null) return;
-        FoldedBtBatteryPanel.Children.Clear();
-        MiniBtBatteryPanel?.Children.Clear();
 
-        if (!_settings.Controls.ShowBtBatteryOnIsland || !btOn)
-        {
-            FoldedBtBatteryPanel.Visibility = Visibility.Collapsed;
-            if (MiniBtBatteryPanel != null) MiniBtBatteryPanel.Visibility = Visibility.Collapsed;
-            UpdateDynamicFoldedWidth();
-            return;
-        }
-
-        var connected = btDevices
-            .Where(d => d.IsConnected && d.BatteryPercent.HasValue)
-            .OrderByDescending(d => d.BatteryPercent.HasValue)
-            .ThenBy(d => d.Name)
-            .ToList();
-
-        if (connected.Count == 0)
-        {
-            FoldedBtBatteryPanel.Visibility = Visibility.Collapsed;
-            if (MiniBtBatteryPanel != null) MiniBtBatteryPanel.Visibility = Visibility.Collapsed;
-            UpdateDynamicFoldedWidth();
-            return;
-        }
+        var connected = (!_settings.Controls.ShowBtBatteryOnIsland || !btOn)
+            ? new System.Collections.Generic.List<WindowIslandControlsService.IslandBtDevice>()
+            : btDevices
+                .Where(d => d.IsConnected && d.BatteryPercent.HasValue)
+                .OrderByDescending(d => d.BatteryPercent.HasValue)
+                .ThenBy(d => d.Name)
+                .ToList();
 
         var toShow = _settings.Controls.ShowMultipleBtBatteriesOnIsland
             ? connected.Take(4).ToList()
             : connected.Take(1).ToList();
 
         string style = _settings.Controls.BtBatteryIslandStyle ?? "IconAndPercent";
+        bool isDark = WindowIslandControlsService.IsSystemDarkTheme();
+        var accent = GetSystemAccentColor();
+        string signature =
+            $"{(btOn ? 1 : 0)}:{(_settings.Controls.ShowBtBatteryOnIsland ? 1 : 0)}:{(_settings.Controls.ShowMultipleBtBatteriesOnIsland ? 1 : 0)}:{style}:{(isDark ? 1 : 0)}:{accent.R:X2}{accent.G:X2}{accent.B:X2}:" +
+            string.Join("|", toShow.Select(d => $"{d.MacAddress}:{d.Name}:{d.DeviceType}:{d.BatteryPercent}"));
+
+        // The two-second controls tick calls this again and again; skip the XAML churn
+        // while the chips already show the same devices.
+        if (signature == _lastFoldedBtSignature) return;
+        _lastFoldedBtSignature = signature;
+
+        FoldedBtBatteryPanel.Children.Clear();
+        MiniBtBatteryPanel?.Children.Clear();
+
+        if (toShow.Count == 0)
+        {
+            FoldedBtBatteryPanel.Visibility = Visibility.Collapsed;
+            if (MiniBtBatteryPanel != null) MiniBtBatteryPanel.Visibility = Visibility.Collapsed;
+            UpdateDynamicFoldedWidth();
+            return;
+        }
 
         foreach (var dev in toShow)
         {
@@ -10745,6 +10770,8 @@ public sealed partial class WindowIslandWindow : Window
         var thresholds = _settings.Controls.GetBtWarningThresholds();
         if (thresholds.Count == 0) return;
 
+        bool playLowSound = false;
+
         foreach (var dev in btDevices)
         {
             if (!dev.IsConnected || !dev.BatteryPercent.HasValue) continue;
@@ -10778,33 +10805,79 @@ public sealed partial class WindowIslandWindow : Window
 
             if (_settings.Controls.BtWarningWindowsNotification)
             {
-                string btTitle = $"{dev.Name} Battery ({pct}%)";
-                string btMessage = $"{pct}% remaining (below {crossed.Value}%)";
-                var btSeverity = pct <= 20
-                    ? AppLock.Services.NotificationSeverity.Warning
-                    : AppLock.Services.NotificationSeverity.Informational;
-
-                if (CustomNotificationService.Settings.Enabled)
-                {
-                    // The click opens Window Island > Controls, where the device battery lives.
-                    CustomNotificationService.Show(
-                        btTitle,
-                        btMessage,
-                        btSeverity,
-                        iconGlyph: devGlyph,
-                        onClick: () => (App.MainWindowInstance as AppLock.MainWindow)
-                            ?.OpenWindowIslandTabFromNotification(TabIndexControls));
-                }
-                else
-                {
-                    ServiceContainer.TrayService.ShowBalloonNotification(btTitle, btMessage, btSeverity);
-                }
+                QueueBtBatteryNotification(
+                    $"{dev.Name} Battery ({pct}%)",
+                    $"{pct}% remaining (below {crossed.Value}%)",
+                    pct <= 20
+                        ? AppLock.Services.NotificationSeverity.Warning
+                        : AppLock.Services.NotificationSeverity.Informational,
+                    devGlyph);
             }
 
-            if (pct <= 20)
+            if (pct <= 20) playLowSound = true;
+        }
+
+        if (playLowSound)
+        {
+            try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+        }
+    }
+
+    // Shows one queued Bluetooth battery banner at a time, so a burst of devices does
+    // not create several notification windows in one UI pass.
+    private void QueueBtBatteryNotification(string title, string message, AppLock.Services.NotificationSeverity severity, string glyph)
+    {
+        _btNotificationQueue.Enqueue((title, message, severity, glyph));
+        if (_btNotificationTimerRunning) return;
+
+        ShowNextBtBatteryNotification();
+        if (_btNotificationQueue.Count == 0) return;
+
+        if (_btNotificationTimer == null)
+        {
+            _btNotificationTimer = DispatcherQueue.CreateTimer();
+            _btNotificationTimer.Interval = TimeSpan.FromMilliseconds(200);
+            _btNotificationTimer.IsRepeating = true;
+            _btNotificationTimer.Tick += (_, _) => ShowNextBtBatteryNotification();
+        }
+        _btNotificationTimerRunning = true;
+        _btNotificationTimer.Start();
+    }
+
+    private void ShowNextBtBatteryNotification()
+    {
+        if (_btNotificationQueue.Count == 0)
+        {
+            _btNotificationTimer?.Stop();
+            _btNotificationTimerRunning = false;
+            return;
+        }
+
+        var (title, message, severity, glyph) = _btNotificationQueue.Dequeue();
+        try
+        {
+            if (CustomNotificationService.Settings.Enabled)
             {
-                try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+                // The click opens Window Island > Controls, where the device battery lives.
+                CustomNotificationService.Show(
+                    title,
+                    message,
+                    severity,
+                    iconGlyph: glyph,
+                    onClick: () => (App.MainWindowInstance as AppLock.MainWindow)
+                        ?.OpenWindowIslandTabFromNotification(TabIndexControls));
             }
+            else
+            {
+                ServiceContainer.TrayService.ShowBalloonNotification(title, message, severity);
+            }
+        }
+        catch { }
+
+        if (_btNotificationQueue.Count == 0)
+        {
+            _btNotificationTimer?.Stop();
+            _btNotificationTimerRunning = false;
         }
     }
 
@@ -11067,6 +11140,7 @@ public sealed partial class WindowIslandWindow : Window
     private async void ControlsBtBtn_Click(object sender, RoutedEventArgs e)
     {
         await WindowIslandControlsService.Instance.ToggleBluetoothAsync();
+        WindowIslandControlsService.InvalidateBluetoothDevicesCache();
         RefreshControlsUI();
     }
 
@@ -11123,6 +11197,7 @@ public sealed partial class WindowIslandWindow : Window
     private void ControlsBtListBtn_Click(object sender, RoutedEventArgs e)
     {
         _controlsDeviceMode = "bluetooth";
+        WindowIslandControlsService.InvalidateBluetoothDevicesCache();
         _lastDeviceListSignature = string.Empty;
         ControlsDeviceList.Children.Clear();
         ControlsDeviceOverlayTitle.Text = "Bluetooth devices";
@@ -11213,6 +11288,7 @@ public sealed partial class WindowIslandWindow : Window
         try
         {
             _lastDeviceListSignature = string.Empty;
+            WindowIslandControlsService.InvalidateBluetoothDevicesCache();
             await PopulateDeviceListAsync(showLoading: false);
             RefreshControlsUI();
         }
@@ -12350,10 +12426,21 @@ public sealed partial class WindowIslandWindow : Window
             {
                 _controlsMicService = new AppLock.Services.Audio.MicrophoneVolumeService();
                 _controlsMicService.Initialize();
+                _controlsMicLastScanMs = Environment.TickCount64;
+                _controlsMicDirty = false;
             }
             else
             {
-                _controlsMicService.RefreshDevices();
+                // Enumerating capture endpoints is a COM round-trip per device. Do it on the
+                // first pass, when devices change, and every few seconds, not on every 2 s tick.
+                bool scanDevices = _controlsMicDirty ||
+                    Environment.TickCount64 - _controlsMicLastScanMs >= ControlsMicScanIntervalMs;
+                if (scanDevices)
+                {
+                    _controlsMicDirty = false;
+                    _controlsMicLastScanMs = Environment.TickCount64;
+                    _controlsMicService.RefreshDevices();
+                }
                 if (_pendingDefaultMicId == null || DateTime.UtcNow >= _pendingDefaultMicUntil)
                 {
                     _controlsMicService.RefreshDefaultFlags();

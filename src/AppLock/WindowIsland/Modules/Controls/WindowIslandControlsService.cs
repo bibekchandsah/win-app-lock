@@ -70,7 +70,13 @@ public sealed class WindowIslandControlsService
                 if (_wifiRadio != null)
                     _wifiRadio.StateChanged += (_, _) => ControlsStateChanged?.Invoke(this, EventArgs.Empty);
                 if (_btRadio != null)
-                    _btRadio.StateChanged += (_, _) => ControlsStateChanged?.Invoke(this, EventArgs.Empty);
+                {
+                    _btRadio.StateChanged += (_, _) =>
+                    {
+                        InvalidateBluetoothDevicesCache();
+                        ControlsStateChanged?.Invoke(this, EventArgs.Empty);
+                    };
+                }
 
                 _radiosInitialized = true;
             }
@@ -549,7 +555,61 @@ public sealed class WindowIslandControlsService
         _     => "\uEBA0"  // 0%
     };
 
-    public static async Task<System.Collections.Generic.List<IslandBtDevice>> GetBluetoothDevicesAsync()
+    private static readonly object _btDevicesLock = new();
+    private static Task<System.Collections.Generic.List<IslandBtDevice>>? _btDevicesTask;
+    private static long _btDevicesCompletedAt;
+    private const int BtDevicesCacheMs = 2500;
+
+    /// <summary>Drops the cached Bluetooth device list so the next read runs a fresh scan.</summary>
+    public static void InvalidateBluetoothDevicesCache()
+    {
+        lock (_btDevicesLock)
+        {
+            _btDevicesTask = null;
+            _btDevicesCompletedAt = 0;
+        }
+    }
+
+    /// <summary>
+    /// Cached Bluetooth device list. One scan serves every caller for a short time, and
+    /// callers that ask while a scan is still running share that scan instead of starting
+    /// another one. Pass <paramref name="force"/> to start a fresh scan now.
+    /// </summary>
+    public static Task<System.Collections.Generic.List<IslandBtDevice>> GetBluetoothDevicesAsync(bool force = false)
+    {
+        lock (_btDevicesLock)
+        {
+            if (!force && _btDevicesTask != null)
+            {
+                if (!_btDevicesTask.IsCompleted) return _btDevicesTask;
+                if (_btDevicesTask.Status == TaskStatus.RanToCompletion &&
+                    Environment.TickCount64 - _btDevicesCompletedAt < BtDevicesCacheMs)
+                    return _btDevicesTask;
+            }
+
+            Task<System.Collections.Generic.List<IslandBtDevice>> task;
+            try { task = FetchBluetoothDevicesAsync(); }
+            catch { task = Task.FromResult(new System.Collections.Generic.List<IslandBtDevice>()); }
+            _btDevicesTask = task;
+            return task;
+        }
+    }
+
+    private static async Task<System.Collections.Generic.List<IslandBtDevice>> FetchBluetoothDevicesAsync()
+    {
+        try
+        {
+            var list = await FetchBluetoothDevicesCoreAsync().ConfigureAwait(false);
+            lock (_btDevicesLock) { _btDevicesCompletedAt = Environment.TickCount64; }
+            return list;
+        }
+        catch
+        {
+            return new System.Collections.Generic.List<IslandBtDevice>();
+        }
+    }
+
+    private static async Task<System.Collections.Generic.List<IslandBtDevice>> FetchBluetoothDevicesCoreAsync()
     {
         return await Task.Run(async () =>
         {
@@ -1159,7 +1219,11 @@ public sealed class WindowIslandControlsService
                     if (_btRadio == null)
                     {
                         _btRadio = radio;
-                        _btRadio.StateChanged += (_, _) => ControlsStateChanged?.Invoke(this, EventArgs.Empty);
+                        _btRadio.StateChanged += (_, _) =>
+                        {
+                            InvalidateBluetoothDevicesCache();
+                            ControlsStateChanged?.Invoke(this, EventArgs.Empty);
+                        };
                     }
                     return (true, radio.State == RadioState.On);
                 }
