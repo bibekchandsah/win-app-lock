@@ -393,6 +393,170 @@ public sealed partial class WindowIslandWindow : Window
     private bool                              _chatUnavailable;
     private bool                              _chatLayoutHooked;
 
+    // Some chat sites have no file-drop handler of their own, so a dropped file
+    // is ignored or opens the file. This script accepts the drop on those pages
+    // and sends the files to the page's file input, or as a paste to the editor.
+    // Sites that handle drops themselves are not changed.
+    private const string ChatDropFallbackScript = """
+        (function () {
+          'use strict';
+          if (window.__applockChatDropReady) return;
+          window.__applockChatDropReady = true;
+
+          var accepting = false;
+
+          function hasFiles(e) {
+            try {
+              var dt = e.dataTransfer;
+              if (!dt || !dt.types) return false;
+              for (var i = 0; i < dt.types.length; i++) {
+                if (dt.types[i] === 'Files') return true;
+              }
+            } catch (_) {}
+            return false;
+          }
+
+          function onDragOver(e) {
+            if (!hasFiles(e)) return;
+            if (e.defaultPrevented) { accepting = true; return; }
+            accepting = false;
+            e.preventDefault();
+            try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+          }
+
+          function onDragLeave(e) {
+            if (!e.relatedTarget) accepting = false;
+          }
+
+          function buildTransfer(files) {
+            var dt = new DataTransfer();
+            for (var i = 0; i < files.length; i++) dt.items.add(files[i]);
+            return dt;
+          }
+
+          function matchesAccept(input, files) {
+            var accept = (input.getAttribute('accept') || '').trim();
+            if (!accept) return true;
+            var tokens = accept.split(',');
+            for (var f = 0; f < files.length; f++) {
+              var name = (files[f].name || '').toLowerCase();
+              var type = (files[f].type || '').toLowerCase();
+              var ok = false;
+              for (var t = 0; t < tokens.length; t++) {
+                var token = tokens[t].trim().toLowerCase();
+                if (!token) continue;
+                if (token.charAt(0) === '.') {
+                  if (name.length >= token.length && name.slice(-token.length) === token) { ok = true; break; }
+                } else if (token.slice(-2) === '/*') {
+                  if (type.indexOf(token.slice(0, -1)) === 0) { ok = true; break; }
+                } else if (token === type) { ok = true; break; }
+              }
+              if (!ok) return false;
+            }
+            return true;
+          }
+
+          function collectInputs(root, out) {
+            try {
+              var list = root.querySelectorAll('input[type="file"]');
+              for (var i = 0; i < list.length; i++) out.push(list[i]);
+              var all = root.querySelectorAll('*');
+              for (var j = 0; j < all.length; j++) {
+                if (all[j].shadowRoot) collectInputs(all[j].shadowRoot, out);
+              }
+            } catch (_) {}
+          }
+
+          function pickInput(files) {
+            var inputs = [];
+            collectInputs(document, inputs);
+            var best = null;
+            var bestScore = -1;
+            for (var i = 0; i < inputs.length; i++) {
+              var input = inputs[i];
+              if (input.disabled) continue;
+              var score = 0;
+              try {
+                var rect = input.getBoundingClientRect();
+                var style = window.getComputedStyle(input);
+                if (rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden') score += 4;
+              } catch (_) {}
+              if (matchesAccept(input, files)) score += 2;
+              if (score >= bestScore) { bestScore = score; best = input; }
+            }
+            return best;
+          }
+
+          function sendToInput(input, files) {
+            try {
+              input.files = buildTransfer(files).files;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              input.dispatchEvent(new Event('change', { bubbles: true }));
+              return true;
+            } catch (_) { return false; }
+          }
+
+          function sendPaste(files) {
+            try {
+              var target = document.activeElement;
+              if (!target || target === document.body || target === document.documentElement) {
+                target = document.querySelector('[contenteditable="true"], textarea') || document.body;
+              }
+              var ev = new ClipboardEvent('paste', {
+                bubbles: true,
+                cancelable: true,
+                clipboardData: buildTransfer(files)
+              });
+              target.dispatchEvent(ev);
+              return true;
+            } catch (_) { return false; }
+          }
+
+          function onDrop(e) {
+            if (!hasFiles(e)) return;
+            var files = [];
+            try { files = Array.prototype.slice.call(e.dataTransfer.files || []); } catch (_) {}
+            if (!files.length) { accepting = false; return; }
+            if (e.defaultPrevented || accepting) {
+              if (!e.defaultPrevented) e.preventDefault();
+              accepting = false;
+              return;
+            }
+            e.preventDefault();
+            accepting = false;
+            setTimeout(function () {
+              var input = pickInput(files);
+              if (input && sendToInput(input, files)) return;
+              sendPaste(files);
+            }, 0);
+          }
+
+          window.addEventListener('dragover', onDragOver, false);
+          window.addEventListener('dragleave', onDragLeave, false);
+          window.addEventListener('drop', onDrop, false);
+
+          // Move our listeners behind the page's own window listeners so a site
+          // drop handler runs first and marks the event as handled.
+          function moveToEnd() {
+            try {
+              window.removeEventListener('dragover', onDragOver, false);
+              window.removeEventListener('dragleave', onDragLeave, false);
+              window.removeEventListener('drop', onDrop, false);
+              window.addEventListener('dragover', onDragOver, false);
+              window.addEventListener('dragleave', onDragLeave, false);
+              window.addEventListener('drop', onDrop, false);
+            } catch (_) {}
+          }
+
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', moveToEnd);
+          } else {
+            moveToEnd();
+          }
+          window.addEventListener('load', moveToEnd);
+        })();
+        """;
+
     // Milestone 15: Visibility rules
     private WindowIslandVisibilityService?    _visibilityService;
 
@@ -13544,6 +13708,7 @@ public sealed partial class WindowIslandWindow : Window
                         controller.IsVisible = false;
                         core.Settings.IsStatusBarEnabled = false;
                         core.Settings.AreDevToolsEnabled = false;
+                        try { await core.AddScriptToExecuteOnDocumentCreatedAsync(ChatDropFallbackScript); } catch { }
 
                         _chatViews[url] = view;
                         added = true;
