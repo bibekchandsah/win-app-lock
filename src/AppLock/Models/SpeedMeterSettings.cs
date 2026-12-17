@@ -99,6 +99,12 @@ public class SpeedMeterSettings
 
     // Behavior
     public bool AlwaysOnTop { get; set; } = true;
+
+    /// <summary>
+    /// Strict mode: re-applies the top-most state every second so the widget stays above other
+    /// top-most windows too (the Window Island and the volume mixer do the same).
+    /// </summary>
+    public bool StrictAlwaysOnTop { get; set; }
     public string MonitorMode { get; set; } = "Primary";      // Primary|Specific|ActiveMonitor
     public string? MonitorId { get; set; }
     public float PositionPercentX { get; set; } = 98;

@@ -287,6 +287,7 @@ public sealed partial class SpeedMeterPage : Page
         UsageSummaryText.Text = BuildUsageSummary();
 
         AlwaysOnTopToggle.IsOn = Settings.AlwaysOnTop;
+        StrictTopmostToggle.IsOn = Settings.StrictAlwaysOnTop;
         LockPositionToggle.IsOn = Settings.LockPosition;
         SnapToggle.IsOn = Settings.SnapToEdges;
         ClickThroughToggle.IsOn = Settings.ClickThrough;
@@ -1377,6 +1378,27 @@ public sealed partial class SpeedMeterPage : Page
     {
         if (_loading) return;
         Settings.AlwaysOnTop = AlwaysOnTopToggle.IsOn;
+        if (!Settings.AlwaysOnTop && Settings.StrictAlwaysOnTop)
+        {
+            Settings.StrictAlwaysOnTop = false;
+            _loading = true;
+            StrictTopmostToggle.IsOn = false;
+            _loading = false;
+        }
+        SaveBehavior();
+    }
+
+    private void StrictTopmostToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        Settings.StrictAlwaysOnTop = StrictTopmostToggle.IsOn;
+        if (Settings.StrictAlwaysOnTop && !Settings.AlwaysOnTop)
+        {
+            Settings.AlwaysOnTop = true;
+            _loading = true;
+            AlwaysOnTopToggle.IsOn = true;
+            _loading = false;
+        }
         SaveBehavior();
     }
 

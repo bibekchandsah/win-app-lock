@@ -127,6 +127,7 @@ public sealed partial class SpeedWidgetControl : UserControl
 
         var isBlurPreset = preset == "Glass" || preset == "Custom";
         int blurAmount = isBlurPreset ? Math.Clamp(settings.BlurAmountPercent, 0, 40) : 0;
+        bool hostBlurActive = UseHostBackdropBlur && isBlurPreset && blurAmount > 0 && _backdropAvailable;
 
         if (!UseHostBackdropBlur && isBlurPreset && blurAmount > 0)
         {
@@ -142,6 +143,16 @@ public sealed partial class SpeedWidgetControl : UserControl
                     ? 0.25 + 0.55 * blurNorm
                     : 0.15 + 0.65 * blurNorm
             };
+        }
+        else if (hostBlurActive)
+        {
+            // The window's acrylic backdrop already paints the blurred desktop behind the
+            // widget. Keep the card only lightly tinted so the blur shows through instead of
+            // covering it with a solid fill.
+            double tintOpacity = opacity * (preset == "Glass" ? 0.22 : 0.18);
+            Card.Background = new SolidColorBrush(Color.FromArgb(
+                (byte)Math.Round(Math.Clamp(tintOpacity, 0, 1) * 255),
+                background.R, background.G, background.B));
         }
         else
         {

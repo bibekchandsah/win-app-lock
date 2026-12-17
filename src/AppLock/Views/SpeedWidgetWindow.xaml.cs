@@ -127,6 +127,7 @@ public sealed partial class SpeedWidgetWindow : Window
     private bool _idleHidden;
     private bool _disconnectedHidden;
     private bool _currentlyHidden;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _strictTopmostTimer;
 
     public SpeedWidgetWindow()
     {
@@ -176,6 +177,7 @@ public sealed partial class SpeedWidgetWindow : Window
         {
             _altTimer?.Stop();
             _tapTimer?.Stop();
+            _strictTopmostTimer?.Stop();
         };
     }
 
@@ -219,6 +221,7 @@ public sealed partial class SpeedWidgetWindow : Window
         Update(new NetworkSpeedSample());
         SetStats(SystemStats.Empty);
         ApplyClickThrough();
+        ApplyStrictTopmostTimer();
     }
 
     /// <summary>
@@ -228,7 +231,7 @@ public sealed partial class SpeedWidgetWindow : Window
     /// at all, so it needs the transparent backdrop for the same reason: otherwise the window's own
     /// opaque surface is what shows behind the readings.
     /// </summary>
-    private ConfigurableHostBlurBackdrop? _hostBlurBackdrop;
+    private ConfigurableAcrylicBackdrop? _acrylicBackdrop;
     private bool _usingHostBlurChrome;
 
     private void ApplyBackdrop(SpeedMeterSettings? settingsOverride = null)
@@ -239,28 +242,40 @@ public sealed partial class SpeedWidgetWindow : Window
             var preset = settings.ThemePreset ?? "Glass";
 
             var mica = MicaController.IsSupported();
+            var acrylic = DesktopAcrylicController.IsSupported();
 
-            bool isGlassOrCustom = string.Equals(preset, "Glass", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(preset, "Custom", StringComparison.OrdinalIgnoreCase);
-            bool useBlurBackdrop = isGlassOrCustom && settings.BlurAmountPercent > 0;
-            bool useHostBackdropChrome = useBlurBackdrop || (string.Equals(preset, "FollowWindows", StringComparison.OrdinalIgnoreCase) && mica);
+            bool isGlass = string.Equals(preset, "Glass", StringComparison.OrdinalIgnoreCase);
+            bool isCustom = string.Equals(preset, "Custom", StringComparison.OrdinalIgnoreCase);
+            int blurAmount = Math.Clamp(settings.BlurAmountPercent, 0, 40);
+            bool useAcrylicBlur = (isGlass || isCustom) && blurAmount > 0 && acrylic;
+            bool useMica = string.Equals(preset, "FollowWindows", StringComparison.OrdinalIgnoreCase) && mica;
+            bool useHostBackdropChrome = useAcrylicBlur || useMica;
 
             ApplyWindowChrome(useHostBackdropChrome);
 
-            if (useBlurBackdrop)
+            if (useAcrylicBlur)
             {
-                _hostBlurBackdrop ??= new ConfigurableHostBlurBackdrop();
-                _hostBlurBackdrop.Update(Math.Clamp(settings.BlurAmountPercent, 0, 40));
+                _acrylicBackdrop ??= new ConfigurableAcrylicBackdrop();
+                var tint = Controls.SpeedWidgetControl.ParseColor(
+                    settings.BackgroundColor,
+                    Windows.UI.Color.FromArgb(255, 0x20, 0x20, 0x20));
+                float opacity = Math.Clamp(settings.BackgroundOpacityPercent, 0, 100) / 100f;
+                float blur = blurAmount / 40f;
+                float tintOpacity = isGlass
+                    ? opacity * (0.15f + 0.45f * blur)
+                    : opacity * (0.10f + 0.55f * blur);
+                float luminosity = 0.15f + 0.65f * blur;
+                _acrylicBackdrop.Update(tint, tintOpacity, luminosity);
 
-                if (!ReferenceEquals(SystemBackdrop, _hostBlurBackdrop))
+                if (!ReferenceEquals(SystemBackdrop, _acrylicBackdrop))
                 {
-                    SystemBackdrop = _hostBlurBackdrop;
+                    SystemBackdrop = _acrylicBackdrop;
                 }
             }
             else
             {
-                _hostBlurBackdrop = null;
-                if (string.Equals(preset, "FollowWindows", StringComparison.OrdinalIgnoreCase) && mica)
+                _acrylicBackdrop = null;
+                if (useMica)
                 {
                     if (SystemBackdrop is not AlwaysActiveMicaBackdrop)
                     {
@@ -278,11 +293,7 @@ public sealed partial class SpeedWidgetWindow : Window
                 ApplyWindowRegion(appWindow.Size.Width, appWindow.Size.Height, settings);
             }
 
-            Widget.SetBackdropAvailable(preset switch
-            {
-                "FollowWindows" => mica,
-                _ => false
-            });
+            Widget.SetBackdropAvailable(useMica || useAcrylicBlur);
         }
         catch (Exception ex)
         {
@@ -393,97 +404,39 @@ public sealed partial class SpeedWidgetWindow : Window
         protected override ISystemBackdropControllerWithTargets CreateController() => new MicaController();
     }
 
-    private sealed class ConfigurableHostBlurBackdrop : SystemBackdrop
+    private sealed class ConfigurableAcrylicBackdrop : AlwaysActiveBackdropBase
     {
-        private static nint _wuiDispatcherQueueController;
-        private Windows.UI.Composition.Compositor? _wuiCompositor;
-        private Windows.UI.Composition.CompositionEffectBrush? _effectBrush;
-        private Windows.UI.Composition.CompositionBackdropBrush? _hostBackdropBrush;
-        private float _blurPx = 12f;
+        private Windows.UI.Color _tintColor = Windows.UI.Color.FromArgb(255, 0x20, 0x20, 0x20);
+        private float _tintOpacity = 0.40f;
+        private float _luminosityOpacity = 0.60f;
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct DispatcherQueueOptions
+        public void Update(Windows.UI.Color tintColor, float tintOpacity, float luminosityOpacity)
         {
-            public int dwSize;
-            public int threadType;
-            public int apartmentType;
-        }
-
-        [DllImport("CoreMessaging.dll")]
-        private static extern int CreateDispatcherQueueController(
-            DispatcherQueueOptions options,
-            out nint dispatcherQueueController);
-
-        private static void EnsureWindowsDispatcherQueue()
-        {
-            if (Windows.System.DispatcherQueue.GetForCurrentThread() != null) return;
-            if (_wuiDispatcherQueueController != nint.Zero) return;
-
-            var options = new DispatcherQueueOptions
+            _tintColor = tintColor;
+            _tintOpacity = Math.Clamp(tintOpacity, 0f, 1f);
+            _luminosityOpacity = Math.Clamp(luminosityOpacity, 0f, 1f);
+            if (ActiveController is DesktopAcrylicController acrylic)
             {
-                dwSize = Marshal.SizeOf<DispatcherQueueOptions>(),
-                threadType = 2,
-                apartmentType = 0
-            };
-            CreateDispatcherQueueController(options, out _wuiDispatcherQueueController);
-        }
-
-        public void Update(float blurPx)
-        {
-            _blurPx = Math.Clamp(blurPx, 0f, 40f);
-            if (_effectBrush != null)
-            {
-                try { _effectBrush.Properties.InsertScalar("Blur.BlurAmount", _blurPx); } catch { }
+                ApplyToController(acrylic);
             }
         }
 
-        protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
+        protected override ISystemBackdropControllerWithTargets CreateController() => new DesktopAcrylicController();
+
+        protected override void ConfigureController(ISystemBackdropControllerWithTargets controller)
         {
-            base.OnTargetConnected(connectedTarget, xamlRoot);
-            try
+            if (controller is DesktopAcrylicController acrylic)
             {
-                EnsureWindowsDispatcherQueue();
-                _wuiCompositor ??= new Windows.UI.Composition.Compositor();
-                _hostBackdropBrush ??= _wuiCompositor.CreateHostBackdropBrush();
-
-                var blurEffect = new GaussianBlurEffect
-                {
-                    Name = "Blur",
-                    Source = new Windows.UI.Composition.CompositionEffectSourceParameter("Backdrop"),
-                    BlurAmount = _blurPx,
-                    BorderMode = EffectBorderMode.Hard
-                };
-
-                using var factory = _wuiCompositor.CreateEffectFactory(
-                    blurEffect,
-                    new[] { "Blur.BlurAmount" });
-                _effectBrush?.Dispose();
-                _effectBrush = factory.CreateBrush();
-                _effectBrush.SetSourceParameter("Backdrop", _hostBackdropBrush);
-
-                connectedTarget.SystemBackdrop = _effectBrush;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[SpeedMeter] HostBlur error: {ex.Message}");
+                ApplyToController(acrylic);
             }
         }
 
-        protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop disconnectedTarget)
+        private void ApplyToController(DesktopAcrylicController controller)
         {
-            try { disconnectedTarget.SystemBackdrop = null; } catch { }
-            _effectBrush?.Dispose(); _effectBrush = null;
-            _hostBackdropBrush?.Dispose(); _hostBackdropBrush = null;
-            _wuiCompositor?.Dispose(); _wuiCompositor = null;
-            base.OnTargetDisconnected(disconnectedTarget);
-        }
-
-        protected override void OnDefaultSystemBackdropConfigurationChanged(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
-        {
-            if (_effectBrush != null)
-            {
-                target.SystemBackdrop = _effectBrush;
-            }
+            controller.TintColor = _tintColor;
+            controller.FallbackColor = _tintColor;
+            controller.TintOpacity = _tintOpacity;
+            controller.LuminosityOpacity = _luminosityOpacity;
         }
     }
 
@@ -652,7 +605,11 @@ public sealed partial class SpeedWidgetWindow : Window
 
             // Growing downwards must not push the widget off the bottom of the screen.
             var area = ResolveArea();
-            var clamped = WidgetPositioner.Clamp(appWindow.Position, new SizeInt32(width, height), area.WorkArea);
+            var settings = ServiceContainer.Settings.SpeedMeter;
+            var widgetSize = new SizeInt32(width, height);
+            var clamped = settings.SnapToEdges
+                ? WidgetPositioner.Clamp(appWindow.Position, widgetSize, area.WorkArea)
+                : WidgetPositioner.ClampKeepVisible(appWindow.Position, widgetSize, area.WorkArea);
 
             if (clamped.X != appWindow.Position.X || clamped.Y != appWindow.Position.Y)
             {
@@ -706,7 +663,7 @@ public sealed partial class SpeedWidgetWindow : Window
             var size = appWindow.Size;
 
             var position = WidgetPositioner.FromPercent(settings, area.WorkArea, size);
-            position = WidgetPositioner.Clamp(position, size, area.WorkArea);
+            position = WidgetPositioner.ClampKeepVisible(position, size, area.WorkArea);
 
             // No SavePercent here: this also runs while the window is still being created, when
             // its size and monitor are not final yet, and it used to overwrite the remembered
@@ -890,6 +847,43 @@ public sealed partial class SpeedWidgetWindow : Window
         {
             System.Diagnostics.Debug.WriteLine($"[SpeedMeter] AlwaysOnTop error: {ex.Message}");
         }
+
+        ApplyStrictTopmostTimer();
+    }
+
+    /// <summary>
+    /// Strict mode: re-apply the top-most state every second so the widget also stays above
+    /// other top-most windows. The island and the volume mixer use the same approach. Runs
+    /// only while both "Always on top" and "Strict always on top" are on.
+    /// </summary>
+    private void ApplyStrictTopmostTimer()
+    {
+        try
+        {
+            var settings = ServiceContainer.Settings.SpeedMeter;
+            bool strict = settings.AlwaysOnTop && settings.StrictAlwaysOnTop;
+
+            if (!strict)
+            {
+                _strictTopmostTimer?.Stop();
+                return;
+            }
+
+            if (_strictTopmostTimer == null)
+            {
+                _strictTopmostTimer = DispatcherQueue.CreateTimer();
+                _strictTopmostTimer.Interval = TimeSpan.FromSeconds(1);
+                _strictTopmostTimer.IsRepeating = true;
+                _strictTopmostTimer.Tick += (_, _) => KeepOnTop();
+            }
+
+            if (!_strictTopmostTimer.IsRunning) _strictTopmostTimer.Start();
+            KeepOnTop();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Strict topmost error: {ex.Message}");
+        }
     }
 
     private void KeepOnTop()
@@ -1012,9 +1006,15 @@ public sealed partial class SpeedWidgetWindow : Window
             if (settings.SnapToEdges)
             {
                 position = WidgetPositioner.Snap(position, size, area.WorkArea);
+                position = WidgetPositioner.Clamp(position, size, area.WorkArea);
+            }
+            else
+            {
+                // Snapping is off: leave the widget where it was released, only keeping a
+                // strip on screen so it stays reachable.
+                position = WidgetPositioner.ClampKeepVisible(position, size, area.WorkArea);
             }
 
-            position = WidgetPositioner.Clamp(position, size, area.WorkArea);
             appWindow.Move(position);
 
             WidgetPositioner.SavePercent(settings, position, size, area.WorkArea);

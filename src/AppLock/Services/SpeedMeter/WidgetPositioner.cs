@@ -21,8 +21,10 @@ public static class WidgetPositioner
     /// <summary>Position for the stored percentages inside the given work area.</summary>
     public static PointInt32 FromPercent(SpeedMeterSettings settings, RectInt32 work, SizeInt32 size)
     {
-        var percentX = Math.Clamp(settings.PositionPercentX, 0f, 100f) / 100f;
-        var percentY = Math.Clamp(settings.PositionPercentY, 0f, 100f) / 100f;
+        // A widget placed partly off-screen without edge snapping stores a percentage outside
+        // 0-100; keep that range so restoring it does not pull it back to the edge.
+        var percentX = Math.Clamp(settings.PositionPercentX, -50f, 150f) / 100f;
+        var percentY = Math.Clamp(settings.PositionPercentY, -50f, 150f) / 100f;
 
         return new PointInt32(
             work.X + (int)Math.Round((work.Width - size.Width) * percentX),
@@ -73,6 +75,25 @@ public static class WidgetPositioner
         return new PointInt32(
             Math.Clamp(position.X, work.X, maxX),
             Math.Clamp(position.Y, work.Y, maxY));
+    }
+
+    /// <summary>
+    /// Keeps a strip of the widget on screen without pulling it flush to the edge. Used when
+    /// edge snapping is off, so a drop near or past the edge stays where it was released.
+    /// </summary>
+    public static PointInt32 ClampKeepVisible(PointInt32 position, SizeInt32 size, RectInt32 work, int keepVisible = 32)
+    {
+        int keepX = Math.Clamp(keepVisible, 8, Math.Max(8, size.Width));
+        int keepY = Math.Clamp(keepVisible, 8, Math.Max(8, size.Height));
+
+        int minX = work.X - size.Width + keepX;
+        int maxX = work.X + work.Width - keepX;
+        int minY = work.Y - size.Height + keepY;
+        int maxY = work.Y + work.Height - keepY;
+
+        return new PointInt32(
+            minX > maxX ? work.X : Math.Clamp(position.X, minX, maxX),
+            minY > maxY ? work.Y : Math.Clamp(position.Y, minY, maxY));
     }
 
     /// <summary>True when any part of the window lands on a monitor.</summary>
