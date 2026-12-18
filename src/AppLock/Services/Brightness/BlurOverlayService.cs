@@ -55,6 +55,34 @@ public class BlurOverlayService : IDisposable
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MARGINS
+    {
+        public int cxLeftWidth;
+        public int cxRightWidth;
+        public int cyTopHeight;
+        public int cyBottomHeight;
+        public MARGINS(int all)
+        {
+            cxLeftWidth = all;
+            cxRightWidth = all;
+            cyTopHeight = all;
+            cyBottomHeight = all;
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, uint dwAttribute, ref uint pvAttribute, uint cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
+
+    private const uint DWMWA_NCRENDERING_POLICY = 2;
+    private const uint DWMNCRP_DISABLED = 1;
+    private const uint DWMWA_USE_HOSTBACKDROPBRUSH = 17;
+    private const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const uint DWMWCP_DONOTROUND = 1;
+
     private const int GWL_EXSTYLE = -20;
     private const uint WS_EX_TRANSPARENT = 0x00000020;
     private const uint WS_EX_NOACTIVATE = 0x08000000;
@@ -201,8 +229,9 @@ public class BlurOverlayService : IDisposable
         _overlayWindow.ExtendsContentIntoTitleBar = true;
         _overlayWindow.SetTitleBar(null);
 
-        // Don't use DesktopAcrylicBackdrop - we'll handle blur ourselves
-        _overlayWindow.SystemBackdrop = null;
+        // Transparent window surface so "no blur, no dim" shows the real desktop and not an
+        // opaque window background. The canvas draws the blurred capture on top.
+        _overlayWindow.SystemBackdrop = new AppLock.Views.TransparentBackdrop();
 
         var appWindow = _overlayWindow.AppWindow;
         if (appWindow != null)
@@ -233,6 +262,34 @@ public class BlurOverlayService : IDisposable
 
         uint dpi = GetDpiForWindow(hwnd);
         _rasterScale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+        ApplyTransparentChrome(hwnd);
+    }
+
+    /// <summary>
+    /// Same transparent window chrome as the speed widget: per-pixel transparency with no
+    /// DWM rounding or backdrop brush over the canvas.
+    /// </summary>
+    private static void ApplyTransparentChrome(IntPtr hwnd)
+    {
+        try
+        {
+            uint corner = DWMWCP_DONOTROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(uint));
+
+            uint ncPolicy = DWMNCRP_DISABLED;
+            DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, ref ncPolicy, sizeof(uint));
+
+            uint hostBackdrop = 1;
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, ref hostBackdrop, sizeof(uint));
+
+            var margins = new MARGINS(-1);
+            DwmExtendFrameIntoClientArea(hwnd, ref margins);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[BlurOverlay] Chrome error: {ex.Message}");
+        }
     }
 
     private void Canvas_CreateResources(CanvasControl sender, CanvasCreateResourcesEventArgs args)
