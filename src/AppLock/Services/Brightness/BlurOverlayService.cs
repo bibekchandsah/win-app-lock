@@ -129,6 +129,11 @@ public class BlurOverlayService : IDisposable
 
                 if (_overlayWindow != null)
                 {
+                    // Always use the current slider values when the overlay is shown.
+                    var blurSettings = ServiceContainer.Settings.Brightness.Blur;
+                    _blurLevel = Math.Clamp(blurSettings.LevelPercent, 0, 100);
+                    _dimAmount = Math.Clamp(blurSettings.DimPercent, 0, 60);
+
                     _overlayWindow.Activate();
                     _isActive = true;
                     ConfigureOverlayWindowStyle();

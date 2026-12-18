@@ -51,6 +51,7 @@ public static class ServiceContainer
     private static AppLock.Services.BitLocker.BitLockerAutoUnlockService? _autoUnlockService;
     private static AppLock.Services.Brightness.BrightnessHotkeyManager? _brightnessHotkeyManager;
     private static AppLock.Services.Brightness.BrightnessService? _brightnessService;
+    private static AppLock.Services.Brightness.BlurOverlayService? _blurOverlayService;
     private static AppLock.Services.EyeCare.EyeCareScheduler? _eyeCareScheduler;
     private static AppLock.Services.EyeCare.EyeCareOverlayService? _eyeCareOverlayService;
     private static ClipboardStore? _clipboardStore;
@@ -2014,13 +2015,31 @@ public static class ServiceContainer
         }
     }
 
+    /// <summary>
+    /// One blur overlay for the whole app: the Brightness page, the hotkey and the dashboard
+    /// all toggle, show and update the same overlay.
+    /// </summary>
+    public static AppLock.Services.Brightness.BlurOverlayService BlurOverlayService
+    {
+        get
+        {
+            if (_blurOverlayService == null)
+            {
+                var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+                         ?? MainWindow.Instance?.DispatcherQueue;
+                _blurOverlayService = new AppLock.Services.Brightness.BlurOverlayService(dq);
+            }
+            return _blurOverlayService;
+        }
+    }
+
     public static void InitializeBrightnessHotkeys(Microsoft.UI.Dispatching.DispatcherQueue dispatcherQueue)
     {
         if (_brightnessHotkeyManager == null)
         {
             var brightnessService = BrightnessService;
             var osdService = new AppLock.Services.Brightness.OsdService(dispatcherQueue);
-            var blurOverlayService = new AppLock.Services.Brightness.BlurOverlayService(dispatcherQueue);
+            var blurOverlayService = BlurOverlayService;
 
             _brightnessHotkeyManager = new AppLock.Services.Brightness.BrightnessHotkeyManager(
                 HotkeyService,

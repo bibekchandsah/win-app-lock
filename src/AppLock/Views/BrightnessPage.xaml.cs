@@ -30,7 +30,7 @@ public sealed partial class BrightnessPage : Page
         // Initialize services
         var brightnessService = new BrightnessService(DispatcherQueue);
         _osdService = new OsdService(DispatcherQueue);
-        _blurOverlayService = new BlurOverlayService(DispatcherQueue);
+        _blurOverlayService = ServiceContainer.BlurOverlayService;
         
         // Initialize view model
         _viewModel = new BrightnessViewModel(brightnessService, DispatcherQueue);
@@ -52,8 +52,7 @@ public sealed partial class BrightnessPage : Page
     private void BrightnessPage_Unloaded(object sender, RoutedEventArgs e)
     {
         StopPolling();
-        // Don't dispose hotkey manager here - it's now managed globally
-        _blurOverlayService?.Dispose();
+        // Don't dispose the blur overlay here - it is shared with the hotkey and dashboard
         _blurOverlayService = null;
         _osdService?.Dispose();
         _osdService = null;
