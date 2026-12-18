@@ -2,10 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using AppLock.Models;
 using AppLock.Services.SpeedMeter;
 using AppLock.Services;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.Graphics.Canvas.Geometry;
+using Microsoft.Graphics.Canvas.UI;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI;
+using Windows.Graphics;
+using Windows.Graphics.DirectX;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
@@ -51,6 +60,17 @@ public sealed partial class SpeedWidgetControl : UserControl
     /// the card, because an in-app AcrylicBrush does not blur in WinUI 3.
     /// </summary>
     public bool IsPreview { get; set; }
+
+    private CanvasBitmap? _liveBitmap;
+    private Vector2 _liveCaptureOffset;
+    private bool _liveBlurActive;
+    private bool _canvasReady;
+    private int _liveBlurPercent;
+    private double _liveCornerRadius = 14;
+    private RectInt32 _screenWindow;
+    private RectInt32 _screenDisplay;
+    private double _screenScale = 1.0;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _captureTimer;
 
     private readonly Queue<double> _downHistory = new();
     private readonly Queue<double> _upHistory = new();
@@ -98,7 +118,11 @@ public sealed partial class SpeedWidgetControl : UserControl
             UpdateClock();
             if (ServiceContainer.Settings.SpeedMeter.ShowClock) StartClock();
         };
-        Unloaded += (_, _) => _clockTimer?.Stop();
+        Unloaded += (_, _) =>
+        {
+            _clockTimer?.Stop();
+            StopLiveCapture();
+        };
 
         ApplyAppearance(ServiceContainer.Settings.SpeedMeter);
     }
@@ -113,6 +137,152 @@ public sealed partial class SpeedWidgetControl : UserControl
 
         _backdropAvailable = available;
         ApplyAppearance(ServiceContainer.Settings.SpeedMeter);
+    }
+
+    /// <summary>
+    /// Tells the live blur which part of which display sits behind the widget, so the captured
+    /// desktop lines up with the real screen.
+    /// </summary>
+    public void SetScreenGeometry(PointInt32 windowPosition, SizeInt32 windowSize, RectInt32 displayBounds, double rasterizationScale)
+    {
+        _screenWindow = new RectInt32(windowPosition.X, windowPosition.Y, windowSize.Width, windowSize.Height);
+        _screenDisplay = displayBounds;
+        _screenScale = rasterizationScale > 0 ? rasterizationScale : 1.0;
+        if (_liveBlurActive) CaptureLiveFrame();
+    }
+
+    /// <summary>Stops the live capture timer and frees the last captured frame.</summary>
+    public void StopLiveCapture()
+    {
+        _captureTimer?.Stop();
+        _liveBitmap?.Dispose();
+        _liveBitmap = null;
+    }
+
+    private void StartLiveCapture()
+    {
+        if (_captureTimer == null)
+        {
+            _captureTimer = DispatcherQueue.CreateTimer();
+            _captureTimer.Interval = TimeSpan.FromMilliseconds(350);
+            _captureTimer.IsRepeating = true;
+            _captureTimer.Tick += (_, _) => CaptureLiveFrame();
+        }
+        if (!_captureTimer.IsRunning) _captureTimer.Start();
+        CaptureLiveFrame();
+    }
+
+    private void LiveBlurCanvas_CreateResources(CanvasControl sender, CanvasCreateResourcesEventArgs args)
+    {
+        _canvasReady = true;
+        if (_liveBlurActive) CaptureLiveFrame();
+        sender.Invalidate();
+    }
+
+    /// <summary>
+    /// Grabs the screen area behind the widget. The widget window is excluded from capture while
+    /// live blur is on, so the capture shows only what is really behind the widget.
+    /// </summary>
+    private void CaptureLiveFrame()
+    {
+        if (!_liveBlurActive || !_canvasReady) return;
+        if (_screenWindow.Width <= 0 || _screenWindow.Height <= 0) return;
+
+        try
+        {
+            int margin = (int)Math.Ceiling(56 * _screenScale);
+            int left = _screenWindow.X - margin;
+            int top = _screenWindow.Y - margin;
+            int right = _screenWindow.X + _screenWindow.Width + margin;
+            int bottom = _screenWindow.Y + _screenWindow.Height + margin;
+            if (_screenDisplay.Width > 0 && _screenDisplay.Height > 0)
+            {
+                left = Math.Max(left, _screenDisplay.X);
+                top = Math.Max(top, _screenDisplay.Y);
+                right = Math.Min(right, _screenDisplay.X + _screenDisplay.Width);
+                bottom = Math.Min(bottom, _screenDisplay.Y + _screenDisplay.Height);
+            }
+
+            int width = right - left;
+            int height = bottom - top;
+            if (width <= 0 || height <= 0) return;
+
+            using var bmp = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                g.CopyFromScreen(left, top, 0, 0, new System.Drawing.Size(width, height), System.Drawing.CopyPixelOperation.SourceCopy);
+            }
+
+            var pixels = new byte[width * height * 4];
+            var data = bmp.LockBits(
+                new System.Drawing.Rectangle(0, 0, width, height),
+                System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * width * 4, width * 4);
+                }
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+
+            var bitmap = CanvasBitmap.CreateFromBytes(
+                LiveBlurCanvas, pixels, width, height,
+                DirectXPixelFormat.B8G8R8A8UIntNormalized, 96f * (float)_screenScale);
+            var old = _liveBitmap;
+            _liveBitmap = bitmap;
+            _liveCaptureOffset = new Vector2(
+                (float)((left - _screenWindow.X) / _screenScale),
+                (float)((top - _screenWindow.Y) / _screenScale));
+            old?.Dispose();
+            LiveBlurCanvas.Invalidate();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Live blur capture error: {ex.Message}");
+        }
+    }
+
+    private void LiveBlurCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        if (!_liveBlurActive || _liveBitmap == null) return;
+
+        try
+        {
+            var ds = args.DrawingSession;
+            float canvasWidth = (float)sender.ActualWidth;
+            float canvasHeight = (float)sender.ActualHeight;
+            if (canvasWidth <= 0 || canvasHeight <= 0) return;
+
+            float radius = (float)Math.Clamp(
+                _liveCornerRadius, 0, Math.Min(canvasWidth, canvasHeight) / 2.0);
+
+            // Same blur mapping as the brightness page blur overlay: slider 0-40 -> 0-48 px.
+            float blurPx = _liveBlurPercent / 40f * 48f;
+            using var blurEffect = new GaussianBlurEffect
+            {
+                Source = _liveBitmap,
+                BlurAmount = blurPx,
+                BorderMode = EffectBorderMode.Soft
+            };
+
+            using var geometry = CanvasGeometry.CreateRoundedRectangle(
+                sender, 0, 0, canvasWidth, canvasHeight, radius, radius);
+            using (ds.CreateLayer(1f, geometry))
+            {
+                ds.Transform = Matrix3x2.CreateTranslation(_liveCaptureOffset);
+                ds.DrawImage(blurEffect);
+                ds.Transform = Matrix3x2.Identity;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Live blur draw error: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -151,6 +321,10 @@ public sealed partial class SpeedWidgetControl : UserControl
         bool hostBlurActive = UseHostBackdropBlur && isBlurPreset && blurAmount > 0 && _backdropAvailable;
         bool previewBlurActive = IsPreview && !UseHostBackdropBlur && isBlurPreset && blurAmount > 0;
         BlurPreviewLayer.Visibility = Visibility.Collapsed;
+        LiveBlurCanvas.Visibility = Visibility.Collapsed;
+        LiveBlurTint.Visibility = Visibility.Collapsed;
+        _liveBlurActive = false;
+        StopLiveCapture();
 
         if (previewBlurActive)
         {
@@ -163,15 +337,21 @@ public sealed partial class SpeedWidgetControl : UserControl
         }
         else if (hostBlurActive)
         {
-            // The window's acrylic backdrop paints the blurred desktop behind the widget.
-            // The card only adds frost: denser as the blur slider goes up, plus the opacity
-            // setting, so the blur stays visible instead of being covered by a solid fill.
-            double blurNorm = blurAmount / 40.0;
-            double frostOpacity = Math.Clamp(
-                0.05 + 0.35 * blurNorm + opacity * (preset == "Glass" ? 0.30 : 0.25), 0, 0.75);
-            Card.Background = new SolidColorBrush(Color.FromArgb(
-                (byte)Math.Round(frostOpacity * 255),
-                background.R, background.G, background.B));
+            // Live blur: the desktop behind the widget is captured and blurred with Win2D,
+            // the same effect as the brightness page blur overlay. The background colour
+            // tints the blurred image on top.
+            _liveBlurActive = true;
+            _liveBlurPercent = blurAmount;
+            _liveCornerRadius = radius;
+            double tintOpacity = Math.Clamp(opacity * (preset == "Glass" ? 0.65 : 1.0), 0, 1);
+            Card.Background = new SolidColorBrush(Colors.Transparent);
+            LiveBlurCanvas.Visibility = Visibility.Visible;
+            LiveBlurTint.Visibility = Visibility.Visible;
+            LiveBlurTint.CornerRadius = new CornerRadius(radius);
+            LiveBlurTint.Background = new SolidColorBrush(Color.FromArgb(
+                (byte)Math.Round(tintOpacity * 255), background.R, background.G, background.B));
+            StartLiveCapture();
+            LiveBlurCanvas.Invalidate();
         }
         else
         {

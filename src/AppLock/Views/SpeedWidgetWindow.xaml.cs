@@ -94,6 +94,7 @@ public sealed partial class SpeedWidgetWindow : Window
     private bool _dragging;
     private bool _clickThroughActive;
     private bool _captureExcluded;
+    private bool _forceCaptureExclusion;
     private bool _hiddenForFullscreen;
     private bool _idleHidden;
     private bool _disconnectedHidden;
@@ -149,6 +150,7 @@ public sealed partial class SpeedWidgetWindow : Window
             _altTimer?.Stop();
             _tapTimer?.Stop();
             _strictTopmostTimer?.Stop();
+            Widget.StopLiveCapture();
         };
     }
 
@@ -193,6 +195,23 @@ public sealed partial class SpeedWidgetWindow : Window
         SetStats(SystemStats.Empty);
         ApplyClickThrough();
         ApplyStrictTopmostTimer();
+        SyncBackdropGeometry();
+    }
+
+    /// <summary>Passes the widget window position on the display to the live blur control.</summary>
+    private void SyncBackdropGeometry()
+    {
+        try
+        {
+            if (AppWindow is not { } appWindow) return;
+            var area = ResolveArea();
+            double scale = Content?.XamlRoot?.RasterizationScale ?? 1.0;
+            Widget.SetScreenGeometry(appWindow.Position, appWindow.Size, area.OuterBounds, scale);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Backdrop geometry error: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -210,26 +229,18 @@ public sealed partial class SpeedWidgetWindow : Window
             var preset = settings.ThemePreset ?? "Glass";
 
             var mica = MicaController.IsSupported();
-            var acrylic = DesktopAcrylicController.IsSupported();
 
             bool isGlass = string.Equals(preset, "Glass", StringComparison.OrdinalIgnoreCase);
             bool isCustom = string.Equals(preset, "Custom", StringComparison.OrdinalIgnoreCase);
             int blurAmount = Math.Clamp(settings.BlurAmountPercent, 0, 40);
-            bool useAcrylicBlur = (isGlass || isCustom) && blurAmount > 0 && acrylic;
+            bool useLiveBlur = (isGlass || isCustom) && blurAmount > 0;
             bool useMica = string.Equals(preset, "FollowWindows", StringComparison.OrdinalIgnoreCase) && mica;
 
-            ApplyWindowChrome(useAcrylicBlur || useMica);
+            ApplyWindowChrome(useMica);
 
-            // Use the built-in backdrops. A custom SystemBackdrop controller subclass did not
-            // render on this window in Windows App SDK 1.5. The widget card adds the tint.
-            if (useAcrylicBlur)
-            {
-                if (SystemBackdrop is not Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop)
-                {
-                    SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
-                }
-            }
-            else if (useMica)
+            // Glass and Custom blur draw the live blurred desktop inside the widget (like the
+            // brightness page blur overlay), so the window only needs a transparent surface.
+            if (useMica)
             {
                 if (SystemBackdrop is not Microsoft.UI.Xaml.Media.MicaBackdrop)
                 {
@@ -241,7 +252,10 @@ public sealed partial class SpeedWidgetWindow : Window
                 SystemBackdrop = new TransparentBackdrop();
             }
 
-            Widget.SetBackdropAvailable(useMica || useAcrylicBlur);
+            // Keep the widget out of its own live capture so it blurs the desktop behind it.
+            _forceCaptureExclusion = useLiveBlur;
+            ApplyCaptureAffinity();
+            Widget.SetBackdropAvailable(useLiveBlur || useMica);
         }
         catch (Exception ex)
         {
@@ -347,7 +361,7 @@ public sealed partial class SpeedWidgetWindow : Window
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             if (hWnd == nint.Zero) return;
 
-            var exclude = ServiceContainer.Settings.SpeedMeter.HideFromCapture;
+            var exclude = ServiceContainer.Settings.SpeedMeter.HideFromCapture || _forceCaptureExclusion;
             if (exclude == _captureExcluded) return;
 
             _captureExcluded = SetWindowDisplayAffinity(hWnd, exclude ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
@@ -401,6 +415,7 @@ public sealed partial class SpeedWidgetWindow : Window
             {
                 appWindow.Move(clamped);
             }
+            SyncBackdropGeometry();
         }
         catch (Exception ex)
         {
@@ -455,6 +470,7 @@ public sealed partial class SpeedWidgetWindow : Window
             // its size and monitor are not final yet, and it used to overwrite the remembered
             // spot with the default one. Only a drag or "Reset position" stores the position.
             appWindow.Move(position);
+            SyncBackdropGeometry();
         }
         catch (Exception ex)
         {
@@ -491,6 +507,7 @@ public sealed partial class SpeedWidgetWindow : Window
         Widget.ApplyAppearance(ServiceContainer.Settings.SpeedMeter);
         ResizeToContent();
         PositionOnScreen();
+        SyncBackdropGeometry();
         ApplyCaptureAffinity();
         ApplyClickThrough();
         ApplyAlwaysOnTop();
@@ -502,6 +519,7 @@ public sealed partial class SpeedWidgetWindow : Window
         ApplyBackdrop(settings);
         Widget.ApplyAppearance(settings);
         ResizeToContent();
+        SyncBackdropGeometry();
     }
 
     /// <summary>Writes one reading into the widget with the configured units and decimals.</summary>
@@ -741,6 +759,7 @@ public sealed partial class SpeedWidgetWindow : Window
                 _dragStartWindow.X + (cursor.x - _dragStartCursor.x),
                 _dragStartWindow.Y + (cursor.y - _dragStartCursor.y));
             AppWindow.Move(target);
+            SyncBackdropGeometry();
             return;
         }
 
@@ -757,6 +776,7 @@ public sealed partial class SpeedWidgetWindow : Window
         const uint SWP_NOZORDER = 0x0004;
         const uint SWP_NOACTIVATE = 0x0010;
         SetWindowPos(hWnd, nint.Zero, pos.X + dx, pos.Y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SyncBackdropGeometry();
     }
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
@@ -802,6 +822,7 @@ public sealed partial class SpeedWidgetWindow : Window
             }
 
             appWindow.Move(position);
+            SyncBackdropGeometry();
 
             WidgetPositioner.SavePercent(settings, position, size, area.WorkArea);
             settings.MonitorId = DescribeArea(area.WorkArea);

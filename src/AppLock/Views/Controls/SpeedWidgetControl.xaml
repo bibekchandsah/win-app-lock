@@ -4,12 +4,28 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:win2d="using:Microsoft.Graphics.Canvas.UI.Xaml"
     mc:Ignorable="d">
 
     <Grid x:Name="Root" Background="Transparent"
           AutomationProperties.Name="Speed meter widget"
           PointerEntered="Root_PointerEntered"
           PointerExited="Root_PointerExited">
+        <!-- Live blurred desktop behind the card (same effect as the brightness blur overlay) -->
+        <win2d:CanvasControl x:Name="LiveBlurCanvas"
+                             Visibility="Collapsed"
+                             IsHitTestVisible="False"
+                             ClearColor="Transparent"
+                             CreateResources="LiveBlurCanvas_CreateResources"
+                             Draw="LiveBlurCanvas_Draw"/>
+
+        <!-- Background colour tint drawn over the blurred desktop -->
+        <Border x:Name="LiveBlurTint"
+                Visibility="Collapsed"
+                IsHitTestVisible="False"
+                CornerRadius="14"
+                Background="Transparent"/>
+
         <Border x:Name="Card"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
