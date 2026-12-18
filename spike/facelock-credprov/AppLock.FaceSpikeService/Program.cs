@@ -198,7 +198,6 @@ internal static class Program
     private static async Task ProbeLoopAsync()
     {
         // No picture is taken while the user is signed in: the camera light stays off.
-        int ticks = 0;
         while (!Stopping.IsCancellationRequested)
         {
             try
@@ -215,13 +214,6 @@ internal static class Program
                 // so the camera light stays steady instead of blinking.
                 bool previewOn = File.Exists(PreviewFlag) && (locked || File.Exists(PreviewTestFlag));
                 EnsurePreviewProcess(previewOn);
-
-                // Every 30 s while the screen is locked, so camera.log has a time line.
-                if (!previewOn && ++ticks >= 15)
-                {
-                    ticks = 0;
-                    if (locked) await RunProbeAsync();
-                }
 
                 // Not locked (no LogonUI) means the user signed in: start the next lock fresh.
                 if (!IsLogonUiRunning())

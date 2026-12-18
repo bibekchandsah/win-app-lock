@@ -570,6 +570,14 @@ void CProviderCredential::DoScanTry()
             ? L"The face did not match. Use your password tile below."
             : reason;
         SetStatus(text);
+        // With the camera frame off, the camera is used only for the click the
+        // user made: stop here, and wait for the next click.
+        if (GetFileAttributesW(SPIKE_PREVIEW_FLAG) == INVALID_FILE_ATTRIBUTES)
+        {
+            InterlockedExchange(&_scanWant, 0);
+            ProviderLog("scan-stopped-preview-off", 1);
+            return;
+        }
         const DWORD delay = RetryDelayFor(text);
         _retryAfter = GetTickCount64() + delay;
         ProviderLog("scan-retry-delay", (long)delay);
@@ -935,15 +943,24 @@ STDMETHODIMP CProviderCredential::UnAdvise()
 STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
 {
     // The face tile is chosen, either by the user or by the option Windows
-    // remembered. The scanner looks at the camera on its own thread, and
-    // LogonUI keeps the normal tile view, so the "Sign-in options" row stays
-    // clickable. Windows is not asked to auto log on here: that would hide the
-    // row and start a try before the user can pick another option.
+    // remembered. With the camera frame on, the scanner looks at the camera on
+    // its own thread, and LogonUI keeps the normal tile view, so the "Sign-in
+    // options" row stays clickable. With the camera frame off, the camera turns
+    // on only when the user clicks the tile (GetSerialization), not here.
+    // Windows is not asked to auto log on here: that would hide the row and
+    // start a try before the user can pick another option.
     if (pbAutoLogon) *pbAutoLogon = FALSE;
     if (InterlockedCompareExchange(&_signedIn, 0, 0) != 0) return S_OK;
 
     // The user picked the face icon: the face tile may be the default again.
     if (_pProvider) _pProvider->ClearPasswordChoice();
+
+    if (GetFileAttributesW(SPIKE_PREVIEW_FLAG) == INVALID_FILE_ATTRIBUTES)
+    {
+        InterlockedExchange(&_scanWant, 0);
+        ProviderLog("set-selected-no-scan-preview-off", 1);
+        return S_OK;
+    }
 
     _scanDeadline = GetTickCount64() + kAutoRetryWindowMs;
     _retryAfter = GetTickCount64() + 600;
