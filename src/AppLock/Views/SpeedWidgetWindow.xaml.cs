@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using AppLock.Models;
 using AppLock.Services;
 using AppLock.Services.SpeedMeter;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -248,9 +249,9 @@ public sealed partial class SpeedWidgetWindow : Window
             // brightness page blur overlay), so the window only needs a transparent surface.
             if (useMica)
             {
-                if (SystemBackdrop is not Microsoft.UI.Xaml.Media.MicaBackdrop)
+                if (SystemBackdrop is not AlwaysActiveMicaBackdrop)
                 {
-                    SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
+                    SystemBackdrop = new AlwaysActiveMicaBackdrop();
                 }
             }
             else if (SystemBackdrop is not TransparentBackdrop)
@@ -297,7 +298,8 @@ public sealed partial class SpeedWidgetWindow : Window
                 DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(uint));
             }
 
-            uint hostBackdrop = 1;
+            // The legacy host backdrop brush would replace the composition Mica backdrop.
+            uint hostBackdrop = useHostBackdrop ? 0u : 1u;
             DwmSetWindowAttribute(hWnd, DWMWA_USE_HOSTBACKDROPBRUSH, ref hostBackdrop, sizeof(uint));
 
             var margins = new MARGINS(-1);
@@ -939,4 +941,79 @@ public sealed partial class SpeedWidgetWindow : Window
         var altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
         ApplyClickThrough(forceOff: altDown);
     }
+}
+
+/// <summary>
+/// Mica backdrop that keeps its desktop-tinted look when the window is not focused.
+/// The built-in MicaBackdrop goes to a solid colour when its window is inactive, and the
+/// widget is never activated (WS_EX_NOACTIVATE).
+/// </summary>
+public sealed class AlwaysActiveMicaBackdrop : SystemBackdrop
+{
+    private MicaController? _controller;
+    private SystemBackdropConfiguration? _configuration;
+    private FrameworkElement? _root;
+
+    protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
+    {
+        base.OnTargetConnected(connectedTarget, xamlRoot);
+        try
+        {
+            _configuration = new SystemBackdropConfiguration
+            {
+                IsInputActive = true,
+                Theme = ResolveTheme(xamlRoot)
+            };
+
+            _controller = new MicaController { Kind = MicaKind.Base };
+            _controller.SetSystemBackdropConfiguration(_configuration);
+            _controller.AddSystemBackdropTarget(connectedTarget);
+
+            if (xamlRoot.Content is FrameworkElement root)
+            {
+                _root = root;
+                _root.ActualThemeChanged += OnActualThemeChanged;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SpeedMeter] Mica backdrop error: {ex.Message}");
+            _controller?.Dispose();
+            _controller = null;
+            _configuration = null;
+        }
+    }
+
+    protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
+    {
+        base.OnTargetDisconnected(disconnectedTarget);
+        try
+        {
+            if (_root != null) _root.ActualThemeChanged -= OnActualThemeChanged;
+            _root = null;
+            _controller?.RemoveSystemBackdropTarget(disconnectedTarget);
+            _controller?.Dispose();
+        }
+        catch { }
+        _controller = null;
+        _configuration = null;
+    }
+
+    private void OnActualThemeChanged(FrameworkElement sender, object args)
+    {
+        if (_configuration != null && _root?.XamlRoot != null)
+        {
+            _configuration.Theme = ResolveTheme(_root.XamlRoot);
+        }
+    }
+
+    private static SystemBackdropTheme ResolveTheme(XamlRoot xamlRoot)
+        => xamlRoot.Content is FrameworkElement root
+            ? root.ActualTheme switch
+            {
+                ElementTheme.Dark => SystemBackdropTheme.Dark,
+                ElementTheme.Light => SystemBackdropTheme.Light,
+                _ => SystemBackdropTheme.Default
+            }
+            : SystemBackdropTheme.Default;
 }
