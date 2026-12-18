@@ -86,6 +86,10 @@ public sealed partial class SpeedWidgetWindow : Window
     private static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
 
     [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowDisplayAffinity(nint hWnd, out uint pdwAffinity);
+
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetLayeredWindowAttributes(nint hWnd, uint crKey, byte bAlpha, uint dwFlags);
 
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer? _altTimer;
@@ -93,7 +97,6 @@ public sealed partial class SpeedWidgetWindow : Window
 
     private bool _dragging;
     private bool _clickThroughActive;
-    private bool _captureExcluded;
     private bool _forceCaptureExclusion;
     private bool _hiddenForFullscreen;
     private bool _idleHidden;
@@ -106,6 +109,7 @@ public sealed partial class SpeedWidgetWindow : Window
         InitializeComponent();
         Title = "Speed Meter";
         Widget.UseHostBackdropBlur = true;
+        Widget.BeforeLiveCapture = ApplyCaptureAffinity;
 
         SetupWindow();
 
@@ -236,6 +240,8 @@ public sealed partial class SpeedWidgetWindow : Window
             bool useLiveBlur = (isGlass || isCustom) && blurAmount > 0;
             bool useMica = string.Equals(preset, "FollowWindows", StringComparison.OrdinalIgnoreCase) && mica;
 
+            // Keep the widget out of its own live capture so it blurs the desktop behind it.
+            _forceCaptureExclusion = useLiveBlur;
             ApplyWindowChrome(useMica);
 
             // Glass and Custom blur draw the live blurred desktop inside the widget (like the
@@ -252,8 +258,6 @@ public sealed partial class SpeedWidgetWindow : Window
                 SystemBackdrop = new TransparentBackdrop();
             }
 
-            // Keep the widget out of its own live capture so it blurs the desktop behind it.
-            _forceCaptureExclusion = useLiveBlur;
             ApplyCaptureAffinity();
             Widget.SetBackdropAvailable(useLiveBlur || useMica);
         }
@@ -362,9 +366,13 @@ public sealed partial class SpeedWidgetWindow : Window
             if (hWnd == nint.Zero) return;
 
             var exclude = ServiceContainer.Settings.SpeedMeter.HideFromCapture || _forceCaptureExclusion;
-            if (exclude == _captureExcluded) return;
+            var want = exclude ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
 
-            _captureExcluded = SetWindowDisplayAffinity(hWnd, exclude ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+            // Compare with the real window state, not with our last request: the window may have
+            // been set to WDA_NONE in between, and Windows can reset the affinity on its own.
+            if (GetWindowDisplayAffinity(hWnd, out var current) && current == want) return;
+
+            SetWindowDisplayAffinity(hWnd, want);
         }
         catch (Exception ex)
         {

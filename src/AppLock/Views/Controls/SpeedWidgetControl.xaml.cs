@@ -55,6 +55,10 @@ public sealed partial class SpeedWidgetControl : UserControl
     /// <summary>When true (floating widget window), the host window provides the acrylic backdrop.</summary>
     public bool UseHostBackdropBlur { get; set; }
 
+    /// <summary>Called by the host window just before a live screen capture, so the host can keep
+    /// the widget itself out of the capture.</summary>
+    public Action? BeforeLiveCapture { get; set; }
+
     /// <summary>
     /// True for the settings page preview. The preview paints a simulated blurred desktop inside
     /// the card, because an in-app AcrylicBrush does not blur in WinUI 3.
@@ -206,6 +210,9 @@ public sealed partial class SpeedWidgetControl : UserControl
             int width = right - left;
             int height = bottom - top;
             if (width <= 0 || height <= 0) return;
+
+            // Re-check that the widget is excluded from capture, so the capture never includes it.
+            BeforeLiveCapture?.Invoke();
 
             using var bmp = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (var g = System.Drawing.Graphics.FromImage(bmp))
