@@ -83,6 +83,11 @@ public sealed partial class BrightnessPage : Page
         DimAmountText.Text = $"{settings.Blur.DimPercent}%";
         KeepOnAfterRestartCheckBox.IsChecked = settings.Blur.KeepOnAfterRestart;
 
+        // The slider events may not fire when the value did not change (for example 0 -> 0),
+        // so push the saved values into the preview explicitly.
+        BlurPreview?.SetBlurLevel(settings.Blur.LevelPercent);
+        BlurPreview?.SetDimAmount(settings.Blur.DimPercent);
+
         // Load diagnostics
         RefreshDiagnostics();
 

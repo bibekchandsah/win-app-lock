@@ -11,7 +11,7 @@ namespace AppLock.Views.Controls;
 
 public sealed partial class ScreenBlurPreview : UserControl
 {
-    private float _blurAmount = 24f; // Default blur
+    private float _blurAmount = 0f;  // Follows the slider; 0 = no blur
     private int _dimAmount = 0;      // Default dim (0-60%)
     private bool _isLoaded;
     private CanvasBitmap? _wallpaperBitmap;
