@@ -25,6 +25,11 @@ public:
     void ClearAutoLogon();
     bool TileHidden() const;
 
+    // True once after GetCredentialCount asked LogonUI to sign in with a face
+    // match that still waits for the user. GetSerialization then shows the
+    // confirm message and does not sign in.
+    bool ConsumeConfirmProbe();
+
     // The user picked the password tile in this lock session. The face tile then
     // stops being the default, so it does not take the selection back while the
     // user types the password. Picking the face icon clears this again.
@@ -68,5 +73,6 @@ private:
     volatile LONG _passwordChosen; // 1 after the user picked the password tile in this lock session
     volatile LONG _autoLogonDue;   // 1 while the next enumeration must auto log on once
     ULONGLONG _autoLogonUntil;     // tick count when that flag stops being valid
+    volatile LONG _confirmProbe;   // 1 while the next GetSerialization only shows the confirm message
     CRITICAL_SECTION _eventsLock;  // guards _pEvents, which the scanner thread also reads
 };

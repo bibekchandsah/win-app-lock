@@ -515,6 +515,9 @@ void CProviderCredential::ScannerLoop()
             {
                 ClearGrant();
                 ShowGoLink(false);
+                InterlockedExchange(&_confirmed, 0);
+                InterlockedExchange(&_holdConfirm, 0);
+                if (_pProvider) _pProvider->ClearAutoLogon();
                 SetStatus(L"Face match closed. Click the face tile to try again, or use your password.");
                 if (GetFileAttributesW(SPIKE_PREVIEW_FLAG) == INVALID_FILE_ATTRIBUTES)
                 {
@@ -523,6 +526,9 @@ void CProviderCredential::ScannerLoop()
                 }
                 else
                 {
+                    // A tile rebuild stops the scanner; with the camera frame on
+                    // the scanner looks again after the short delay.
+                    InterlockedExchange(&_scanWant, 1);
                     _retryAfter = now + 1500;
                 }
                 ProviderLog("confirm-expired", 1);
@@ -616,9 +622,16 @@ void CProviderCredential::DoScanTry()
         {
             // Stay on the lock screen. The user presses Enter or clicks the
             // "Go to screen" link; without that the match ends.
+            // Ask LogonUI to rebuild the tile now, so the confirm message and
+            // the link show at once. The rebuild calls GetSerialization once,
+            // and that call only shows the message (the confirm probe): the
+            // sign-in waits for Enter or the link.
+            InterlockedExchange(&_confirmed, 0);
             InterlockedExchange(&_confirmShownSec, (LONG)(kConfirmWindowMs / 1000));
             SetStatus(ConfirmStatus((int)(kConfirmWindowMs / 1000)));
             ShowGoLink(true);
+            InterlockedExchange(&_holdConfirm, 1);
+            if (_pProvider) _pProvider->SignalAutoLogon();
             ProviderLog("scan-matched-confirm", 1);
             return;
         }
@@ -792,7 +805,7 @@ CProviderCredential::CProviderCredential()
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
       _previewSerial(0), _previewReady(0), _signedIn(0),
       _scanThread(nullptr), _scanStop(0), _scanWant(0), _scanGrant(0),
-      _confirming(0), _confirmShownSec(0), _confirmUntil(0), _scanRunning(0),
+      _confirming(0), _confirmed(0), _holdConfirm(0), _confirmShownSec(0), _confirmUntil(0), _scanRunning(0),
       _scanDeadline(0), _retryAfter(0), _grantAt(0),
       _status(L"Look at the camera, then turn your head to one side and back."),
       _largeText(L"Face Lock"),
@@ -986,6 +999,12 @@ STDMETHODIMP CProviderCredential::QueryInterface(REFIID riid, void** ppv)
     return E_NOINTERFACE;
 }
 
+bool CProviderCredential::ConfirmAwaitingPress() const
+{
+    return InterlockedCompareExchange(const_cast<volatile LONG*>(&_confirming), 0, 0) == 1 &&
+           InterlockedCompareExchange(const_cast<volatile LONG*>(&_confirmed), 0, 0) == 0;
+}
+
 STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pcpe)
 {
     EnterCriticalSection(&_eventsLock);
@@ -995,8 +1014,13 @@ STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pc
     LeaveCriticalSection(&_eventsLock);
 
     // A new sign-in screen: the camera frame comes back and the scanner may run.
+    // A rebuild that our own face match asked for keeps the confirm state.
     InterlockedExchange(&_signedIn, 0);
-    InterlockedExchange(&_confirming, 0);
+    const LONG hold = InterlockedExchange(&_holdConfirm, 0);
+    if (!hold)
+        InterlockedExchange(&_confirming, 0);
+    else if (GetFileAttributesW(SPIKE_PREVIEW_FLAG) != INVALID_FILE_ATTRIBUTES)
+        InterlockedExchange(&_scanWant, 1);
 
     // The picture in the tile can then follow the camera about once a second.
     StartPreviewThread();
@@ -1010,7 +1034,8 @@ STDMETHODIMP CProviderCredential::UnAdvise()
     // Keep a matched credential: LogonUI unadvises the old tile and advises the
     // new one before it calls GetSerialization for the auto logon.
     InterlockedExchange(&_scanWant, 0);
-    InterlockedExchange(&_confirming, 0);
+    if (InterlockedCompareExchange(&_holdConfirm, 0, 0) == 0)
+        InterlockedExchange(&_confirming, 0);
     StopScanner();
     StopOverlay();
     StopPreviewThread();
@@ -1056,10 +1081,12 @@ STDMETHODIMP CProviderCredential::SetDeselected()
     // The user moved to another sign-in option: stop looking at the camera, and
     // keep the face tile out of the default spot while the password is in use.
     InterlockedExchange(&_scanWant, 0);
-    if (InterlockedCompareExchange(&_confirming, 0, 0) == 1)
+    if (InterlockedCompareExchange(&_holdConfirm, 0, 0) == 0 &&
+        InterlockedCompareExchange(&_confirming, 0, 0) == 1)
     {
         // A face match that waited for a click is no longer used.
         InterlockedExchange(&_confirming, 0);
+        InterlockedExchange(&_confirmed, 0);
         ClearGrant();
         ProviderLog("confirm-cancelled-deselect", 1);
     }
@@ -1216,6 +1243,8 @@ STDMETHODIMP CProviderCredential::CommandLinkClicked(DWORD dwFieldID)
             GetTickCount64() <= _confirmUntil)
         {
             ProviderLog("go-to-screen-clicked", 1);
+            InterlockedExchange(&_confirmed, 1);
+            InterlockedExchange(&_holdConfirm, 1);
             if (_pProvider) _pProvider->SignalAutoLogon();
         }
         return S_OK;
@@ -1228,6 +1257,8 @@ STDMETHODIMP CProviderCredential::CommandLinkClicked(DWORD dwFieldID)
     // LogonUI shows the user's own tile with the password box, PIN and fingerprint.
     InterlockedExchange(&_scanWant, 0);
     InterlockedExchange(&_confirming, 0);
+    InterlockedExchange(&_confirmed, 0);
+    InterlockedExchange(&_holdConfirm, 0);
     ClearGrant();
     if (_pProvider)
     {
@@ -1252,6 +1283,20 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
 
     if (_pProvider) _pProvider->ClearAutoLogon();
 
+    // LogonUI rebuilt the tile after a face match and asked to sign in. A match
+    // that still waits for the user only shows the confirm message here. The
+    // stored credential stays for the Enter key or the "Go to screen" link.
+    if (_pProvider && _pProvider->ConsumeConfirmProbe() &&
+        InterlockedCompareExchange(&_confirming, 0, 0) == 1 &&
+        InterlockedCompareExchange(&_confirmed, 0, 0) == 0)
+    {
+        ProviderLog("confirm-probe-hold", 1);
+        const std::wstring status = CopyStatus();
+        if (ppwszOptionalStatusText) AllocString(status.c_str(), ppwszOptionalStatusText);
+        if (pcpsiOptionalStatusIcon) *pcpsiOptionalStatusIcon = CPSI_NONE;
+        return S_OK;
+    }
+
     // A face matched in the background scanner: sign in with that credential.
     std::wstring user, password;
     if (TakeGrant(&user, &password))
@@ -1264,6 +1309,8 @@ STDMETHODIMP CProviderCredential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIA
             InterlockedExchange(&_confirming, 0);
             ProviderLog("serialization-from-confirm", 1);
         }
+        InterlockedExchange(&_confirmed, 0);
+        InterlockedExchange(&_holdConfirm, 0);
 
         // LSA rejects "." as the domain for a local account: use the machine name.
         wchar_t machine[MAX_COMPUTERNAME_LENGTH + 1] = {};
@@ -1320,8 +1367,11 @@ STDMETHODIMP CProviderCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS ntsS
     // scanner off until LogonUI sets up the next sign-in screen.
     InterlockedExchange(&_signedIn, ntsStatus == 0 ? 1 : 0);
     InterlockedExchange(&_scanWant, 0);
+    InterlockedExchange(&_confirmed, 0);
+    InterlockedExchange(&_holdConfirm, 0);
     if (InterlockedCompareExchange(&_confirming, 0, 0) == 1)
         ShowGoLink(false);
+    if (_pProvider) _pProvider->ClearAutoLogon();
     ClearGrant();
     if (ntsStatus != 0)
     {

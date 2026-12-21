@@ -19,6 +19,11 @@ public:
     void SetUserSid(const std::wstring& sid) { _sid = sid; }
     void SetProvider(CProvider* provider) { _pProvider = provider; }
 
+    // True while a matched face waits for the user to press Enter or click
+    // "Go to screen". The provider then lets the rebuild call GetSerialization
+    // once, and that call only shows the confirm message: it does not sign in.
+    bool ConfirmAwaitingPress() const;
+
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
     STDMETHOD_(ULONG, Release)();
@@ -99,6 +104,8 @@ private:
     volatile LONG _scanWant;        // 1 while the face tile is chosen and the scanner may try
     volatile LONG _scanGrant;       // 1 while a matched credential waits for GetSerialization
     volatile LONG _confirming;      // 1 while a matched face waits for the user to confirm
+    volatile LONG _confirmed;       // 1 after the user clicked "Go to screen"
+    volatile LONG _holdConfirm;     // 1 while a rebuild keeps the confirm state alive
     volatile LONG _confirmShownSec; // last seconds value shown in the confirm message
     ULONGLONG _confirmUntil;        // tick count when an unconfirmed match ends
     volatile LONG _scanRunning;     // 1 while a scanner thread exists

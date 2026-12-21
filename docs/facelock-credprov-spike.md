@@ -1275,3 +1275,30 @@ by default.
 
 Checked: the provider DLL builds with 0 errors, the face helper and the app build with 0 errors.
 Not tested at the real lock screen yet.
+
+## 60. The confirm message shows at once after a match
+
+The lock screen showed the first tile view with the "OK" button while the scan ran. After a face match, that
+view kept its old text: LogonUI did not redraw the status line or the new link until the user clicked "OK".
+So the user did not know that the face matched.
+
+- After a match with the confirm setting on, `DoScanTry` now asks LogonUI to rebuild the tile at once
+  (`SignalAutoLogon`). The rebuild calls `GetCredentialCount` and then `GetSerialization`.
+- `GetCredentialCount` sets a one-time confirm probe when the credential still waits for the user
+  (`ConfirmAwaitingPress`: `_confirming` is set and `_confirmed` is not).
+- The next `GetSerialization` sees the probe and returns `CPGSR_NO_CREDENTIAL_NOT_FINISHED` with the
+  confirm message. It does not take the stored credential. The tile then shows the confirm text, the
+  countdown and the "Go to screen" link.
+- Enter, the arrow button or a click on "Go to screen" call `GetSerialization` again with no probe. That
+  call takes the stored credential and signs in. Clicking the link sets `_confirmed` and holds the confirm
+  state across the rebuild it asks for.
+- `_holdConfirm` keeps `_confirming` and the stored credential across the `UnAdvise` and `Advise` calls of
+  that rebuild. `SetDeselected` does not cancel the match during the rebuild.
+- The countdown still runs on the scanner thread. When the time runs out, the grant is cleared, the link
+  hides, the confirm state resets, and the status shows `Face match closed...`. With the camera frame on
+  the scanner looks again after 1.5 s.
+- New log line: `confirm-probe-hold` (1 = the rebuilt tile only showed the confirm message).
+
+Checked: the provider DLL builds with 0 errors and is copied to `C:\Program Files\AppLock\FaceLock` and
+`spike\facelock-credprov\dist` (MD5 `7c4f08e28343ff759eae464dafb01bb1`). Not tested at the real lock
+screen yet.
