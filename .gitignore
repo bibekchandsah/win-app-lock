@@ -103,3 +103,5 @@ verify-bin/
 # Sync add-on: local Firebase project config (contains a Google OAuth client secret)
 sync.config.json
 sync.config.local.json
+
+installer-output/
