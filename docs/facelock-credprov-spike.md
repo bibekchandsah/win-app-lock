@@ -1327,3 +1327,13 @@ credential fields with the message + "OK" view.
 Checked: the provider DLL and the app build with 0 errors. New provider DLL is installed at
 `C:\Program Files\AppLock\FaceLock` (MD5 `596ed8eb77d184f1a225f349f0fb5ddd`) and the app build in
 `C:\Program Files\AppLock` and `D:\tmp\appbuild\out50`. Not tested at the real lock screen yet.
+
+## 62. Installer rebuilt with the Face Unlock changes
+
+- `publish\x64\AppLock.dll`, `AppLock.pri` and `resources.pri` now come from the 19:34 app build
+  (`out50`, MD5 of AppLock.dll `9c92afd7c38879460eb772bb155fa7ac`).
+- `spike\facelock-credprov\dist` now has the self-contained face helper (so the setup works on a PC
+  without .NET 8) and the new provider DLL (`596ed8eb77d184f1a225f349f0fb5ddd`).
+- `installer.iss` and `installer-facelock.ps1` registry names now say "AppLock Face Unlock".
+- Build: `"C:\Program Files\Inno Setup 7\ISCC.exe" installer.iss` gave
+  `installer-output\AppLock-Setup-v2.0.0.exe`, 250,200,099 bytes, ISCC exit code 0.

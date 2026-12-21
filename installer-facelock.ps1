@@ -41,23 +41,23 @@ function Remove-Tile {
 }
 
 if ($Uninstall) {
-    Write-Host "Removing Face Lock"
+    Write-Host "Removing Face Unlock"
     Stop-FaceService
     & sc.exe delete $service 2>$null | Out-Null
     Remove-Tile
     Remove-Item -Path $dir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -Path $data -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -Path $public -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "Face Lock removed. The password always works."
+    Write-Host "Face Unlock removed. The password always works."
     exit 0
 }
 
 if (-not (Test-Path (Join-Path $Payload "AppLock.FaceSpikeProvider.dll"))) {
-    Write-Host "Face Lock files are missing: $Payload"
+    Write-Host "Face Unlock files are missing: $Payload"
     exit 1
 }
 
-Write-Host "Installing Face Lock to $dir"
+Write-Host "Installing Face Unlock to $dir"
 Stop-FaceService
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -94,15 +94,15 @@ Start-Sleep -Seconds 4
 $dll = Join-Path $dir "AppLock.FaceSpikeProvider.dll"
 $inproc = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
 New-Item -Path $inproc -Force | Out-Null
-Set-ItemProperty -Path "HKLM:\SOFTWARE\Classes\CLSID\$clsid" -Name "(Default)" -Value "AppLock Face Lock provider"
+Set-ItemProperty -Path "HKLM:\SOFTWARE\Classes\CLSID\$clsid" -Name "(Default)" -Value "AppLock Face Unlock provider"
 Set-ItemProperty -Path $inproc -Name "(Default)" -Value $dll
 Set-ItemProperty -Path $inproc -Name "ThreadingModel" -Value "Apartment"
 
 $cpKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$clsid"
 New-Item -Path $cpKey -Force | Out-Null
-Set-ItemProperty -Path $cpKey -Name "(Default)" -Value "AppLock Face Lock"
+    Set-ItemProperty -Path $cpKey -Name "(Default)" -Value "AppLock Face Unlock"
 Remove-ItemProperty -Path $cpKey -Name "Disabled" -ErrorAction SilentlyContinue
 
 & sc.exe query $service | Select-String "STATE" | ForEach-Object { Write-Host $_.Line.Trim() }
-Write-Host "Face Lock is installed. Turn it on in AppLock, Face Lock page."
+Write-Host "Face Unlock is installed. Turn it on in AppLock, Face Unlock page."
 exit 0

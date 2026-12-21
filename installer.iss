@@ -55,10 +55,10 @@ Name: "{commonappdata}\AppLock\FaceLock"; Tasks: facelock
 
 [Registry]
 ; The lock-screen provider, registered only when the Face Lock task is ticked.
-Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#FaceClsid}"; ValueType: string; ValueData: "AppLock Face Lock provider"; Flags: uninsdeletekey; Tasks: facelock
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#FaceClsid}"; ValueType: string; ValueData: "AppLock Face Unlock provider"; Flags: uninsdeletekey; Tasks: facelock
 Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#FaceClsid}\InprocServer32"; ValueType: string; ValueData: "{app}\FaceLock\AppLock.FaceSpikeProvider.dll"; Flags: uninsdeletevalue; Tasks: facelock
 Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{#FaceClsid}\InprocServer32"; ValueName: "ThreadingModel"; ValueType: string; ValueData: "Apartment"; Flags: uninsdeletevalue; Tasks: facelock
-Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{#FaceClsid}"; ValueType: string; ValueData: "AppLock Face Lock"; Flags: uninsdeletekey; Tasks: facelock
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{#FaceClsid}"; ValueType: string; ValueData: "AppLock Face Unlock"; Flags: uninsdeletekey; Tasks: facelock
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
