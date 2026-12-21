@@ -1302,3 +1302,28 @@ So the user did not know that the face matched.
 Checked: the provider DLL builds with 0 errors and is copied to `C:\Program Files\AppLock\FaceLock` and
 `spike\facelock-credprov\dist` (MD5 `7c4f08e28343ff759eae464dafb01bb1`). Not tested at the real lock
 screen yet.
+
+## 61. Live lock-screen messages, and a 10 second confirm window
+
+The lock screen swapped to a small tile with only the message and an "OK" button after a submit. That view
+does not follow the message field, so the user had to click "OK" to see what happened. The cause: the
+submit path returned the message as optional status text in `GetSerialization`. LogonUI then replaces the
+credential fields with the message + "OK" view.
+
+- `GetSerialization` no longer returns optional status text on the arrow / Enter path. The message stays in
+  `FLD_STATUS_TEXT`, which the scanner thread updates in place (`SetFieldString`), so the tile keeps its
+  fields (title, message, arrow, password link) and the text changes live: scan instruction, mismatch
+  reason, confirm countdown, match closed.
+- Confirm window is now 10 s (`kConfirmWindowMs = 10000`). The status shows
+  `Face matched. Press Enter or click "Go to screen". N s` and ticks each second; the "Go to screen" link
+  sits below the message.
+- The confirm probe and the tile rebuild at match time are gone: the fields update in place, so the link
+  and message show at once without a rebuild.
+- Start message and scan instruction: `Turn your head to one side, then back, and try again.`
+- A mismatch with the confirm switch on or off shows the reason in the same live message; the "Go to
+  screen" link stays hidden. The arrow / Enter key starts a new try.
+- The app texts on the Face Lock page now say "within 10 seconds".
+
+Checked: the provider DLL and the app build with 0 errors. New provider DLL is installed at
+`C:\Program Files\AppLock\FaceLock` (MD5 `596ed8eb77d184f1a225f349f0fb5ddd`) and the app build in
+`C:\Program Files\AppLock` and `D:\tmp\appbuild\out50`. Not tested at the real lock screen yet.

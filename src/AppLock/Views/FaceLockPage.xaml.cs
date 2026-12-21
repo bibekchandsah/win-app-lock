@@ -274,7 +274,7 @@ public sealed partial class FaceLockPage : Page
             if (process != null) await process.WaitForExitAsync();
 
             FaceSpikeMessageText.Text = on
-                ? "After a face match, the lock screen stays. Press Enter or click 'Go to screen' within 8 seconds. If you do not, the face match ends and the PC stays locked."
+                ? "After a face match, the lock screen stays. Press Enter or click 'Go to screen' within 10 seconds. If you do not, the face match ends and the PC stays locked."
                 : "A face match goes to the screen at once.";
         }
         catch (Exception ex)

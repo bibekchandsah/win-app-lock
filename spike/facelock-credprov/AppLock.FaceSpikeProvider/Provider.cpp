@@ -95,7 +95,7 @@ static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* p
 CProvider::CProvider()
     : _cRef(1), _pEvents(nullptr), _upAdviseContext(0), _cpus(CPUS_INVALID),
       _pCredential(nullptr), _bFieldsSet(false), _hidden(0), _passwordChosen(0),
-      _autoLogonDue(0), _autoLogonUntil(0), _confirmProbe(0)
+      _autoLogonDue(0), _autoLogonUntil(0)
 {
     InitializeCriticalSection(&_eventsLock);
     InterlockedIncrement(&g_cDllRef);
@@ -130,7 +130,7 @@ void CProvider::SetFields()
     const Entry entries[FLD_COUNT] =
     {
         { CPFT_LARGE_TEXT,    L"Face Unlock" },
-        { CPFT_SMALL_TEXT,    L"Click the arrow to try your face." },
+        { CPFT_SMALL_TEXT,    L"Turn your head to one side, then back, and try again." },
         { CPFT_SUBMIT_BUTTON, L"Sign in" },
         { CPFT_COMMAND_LINK,  L"Go to screen" },
         { CPFT_COMMAND_LINK,  L"Use the password tile instead" },
@@ -265,10 +265,7 @@ STDMETHODIMP CProvider::GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault, B
                      InterlockedCompareExchange(&_autoLogonDue, 0, 0) == 1 &&
                      GetTickCount64() <= _autoLogonUntil;
     ProviderLog("credential-count", show ? 1 : 0);
-    const bool confirmProbe = autoLogon && _pCredential && _pCredential->ConfirmAwaitingPress();
-    InterlockedExchange(&_confirmProbe, confirmProbe ? 1 : 0);
     if (autoLogon) ProviderLog("credential-count-auto-logon", 1);
-    if (confirmProbe) ProviderLog("credential-count-confirm-probe", 1);
     const bool faceDefault = show &&
                              InterlockedCompareExchange(&_passwordChosen, 0, 0) == 0;
     *pdwCount = show ? 1u : 0u;
@@ -419,11 +416,6 @@ void CProvider::SignalAutoLogon()
 void CProvider::ClearAutoLogon()
 {
     InterlockedExchange(&_autoLogonDue, 0);
-}
-
-bool CProvider::ConsumeConfirmProbe()
-{
-    return InterlockedExchange(&_confirmProbe, 0) == 1;
 }
 
 void CProvider::PasswordChosen()

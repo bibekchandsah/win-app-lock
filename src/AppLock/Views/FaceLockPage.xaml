@@ -374,7 +374,7 @@
                                         <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                             <TextBlock Text="Ask before going to the screen"
                                                        FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                            <TextBlock Text="On: after your face matches, the lock screen stays and shows a 'Go to screen' button. The button has focus, so Enter works at once. Click it or press Enter within 8 seconds to go to the screen. If you do not, the face match ends and the PC stays locked. Off: a face match goes to the screen at once."
+                                            <TextBlock Text="On: after your face matches, the lock screen stays and shows a 'Go to screen' button. The button has focus, so Enter works at once. Click it or press Enter within 10 seconds to go to the screen. If you do not, the face match ends and the PC stays locked. Off: a face match goes to the screen at once."
                                                        FontSize="11"
                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                        TextWrapping="Wrap"/>
