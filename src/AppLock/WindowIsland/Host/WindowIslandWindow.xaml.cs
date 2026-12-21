@@ -2989,19 +2989,18 @@ public sealed partial class WindowIslandWindow : Window
             IsStacked: false));
     }
 
-    private void OnFileCopyCompleted(string title)
+    private void OnFileCopyCompleted(string title, string detail)
     {
         if (!_settings.CardFileCopyEnabled) return;
         _eventQueue?.Push(new WindowIslandCard(
             Kind: "file-copy-done",
             Icon: "\uE73E",
             Title: title,
-            Detail: string.Empty,
+            Detail: detail,
             AccentHex: "#4ADE80",
             Priority: WindowIslandCardPriority.FileCopy,
-            // StayMs: Math.Min(_settings.GetCardStayMs(), 3500),
             StayMs: _settings.GetCardStayMs(),
-            IsStacked: false));
+            IsStacked: true));
     }
 
     private void OnFileCopyCancelled()
@@ -3298,7 +3297,7 @@ public sealed partial class WindowIslandWindow : Window
                 CardIconBadge.Width = 34;
                 CardIconBadge.Height = 34;
                 CardIconBadge.CornerRadius = new CornerRadius(17);
-                CardIconBadge.Background = (hasActions || card.Kind == "qr" || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "connectivity" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done")
+                CardIconBadge.Background = (hasActions || card.Kind == "qr" || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "connectivity" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done" || card.Kind == "file-copy-done" || card.Kind == "file-copy-progress")
                     ? new SolidColorBrush(Windows.UI.Color.FromArgb(42, accentColor.R, accentColor.G, accentColor.B))
                     : new SolidColorBrush(AdaptiveSurfaceColor(34));
                 CardIcon.FontSize = card.Kind == "download-progress" ? 12 : 15;

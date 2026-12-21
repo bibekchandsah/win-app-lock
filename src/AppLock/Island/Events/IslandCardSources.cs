@@ -1120,11 +1120,12 @@ public sealed class FileCopyCardSource : IDisposable
     private nint _activeHwnd;
     private int _lastPercent;
     private FileOpKind _opKind = FileOpKind.Unknown;
+    private string _lastDetail = string.Empty;
     private long _startTickMs;
     private bool _polling;
 
     public event Action<string, string, int>? Progress;
-    public event Action<string>? Completed;
+    public event Action<string, string>? Completed;
     public event Action? Cancelled;
 
     public FileCopyCardSource(DispatcherQueue queue)
@@ -1249,14 +1250,26 @@ public sealed class FileCopyCardSource : IDisposable
         FileOpKind kind = ClassifyKind(allText.ToString());
         if (kind == FileOpKind.Unknown && !_kindByHwnd.TryGetValue(foundHwnd, out kind))
         {
-            kind = ClassifyKind(ReadUiaText(foundHwnd));
+            string uiaText = ReadUiaText(foundHwnd);
+            kind = ClassifyKind(uiaText);
             _kindByHwnd[foundHwnd] = kind;
+            if (detail.Length == 0) detail = ExtractSummary(uiaText);
         }
         if (kind == FileOpKind.Unknown) kind = FileOpKind.Copy;
 
         bool paused = allText.ToString().Contains("Paused", StringComparison.OrdinalIgnoreCase);
         if (pct < 0) pct = 0;
         return (foundHwnd, kind, detail, pct, paused);
+    }
+
+    /// <summary>Gets "2,501 items from tmp to dst" from the Explorer tile title.</summary>
+    private static string ExtractSummary(string uiaText)
+    {
+        if (string.IsNullOrEmpty(uiaText)) return string.Empty;
+        var match = Regex.Match(uiaText,
+            @"(\d[\d,]*\s+items?\s+(?:from|to)\s+[^|]+?)(?:\s+-\s+\d+\s*%\s*complete)?\s*(?:\||$)",
+            RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value.Trim() : string.Empty;
     }
 
     private static FileOpKind ClassifyKind(string text)
@@ -1332,6 +1345,7 @@ public sealed class FileCopyCardSource : IDisposable
             }
             _lastPercent = res.Percent;
             _opKind = res.Kind;
+            if (!string.IsNullOrEmpty(res.Detail)) _lastDetail = res.Detail;
             string label = res.Paused
                 ? "Paused"
                 : res.Kind switch
@@ -1352,13 +1366,15 @@ public sealed class FileCopyCardSource : IDisposable
                 FileOpKind.Delete => "Delete complete",
                 _ => "Copy complete",
             };
+            string doneDetail = _lastDetail;
             _activeHwnd = nint.Zero;
             _lastPercent = 0;
             _opKind = FileOpKind.Unknown;
+            _lastDetail = string.Empty;
             _kindByHwnd.Clear();
 
             if (finished)
-                Completed?.Invoke(doneTitle);
+                Completed?.Invoke(doneTitle, doneDetail);
             else
                 Cancelled?.Invoke();
         }
