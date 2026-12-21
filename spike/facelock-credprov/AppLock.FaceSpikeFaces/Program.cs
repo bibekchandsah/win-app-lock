@@ -25,6 +25,7 @@ internal static class Program
     private static string PolicyFile => Path.Combine(DataDir, "policy.json");
     private static string PublicPolicy => Path.Combine(PublicDir, "policy.state");
     private static string PreviewFlag => Path.Combine(DataDir, "preview.flag");
+    private static string ConfirmFlag => Path.Combine(DataDir, "confirm.flag");
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string FramePath => Path.Combine(Path.GetTempPath(), "facespike-add", "probe.nv12");
@@ -49,6 +50,7 @@ internal static class Program
             if (args.Contains("--status", StringComparer.OrdinalIgnoreCase)) return PrintTileState();
             if (args.Contains("--test", StringComparer.OrdinalIgnoreCase)) return Test();
             if (args.Contains("--preview", StringComparer.OrdinalIgnoreCase)) return SetPreview(args);
+            if (args.Contains("--confirm", StringComparer.OrdinalIgnoreCase)) return SetConfirm(args);
             Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id> | --on | --off | --status");
             return 1;
         }
@@ -77,6 +79,28 @@ internal static class Program
         catch { }
 
         Console.WriteLine(on ? "preview on" : "preview off");
+        return 0;
+    }
+
+    // Confirm step at the lock screen: a face match waits for Enter or a click
+    // on the "Go to screen" link, then ends after a few seconds.
+    private static int SetConfirm(string[] args)
+    {
+        int i = Array.FindIndex(args, a => a.Equals("--confirm", StringComparison.OrdinalIgnoreCase));
+        string value = i >= 0 && i + 1 < args.Length ? args[i + 1].Trim().ToLowerInvariant() : "";
+        bool on = value is "on" or "1" or "true";
+
+        if (on) File.WriteAllText(ConfirmFlag, "on");
+        else try { File.Delete(ConfirmFlag); } catch { }
+
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(Path.Combine(PublicDir, "confirm.state"), on ? "on" : "off", new UTF8Encoding(false));
+        }
+        catch { }
+
+        Console.WriteLine(on ? "confirm on" : "confirm off");
         return 0;
     }
 
@@ -262,6 +286,8 @@ internal static class Program
             Directory.CreateDirectory(PublicDir);
             File.WriteAllText(Path.Combine(PublicDir, "preview.state"),
                 File.Exists(PreviewFlag) ? "on" : "off", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(PublicDir, "confirm.state"),
+                File.Exists(ConfirmFlag) ? "on" : "off", new UTF8Encoding(false));
         }
         catch { }
         Console.WriteLine(on ? "on" : "off");

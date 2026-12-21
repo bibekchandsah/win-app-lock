@@ -13,6 +13,7 @@ enum SPIKE_FIELD_ID
     FLD_LARGE_TEXT = 0,
     FLD_STATUS_TEXT,
     FLD_SUBMIT_BUTTON,
+    FLD_GO_LINK,      // shown only after a face match when the confirm setting is on
     FLD_COMMAND_LINK,
     FLD_TILE_IMAGE,
     FLD_TOOLTIP,      // hidden: name of the icon under "Sign-in options"
@@ -25,5 +26,6 @@ enum SPIKE_FIELD_ID
 #define SPIKE_GRANT_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\grant.txt"
 #define SPIKE_PREVIEW_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\last.bmp"
 #define SPIKE_PREVIEW_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\preview.flag"
+#define SPIKE_CONFIRM_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\confirm.flag"
 #define SPIKE_MESSAGE_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\message.txt"
 #define SPIKE_PIPE_NAME L"\\\\.\\pipe\\AppLockFaceUnlock"

@@ -360,6 +360,35 @@
                                                       AutomationProperties.Name="Show the camera frame at the lock screen"/>
                                     </Grid>
                                 </Border>
+
+                                <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,10">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="Ask before going to the screen"
+                                                       FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock Text="On: after your face matches, the lock screen stays and shows a 'Go to screen' button. The button has focus, so Enter works at once. Click it or press Enter within 8 seconds to go to the screen. If you do not, the face match ends and the PC stays locked. Off: a face match goes to the screen at once."
+                                                       FontSize="11"
+                                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                       TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="FaceSpikeConfirmToggle"
+                                                      Grid.Column="1"
+                                                      MinWidth="0"
+                                                      OnContent=""
+                                                      OffContent=""
+                                                      VerticalAlignment="Center"
+                                                      Toggled="FaceSpikeConfirm_Toggled"
+                                                      AutomationProperties.Name="Ask before going to the screen"/>
+                                    </Grid>
+                                </Border>
                             </StackPanel>
                         </Grid>
 

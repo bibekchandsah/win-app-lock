@@ -72,6 +72,7 @@ private:
     void ClearGrant();
     bool TakeGrant(std::wstring* user, std::wstring* password);
     void SetStatus(const std::wstring& text);
+    void ShowGoLink(bool show);
     std::wstring CopyStatus();
     ICredentialProviderCredentialEvents* AcquireEvents();
     static DWORD WINAPI ScannerThreadProc(LPVOID param);
@@ -97,6 +98,9 @@ private:
     volatile LONG _scanStop;        // 1 while the scanner must end
     volatile LONG _scanWant;        // 1 while the face tile is chosen and the scanner may try
     volatile LONG _scanGrant;       // 1 while a matched credential waits for GetSerialization
+    volatile LONG _confirming;      // 1 while a matched face waits for the user to confirm
+    volatile LONG _confirmShownSec; // last seconds value shown in the confirm message
+    ULONGLONG _confirmUntil;        // tick count when an unconfirmed match ends
     volatile LONG _scanRunning;     // 1 while a scanner thread exists
     ULONGLONG _scanDeadline;        // tick count when this scan window ends
     ULONGLONG _retryAfter;          // tick count before which no new try may start

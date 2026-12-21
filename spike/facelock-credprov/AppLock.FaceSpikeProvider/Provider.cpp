@@ -132,6 +132,7 @@ void CProvider::SetFields()
         { CPFT_LARGE_TEXT,    L"Face Lock" },
         { CPFT_SMALL_TEXT,    L"Click the arrow to try your face." },
         { CPFT_SUBMIT_BUTTON, L"Sign in" },
+        { CPFT_COMMAND_LINK,  L"Go to screen" },
         { CPFT_COMMAND_LINK,  L"Use the password tile instead" },
         { CPFT_TILE_IMAGE,    L"Face Lock icon" },
         { CPFT_SMALL_TEXT,    L"Face Lock" },

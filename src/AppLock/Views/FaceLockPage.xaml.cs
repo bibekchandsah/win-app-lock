@@ -25,6 +25,7 @@ public sealed partial class FaceLockPage : Page
 
     private bool _loadingScreenUnlock;
     private bool _loadingPreview;
+    private bool _loadingConfirm;
     private bool _isAdmin;
     private bool _passwordStored;
     private int _faceCount;
@@ -59,6 +60,7 @@ public sealed partial class FaceLockPage : Page
         FaceSpikeTestButton.IsEnabled = _isAdmin && faceReady;
         FaceSpikeRefreshButton.IsEnabled = _isAdmin;
         FaceSpikePreviewToggle.IsEnabled = _isAdmin && faceReady;
+        FaceSpikeConfirmToggle.IsEnabled = _isAdmin && faceReady;
 
         ScreenUnlockToggle.IsEnabled = _isAdmin && _passwordStored && faceReady;
 
@@ -178,6 +180,7 @@ public sealed partial class FaceLockPage : Page
         RefreshFaceSpikeFaces();
         RefreshFaceSpikePasswordState();
         RefreshFaceSpikePreviewState();
+        RefreshFaceSpikeConfirmState();
     }
 
     private void RefreshFaceSpikePreviewState()
@@ -229,6 +232,57 @@ public sealed partial class FaceLockPage : Page
         }
 
         RefreshFaceSpikePreviewState();
+    }
+
+    private void RefreshFaceSpikeConfirmState()
+    {
+        bool on = false;
+        try
+        {
+            string path = System.IO.Path.Combine(FaceSpikePublicDir, "confirm.state");
+            on = System.IO.File.Exists(path) &&
+                 System.IO.File.ReadAllText(path).Trim().TrimStart('\uFEFF') == "on";
+        }
+        catch { }
+
+        _loadingConfirm = true;
+        try { FaceSpikeConfirmToggle.IsOn = on; } finally { _loadingConfirm = false; }
+    }
+
+    private async void FaceSpikeConfirm_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingConfirm) return;
+        if (!System.IO.File.Exists(FaceSpikeHelper))
+        {
+            FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again.";
+            return;
+        }
+
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            _loadingConfirm = true;
+            try { FaceSpikeConfirmToggle.IsOn = false; } finally { _loadingConfirm = false; }
+            UpdateSetupState();
+            return;
+        }
+
+        bool on = FaceSpikeConfirmToggle.IsOn;
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeHelper, "--confirm", on ? "on" : "off"));
+            if (process != null) await process.WaitForExitAsync();
+
+            FaceSpikeMessageText.Text = on
+                ? "After a face match, the lock screen stays. Press Enter or click 'Go to screen' within 8 seconds. If you do not, the face match ends and the PC stays locked."
+                : "A face match goes to the screen at once.";
+        }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "The confirm setting was not changed: " + ex.Message;
+        }
+
+        RefreshFaceSpikeConfirmState();
     }
 
     private static string FaceSpikeProvisionHelper => System.IO.Path.Combine(
@@ -553,6 +607,7 @@ public sealed partial class FaceLockPage : Page
         RefreshFaceSpikeFaces();
         RefreshFaceSpikePasswordState();
         RefreshFaceSpikePreviewState();
+        RefreshFaceSpikeConfirmState();
 
         UpdateSetupState();
         _isLoading = false;

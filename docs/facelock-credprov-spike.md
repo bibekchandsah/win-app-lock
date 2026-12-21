@@ -1249,3 +1249,29 @@ PIN or fingerprint tile while the face checks ran. The log shows seven tries fro
 Checked: the provider DLL builds with 0 warnings and 0 errors, and the new DLL is copied to
 `C:\Program Files\AppLock\FaceLock` and `spike\facelock-credprov\dist` (MD5
 `55167adff5550458ecd84a874af7c723`). Not tested at the real lock screen yet.
+
+## 59. "Ask before going to the screen" setting
+
+The Face Lock page has a third switch, `Ask before going to the screen` (`--confirm on|off`, helper
+writes `confirm.flag` in the data folder and `confirm.state` in `C:\Users\Public\AppLock`). It is off
+by default.
+
+- Off: a face match signs in at once, as before (`SignalAutoLogon`).
+- On: `DoScanTry` stores the credential but does not ask LogonUI for an auto logon. It sets
+  `_confirming` and `_confirmUntil = now + 8 s`, shows the status `Face matched. Press Enter or click
+  "Go to screen". N s` and shows a new command link field `FLD_GO_LINK` ("Go to screen", hidden
+  otherwise) with `SetFieldState`. The submit button stays `CPFIS_FOCUSED`, so Enter calls
+  `GetSerialization` and signs in with the stored credential.
+- Clicking the link calls `CommandLinkClicked(FLD_GO_LINK)` and then `SignalAutoLogon`, which makes
+  LogonUI call `GetSerialization` with the same grant.
+- `TakeGrant` accepts the grant only while `now <= _confirmUntil` when `_confirming` is set.
+- The scanner thread counts the seconds down in the status line. When the time runs out it clears
+  the grant, hides the link and shows `Face match closed...`. With the camera frame off it also
+  stops the scanner, so the camera stays off until the next click. With the camera frame on it looks
+  again after 1.5 s.
+- `SetDeselected`, the password link, `UnAdvise` and `ReportResult` cancel a waiting match.
+- New log lines: `scan-matched-confirm`, `confirm-expired`, `go-to-screen-clicked`,
+  `confirm-cancelled-deselect`, `serialization-from-confirm`.
+
+Checked: the provider DLL builds with 0 errors, the face helper and the app build with 0 errors.
+Not tested at the real lock screen yet.
