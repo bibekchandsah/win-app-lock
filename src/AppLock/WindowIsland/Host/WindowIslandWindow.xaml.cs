@@ -2977,9 +2977,16 @@ public sealed partial class WindowIslandWindow : Window
     private void OnFileCopyProgress(string title, string detail, int percent)
     {
         if (!_settings.CardFileCopyEnabled) return;
+        string icon = title.StartsWith("Deleting", StringComparison.OrdinalIgnoreCase)
+            ? "\uE74D"
+            : title.StartsWith("Moving", StringComparison.OrdinalIgnoreCase)
+                ? "\uE8DE"
+                : title.Equals("Paused", StringComparison.OrdinalIgnoreCase)
+                    ? "\uE769"
+                    : "\uE8C8";
         _eventQueue?.Push(new WindowIslandCard(
             Kind: "file-copy-progress",
-            Icon: "\uE8C8",
+            Icon: icon,
             Title: title,
             Detail: detail,
             AccentHex: "#60CDFF",

@@ -1248,14 +1248,14 @@ public sealed class FileCopyCardSource : IDisposable
         // The window title and child controls do not name the action on Windows 11.
         // Read the labels from the UI Automation tree and remember the action for this window.
         FileOpKind kind = ClassifyKind(allText.ToString());
-        if (kind == FileOpKind.Unknown && !_kindByHwnd.TryGetValue(foundHwnd, out kind))
+        if (kind == FileOpKind.Unknown && (!_kindByHwnd.TryGetValue(foundHwnd, out kind) || kind == FileOpKind.Unknown))
         {
             string uiaText = ReadUiaText(foundHwnd);
             kind = ClassifyKind(uiaText);
-            _kindByHwnd[foundHwnd] = kind;
+            if (kind != FileOpKind.Unknown)
+                _kindByHwnd[foundHwnd] = kind;
             if (detail.Length == 0) detail = ExtractSummary(uiaText);
         }
-        if (kind == FileOpKind.Unknown) kind = FileOpKind.Copy;
 
         bool paused = allText.ToString().Contains("Paused", StringComparison.OrdinalIgnoreCase);
         if (pct < 0) pct = 0;
@@ -1274,12 +1274,23 @@ public sealed class FileCopyCardSource : IDisposable
 
     private static FileOpKind ClassifyKind(string text)
     {
+        if (string.IsNullOrEmpty(text)) return FileOpKind.Unknown;
+        // Check delete/recycle/remove before move/copy so "Moving N items to Recycle Bin" classifies as Delete.
         if (text.Contains("deleting", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("recycl", StringComparison.OrdinalIgnoreCase))
+            || text.Contains("to delete", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("recycl", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("removing", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("to remove", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("permanently delete", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("delete complete", StringComparison.OrdinalIgnoreCase))
             return FileOpKind.Delete;
-        if (text.Contains("moving", StringComparison.OrdinalIgnoreCase))
+        if (text.Contains("moving", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("to move", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("move complete", StringComparison.OrdinalIgnoreCase))
             return FileOpKind.Move;
-        if (text.Contains("copying", StringComparison.OrdinalIgnoreCase))
+        if (text.Contains("copying", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("to copy", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("copy complete", StringComparison.OrdinalIgnoreCase))
             return FileOpKind.Copy;
         return FileOpKind.Unknown;
     }
@@ -1290,7 +1301,7 @@ public sealed class FileCopyCardSource : IDisposable
         var worker = new Thread(() => { try { found = ReadUiaTextCore(hwnd); } catch { } });
         worker.IsBackground = true;
         worker.Start();
-        if (!worker.Join(450)) return string.Empty;
+        if (!worker.Join(650)) return string.Empty;
         return found;
     }
 
@@ -1305,20 +1316,23 @@ public sealed class FileCopyCardSource : IDisposable
             if (uia.CreateTrueCondition(out cond) != 0 || cond == nint.Zero) return string.Empty;
             if (uia.ElementFromHandle(hwnd, out el) != 0 || el == nint.Zero) return string.Empty;
             var element = (IUiaElement)Marshal.GetObjectForIUnknown(el);
-            if (element.FindAll(4, cond, out arr) != 0 || arr == nint.Zero) return string.Empty;
-            var list = (IUiaElementArray)Marshal.GetObjectForIUnknown(arr);
-            if (list.get_Length(out int count) != 0) return string.Empty;
             var sb = new StringBuilder();
-            for (int i = 0; i < count && i < 40; i++)
+            if (element.get_CurrentName(out string rootName) == 0 && !string.IsNullOrWhiteSpace(rootName))
+                sb.Append(rootName).Append(" | ");
+
+            if (element.FindAll(4, cond, out arr) != 0 || arr == nint.Zero) return sb.ToString();
+            var list = (IUiaElementArray)Marshal.GetObjectForIUnknown(arr);
+            if (list.get_Length(out int count) != 0) return sb.ToString();
+            for (int i = 0; i < count && i < 80; i++)
             {
                 if (list.GetElement(i, out nint ep) != 0 || ep == nint.Zero) continue;
                 try
                 {
                     var e = (IUiaElement)Marshal.GetObjectForIUnknown(ep);
-                    e.get_CurrentAutomationId(out string id);
-                    if (string.IsNullOrEmpty(id) || !id.StartsWith("elt", StringComparison.Ordinal)) continue;
-                    e.get_CurrentName(out string name);
-                    if (!string.IsNullOrEmpty(name)) sb.Append(name).Append(" | ");
+                    if (e.get_CurrentName(out string name) == 0 && !string.IsNullOrWhiteSpace(name))
+                    {
+                        sb.Append(name.Trim()).Append(" | ");
+                    }
                 }
                 finally { Marshal.Release(ep); }
             }
@@ -1342,13 +1356,25 @@ public sealed class FileCopyCardSource : IDisposable
             {
                 _activeHwnd = res.Hwnd;
                 _startTickMs = Environment.TickCount64;
+                _opKind = FileOpKind.Unknown;
+                _lastDetail = string.Empty;
             }
             _lastPercent = res.Percent;
-            _opKind = res.Kind;
+            if (res.Kind != FileOpKind.Unknown) _opKind = res.Kind;
             if (!string.IsNullOrEmpty(res.Detail)) _lastDetail = res.Detail;
+
+            FileOpKind effectiveKind = _opKind;
+            if (effectiveKind == FileOpKind.Unknown)
+            {
+                // Give Explorer/UIA a moment to populate the tile text before falling back to Copy.
+                if (Environment.TickCount64 - _startTickMs < 1500)
+                    return;
+                effectiveKind = FileOpKind.Copy;
+            }
+
             string label = res.Paused
                 ? "Paused"
-                : res.Kind switch
+                : effectiveKind switch
                 {
                     FileOpKind.Move => "Moving...",
                     FileOpKind.Delete => "Deleting...",
