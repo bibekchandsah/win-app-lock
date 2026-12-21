@@ -560,7 +560,7 @@ void CProviderCredential::ScannerLoop()
         if (now >= _scanDeadline)
         {
             InterlockedExchange(&_scanWant, 0);
-            SetStatus(L"Face Lock stopped trying. Press the arrow to try again, or use your password.");
+            SetStatus(L"Face Unlock stopped trying. Press the arrow to try again, or use your password.");
             continue;
         }
 
@@ -675,7 +675,7 @@ void CProviderCredential::DoScanTry()
     if (FAILED(hr))
     {
         InterlockedExchange(&_scanWant, 0);
-        SetStatus(L"The Face Lock service is not available. Use your password.");
+        SetStatus(L"The Face Unlock service is not available. Use your password.");
         return;
     }
 }
@@ -808,7 +808,7 @@ CProviderCredential::CProviderCredential()
       _confirming(0), _confirmed(0), _holdConfirm(0), _confirmShownSec(0), _confirmUntil(0), _scanRunning(0),
       _scanDeadline(0), _retryAfter(0), _grantAt(0),
       _status(L"Look at the camera, then turn your head to one side and back."),
-      _largeText(L"Face Lock"),
+      _largeText(L"Face Unlock"),
       _sid(), _pProvider(nullptr)
 {
     InitializeCriticalSection(&_previewLock);
@@ -1157,7 +1157,7 @@ STDMETHODIMP CProviderCredential::GetStringValue(DWORD dwFieldID, PWSTR* ppwsz)
     case FLD_TILE_IMAGE:
         return AllocString(L"", ppwsz);
     case FLD_TOOLTIP:
-        return AllocString(L"Face Lock", ppwsz);
+        return AllocString(L"Face Unlock", ppwsz);
     default:
         return E_INVALIDARG;
     }

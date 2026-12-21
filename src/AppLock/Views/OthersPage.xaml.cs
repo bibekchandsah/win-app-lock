@@ -519,7 +519,7 @@ public sealed partial class OthersPage : Page
                 Id = "facelock",
                 Order = 65,
                 Icon = "\uE8D4", // Face recognition / ContactInfo glyph
-                Title = "Face Lock",
+                Title = "Face Unlock",
                 Description = "Sign in at the Windows lock screen with your face",
                 Status = "Not set up",
                 StatusVisibility = Visibility.Visible
@@ -637,7 +637,7 @@ public sealed partial class OthersPage : Page
 
         var dialog = new ContentDialog
         {
-            Title = "Face Lock page did not open",
+            Title = "Face Unlock page did not open",
             Content = ex.Message,
             CloseButtonText = "OK",
             XamlRoot = this.XamlRoot

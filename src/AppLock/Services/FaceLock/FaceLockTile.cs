@@ -90,14 +90,14 @@ public static class FaceLockTile
     }
 
     public static string StatusText(bool on) => on
-        ? "On. The Face Lock tile shows at the Windows lock screen." + LimitText() + " The password tile always works."
-        : "Off. Turn this on to show the Face Lock tile at the lock screen.";
+        ? "On. The Face Unlock tile shows at the Windows lock screen." + LimitText() + " The password tile always works."
+        : "Off. Turn this on to show the Face Unlock tile at the lock screen.";
 
     /// <summary>What the user must do first, or null when the tile can be turned on.</summary>
     public static string? MissingStepForOn()
     {
-        if (!IsPasswordStored()) return "Save your Windows password in Face Lock settings first.";
-        if (FaceCount() == 0) return "Add a face in Face Lock settings first.";
+        if (!IsPasswordStored()) return "Save your Windows password in Face Unlock settings first.";
+        if (FaceCount() == 0) return "Add a face in Face Unlock settings first.";
         return null;
     }
 
@@ -113,7 +113,7 @@ public static class FaceLockTile
     public static async Task<FaceLockTileResult> SetAsync(bool on, XamlRoot? xamlRoot)
     {
         if (!IsElevated)
-            return new FaceLockTileResult(false, IsTileOn(), "Administrator rights are needed. Open Face Lock settings and restart AppLock as administrator.");
+            return new FaceLockTileResult(false, IsTileOn(), "Administrator rights are needed. Open Face Unlock settings and restart AppLock as administrator.");
 
         if (!File.Exists(HelperPath))
             return new FaceLockTileResult(false, IsTileOn(), "The face tool is not installed. Run the app installer again.");

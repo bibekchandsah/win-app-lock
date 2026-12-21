@@ -335,7 +335,7 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- Face Lock Card Template -->
+        <!-- Face Unlock Card Template -->
         <DataTemplate x:Key="FaceLockTemplate" x:DataType="local:UtilityCard">
             <StackPanel Spacing="10" Margin="0,8,0,0">
                 <Grid ColumnSpacing="12">
@@ -362,10 +362,10 @@
                                   VerticalAlignment="Center"
                                   AutomationProperties.Name="Allow face sign-in at the Windows lock screen"/>
                 </Grid>
-                <Button Content="Open Face Lock settings"
+                <Button Content="Open Face Unlock settings"
                         Click="OpenFaceLockSettings_Click"
                         HorizontalAlignment="Left"
-                        AutomationProperties.Name="Open Face Lock settings"/>
+                        AutomationProperties.Name="Open Face Unlock settings"/>
             </StackPanel>
         </DataTemplate>
 

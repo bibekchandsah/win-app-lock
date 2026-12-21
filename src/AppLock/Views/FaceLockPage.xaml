@@ -37,7 +37,7 @@
                                FontSize="14"
                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                VerticalAlignment="Center"/>
-                    <TextBlock Text="Face Lock"
+                    <TextBlock Text="Face Unlock"
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
@@ -48,7 +48,7 @@
             <!-- Title and description -->
             <StackPanel Spacing="4">
                 <TextBlock
-                    Text="Face Lock"
+                    Text="Face Unlock"
                     Style="{StaticResource TitleTextBlockStyle}"
                     FontWeight="SemiBold"/>
 
@@ -69,7 +69,7 @@
                 Severity="Warning"
                 IsOpen="False"
                 IsClosable="False"
-                Title="Administrator rights are needed to set up Face Lock."
+                Title="Administrator rights are needed to set up Face Unlock."
                 Message="Restart AppLock as administrator to save your password, add a face, and turn on face sign-in. You type your password only once, in the Windows prompt.">
                 <InfoBar.ActionButton>
                     <Button Content="Restart as administrator"
@@ -396,7 +396,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- What Face Lock Can/Can't Do -->
+            <!-- What Face Unlock Can/Can't Do -->
             <Border
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -405,17 +405,17 @@
                 Padding="16">
                 <StackPanel Spacing="12">
                     <TextBlock
-                        Text="What Face Lock Can and Can't Do"
+                        Text="What Face Unlock Can and Can't Do"
                         Style="{StaticResource SubtitleTextBlockStyle}"/>
 
                     <TextBlock TextWrapping="Wrap">
-                        <Run FontWeight="SemiBold" Text="Face Lock CAN unlock:"/>
+                        <Run FontWeight="SemiBold" Text="Face Unlock CAN unlock:"/>
                         <LineBreak/>
-                        <Run Text="• The Windows sign-in screen, with the Face Lock tile"/>
+                        <Run Text="• The Windows sign-in screen, with the Face Unlock tile"/>
                     </TextBlock>
 
                     <TextBlock TextWrapping="Wrap">
-                        <Run FontWeight="SemiBold" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Text="Face Lock CANNOT unlock:"/>
+                        <Run FontWeight="SemiBold" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Text="Face Unlock CANNOT unlock:"/>
                         <LineBreak/>
                         <Run Text="• Vault (password always required)"/>
                         <LineBreak/>
@@ -451,7 +451,7 @@
                     <TextBlock TextWrapping="Wrap">
                         <Run FontWeight="SemiBold" Text="No remote access"/>
                         <LineBreak/>
-                        <Run Text="Face Lock cannot be triggered, configured, or controlled from the Sync web dashboard. It stays on this PC only."/>
+                        <Run Text="Face Unlock cannot be triggered, configured, or controlled from the Sync web dashboard. It stays on this PC only."/>
                     </TextBlock>
                 </StackPanel>
             </Border>

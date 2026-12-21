@@ -129,13 +129,13 @@ void CProvider::SetFields()
     struct Entry { CREDENTIAL_PROVIDER_FIELD_TYPE type; PCWSTR label; };
     const Entry entries[FLD_COUNT] =
     {
-        { CPFT_LARGE_TEXT,    L"Face Lock" },
+        { CPFT_LARGE_TEXT,    L"Face Unlock" },
         { CPFT_SMALL_TEXT,    L"Click the arrow to try your face." },
         { CPFT_SUBMIT_BUTTON, L"Sign in" },
         { CPFT_COMMAND_LINK,  L"Go to screen" },
         { CPFT_COMMAND_LINK,  L"Use the password tile instead" },
-        { CPFT_TILE_IMAGE,    L"Face Lock icon" },
-        { CPFT_SMALL_TEXT,    L"Face Lock" },
+        { CPFT_TILE_IMAGE,    L"Face Unlock icon" },
+        { CPFT_SMALL_TEXT,    L"Face Unlock" },
     };
 
     for (int i = 0; i < FLD_COUNT; ++i)
