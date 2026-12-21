@@ -1011,12 +1011,80 @@ public sealed class DownloadCardSource : IDisposable
     }
 }
 
+// Minimal UI Automation interop. The Explorer progress window title is only "N% complete" and its
+// DirectUI child controls have no window text, so the action (copying, moving, deleting) and the
+// labels are read from the UI Automation tree of that window.
+[ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IUiaAutomation
+{
+    [PreserveSig] int CompareElements(nint el1, nint el2, out int areSame);
+    [PreserveSig] int CompareRuntimeIds(nint r1, nint r2, out int areSame);
+    [PreserveSig] int GetRootElement(out nint root);
+    [PreserveSig] int ElementFromHandle(nint hwnd, out nint element);
+    [PreserveSig] int ElementFromPoint(int x, int y, out nint element);
+    [PreserveSig] int GetFocusedElement(out nint element);
+    [PreserveSig] int GetRootElementBuildCache(nint cache, out nint root);
+    [PreserveSig] int ElementFromHandleBuildCache(nint hwnd, nint cache, out nint element);
+    [PreserveSig] int ElementFromPointBuildCache(int x, int y, nint cache, out nint element);
+    [PreserveSig] int GetFocusedElementBuildCache(nint cache, out nint element);
+    [PreserveSig] int CreateTreeWalker(nint condition, out nint walker);
+    [PreserveSig] int get_ControlViewWalker(out nint walker);
+    [PreserveSig] int get_ContentViewWalker(out nint walker);
+    [PreserveSig] int get_RawViewWalker(out nint walker);
+    [PreserveSig] int get_RawViewCondition(out nint condition);
+    [PreserveSig] int get_ControlViewCondition(out nint condition);
+    [PreserveSig] int get_ContentViewCondition(out nint condition);
+    [PreserveSig] int CreateCacheRequest(out nint request);
+    [PreserveSig] int CreateTrueCondition(out nint condition);
+}
+
+[ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IUiaElement
+{
+    [PreserveSig] int SetFocus();
+    [PreserveSig] int GetRuntimeId(out nint id);
+    [PreserveSig] int FindFirst(int scope, nint condition, out nint found);
+    [PreserveSig] int FindAll(int scope, nint condition, out nint found);
+    [PreserveSig] int FindFirstBuildCache(int scope, nint condition, nint cache, out nint found);
+    [PreserveSig] int FindAllBuildCache(int scope, nint condition, nint cache, out nint found);
+    [PreserveSig] int BuildUpdatedCache(nint cache);
+    [PreserveSig] int GetCurrentPropertyValue(int propertyId, out object value);
+    [PreserveSig] int GetCurrentPropertyValueEx(int propertyId, int ignoreDefault, out object value);
+    [PreserveSig] int GetCachedPropertyValue(int propertyId, out object value);
+    [PreserveSig] int GetCachedPropertyValueEx(int propertyId, int ignoreDefault, out object value);
+    [PreserveSig] int GetCurrentPatternAs(int patternId, ref Guid riid, out nint pattern);
+    [PreserveSig] int GetCachedPatternAs(int patternId, ref Guid riid, out nint pattern);
+    [PreserveSig] int GetCurrentPattern(int patternId, out nint pattern);
+    [PreserveSig] int GetCachedPattern(int patternId, out nint pattern);
+    [PreserveSig] int GetCachedParent(out nint parent);
+    [PreserveSig] int GetCachedChildren(out nint children);
+    [PreserveSig] int get_CurrentProcessId(out int value);
+    [PreserveSig] int get_CurrentControlType(out int value);
+    [PreserveSig] int get_CurrentLocalizedControlType([MarshalAs(UnmanagedType.BStr)] out string value);
+    [PreserveSig] int get_CurrentName([MarshalAs(UnmanagedType.BStr)] out string value);
+    [PreserveSig] int get_CurrentAcceleratorKey([MarshalAs(UnmanagedType.BStr)] out string value);
+    [PreserveSig] int get_CurrentAccessKey([MarshalAs(UnmanagedType.BStr)] out string value);
+    [PreserveSig] int get_CurrentHasKeyboardFocus(out int value);
+    [PreserveSig] int get_CurrentIsKeyboardFocusable(out int value);
+    [PreserveSig] int get_CurrentIsEnabled(out int value);
+    [PreserveSig] int get_CurrentAutomationId([MarshalAs(UnmanagedType.BStr)] out string value);
+}
+
+[ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IUiaElementArray
+{
+    [PreserveSig] int get_Length(out int length);
+    [PreserveSig] int GetElement(int index, out nint element);
+}
+
 /// <summary>
 /// Polls Windows Explorer file operation windows (class "OperationStatusWindow")
 /// to report live copy/move progress percentage and completion to the island.
 /// </summary>
 public sealed class FileCopyCardSource : IDisposable
 {
+    private enum FileOpKind { Unknown, Copy, Move, Delete }
+
     private delegate bool EnumWindowsProc(nint hWnd, nint lParam);
 
     [DllImport("user32.dll")]
@@ -1040,15 +1108,18 @@ public sealed class FileCopyCardSource : IDisposable
         uint fuFlags, uint uTimeout, out nint lpdwResult);
 
     private const uint PBM_GETPOS = 0x0408;
+    private const uint PBM_GETRANGE = 0x0407;
     private const uint SMTO_ABORTIFHUNG = 0x0002;
     private static readonly Regex PercentRegex = new(@"(\d{1,3})\s*%", RegexOptions.Compiled);
+    private static readonly Guid UiaClsid = new("ff48dba4-60ef-4201-aa87-54103eef594e");
 
     private readonly DispatcherQueue _queue;
     private readonly DispatcherQueueTimer _timer;
+    private readonly Dictionary<nint, FileOpKind> _kindByHwnd = new();
     private bool _enabled = true;
     private nint _activeHwnd;
     private int _lastPercent;
-    private string _lastOpTitle = "Copying files...";
+    private FileOpKind _opKind = FileOpKind.Unknown;
     private long _startTickMs;
     private bool _polling;
 
@@ -1108,7 +1179,7 @@ public sealed class FileCopyCardSource : IDisposable
         }
     }
 
-    private (nint Hwnd, string Title, string Detail, int Percent) ScanOperationWindow()
+    private (nint Hwnd, FileOpKind Kind, string Detail, int Percent, bool Paused) ScanOperationWindow()
     {
         nint foundHwnd = nint.Zero;
         string foundTitle = string.Empty;
@@ -1132,7 +1203,7 @@ public sealed class FileCopyCardSource : IDisposable
         }, nint.Zero);
 
         if (foundHwnd == nint.Zero)
-            return (nint.Zero, string.Empty, string.Empty, -1);
+            return (nint.Zero, FileOpKind.Unknown, string.Empty, -1, false);
 
         int pct = -1;
         var m = PercentRegex.Match(foundTitle);
@@ -1141,13 +1212,8 @@ public sealed class FileCopyCardSource : IDisposable
             pct = Math.Clamp(parsed, 0, 100);
         }
 
-        string opLabel = "Copying...";
+        var allText = new StringBuilder(foundTitle);
         string detail = string.Empty;
-        if (foundTitle.Contains("Moving", StringComparison.OrdinalIgnoreCase)) opLabel = "Moving...";
-        else if (foundTitle.Contains("Deleting", StringComparison.OrdinalIgnoreCase)) opLabel = "Deleting...";
-        else if (foundTitle.Contains("Paused", StringComparison.OrdinalIgnoreCase)) opLabel = "Paused";
-
-        // Inspect child controls for progress bar or descriptive text
         EnumChildWindows(foundHwnd, (child, _) =>
         {
             sbClass.Clear();
@@ -1157,7 +1223,10 @@ public sealed class FileCopyCardSource : IDisposable
             {
                 if (SendMessageTimeout(child, PBM_GETPOS, nint.Zero, nint.Zero, SMTO_ABORTIFHUNG, 40, out nint pos) != nint.Zero)
                 {
-                    pct = Math.Clamp((int)pos, 0, 100);
+                    long high = 100;
+                    if (SendMessageTimeout(child, PBM_GETRANGE, (nint)1, nint.Zero, SMTO_ABORTIFHUNG, 40, out nint hi) != nint.Zero && hi > 0)
+                        high = hi;
+                    pct = Math.Clamp((int)Math.Round(pos * 100.0 / high), 0, 100);
                 }
             }
             else if (cls == "Static" || cls == "DirectUIHWND")
@@ -1167,22 +1236,90 @@ public sealed class FileCopyCardSource : IDisposable
                 string txt = sbText.ToString().Trim();
                 if (!string.IsNullOrEmpty(txt))
                 {
-                    if (txt.Contains("Moving", StringComparison.OrdinalIgnoreCase)) opLabel = "Moving...";
-                    else if (txt.Contains("Copying", StringComparison.OrdinalIgnoreCase)) opLabel = "Copying...";
-                    else if (detail.Length == 0 && txt.Length > 2 && !txt.Contains("complete", StringComparison.OrdinalIgnoreCase))
-                    {
+                    allText.Append(' ').Append(txt);
+                    if (detail.Length == 0 && txt.Length > 2 && !txt.Contains("complete", StringComparison.OrdinalIgnoreCase))
                         detail = txt;
-                    }
                 }
             }
             return true;
         }, nint.Zero);
 
+        // The window title and child controls do not name the action on Windows 11.
+        // Read the labels from the UI Automation tree and remember the action for this window.
+        FileOpKind kind = ClassifyKind(allText.ToString());
+        if (kind == FileOpKind.Unknown && !_kindByHwnd.TryGetValue(foundHwnd, out kind))
+        {
+            kind = ClassifyKind(ReadUiaText(foundHwnd));
+            _kindByHwnd[foundHwnd] = kind;
+        }
+        if (kind == FileOpKind.Unknown) kind = FileOpKind.Copy;
+
+        bool paused = allText.ToString().Contains("Paused", StringComparison.OrdinalIgnoreCase);
         if (pct < 0) pct = 0;
-        return (foundHwnd, opLabel, detail, pct);
+        return (foundHwnd, kind, detail, pct, paused);
     }
 
-    private void ApplyScanResult((nint Hwnd, string Title, string Detail, int Percent) res)
+    private static FileOpKind ClassifyKind(string text)
+    {
+        if (text.Contains("deleting", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("recycl", StringComparison.OrdinalIgnoreCase))
+            return FileOpKind.Delete;
+        if (text.Contains("moving", StringComparison.OrdinalIgnoreCase))
+            return FileOpKind.Move;
+        if (text.Contains("copying", StringComparison.OrdinalIgnoreCase))
+            return FileOpKind.Copy;
+        return FileOpKind.Unknown;
+    }
+
+    private static string ReadUiaText(nint hwnd)
+    {
+        string found = string.Empty;
+        var worker = new Thread(() => { try { found = ReadUiaTextCore(hwnd); } catch { } });
+        worker.IsBackground = true;
+        worker.Start();
+        if (!worker.Join(450)) return string.Empty;
+        return found;
+    }
+
+    private static string ReadUiaTextCore(nint hwnd)
+    {
+        nint cond = nint.Zero, el = nint.Zero, arr = nint.Zero;
+        try
+        {
+            Type? uiaType = Type.GetTypeFromCLSID(UiaClsid);
+            if (uiaType == null) return string.Empty;
+            var uia = (IUiaAutomation)Activator.CreateInstance(uiaType)!;
+            if (uia.CreateTrueCondition(out cond) != 0 || cond == nint.Zero) return string.Empty;
+            if (uia.ElementFromHandle(hwnd, out el) != 0 || el == nint.Zero) return string.Empty;
+            var element = (IUiaElement)Marshal.GetObjectForIUnknown(el);
+            if (element.FindAll(4, cond, out arr) != 0 || arr == nint.Zero) return string.Empty;
+            var list = (IUiaElementArray)Marshal.GetObjectForIUnknown(arr);
+            if (list.get_Length(out int count) != 0) return string.Empty;
+            var sb = new StringBuilder();
+            for (int i = 0; i < count && i < 40; i++)
+            {
+                if (list.GetElement(i, out nint ep) != 0 || ep == nint.Zero) continue;
+                try
+                {
+                    var e = (IUiaElement)Marshal.GetObjectForIUnknown(ep);
+                    e.get_CurrentAutomationId(out string id);
+                    if (string.IsNullOrEmpty(id) || !id.StartsWith("elt", StringComparison.Ordinal)) continue;
+                    e.get_CurrentName(out string name);
+                    if (!string.IsNullOrEmpty(name)) sb.Append(name).Append(" | ");
+                }
+                finally { Marshal.Release(ep); }
+            }
+            return sb.ToString();
+        }
+        finally
+        {
+            if (arr != nint.Zero) Marshal.Release(arr);
+            if (el != nint.Zero) Marshal.Release(el);
+            if (cond != nint.Zero) Marshal.Release(cond);
+        }
+    }
+
+    private void ApplyScanResult((nint Hwnd, FileOpKind Kind, string Detail, int Percent, bool Paused) res)
     {
         if (!_enabled) return;
 
@@ -1194,18 +1331,31 @@ public sealed class FileCopyCardSource : IDisposable
                 _startTickMs = Environment.TickCount64;
             }
             _lastPercent = res.Percent;
-            _lastOpTitle = res.Title;
-            Progress?.Invoke(res.Title, res.Detail, res.Percent);
+            _opKind = res.Kind;
+            string label = res.Paused
+                ? "Paused"
+                : res.Kind switch
+                {
+                    FileOpKind.Move => "Moving...",
+                    FileOpKind.Delete => "Deleting...",
+                    _ => "Copying...",
+                };
+            Progress?.Invoke(label, res.Detail, res.Percent);
         }
         else if (_activeHwnd != nint.Zero)
         {
             long elapsed = Environment.TickCount64 - _startTickMs;
             bool finished = _lastPercent >= 90 || elapsed >= 1200;
-            string doneTitle = _lastOpTitle.StartsWith("Moving", StringComparison.OrdinalIgnoreCase)
-                ? "Move complete"
-                : "Copy complete";
+            string doneTitle = _opKind switch
+            {
+                FileOpKind.Move => "Move complete",
+                FileOpKind.Delete => "Delete complete",
+                _ => "Copy complete",
+            };
             _activeHwnd = nint.Zero;
             _lastPercent = 0;
+            _opKind = FileOpKind.Unknown;
+            _kindByHwnd.Clear();
 
             if (finished)
                 Completed?.Invoke(doneTitle);
