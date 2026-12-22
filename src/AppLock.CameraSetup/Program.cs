@@ -189,7 +189,9 @@ internal static class Program
         try
         {
             byte[] data = Encoding.Unicode.GetBytes(displayName + "\0");
-            var add = GetSlot<FnAddRegistryEntry>(ptr, 34);
+            // IMFVirtualCamera::AddRegistryEntry is slot 35 (3 IUnknown + 30 IMFAttributes
+            // + AddDeviceSourceInfo(33) + AddProperty(34)). Slot 34 is AddProperty and crashes.
+            var add = GetSlot<FnAddRegistryEntry>(ptr, 35);
             int hrName = add(ptr, "FriendlyName", null, 1 /* REG_SZ */, data, (uint)data.Length);
             int hrDesc = add(ptr, "DeviceDesc", null, 1, data, (uint)data.Length);
             int hrStart = GetSlot<FnStart>(ptr, 36)(ptr, nint.Zero);
