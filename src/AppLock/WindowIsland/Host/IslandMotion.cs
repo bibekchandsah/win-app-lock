@@ -74,8 +74,9 @@ public static class IslandMotion
     public static readonly (float W, float H) TabSizeNote      = (660f, 360f);
     public static readonly (float W, float H) TabSizeCalendar  = (660f, 360f);
     public static readonly (float W, float H) TabSizeWeather   = (660f, 360f);
-    public static readonly (float W, float H) TabSizeControls  = (660f, 400f);
-    public static readonly (float W, float H) CommandBarSize   = (660f, 380f);
+    public static readonly (float W, float H) TabSizeControls       = (660f, 400f);
+    public static readonly (float W, float H) TabSizeNotifications  = (660f, 380f);
+    public static readonly (float W, float H) CommandBarSize        = (660f, 380f);
     public static float WindowWidthForCommand => MathF.Max(CommandBarSize.W + 40f, 560f);
 
     /// <summary>
@@ -96,6 +97,7 @@ public static class IslandMotion
         6 => TabSizeCalendar,
         7 => TabSizeWeather,
         8 => TabSizeControls,
+        9 => TabSizeNotifications,
         _ => TabSizeHome
     };
 

@@ -212,12 +212,18 @@ public sealed partial class WindowIslandWindow : Window
     private delegate nint SubclassProc(nint hWnd, uint msg, nint wParam, nint lParam, nint id, nint data);
 
     // ── Tab definitions ────────────────────────────────────────────────────────
-    private static readonly string[] TabNames = { "Home", "Clipboard", "Shelf", "Text", "Chat", "Note", "Weather", "Controls" };
-    private const int TabCount = 9;
+    private static readonly string[] TabNames = { "Home", "Clipboard", "Shelf", "Text", "Chat", "Note", "Weather", "Controls", "Notifications" };
+    private const int TabCount = 10;
     private const int TabIndexNote = 5;
     private const int TabIndexCalendar = 6;
     private const int TabIndexWeather = 7;
     private const int TabIndexControls = 8;
+    private const int TabIndexNotifications = 9;
+
+    private sealed record NotificationHistoryItem(Guid Id, string AppName, string Title, string Detail, DateTime ReceivedAt);
+    private const int MaxNotificationHistory = 50;
+    private readonly List<NotificationHistoryItem> _notificationHistory = new();
+    private int _unreadNotifications;
 
     // ── Fields ─────────────────────────────────────────────────────────────────
     private readonly nint         _hwnd;
@@ -634,17 +640,17 @@ public sealed partial class WindowIslandWindow : Window
         _tabContents = new Grid[]
         {
             ContentHome, ContentClipboard, ContentShelf, ContentText,
-            ContentChat, ContentNote, ContentCalendar, ContentWeather, ContentControls
+            ContentChat, ContentNote, ContentCalendar, ContentWeather, ContentControls, ContentNotifications
         };
         _tabButtons = new Button[]
         {
             TabHome, TabClipboard, TabShelf, TabText,
-            TabChat, TabNote, TabCalendar, TabWeather, TabControls
+            TabChat, TabNote, TabCalendar, TabWeather, TabControls, TabNotifications
         };
         _tabTextBlocks = new TextBlock[]
         {
             TabHomeText, TabClipboardText, TabShelfText, TabTextText,
-            TabChatText, TabNoteText, TabCalendarText, TabWeatherText, TabControlsText
+            TabChatText, TabNoteText, TabCalendarText, TabWeatherText, TabControlsText, TabNotificationsText
         };
 
         // Dragging files or images over a tab for a moment opens that tab, so the
@@ -1384,6 +1390,12 @@ public sealed partial class WindowIslandWindow : Window
         {
             if (ControlsDeviceOverlay != null) ControlsDeviceOverlay.Visibility = Visibility.Collapsed;
             if (ControlsAddCardOverlay != null) ControlsAddCardOverlay.Visibility = Visibility.Collapsed;
+        }
+        if (_activeTab == TabIndexNotifications)
+        {
+            _unreadNotifications = 0;
+            UpdateNotificationsBadge();
+            RefreshNotificationsTabUI();
         }
 
         // Show new content, collapse previous
@@ -3177,18 +3189,19 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         bool hasActions = !string.IsNullOrEmpty(card.PrimaryActionLabel);
-        CardLayer.IsHitTestVisible = hasActions;
 
-        // A remote command's result or scanned QR text can be long, so it gets the two-line layout
-        // with a wrapped body and a height that fits, instead of one trimmed row.
+        // Remote command results, scanned QR text, and Windows toast notifications can be long,
+        // so they use the two-line layout with a wrapped scrollable body and dynamic height.
         bool isRemoteCard = card.Kind is "remote-command" or "remote-security";
-        bool wrapDetail = isRemoteCard || card.Kind == "qr";
+        bool isToastCard = card.Kind == "windows-toast";
+        bool wrapDetail = isRemoteCard || card.Kind == "qr" || isToastCard;
+        CardLayer.IsHitTestVisible = hasActions || isToastCard;
 
         if (card.IsStacked || isRemoteCard)
         {
             bool isDownloadProgress = card.Kind == "download-progress";
             bool wide = hasActions || isDownloadProgress;
-            _activeCardW = wide ? 400f : (wrapDetail ? 360f : 330f);
+            _activeCardW = wide ? 400f : (wrapDetail ? 370f : 330f);
             _activeCardH = 58f;
             CardLayer.Width = _activeCardW;
             CardLayer.Height = _activeCardH;
@@ -3215,13 +3228,18 @@ public sealed partial class WindowIslandWindow : Window
             CardStackedDetail.Visibility = string.IsNullOrEmpty(card.Detail) ? Visibility.Collapsed : Visibility.Visible;
             bool isMicWarnCard = card.Kind == "mic-in-use";
             double maxTextW = wrapDetail
-                ? (wide ? 268.0 : 288.0)
+                ? (wide ? 268.0 : 298.0)
                 : isDownloadProgress ? 200.0 : (hasActions ? (isMicWarnCard ? 245.0 : 200.0) : 250.0);
             CardStackedTitle.MaxWidth = maxTextW;
             CardStackedDetail.MaxWidth = maxTextW;
             CardStackedTitle.TextWrapping = TextWrapping.NoWrap;
             CardStackedDetail.TextWrapping = wrapDetail ? TextWrapping.Wrap : TextWrapping.NoWrap;
-            CardStackedDetail.MaxLines = wrapDetail ? 5 : 1;
+            CardStackedDetail.MaxLines = wrapDetail ? 0 : 1;
+            if (CardStackedDetailScroll != null)
+            {
+                CardStackedDetailScroll.MaxWidth = maxTextW + 12.0;
+                CardStackedDetailScroll.ChangeView(null, 0, null, true);
+            }
             CardStackedTextPanel.Visibility = Visibility.Visible;
             CardActionPanel.Visibility = hasActions ? Visibility.Visible : Visibility.Collapsed;
             if (hasActions)
@@ -3286,14 +3304,23 @@ public sealed partial class WindowIslandWindow : Window
             if (wrapDetail)
             {
                 // Measure the wrapped body at the width it will really get, so the card grows to show
-                // the whole message instead of clipping it, then add room for the title and the edges.
+                // the whole message up to the max height, and scrolls cleanly beyond that.
                 CardStackedDetail.Measure(new Windows.Foundation.Size(maxTextW, double.PositiveInfinity));
                 double detailH = CardStackedDetail.Visibility == Visibility.Visible
                     ? CardStackedDetail.DesiredSize.Height
                     : 0;
-                double titleH = string.IsNullOrEmpty(card.Title) ? 0 : 16;
-                _activeCardH = (float)Math.Max(58.0, Math.Min(150.0, titleH + detailH + 24.0));
+                double titleH = string.IsNullOrEmpty(card.Title) ? 0 : 18;
+                double maxCardH = isToastCard ? 180.0 : 150.0;
+                _activeCardH = (float)Math.Max(58.0, Math.Min(maxCardH, titleH + detailH + 26.0));
                 CardLayer.Height = _activeCardH;
+                if (CardStackedDetailScroll != null)
+                {
+                    CardStackedDetailScroll.MaxHeight = Math.Max(20.0, _activeCardH - titleH - 22.0);
+                }
+            }
+            else if (CardStackedDetailScroll != null)
+            {
+                CardStackedDetailScroll.MaxHeight = 24.0;
             }
 
             var thumb = card.Kind switch
@@ -3322,7 +3349,7 @@ public sealed partial class WindowIslandWindow : Window
                 CardIconBadge.Width = 34;
                 CardIconBadge.Height = 34;
                 CardIconBadge.CornerRadius = new CornerRadius(17);
-                CardIconBadge.Background = (hasActions || card.Kind == "qr" || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "connectivity" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done" || card.Kind == "file-copy-done" || card.Kind == "file-copy-progress")
+                CardIconBadge.Background = (hasActions || isToastCard || card.Kind == "qr" || card.Kind == "bt-battery" || card.Kind == "weather-rain" || card.Kind == "connectivity" || card.Kind == "cam-in-use" || card.Kind == "audio-output-changed" || card.Kind == "audio-input-changed" || card.Kind == "download-progress" || card.Kind == "download-done" || card.Kind == "file-copy-done" || card.Kind == "file-copy-progress")
                     ? new SolidColorBrush(Windows.UI.Color.FromArgb(42, accentColor.R, accentColor.G, accentColor.B))
                     : new SolidColorBrush(AdaptiveSurfaceColor(34));
                 CardIcon.FontSize = card.Kind == "download-progress" ? 12 : 15;
@@ -9255,6 +9282,24 @@ public sealed partial class WindowIslandWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_settings.CardWindowsNotificationsEnabled) return;
+
+            var item = new NotificationHistoryItem(Guid.NewGuid(), e.AppName, e.Title, e.Detail, DateTime.Now);
+            _notificationHistory.Insert(0, item);
+            if (_notificationHistory.Count > MaxNotificationHistory)
+            {
+                _notificationHistory.RemoveRange(MaxNotificationHistory, _notificationHistory.Count - MaxNotificationHistory);
+            }
+
+            if (_compositor?.IsOpen == true && _activeTab == TabIndexNotifications)
+            {
+                RefreshNotificationsTabUI();
+            }
+            else
+            {
+                _unreadNotifications++;
+                UpdateNotificationsBadge();
+            }
+
             int stayMs = _settings.GetCardStayMs();
             if (stayMs <= 0) stayMs = 4000;
             _eventQueue?.Push(new WindowIslandCard(
@@ -9267,6 +9312,145 @@ public sealed partial class WindowIslandWindow : Window
                 StayMs: stayMs,
                 IsStacked: true));
         });
+    }
+
+    private void UpdateNotificationsBadge()
+    {
+        if (TabNotificationsBadge == null || TabNotificationsBadgeText == null) return;
+        if (_unreadNotifications <= 0)
+        {
+            TabNotificationsBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+        TabNotificationsBadgeText.Text = _unreadNotifications > 99 ? "99+" : _unreadNotifications.ToString();
+        TabNotificationsBadge.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshNotificationsTabUI()
+    {
+        if (NotificationsListPanel == null || NotificationsEmptyState == null) return;
+        NotificationsListPanel.Children.Clear();
+
+        bool hasItems = _notificationHistory.Count > 0;
+        NotificationsEmptyState.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+        if (NotificationsClearAllBtn != null)
+            NotificationsClearAllBtn.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+        if (NotificationsCountText != null)
+            NotificationsCountText.Text = hasItems ? $"{_notificationHistory.Count}" : string.Empty;
+
+        if (!hasItems) return;
+
+        foreach (var item in _notificationHistory)
+        {
+            var card = new Border
+            {
+                Background = new SolidColorBrush(AdaptiveSurfaceColor(0x18)),
+                BorderBrush = new SolidColorBrush(AdaptiveBorderColor(0x28)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 8, 10, 8)
+            };
+
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var badge = new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(14),
+                Background = new SolidColorBrush(ColorHelper.FromArgb(0x2A, 0x60, 0xCD, 0xFF)),
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            badge.Child = new FontIcon
+            {
+                Glyph = "\uEA8F",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(badge, 0);
+
+            var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            var header = new Grid { ColumnSpacing = 8 };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var titleTb = new TextBlock
+            {
+                Text = item.Title,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0xF5)),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(titleTb, 0);
+
+            var timeTb = new TextBlock
+            {
+                Text = item.ReceivedAt.ToString("h:mm tt"),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(timeTb, 1);
+
+            header.Children.Add(titleTb);
+            header.Children.Add(timeTb);
+            textStack.Children.Add(header);
+
+            if (!string.IsNullOrWhiteSpace(item.Detail))
+            {
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = item.Detail,
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(AdaptiveInkColor(0xC8)),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+            Grid.SetColumn(textStack, 1);
+
+            var dismissBtn = new Button
+            {
+                Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                Width = 22,
+                Height = 22,
+                MinWidth = 22,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(11),
+                VerticalAlignment = VerticalAlignment.Top,
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(AdaptiveInkColor(0x99)) }
+            };
+            ToolTipService.SetToolTip(dismissBtn, "Dismiss");
+            var itemId = item.Id;
+            dismissBtn.Click += (_, _) =>
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _notificationHistory.RemoveAll(n => n.Id == itemId);
+                    RefreshNotificationsTabUI();
+                });
+            };
+            Grid.SetColumn(dismissBtn, 2);
+
+            row.Children.Add(badge);
+            row.Children.Add(textStack);
+            row.Children.Add(dismissBtn);
+            card.Child = row;
+            NotificationsListPanel.Children.Add(card);
+        }
+    }
+
+    private void NotificationsClearAllBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _notificationHistory.Clear();
+        _unreadNotifications = 0;
+        UpdateNotificationsBadge();
+        RefreshNotificationsTabUI();
     }
 
     private void OnVpnStateChanged(object? sender, VpnStateChangedArgs e)

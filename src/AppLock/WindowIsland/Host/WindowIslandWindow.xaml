@@ -862,12 +862,19 @@
                                FontSize="12"
                                Foreground="{ThemeResource IslandTextPrimary}"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="CardStackedDetail"
-                               Text=""
-                               FontFamily="Segoe UI Variable Small"
-                               FontSize="10.5"
-                               Foreground="{ThemeResource IslandTextSecondary}"
-                               TextTrimming="CharacterEllipsis" />
+                    <ScrollViewer x:Name="CardStackedDetailScroll"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollMode="Auto"
+                                  HorizontalScrollMode="Disabled"
+                                  MaxHeight="140">
+                        <TextBlock x:Name="CardStackedDetail"
+                                   Text=""
+                                   FontFamily="Segoe UI Variable Small"
+                                   FontSize="10.5"
+                                   Foreground="{ThemeResource IslandTextSecondary}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </ScrollViewer>
                 </StackPanel>
                 <TextBlock x:Name="CardTitle"
                            Grid.Column="1"
@@ -1150,6 +1157,38 @@
                                 <FontIcon x:Name="TabControlsIcon" Glyph="&#xE9E9;" FontSize="13" />
                                 <TextBlock x:Name="TabControlsText" Text="Controls" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed" />
                             </StackPanel>
+                        </Button>
+
+                        <!-- Notifications -->
+                        <Button x:Name="TabNotifications"
+                                Style="{StaticResource TabButtonStyle}"
+                                Tag="9"
+                                Click="OnTabButtonClick"
+                                ToolTipService.ToolTip="Notifications">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <FontIcon x:Name="TabNotificationsIcon" Glyph="&#xEA8F;" FontSize="13" />
+                                    <TextBlock x:Name="TabNotificationsText" Text="Alerts" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed" />
+                                </StackPanel>
+                                <Border x:Name="TabNotificationsBadge"
+                                        Background="#FFFF6B6B"
+                                        CornerRadius="6"
+                                        MinWidth="12"
+                                        Height="12"
+                                        Padding="3,0"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,-4,-6,0"
+                                        Visibility="Collapsed">
+                                    <TextBlock x:Name="TabNotificationsBadgeText"
+                                               Text="0"
+                                               FontSize="8.5"
+                                               FontWeight="Bold"
+                                               Foreground="White"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
                         </Button>
                     </StackPanel>
 
@@ -4902,6 +4941,62 @@
                                 </Grid>
                             </Grid>
                         </Border>
+                    </Grid>
+
+                    <!-- ══ TAB 9: NOTIFICATIONS ════════════════════════════════ -->
+                    <Grid x:Name="ContentNotifications" Opacity="1" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="Notifications"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{ThemeResource IslandTextStrong}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock x:Name="NotificationsCountText"
+                                           Text=""
+                                           FontSize="11"
+                                           Foreground="{ThemeResource IslandTextMuted}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Button x:Name="NotificationsClearAllBtn"
+                                    Click="NotificationsClearAllBtn_Click"
+                                    Style="{StaticResource TabButtonStyle}"
+                                    HorizontalAlignment="Right"
+                                    Height="26"
+                                    Padding="10,0"
+                                    CornerRadius="6"
+                                    Visibility="Collapsed">
+                                <TextBlock Text="Clear all" FontSize="11" Foreground="{ThemeResource IslandTextSecondary}" />
+                            </Button>
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="NotificationsListPanel" Spacing="6" Padding="0,0,4,0" />
+                        </ScrollViewer>
+
+                        <StackPanel x:Name="NotificationsEmptyState"
+                                    Grid.Row="1"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Spacing="6">
+                            <FontIcon Glyph="&#xEA8F;" FontSize="22" Foreground="{ThemeResource IslandTextMuted}" HorizontalAlignment="Center" />
+                            <TextBlock Text="No notifications yet"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource IslandTextSecondary}"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock Text="Missed Windows notifications will appear here."
+                                       FontSize="11"
+                                       Foreground="{ThemeResource IslandTextMuted}"
+                                       HorizontalAlignment="Center" />
+                        </StackPanel>
                     </Grid>
                 </Grid>
 

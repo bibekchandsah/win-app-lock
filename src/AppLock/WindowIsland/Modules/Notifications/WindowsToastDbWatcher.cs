@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Xml.Linq;
@@ -23,13 +24,17 @@ public sealed class WindowsToastArgs(long order, string appName, string title, s
 /// </summary>
 public sealed class WindowsToastDbWatcher : IDisposable
 {
+    private readonly record struct ToastRowFingerprint(long Order, long ArrivalTime, long DataVersion, string PayloadHash);
+
     private readonly string _dbPath;
     private readonly string _dbDir;
     private readonly object _gate = new();
+    private readonly Dictionary<long, ToastRowFingerprint> _seenById = new();
     private FileSystemWatcher? _watcher;
     private Timer? _pollTimer;
     private Timer? _debounceTimer;
-    private long _lastOrder = -1;
+    private bool _seeded;
+    private long _lastErrorLogTick;
     private int _scanning;
     private bool _disposed;
 
@@ -54,8 +59,8 @@ public sealed class WindowsToastDbWatcher : IDisposable
             if (_disposed || _pollTimer != null) return;
             if (!File.Exists(_dbPath)) return;
 
-            // Seed _lastOrder so existing notifications are never replayed at launch.
-            TrySeedLastOrder();
+            // Seed fingerprints so existing notifications are never replayed at launch.
+            TrySeed();
 
             try
             {
@@ -76,8 +81,8 @@ public sealed class WindowsToastDbWatcher : IDisposable
 
             // Safety poll in case WAL writes don't raise a timely FileSystemWatcher event.
             _pollTimer = new Timer(_ => CheckForNewToasts(), null,
-                dueTime: TimeSpan.FromSeconds(2),
-                period: TimeSpan.FromSeconds(2));
+                dueTime: TimeSpan.FromMilliseconds(600),
+                period: TimeSpan.FromMilliseconds(600));
         }
     }
 
@@ -89,7 +94,7 @@ public sealed class WindowsToastDbWatcher : IDisposable
             if (_disposed) return;
             _debounceTimer?.Dispose();
             _debounceTimer = new Timer(_ => CheckForNewToasts(), null,
-                dueTime: TimeSpan.FromMilliseconds(250),
+                dueTime: TimeSpan.FromMilliseconds(80),
                 period: Timeout.InfiniteTimeSpan);
         }
     }
@@ -100,8 +105,9 @@ public sealed class WindowsToastDbWatcher : IDisposable
         {
             DataSource = _dbPath,
             Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Private,
             Pooling = false,
-            DefaultTimeout = 1
+            DefaultTimeout = 2
         }.ToString();
 
         var conn = new SqliteConnection(cs);
@@ -109,19 +115,53 @@ public sealed class WindowsToastDbWatcher : IDisposable
         return conn;
     }
 
-    private void TrySeedLastOrder()
+    private void LogThrottled(string msg)
+    {
+        long now = Environment.TickCount64;
+        if (now - _lastErrorLogTick < 30_000) return;
+        _lastErrorLogTick = now;
+        try { AppLock.WindowIsland.Host.WindowIslandHost.Log($"toast-db: {msg}"); } catch { }
+    }
+
+    private static string ComputeHash(string payload)
+    {
+        if (string.IsNullOrEmpty(payload)) return string.Empty;
+        byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
+        return Convert.ToHexString(bytes, 0, 8);
+    }
+
+    private void TrySeed()
     {
         try
         {
             using var conn = OpenReadOnly();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT IFNULL(MAX([Order]), 0) FROM Notification WHERE Type = 'toast';";
-            object? result = cmd.ExecuteScalar();
-            _lastOrder = result is long l ? l : Convert.ToInt64(result ?? 0);
+            cmd.CommandText = @"
+                SELECT n.Id, n.[Order], IFNULL(n.ArrivalTime, 0), IFNULL(n.DataVersion, 0), n.Payload
+                FROM Notification n
+                WHERE n.Type = 'toast';";
+
+            lock (_seenById)
+            {
+                _seenById.Clear();
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    long id = reader.GetInt64(0);
+                    long order = reader.GetInt64(1);
+                    long arrival = reader.GetInt64(2);
+                    long version = reader.GetInt64(3);
+                    string payload = ReadPayload(reader, 4);
+                    _seenById[id] = new ToastRowFingerprint(order, arrival, version, ComputeHash(payload));
+                }
+                _seeded = true;
+            }
+            try { AppLock.WindowIsland.Host.WindowIslandHost.Log($"toast-db: seeded {_seenById.Count} toast(s)"); } catch { }
         }
-        catch
+        catch (Exception ex)
         {
-            _lastOrder = -1;
+            _seeded = false;
+            LogThrottled($"seed failed: {ex.Message}");
         }
     }
 
@@ -133,33 +173,58 @@ public sealed class WindowsToastDbWatcher : IDisposable
         try
         {
             if (!File.Exists(_dbPath)) return;
-            if (_lastOrder < 0)
+            if (!_seeded)
             {
-                TrySeedLastOrder();
+                TrySeed();
                 return;
             }
 
             List<WindowsToastArgs>? pending = null;
+            var currentIds = new HashSet<long>();
+
             using (var conn = OpenReadOnly())
             {
                 using var cmd = conn.CreateCommand();
+                // Inspect every current toast row so replaced/updated notifications (e.g. frequent
+                // WhatsApp messages reusing the same Tag/Id or changing Payload/DataVersion) are caught.
                 cmd.CommandText = @"
-                    SELECT n.[Order], IFNULL(h.PrimaryId, ''), n.Payload
+                    SELECT n.Id, n.[Order], IFNULL(n.ArrivalTime, 0), IFNULL(n.DataVersion, 0), IFNULL(h.PrimaryId, ''), n.Payload
                     FROM Notification n
                     LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId
-                    WHERE n.Type = 'toast' AND n.[Order] > $lastOrder
-                    ORDER BY n.[Order] ASC
-                    LIMIT 10;";
-                cmd.Parameters.AddWithValue("$lastOrder", _lastOrder);
+                    WHERE n.Type = 'toast'
+                    ORDER BY n.ArrivalTime ASC, n.[Order] ASC;";
 
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
-                    long order = reader.GetInt64(0);
-                    string primaryId = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
-                    string payload = ReadPayload(reader, 2);
+                    long id = reader.GetInt64(0);
+                    long order = reader.GetInt64(1);
+                    long arrival = reader.GetInt64(2);
+                    long version = reader.GetInt64(3);
+                    string primaryId = reader.IsDBNull(4) ? string.Empty : reader.GetString(4);
+                    string payload = ReadPayload(reader, 5);
+                    string hash = ComputeHash(payload);
 
-                    if (order > _lastOrder) _lastOrder = order;
+                    currentIds.Add(id);
+
+                    bool isNewOrUpdated;
+                    lock (_seenById)
+                    {
+                        if (_seenById.TryGetValue(id, out var prev))
+                        {
+                            isNewOrUpdated = prev.Order != order
+                                || prev.ArrivalTime != arrival
+                                || prev.DataVersion != version
+                                || !string.Equals(prev.PayloadHash, hash, StringComparison.Ordinal);
+                        }
+                        else
+                        {
+                            isNewOrUpdated = true;
+                        }
+                        _seenById[id] = new ToastRowFingerprint(order, arrival, version, hash);
+                    }
+
+                    if (!isNewOrUpdated) continue;
 
                     // Ignore AppLock's own notifications to prevent echo loops.
                     if (primaryId.Contains("AppLock", StringComparison.OrdinalIgnoreCase))
@@ -191,17 +256,32 @@ public sealed class WindowsToastDbWatcher : IDisposable
                 }
             }
 
+            // Prune dismissed rows so reused Ids are always treated as fresh.
+            lock (_seenById)
+            {
+                if (_seenById.Count > currentIds.Count)
+                {
+                    var stale = new List<long>();
+                    foreach (var key in _seenById.Keys)
+                    {
+                        if (!currentIds.Contains(key)) stale.Add(key);
+                    }
+                    foreach (var key in stale) _seenById.Remove(key);
+                }
+            }
+
             if (pending != null)
             {
                 foreach (var toast in pending)
                 {
+                    try { AppLock.WindowIsland.Host.WindowIslandHost.Log($"toast-db: new [{toast.Order}] {toast.Title}"); } catch { }
                     try { ToastReceived?.Invoke(this, toast); } catch { }
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Transient SQLite lock / WAL busy — safe to retry on the next tick.
+            LogThrottled($"poll failed: {ex.Message}");
         }
         finally
         {
@@ -251,7 +331,7 @@ public sealed class WindowsToastDbWatcher : IDisposable
 
             if (texts.Count == 0) return (string.Empty, string.Empty);
             string title = texts[0];
-            string detail = texts.Count > 1 ? string.Join(" · ", texts.GetRange(1, Math.Min(2, texts.Count - 1))) : string.Empty;
+            string detail = texts.Count > 1 ? string.Join("\n", texts.GetRange(1, texts.Count - 1)) : string.Empty;
             return (title, detail);
         }
         catch
@@ -264,7 +344,10 @@ public sealed class WindowsToastDbWatcher : IDisposable
     {
         if (string.IsNullOrWhiteSpace(primaryId)) return string.Empty;
 
-        string id = primaryId;
+        string id = primaryId.Trim();
+        // Skip raw CLSID / GUID handler IDs such as "{7E4FE6F8-...}".
+        if (id.StartsWith('{') && id.EndsWith('}')) return string.Empty;
+
         int bang = id.IndexOf('!');
         if (bang > 0) id = id[..bang];
 
