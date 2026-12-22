@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
+using Windows.Devices.Enumeration;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.Core;
@@ -116,6 +117,7 @@ namespace AppLock.Views
             FillDrives();
             FillSpeakers();
             FillMicrophones();
+            _ = FillCamerasAsync();
             DescribeTouch();
             BuildKeyboardLayout();
             InstallKeyboardHook();
@@ -1129,22 +1131,79 @@ namespace AppLock.Views
 
         // ── Camera ───────────────────────────────────────────────────────────────
 
+        private readonly List<DeviceInformation> _cameras = new();
+
+        /// <summary>Lists every enabled camera, so the user can pick and test each one.</summary>
+        private async Task FillCamerasAsync()
+        {
+            CameraBox.Items.Clear();
+            _cameras.Clear();
+
+            try
+            {
+                var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
+                foreach (var device in devices)
+                {
+                    if (!device.IsEnabled) continue;
+                    _cameras.Add(device);
+                    CameraBox.Items.Add(device.Name);
+                }
+            }
+            catch (Exception ex)
+            {
+                CameraBox.PlaceholderText = $"No cameras: {ex.Message}";
+            }
+
+            if (CameraBox.Items.Count > 0) CameraBox.SelectedIndex = 0;
+            else CameraBox.PlaceholderText = "No camera devices reported";
+        }
+
+        private async void CameraBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            // Changing the list while a preview runs stops it, so the next Start uses the new camera.
+            if (_camera == null) return;
+            await StopCameraAsync();
+            CameraStatusText.Text = "Camera changed. Press Start camera to test the chosen camera.";
+        }
+
         private async void StartCamera_Click(object sender, RoutedEventArgs e)
         {
+            if (CameraBox.SelectedIndex < 0 || CameraBox.SelectedIndex >= _cameras.Count)
+            {
+                CameraStatusText.Text = "Choose a camera first.";
+                return;
+            }
+
+            var device = _cameras[CameraBox.SelectedIndex];
             StartCameraButton.IsEnabled = false;
-            CameraStatusText.Text = "Starting the camera…";
+            CameraStatusText.Text = $"Starting {device.Name}…";
 
             try
             {
                 _camera = new MediaCapture();
-                await _camera.InitializeAsync(new MediaCaptureInitializationSettings
+                var settings = new MediaCaptureInitializationSettings
                 {
+                    VideoDeviceId = device.Id,
                     StreamingCaptureMode = StreamingCaptureMode.Video,
                     SharingMode = MediaCaptureSharingMode.ExclusiveControl
-                });
+                };
+
+                try
+                {
+                    await _camera.InitializeAsync(settings);
+                }
+                catch
+                {
+                    // A camera already in use (for example the AppLock virtual camera) only opens shared.
+                    try { _camera.Dispose(); } catch { }
+                    _camera = new MediaCapture();
+                    settings.SharingMode = MediaCaptureSharingMode.SharedReadOnly;
+                    await _camera.InitializeAsync(settings);
+                }
 
                 var frameSource = _camera.FrameSources.Values
-                    .FirstOrDefault(source => source.Info.SourceKind == MediaFrameSourceKind.Color);
+                    .FirstOrDefault(source => source.Info.SourceKind == MediaFrameSourceKind.Color)
+                    ?? _camera.FrameSources.Values.FirstOrDefault();
 
                 if (frameSource == null)
                     throw new InvalidOperationException("No camera video source was found.");
@@ -1158,11 +1217,11 @@ namespace AppLock.Views
                 _cameraPlayer.Play();
 
                 StopCameraButton.IsEnabled = true;
-                CameraStatusText.Text = "Preview running. Nothing is recorded or saved.";
+                CameraStatusText.Text = $"{device.Name}: preview running. Nothing is recorded or saved.";
             }
             catch (Exception ex)
             {
-                CameraStatusText.Text = $"The camera could not start: {ex.Message}\n" +
+                CameraStatusText.Text = $"{device.Name} could not start: {ex.Message}\n" +
                                         "Check Windows Settings › Privacy › Camera for app access, and that no other app is using it.";
                 await StopCameraAsync();
             }

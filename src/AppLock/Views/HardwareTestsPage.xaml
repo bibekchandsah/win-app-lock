@@ -373,7 +373,10 @@
                                            Style="{StaticResource BodyStrongTextBlockStyle}"/>
                                 <TextBlock TextWrapping="Wrap"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           Text="Starts the selected camera and shows its picture. Nothing is recorded or saved — the frames only live in memory while the preview runs."/>
+                                           Text="Starts the chosen camera and shows its picture. Pick any camera in the list to test each one. Nothing is recorded or saved — the frames only live in memory while the preview runs."/>
+                                <ComboBox x:Name="CameraBox" Width="360" HorizontalAlignment="Left"
+                                          Header="Camera" AutomationProperties.Name="Camera to test"
+                                          SelectionChanged="CameraBox_SelectionChanged"/>
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                     <Button x:Name="StartCameraButton" Content="Start camera" Click="StartCamera_Click"/>
                                     <Button x:Name="StopCameraButton" Content="Stop" Click="StopCamera_Click" IsEnabled="False"/>
