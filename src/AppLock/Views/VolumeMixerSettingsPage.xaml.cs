@@ -190,7 +190,7 @@ public sealed partial class VolumeMixerSettingsPage : Page, INotifyPropertyChang
         PollingIntervalNumberBox.Value  = s.PollingMs;
         DragModeToggle.IsOn             = s.DragMode;
         OnlyActiveAppsToggle.IsOn       = s.OnlyActiveApps;
-        StartWithWindowsToggle.IsOn     = s.StartWithWindows;
+        StartWithWindowsToggle.IsOn     = ServiceContainer.StartupService.IsStartupEnabled();
 
         // Blacklist
         BlacklistListView.ItemsSource = new ObservableCollection<string>(s.Blacklist);
@@ -411,7 +411,11 @@ public sealed partial class VolumeMixerSettingsPage : Page, INotifyPropertyChang
         var enabled = StartWithWindowsToggle.IsOn;
         try
         {
-            var success = await StartupManager.SetStartWithWindows(enabled);
+            // Use the single shared AppLock startup entry instead of creating a duplicate
+            // AppLockVolumeMixer entry, and remove any legacy duplicate entry.
+            var success = ServiceContainer.StartupService.SetStartupEnabled(enabled);
+            _ = StartupManager.SetStartWithWindows(false);
+
             if (success)
             {
                 ServiceContainer.Settings.VolumeMixer.StartWithWindows = enabled;
@@ -419,15 +423,20 @@ public sealed partial class VolumeMixerSettingsPage : Page, INotifyPropertyChang
             }
             else
             {
-                StartWithWindowsToggle.IsOn = !enabled;
+                _isLoading = true;
+                try { StartWithWindowsToggle.IsOn = !enabled; }
+                finally { _isLoading = false; }
                 ShowHint("Failed to update startup settings. Check app permissions.");
             }
         }
         catch (Exception ex)
         {
-            StartWithWindowsToggle.IsOn = !enabled;
+            _isLoading = true;
+            try { StartWithWindowsToggle.IsOn = !enabled; }
+            finally { _isLoading = false; }
             ShowHint($"Error: {ex.Message}");
         }
+        await Task.CompletedTask;
     }
 
     // ── Blacklist ─────────────────────────────────────────────────────────────

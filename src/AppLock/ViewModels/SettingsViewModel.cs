@@ -12,6 +12,7 @@ public partial class SettingsViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly StartupService _startupService;
     private readonly HelloService _helloService;
+    private bool _isLoading;
 
     [ObservableProperty]
     private string _selectedLanguage = "System default";
@@ -93,19 +94,27 @@ public partial class SettingsViewModel : ObservableObject
 
     private void LoadSettings()
     {
-        SelectedLanguage = _settings.Language;
-        SelectedTheme = _settings.Theme;
-        StartWithWindows = _startupService.IsStartupEnabled();
-        MuteNotifications = _settings.MuteNotifications;
-        IsNavPaneExpanded = _settings.IsNavPaneExpanded;
-        LockoutDuration = _settings.LockoutDurationMinutes;
-        WindowsHelloEnabled = _settings.WindowsHelloEnabled;
-        AutoPromptWindowsHello = _settings.AutoPromptWindowsHello;
-        AutoLockIdleMinutes = _settings.AutoLockIdleMinutes;
-        EmergencyHotkeyEnabled = _settings.EmergencyHotkeyEnabled;
-        EmergencyHotkey = _settings.EmergencyHotkey;
-        KeepLockScreenOnTop = _settings.KeepLockScreenOnTop;
-        AutoLockOnDeviceLock = _settings.AutoLockOnDeviceLock;
+        _isLoading = true;
+        try
+        {
+            SelectedLanguage = _settings.Language;
+            SelectedTheme = _settings.Theme;
+            StartWithWindows = _startupService.IsStartupEnabled();
+            MuteNotifications = _settings.MuteNotifications;
+            IsNavPaneExpanded = _settings.IsNavPaneExpanded;
+            LockoutDuration = _settings.LockoutDurationMinutes;
+            WindowsHelloEnabled = _settings.WindowsHelloEnabled;
+            AutoPromptWindowsHello = _settings.AutoPromptWindowsHello;
+            AutoLockIdleMinutes = _settings.AutoLockIdleMinutes;
+            EmergencyHotkeyEnabled = _settings.EmergencyHotkeyEnabled;
+            EmergencyHotkey = _settings.EmergencyHotkey;
+            KeepLockScreenOnTop = _settings.KeepLockScreenOnTop;
+            AutoLockOnDeviceLock = _settings.AutoLockOnDeviceLock;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
     }
 
     private async Task CheckWindowsHelloAvailabilityAsync()
@@ -137,6 +146,7 @@ public partial class SettingsViewModel : ObservableObject
 
     partial void OnStartWithWindowsChanged(bool value)
     {
+        if (_isLoading) return;
         _startupService.SetStartupEnabled(value);
     }
 

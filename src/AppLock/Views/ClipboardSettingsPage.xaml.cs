@@ -193,7 +193,7 @@ public sealed partial class ClipboardSettingsPage : Page
                 PasteBehaviorCombo.SelectedIndex = 0;
             }
 
-            StartWithWindowsToggle.IsOn = ServiceContainer.StartupService.IsStartupEnabled() || settings.StartWithWindows;
+            StartWithWindowsToggle.IsOn = ServiceContainer.StartupService.IsStartupEnabled();
 
             // Capture tab
             CaptureTextToggle.IsOn = settings.CaptureText;
@@ -325,9 +325,18 @@ public sealed partial class ClipboardSettingsPage : Page
     {
         if (_isInitializing) return;
         bool isEnabled = StartWithWindowsToggle.IsOn;
-        ServiceContainer.Settings.Clipboard.StartWithWindows = isEnabled;
-        SaveSettings();
-        ServiceContainer.StartupService.SetStartupEnabled(isEnabled);
+        bool success = ServiceContainer.StartupService.SetStartupEnabled(isEnabled);
+        if (success)
+        {
+            ServiceContainer.Settings.Clipboard.StartWithWindows = isEnabled;
+            SaveSettings();
+        }
+        else
+        {
+            _isInitializing = true;
+            try { StartWithWindowsToggle.IsOn = !isEnabled; }
+            finally { _isInitializing = false; }
+        }
     }
 
     private void CaptureToggle_Toggled(object sender, RoutedEventArgs e)

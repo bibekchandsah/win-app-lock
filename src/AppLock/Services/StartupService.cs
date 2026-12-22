@@ -12,6 +12,7 @@ public class StartupService
 {
     private const string APP_NAME = "AppLock";
     private const string REGISTRY_RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string REGISTRY_STARTUP_APPROVED_KEY = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     /// <summary>Switch that tells the app it was launched by Windows, so it opens in the tray.</summary>
     private const string STARTUP_ARGUMENT = "--startup";
@@ -34,8 +35,15 @@ public class StartupService
                 // (and keep recognising entries written by older builds without arguments).
                 string currentExePath = Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
                 string registeredPath = ExtractExecutablePath(value);
-                return !string.IsNullOrEmpty(registeredPath) &&
-                       registeredPath.Equals(currentExePath, StringComparison.OrdinalIgnoreCase);
+                if (string.IsNullOrEmpty(registeredPath) ||
+                    !registeredPath.Equals(currentExePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                // Windows Task Manager disables Run entries without deleting them by setting an odd
+                // leading byte (typically 0x03) under Explorer\StartupApproved\Run.
+                return !IsDisabledInTaskManager();
             }
 
             return false;
@@ -74,6 +82,7 @@ public class StartupService
 
                 // Pass the startup switch so a Windows sign-in launch goes straight to the tray.
                 key.SetValue(APP_NAME, CommandLineFor(exePath), RegistryValueKind.String);
+                SetApprovedInTaskManager(true);
                 System.Diagnostics.Debug.WriteLine($"Enabled startup: {exePath} {STARTUP_ARGUMENT}");
                 return true;
             }
@@ -89,6 +98,33 @@ public class StartupService
             System.Diagnostics.Debug.WriteLine($"Error setting startup: {ex.Message}");
             return false;
         }
+    }
+
+    private static bool IsDisabledInTaskManager()
+    {
+        try
+        {
+            using var approvedKey = Registry.CurrentUser.OpenSubKey(REGISTRY_STARTUP_APPROVED_KEY, false);
+            if (approvedKey?.GetValue(APP_NAME) is byte[] data && data.Length > 0)
+            {
+                return (data[0] & 0x01) == 0x01;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static void SetApprovedInTaskManager(bool enabled)
+    {
+        try
+        {
+            using var approvedKey = Registry.CurrentUser.CreateSubKey(REGISTRY_STARTUP_APPROVED_KEY, true);
+            if (approvedKey == null) return;
+            byte[] value = new byte[12];
+            value[0] = enabled ? (byte)0x02 : (byte)0x03;
+            approvedKey.SetValue(APP_NAME, value, RegistryValueKind.Binary);
+        }
+        catch { }
     }
 
     /// <summary>
