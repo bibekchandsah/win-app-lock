@@ -404,7 +404,7 @@
                                             <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                                 <TextBlock Text="Use ring light during Face Unlock"
                                                            FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                <TextBlock Text="On: a bright glow shows around the screen edge at the lock screen while Face Unlock looks at you, and the screen brightness goes to 100%. Use it in a dark room. It uses 6500 K light at 100% brightness, 20% edge thickness and 50% softness. A 'Ring light' switch near the camera frame lets you turn it off for that sign-in."
+                                                <TextBlock Text="On: a bright glow shows around the screen edge at the lock screen while Face Unlock looks at you, and the screen brightness goes to 100%. Use it in a dark room. It uses 6500 K light at 100% brightness, 20% edge thickness and 50% softness. A 'Ring light' switch below the password link lets you turn it off for that sign-in."
                                                            FontSize="11"
                                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                            TextWrapping="Wrap"/>

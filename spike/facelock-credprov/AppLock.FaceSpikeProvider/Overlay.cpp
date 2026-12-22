@@ -1,11 +1,13 @@
 #include "Overlay.h"
 
 #include <gdiplus.h>
+#include <UIAutomation.h>
 #include <algorithm>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "uiautomationcore.lib")
 
 extern void ProviderLog(const char* stage, long value);
 
@@ -31,7 +33,8 @@ CCameraOverlay::CCameraOverlay()
       _readyEvent(nullptr), _threadId(0), _stop(0), _parent(nullptr), _serial(0),
       _hwnd(nullptr), _windowShown(false), _x(0), _y(0), _w(0), _h(0), _scale(1.0f),
       _ringHwnd(nullptr), _ringShown(false), _rx(0), _ry(0), _rw(0), _rh(0),
-      _toggleHwnd(nullptr), _toggleShown(false), _toggleOn(false), _tx(0), _ty(0), _tw(0), _th(0)
+      _toggleHwnd(nullptr), _toggleShown(false), _toggleOn(false), _tx(0), _ty(0), _tw(0), _th(0),
+      _togglePosAt(0)
 {
 }
 
@@ -135,6 +138,11 @@ LRESULT CALLBACK CCameraOverlay::ToggleWndProc(HWND hwnd, UINT msg, WPARAM wPara
         return TRUE;
     }
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_SETCURSOR)
+    {
+        SetCursor(LoadCursorW(nullptr, IDC_HAND));
+        return TRUE;
+    }
     if (msg == WM_NCHITTEST) return HTCLIENT;
     if (msg == WM_LBUTTONDOWN && self && self->_setRingOn && self->_getRingOn)
     {
@@ -155,6 +163,8 @@ void CCameraOverlay::Run()
     DWORD parentTid = _parent ? GetWindowThreadProcessId(_parent, &parentPid) : 0;
     if (HDESK desktop = parentTid ? GetThreadDesktop(parentTid) : nullptr)
         SetThreadDesktop(desktop);
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR gdiplus = 0;
@@ -243,6 +253,7 @@ void CCameraOverlay::Run()
     twc.cbSize = sizeof(twc);
     twc.lpfnWndProc = &CCameraOverlay::ToggleWndProc;
     twc.hInstance = mod;
+    twc.hCursor = LoadCursorW(nullptr, IDC_HAND);
     twc.lpszClassName = kToggleClass;
     ATOM toggleAtom = RegisterClassExW(&twc);
     if (toggleAtom || GetLastError() == ERROR_CLASS_ALREADY_EXISTS)
@@ -277,6 +288,7 @@ void CCameraOverlay::Run()
     UnregisterClassW(kToggleClass, mod);
     UnregisterClassW(kOverlayClass, mod);
     Gdiplus::GdiplusShutdown(gdiplus);
+    CoUninitialize();
 }
 
 void CCameraOverlay::Tick()
@@ -322,10 +334,22 @@ void CCameraOverlay::Tick()
         ProviderLog("ring-light-visible", 0);
     }
 
-    // Ring light toggle switch (only when the app has the ring light on).
+    // Ring light switch, centered below "Use the password tile instead".
     bool toggleWant = _shouldShowToggle && _shouldShowToggle(_ctx);
     if (toggleWant && _toggleHwnd)
     {
+        ULONGLONG now = GetTickCount64();
+        if (!_toggleShown)
+        {
+            UpdateTogglePosition();
+            _togglePosAt = now;
+        }
+        else if (now - _togglePosAt >= 1000)
+        {
+            _togglePosAt = now;
+            UpdateTogglePosition();
+        }
+
         bool on = _getRingOn && _getRingOn(_ctx);
         if (!_toggleShown || on != _toggleOn)
         {
@@ -336,7 +360,7 @@ void CCameraOverlay::Tick()
         {
             _toggleShown = true;
             ShowWindow(_toggleHwnd, SW_SHOWNOACTIVATE);
-            SetWindowPos(_toggleHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            SetWindowPos(_toggleHwnd, HWND_TOPMOST, _tx, _ty, _tw, _th, SWP_NOACTIVATE);
         }
     }
     else if (_toggleShown && _toggleHwnd)
@@ -344,6 +368,78 @@ void CCameraOverlay::Tick()
         _toggleShown = false;
         ShowWindow(_toggleHwnd, SW_HIDE);
     }
+}
+
+// Finds the "Use the password tile instead" link in LogonUI through UI Automation
+// and places the ring light switch just below it, centered on the link.
+void CCameraOverlay::UpdateTogglePosition()
+{
+    if (!_toggleHwnd) return;
+
+    int foundX = 0, foundY = 0;
+    bool found = false;
+    IUIAutomation* uia = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&uia))) && uia)
+    {
+        HWND anchors[2] = { _parent, GetForegroundWindow() };
+        for (int a = 0; a < 2 && !found; ++a)
+        {
+            HWND anchor = anchors[a];
+            if (!anchor) continue;
+            if (a == 1 && anchors[1] == anchors[0]) break;
+
+            IUIAutomationElement* root = nullptr;
+            if (FAILED(uia->ElementFromHandle(anchor, &root)) || !root) continue;
+
+            IUIAutomationCondition* cond = nullptr;
+            if (SUCCEEDED(uia->CreateTrueCondition(&cond)) && cond)
+            {
+                IUIAutomationElementArray* arr = nullptr;
+                if (SUCCEEDED(root->FindAll(TreeScope_Descendants, cond, &arr)) && arr)
+                {
+                    int len = 0;
+                    arr->get_Length(&len);
+                    for (int i = 0; i < len && i < 400; ++i)
+                    {
+                        IUIAutomationElement* e = nullptr;
+                        if (FAILED(arr->GetElement(i, &e)) || !e) continue;
+                        BSTR name = nullptr;
+                        if (SUCCEEDED(e->get_CurrentName(&name)) && name)
+                        {
+                            if (_wcsicmp(name, L"Use the password tile instead") == 0)
+                            {
+                                RECT r = {};
+                                if (SUCCEEDED(e->get_CurrentBoundingRectangle(&r)) &&
+                                    r.right > r.left && r.bottom > r.top)
+                                {
+                                    foundX = (r.left + r.right) / 2 - _tw / 2;
+                                    foundY = r.bottom + (int)(14.0f * _scale + 0.5f);
+                                    found = true;
+                                }
+                            }
+                            SysFreeString(name);
+                        }
+                        e->Release();
+                        if (found) break;
+                    }
+                    arr->Release();
+                }
+                cond->Release();
+            }
+            root->Release();
+        }
+        uia->Release();
+    }
+
+    if (!found) return;   // keep the current spot
+
+    int minX = _rx, maxX = _rx + _rw - _tw;
+    if (foundX < minX) foundX = minX;
+    if (foundX > maxX) foundX = maxX;
+    _tx = foundX;
+    _ty = foundY;
+    SetWindowPos(_toggleHwnd, HWND_TOPMOST, _tx, _ty, _tw, _th, SWP_NOACTIVATE);
 }
 
 void CCameraOverlay::PaintToggle()
