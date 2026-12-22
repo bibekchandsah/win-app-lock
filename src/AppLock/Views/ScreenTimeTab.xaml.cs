@@ -196,13 +196,72 @@ public sealed partial class ScreenTimeTab : UserControl
         int oldRetention = settings.RetentionDays;
         bool oldTitles = settings.RememberWindowTitles;
 
-        var tracking = new ToggleSwitch
+        static Border MakeSettingRow(string title, string? description, FrameworkElement control)
         {
-            Header = "Tracking",
-            OnContent = "On",
-            OffContent = "Off",
-            IsOn = settings.TrackingEnabled
+            var grid = new Grid { ColumnSpacing = 16 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var textStack = new StackPanel
+            {
+                Spacing = 2,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 13.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap
+            });
+            if (!string.IsNullOrEmpty(description))
+            {
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = description,
+                    FontSize = 11.5,
+                    Foreground = UsagePalette.SecondaryText,
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+
+            Grid.SetColumn(textStack, 0);
+            Grid.SetColumn(control, 1);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            control.HorizontalAlignment = HorizontalAlignment.Right;
+
+            grid.Children.Add(textStack);
+            grid.Children.Add(control);
+
+            return new Border
+            {
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+                BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(14, 10, 14, 10),
+                Child = grid
+            };
+        }
+
+        static TextBlock MakeSectionHeader(string text, bool first = false) => new()
+        {
+            Text = text,
+            FontSize = 11,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = UsagePalette.SecondaryText,
+            Margin = new Thickness(2, first ? 0 : 8, 0, 2)
         };
+
+        static ToggleSwitch MakeRightToggle(bool isOn) => new()
+        {
+            OnContent = string.Empty,
+            OffContent = string.Empty,
+            MinWidth = 0,
+            IsOn = isOn
+        };
+
+        var tracking = MakeRightToggle(settings.TrackingEnabled);
 
         var idleOptions = new (int Seconds, string Label)[]
         {
@@ -211,19 +270,12 @@ public sealed partial class ScreenTimeTab : UserControl
         };
         var idle = new ComboBox
         {
-            Header = "Count as idle after",
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            MinWidth = 136
         };
         foreach (var option in idleOptions) idle.Items.Add(option.Label);
         idle.SelectedIndex = Math.Max(0, Array.FindIndex(idleOptions, o => o.Seconds == settings.EffectiveIdlePauseSeconds));
 
-        var media = new ToggleSwitch
-        {
-            Header = "Keep watching videos and listening as active",
-            OnContent = "On",
-            OffContent = "Off",
-            IsOn = settings.CountWhileMediaPlaying
-        };
+        var media = MakeRightToggle(settings.CountWhileMediaPlaying);
 
         var retentionOptions = new (int Days, string Label)[]
         {
@@ -231,53 +283,48 @@ public sealed partial class ScreenTimeTab : UserControl
         };
         var retention = new ComboBox
         {
-            Header = "Keep history for",
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            MinWidth = 136
         };
         foreach (var option in retentionOptions) retention.Items.Add(option.Label);
         retention.SelectedIndex = Math.Max(0, Array.FindIndex(retentionOptions, o => o.Days == settings.RetentionDays));
 
-        var titles = new ToggleSwitch
-        {
-            Header = "Remember window titles",
-            OnContent = "On",
-            OffContent = "Off",
-            IsOn = settings.RememberWindowTitles
-        };
+        var titles = MakeRightToggle(settings.RememberWindowTitles);
+        var warnings = MakeRightToggle(settings.LimitWarningsEnabled);
+        var startWithWindows = MakeRightToggle(SafeStartupEnabled());
 
-        var warnings = new ToggleSwitch
-        {
-            Header = "Limit warnings",
-            OnContent = "On",
-            OffContent = "Off",
-            IsOn = settings.LimitWarningsEnabled
-        };
-
-        var startWithWindows = new ToggleSwitch
-        {
-            Header = "Start AppLock with Windows",
-            OnContent = "On",
-            OffContent = "Off",
-            IsOn = SafeStartupEnabled()
-        };
-
-        var note = new TextBlock
+        var noteText = new TextBlock
         {
             Text = "Screen time is only recorded while AppLock is running. Titles can contain private information such as document names; " +
                    "they are stored only on this PC. The idle setting is also used by daily limits.",
-            FontSize = 11,
+            FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
             Foreground = UsagePalette.SecondaryText
         };
+        var note = new Border
+        {
+            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
+            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 9, 12, 9),
+            Margin = new Thickness(0, 6, 0, 0),
+            Child = noteText
+        };
 
-        var panel = new StackPanel { Spacing = 14, MinWidth = 360 };
-        panel.Children.Add(tracking);
-        panel.Children.Add(idle);
-        panel.Children.Add(media);
-        panel.Children.Add(retention);
-        panel.Children.Add(titles);
-        panel.Children.Add(warnings);
-        panel.Children.Add(startWithWindows);
+        var panel = new StackPanel { Spacing = 8, MinWidth = 420 };
+        panel.Children.Add(MakeSectionHeader("TRACKING", first: true));
+        panel.Children.Add(MakeSettingRow("Tracking", "Record active app usage locally on this PC.", tracking));
+        panel.Children.Add(MakeSettingRow("Count as idle after", "Pause tracking when there is no input.", idle));
+        panel.Children.Add(MakeSettingRow("Keep media active", "Count watching videos and listening as active time.", media));
+
+        panel.Children.Add(MakeSectionHeader("HISTORY & PRIVACY"));
+        panel.Children.Add(MakeSettingRow("Keep history for", "Automatically remove older usage records.", retention));
+        panel.Children.Add(MakeSettingRow("Remember window titles", "Store window titles for more detailed breakdowns.", titles));
+
+        panel.Children.Add(MakeSectionHeader("LIMITS & STARTUP"));
+        panel.Children.Add(MakeSettingRow("Limit warnings", "Notify before you reach a daily app limit.", warnings));
+        panel.Children.Add(MakeSettingRow("Start AppLock with Windows", "Keep tracking available after you sign in.", startWithWindows));
+
         panel.Children.Add(note);
 
         var dialog = new ContentDialog
@@ -286,8 +333,9 @@ public sealed partial class ScreenTimeTab : UserControl
             Content = new ScrollViewer
             {
                 Content = panel,
+                Padding = new Thickness(0, 0, 12, 0),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 480
+                MaxHeight = 520
             },
             PrimaryButtonText = "Save",
             CloseButtonText = "Cancel",
