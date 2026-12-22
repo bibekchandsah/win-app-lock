@@ -770,11 +770,34 @@
 
                                         <!-- Windows adds "(Windows Virtual Camera)" to every software camera.
                                              The user can hide it, so some apps see a normal name. -->
-                                        <ToggleSwitch x:Name="VirtualCamSuffixToggle"
-                                                      Header="Show &quot;(Windows Virtual Camera)&quot; in the camera name"
-                                                      OnContent="Shown"
-                                                      OffContent="Hidden"
-                                                      Toggled="VirtualCamSuffixToggle_Toggled"/>
+                                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="14,10">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                    <TextBlock Text="Show &quot;(Windows Virtual Camera)&quot; in the camera name"
+                                                               FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="Off hides the Windows text, so some apps see a normal camera name."
+                                                               FontSize="11"
+                                                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                               TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <ToggleSwitch x:Name="VirtualCamSuffixToggle"
+                                                              Grid.Column="1"
+                                                              MinWidth="0"
+                                                              OnContent="Shown"
+                                                              OffContent="Hidden"
+                                                              VerticalAlignment="Center"
+                                                              Toggled="VirtualCamSuffixToggle_Toggled"
+                                                              AutomationProperties.Name="Show (Windows Virtual Camera) in the camera name"/>
+                                            </Grid>
+                                        </Border>
 
                                         <!-- Not every app accepts a Windows software camera. -->
                                         <InfoBar x:Name="VirtualCamAppSupportInfo"
@@ -888,10 +911,21 @@
                                         <GridView x:Name="MediaLibraryGrid"
                                                   SelectionMode="Single"
                                                   SelectionChanged="MediaLibraryGrid_SelectionChanged"
+                                                  SizeChanged="MediaLibraryGrid_SizeChanged"
                                                   MaxHeight="260">
+                                            <GridView.ItemContainerStyle>
+                                                <Style TargetType="GridViewItem">
+                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                                    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                                                    <Setter Property="Margin" Value="0,0,10,10"/>
+                                                    <Setter Property="Padding" Value="0"/>
+                                                    <Setter Property="MinWidth" Value="0"/>
+                                                    <Setter Property="MinHeight" Value="0"/>
+                                                </Style>
+                                            </GridView.ItemContainerStyle>
                                             <GridView.ItemTemplate>
                                                 <DataTemplate x:DataType="vc:VirtualCameraMediaItem">
-                                                    <Border Width="178" CornerRadius="8"
+                                                    <Border HorizontalAlignment="Stretch" CornerRadius="8"
                                                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                                             BorderThickness="1"

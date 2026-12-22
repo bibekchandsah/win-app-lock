@@ -633,6 +633,26 @@ public sealed partial class CameraPage
         _transcodeCts?.Cancel();
     }
 
+    // Keeps the media cards in full rows: the cards grow to fill the card width,
+    // so no empty strip is left on the right side of the library.
+    private void MediaLibraryGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateMediaLibraryItemWidth();
+    }
+
+    private void UpdateMediaLibraryItemWidth()
+    {
+        if (MediaLibraryGrid == null || MediaLibraryGrid.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        double width = MediaLibraryGrid.ActualWidth - 6;
+        if (width <= 0) return;
+
+        int columns = width >= 760 ? 4 : width >= 560 ? 3 : width >= 360 ? 2 : 1;
+        double itemWidth = Math.Floor(width / columns);
+        if (itemWidth < 120) itemWidth = 120;
+        if (Math.Abs(panel.ItemWidth - itemWidth) > 0.5)
+            panel.ItemWidth = itemWidth;
+    }
+
     private void MediaLibraryGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isLoadingVirtualCamUi) return;
