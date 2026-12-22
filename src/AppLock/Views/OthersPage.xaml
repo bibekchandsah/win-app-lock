@@ -382,6 +382,10 @@
                                    FontSize="13"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                    TextWrapping="Wrap"/>
+                        <TextBlock Text="Enable or disable the camera devices on this PC"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"/>
                         <TextBlock Text="{x:Bind CameraStatusText, Mode=OneWay}"
                                    Visibility="{x:Bind CameraStatusVisibility, Mode=OneWay}"
                                    FontSize="11"
