@@ -9359,8 +9359,8 @@ public sealed partial class WindowIslandWindow : Window
             if (removed > 0) changed = true;
         }
 
-        int maxItems = Math.Clamp(_settings.NotificationHistoryMaxItems > 0 ? _settings.NotificationHistoryMaxItems : 100, 10, 1000);
-        if (_notificationHistory.Count > maxItems)
+        int maxItems = _settings.NotificationHistoryMaxItems;
+        if (maxItems > 0 && _notificationHistory.Count > maxItems)
         {
             _notificationHistory.RemoveRange(maxItems, _notificationHistory.Count - maxItems);
             changed = true;

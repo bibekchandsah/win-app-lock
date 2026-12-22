@@ -284,7 +284,7 @@ public sealed class WindowIslandSettings
     /// <summary>Days to keep mirrored notification history (0 = keep forever).</summary>
     public int NotificationHistoryRetentionDays { get; set; } = 7;
 
-    /// <summary>Maximum number of mirrored notifications to keep stored (10..1000).</summary>
+    /// <summary>Maximum number of mirrored notifications to keep stored (0 = unlimited / keep all).</summary>
     public int NotificationHistoryMaxItems { get; set; } = 100;
 
     /// <summary>Do Not Disturb mode for mirrored Windows notifications (still stored in Notifications tab).</summary>

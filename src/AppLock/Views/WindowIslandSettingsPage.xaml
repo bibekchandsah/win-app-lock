@@ -1436,17 +1436,29 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="Max notifications stored" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
-                                        <TextBlock Text="Oldest entries are removed once this limit is reached." Style="{StaticResource IslandSettingDescStyle}" />
-                                    </StackPanel>
-                                    <ComboBox x:Name="NotificationMaxItemsBox" Grid.Column="1" MinWidth="130" SelectionChanged="OnSettingChanged">
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Max notifications stored" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                    <TextBlock Text="Oldest entries are removed once this limit is reached." Style="{StaticResource IslandSettingDescStyle}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <NumberBox x:Name="NotificationMaxCustomBox"
+                                               Width="100"
+                                               Minimum="1"
+                                               Maximum="100000"
+                                               SpinButtonPlacementMode="Compact"
+                                               PlaceholderText="Count"
+                                               Visibility="Collapsed"
+                                               ValueChanged="OnNotificationMaxCustomChanged" />
+                                    <ComboBox x:Name="NotificationMaxItemsBox" MinWidth="130" SelectionChanged="OnNotificationMaxItemsChanged">
                                         <ComboBoxItem Content="25" Tag="25" />
                                         <ComboBoxItem Content="50" Tag="50" />
                                         <ComboBoxItem Content="100" Tag="100" />
                                         <ComboBoxItem Content="250" Tag="250" />
                                         <ComboBoxItem Content="500" Tag="500" />
+                                        <ComboBoxItem Content="All (unlimited)" Tag="0" />
+                                        <ComboBoxItem Content="Custom" Tag="-1" />
                                     </ComboBox>
+                                </StackPanel>
                                 </Grid>
 
                                 <HyperlinkButton Content="Open Windows Notification Settings"

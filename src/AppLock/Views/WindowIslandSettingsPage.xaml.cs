@@ -430,7 +430,26 @@ public sealed partial class WindowIslandSettingsPage : Page
         CardConnectivityToggle.IsOn = s.CardConnectivityEnabled;
         CardWindowsNotificationsToggle.IsOn = s.CardWindowsNotificationsEnabled;
         SelectComboItem(NotificationRetentionBox, s.NotificationHistoryRetentionDays.ToString());
-        SelectComboItem(NotificationMaxItemsBox, s.NotificationHistoryMaxItems.ToString());
+        string maxStr = s.NotificationHistoryMaxItems.ToString();
+        bool isPresetMax = maxStr is "25" or "50" or "100" or "250" or "500" or "0";
+        if (isPresetMax)
+        {
+            SelectComboItem(NotificationMaxItemsBox, maxStr);
+            if (NotificationMaxCustomBox != null)
+            {
+                NotificationMaxCustomBox.Value = s.NotificationHistoryMaxItems > 0 ? s.NotificationHistoryMaxItems : 100;
+                NotificationMaxCustomBox.Visibility = Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            SelectComboItem(NotificationMaxItemsBox, "-1");
+            if (NotificationMaxCustomBox != null)
+            {
+                NotificationMaxCustomBox.Value = Math.Max(1, s.NotificationHistoryMaxItems);
+                NotificationMaxCustomBox.Visibility = Visibility.Visible;
+            }
+        }
         CardBatteryLowToggle.IsOn = s.CardBatteryLowEnabled;
         RefreshBatteryThresholdsUI();
         CardChargingToggle.IsOn   = s.CardChargingEnabled;
@@ -566,6 +585,26 @@ public sealed partial class WindowIslandSettingsPage : Page
         {
             Frame.Navigate(typeof(OthersPage));
         }
+    }
+
+    private void OnNotificationMaxItemsChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (NotificationMaxCustomBox != null)
+        {
+            bool isCustom = TagOf(NotificationMaxItemsBox) == "-1";
+            NotificationMaxCustomBox.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+            if (isCustom && (double.IsNaN(NotificationMaxCustomBox.Value) || NotificationMaxCustomBox.Value < 1))
+            {
+                NotificationMaxCustomBox.Value = 100;
+            }
+        }
+        Save();
+    }
+
+    private void OnNotificationMaxCustomChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (double.IsNaN(args.NewValue) || TagOf(NotificationMaxItemsBox) != "-1") return;
+        Save(debounceDisk: true);
     }
 
     private void OnSettingChanged(object sender, RoutedEventArgs e) => Save();
@@ -828,7 +867,17 @@ public sealed partial class WindowIslandSettingsPage : Page
         if (int.TryParse(TagOf(NotificationRetentionBox), out int retDays))
             s.NotificationHistoryRetentionDays = Math.Max(0, retDays);
         if (int.TryParse(TagOf(NotificationMaxItemsBox), out int maxNotifs))
-            s.NotificationHistoryMaxItems = Math.Clamp(maxNotifs, 10, 1000);
+        {
+            if (maxNotifs == -1)
+            {
+                double customVal = NotificationMaxCustomBox?.Value ?? 100;
+                s.NotificationHistoryMaxItems = double.IsNaN(customVal) ? 100 : Math.Clamp((int)Math.Round(customVal), 1, 100000);
+            }
+            else
+            {
+                s.NotificationHistoryMaxItems = Math.Max(0, maxNotifs);
+            }
+        }
         s.CardBatteryLowEnabled = CardBatteryLowToggle.IsOn;
         s.CardChargingEnabled   = CardChargingToggle.IsOn;
         s.CardMicEnabled        = CardMicToggle.IsOn;
