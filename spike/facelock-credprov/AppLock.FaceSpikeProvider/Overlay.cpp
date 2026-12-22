@@ -33,7 +33,7 @@ CCameraOverlay::CCameraOverlay()
       _readyEvent(nullptr), _threadId(0), _stop(0), _parent(nullptr), _serial(0),
       _hwnd(nullptr), _windowShown(false), _x(0), _y(0), _w(0), _h(0), _scale(1.0f),
       _ringHwnd(nullptr), _ringShown(false), _rx(0), _ry(0), _rw(0), _rh(0),
-      _toggleHwnd(nullptr), _toggleShown(false), _toggleOn(false), _tx(0), _ty(0), _tw(0), _th(0),
+      _toggleHwnd(nullptr), _toggleShown(false), _toggleOn(false), _togglePositioned(false), _tx(0), _ty(0), _tw(0), _th(0),
       _togglePosAt(0)
 {
 }
@@ -67,6 +67,7 @@ void CCameraOverlay::Start(HWND parent, void* ctx, ShouldShowFn shouldShow, Shou
     _toggleHwnd = nullptr;
     _toggleShown = false;
     _toggleOn = false;
+    _togglePositioned = false;
     _threadId = 0;
     InterlockedExchange(&_stop, 0);
     _frame.assign((size_t)kCameraWidth * kCameraHeight * 4, 0);
@@ -100,6 +101,7 @@ void CCameraOverlay::Stop()
     _ringShown = false;
     _toggleHwnd = nullptr;
     _toggleShown = false;
+    _togglePositioned = false;
 }
 
 DWORD WINAPI CCameraOverlay::ThreadProc(LPVOID param)
@@ -336,32 +338,40 @@ void CCameraOverlay::Tick()
     }
 
     // Ring light switch, centered below "Use the password tile instead".
+    // Keep it hidden until the link is found, so it never shows at a wrong spot first.
     bool toggleWant = _shouldShowToggle && _shouldShowToggle(_ctx);
     if (toggleWant && _toggleHwnd)
     {
         ULONGLONG now = GetTickCount64();
-        if (!_toggleShown)
+        bool needPos = !_toggleShown || now - _togglePosAt >= 1000;
+        if (needPos)
         {
-            UpdateTogglePosition();
-            _togglePosAt = now;
-        }
-        else if (now - _togglePosAt >= 1000)
-        {
-            _togglePosAt = now;
-            UpdateTogglePosition();
+            if (UpdateTogglePosition())
+            {
+                _togglePositioned = true;
+                _togglePosAt = now;
+            }
+            else
+            {
+                // Tile is not drawn yet: try again in about 200 ms.
+                _togglePosAt = now - 800;
+            }
         }
 
-        bool on = _getRingOn && _getRingOn(_ctx);
-        if (!_toggleShown || on != _toggleOn)
+        if (_togglePositioned)
         {
-            _toggleOn = on;
-            PaintToggle();
-        }
-        if (!_toggleShown)
-        {
-            _toggleShown = true;
-            ShowWindow(_toggleHwnd, SW_SHOWNOACTIVATE);
-            SetWindowPos(_toggleHwnd, HWND_TOPMOST, _tx, _ty, _tw, _th, SWP_NOACTIVATE);
+            bool on = _getRingOn && _getRingOn(_ctx);
+            if (!_toggleShown || on != _toggleOn)
+            {
+                _toggleOn = on;
+                PaintToggle();
+            }
+            if (!_toggleShown)
+            {
+                _toggleShown = true;
+                SetWindowPos(_toggleHwnd, HWND_TOPMOST, _tx, _ty, _tw, _th, SWP_NOACTIVATE);
+                ShowWindow(_toggleHwnd, SW_SHOWNOACTIVATE);
+            }
         }
     }
     else if (_toggleShown && _toggleHwnd)
@@ -373,9 +383,9 @@ void CCameraOverlay::Tick()
 
 // Finds the "Use the password tile instead" link in LogonUI through UI Automation
 // and places the ring light switch just below it, centered on the link.
-void CCameraOverlay::UpdateTogglePosition()
+bool CCameraOverlay::UpdateTogglePosition()
 {
-    if (!_toggleHwnd) return;
+    if (!_toggleHwnd) return false;
 
     int foundX = 0, foundY = 0;
     bool found = false;
@@ -461,7 +471,7 @@ void CCameraOverlay::UpdateTogglePosition()
         uia->Release();
     }
 
-    if (!found) return;   // keep the current spot
+    if (!found) return false;
 
     long linkCenterX = (linkRect.left + linkRect.right) / 2;
     if (maxBottom > linkRect.bottom)
@@ -476,6 +486,7 @@ void CCameraOverlay::UpdateTogglePosition()
     _tx = foundX;
     _ty = foundY;
     SetWindowPos(_toggleHwnd, HWND_TOPMOST, _tx, _ty, _tw, _th, SWP_NOACTIVATE);
+    return true;
 }
 
 void CCameraOverlay::PaintToggle()

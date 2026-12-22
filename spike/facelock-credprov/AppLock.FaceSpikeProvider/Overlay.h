@@ -45,7 +45,7 @@ private:
     void Paint();
     void PaintRing();
     void PaintToggle();
-    void UpdateTogglePosition();
+    bool UpdateTogglePosition();
     void Show(bool show);
 
     void* _ctx;
@@ -80,6 +80,7 @@ private:
     HWND _toggleHwnd;
     bool _toggleShown;
     bool _toggleOn;
+    bool _togglePositioned;
     int _tx, _ty, _tw, _th;
     ULONGLONG _togglePosAt;
 };
