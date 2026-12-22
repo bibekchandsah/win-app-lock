@@ -911,6 +911,7 @@
                                         <GridView x:Name="MediaLibraryGrid"
                                                   SelectionMode="Single"
                                                   SelectionChanged="MediaLibraryGrid_SelectionChanged"
+                                                  Loaded="MediaLibraryGrid_Loaded"
                                                   SizeChanged="MediaLibraryGrid_SizeChanged"
                                                   MaxHeight="260">
                                             <GridView.ItemContainerStyle>
@@ -923,6 +924,11 @@
                                                     <Setter Property="MinHeight" Value="0"/>
                                                 </Style>
                                             </GridView.ItemContainerStyle>
+                                            <GridView.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <ItemsWrapGrid Orientation="Horizontal" ItemWidth="200"/>
+                                                </ItemsPanelTemplate>
+                                            </GridView.ItemsPanel>
                                             <GridView.ItemTemplate>
                                                 <DataTemplate x:DataType="vc:VirtualCameraMediaItem">
                                                     <Border HorizontalAlignment="Stretch" CornerRadius="8"
@@ -931,7 +937,7 @@
                                                             BorderThickness="1"
                                                             Padding="8">
                                                         <StackPanel Spacing="6">
-                                                            <Border Height="76" CornerRadius="6" Background="#FF14151E">
+                                                            <Border Height="82" CornerRadius="6" Background="#FF14151E">
                                                                 <Grid>
                                                                     <Image Source="{x:Bind ThumbnailPath, Mode=OneWay}"
                                                                            Stretch="UniformToFill"

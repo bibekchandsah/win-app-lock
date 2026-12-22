@@ -635,14 +635,27 @@ public sealed partial class CameraPage
 
     // Keeps the media cards in full rows: the cards grow to fill the card width,
     // so no empty strip is left on the right side of the library.
-    private void MediaLibraryGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void MediaLibraryGrid_Loaded(object sender, RoutedEventArgs e)
     {
-        UpdateMediaLibraryItemWidth();
+        DispatcherQueue.TryEnqueue(() => UpdateMediaLibraryItemWidth());
     }
 
-    private void UpdateMediaLibraryItemWidth()
+    private void MediaLibraryGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (MediaLibraryGrid == null || MediaLibraryGrid.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        DispatcherQueue.TryEnqueue(() => UpdateMediaLibraryItemWidth());
+    }
+
+    private void UpdateMediaLibraryItemWidth(int attempt = 0)
+    {
+        if (MediaLibraryGrid == null) return;
+        if (MediaLibraryGrid.ItemsPanelRoot is not ItemsWrapGrid panel)
+        {
+            // The panel may be created a moment after the first layout pass.
+            if (attempt < 10)
+                DispatcherQueue.TryEnqueue(() => UpdateMediaLibraryItemWidth(attempt + 1));
+            return;
+        }
+
         double width = MediaLibraryGrid.ActualWidth - 6;
         if (width <= 0) return;
 
