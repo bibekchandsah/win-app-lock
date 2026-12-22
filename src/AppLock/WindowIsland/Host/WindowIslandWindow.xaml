@@ -5065,7 +5065,8 @@
                                     Grid.Row="1"
                                     Orientation="Horizontal"
                                     Spacing="6"
-                                    Margin="0,0,0,8">
+                                    Margin="0,0,0,8"
+                                    Visibility="Collapsed">
                             <Button x:Name="NotifFilterAllBtn"
                                     Tag="All"
                                     Click="NotificationsFilterChip_Click"
@@ -5104,7 +5105,8 @@
                             </Button>
                         </StackPanel>
 
-                        <ScrollViewer Grid.Row="2"
+                        <ScrollViewer x:Name="NotificationsScrollViewer"
+                                      Grid.Row="2"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="NotificationsListPanel" Spacing="6" Padding="0,0,4,0" />

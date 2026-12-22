@@ -235,6 +235,7 @@ public sealed partial class WindowIslandWindow : Window
     private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? _lastToastThumb;
     private string _activeNotifFilter = "All";
+    private bool _notifFilterChipsRevealed;
     private int _unreadNotifications;
     private bool _notificationsClearConfirming;
     private DQTimer? _notificationsClearConfirmTimer;
@@ -690,6 +691,7 @@ public sealed partial class WindowIslandWindow : Window
         // marks PointerWheelChanged handled internally before XAML instance handlers run.
         WeatherHoursScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(WeatherForecastScroll_PointerWheelChanged), true);
         WeatherWeekScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(WeatherForecastScroll_PointerWheelChanged), true);
+        NotificationsScrollViewer.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerWheelChanged), true);
 
         // Grab composition visuals for layer fading
         _foldedVisual = null; // set after Show() attaches the compositor
@@ -1432,7 +1434,15 @@ public sealed partial class WindowIslandWindow : Window
             UpdateNotificationsBadge();
             RefreshNotificationsTabUI();
         }
-        else ResetNotificationsClearButton();
+        else
+        {
+            ResetNotificationsClearButton();
+            if (string.Equals(_activeNotifFilter, "All", StringComparison.OrdinalIgnoreCase))
+            {
+                _notifFilterChipsRevealed = false;
+                UpdateNotificationFilterChipsVisibility();
+            }
+        }
 
         // Show new content, collapse previous
         for (int i = 0; i < TabCount; i++)
@@ -9389,12 +9399,8 @@ public sealed partial class WindowIslandWindow : Window
         EnsureAdded(shared.BlockedNotificationApps, name);
         shared.MutedNotificationApps?.RemoveAll(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-        _notificationHistory.RemoveAll(n => !n.IsPinned && string.Equals(n.AppName, name, StringComparison.OrdinalIgnoreCase));
-        _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
-
+        // Keep previously stored notifications from this app; only future incoming ones are blocked.
         try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
-        SaveNotificationHistory();
-        UpdateNotificationsBadge();
         WindowIslandHost.Instance.NotifyNotificationRulesChanged();
         RefreshNotificationsTabUI();
     }
@@ -9760,11 +9766,39 @@ public sealed partial class WindowIslandWindow : Window
         RefreshNotificationsTabUI();
     }
 
+    private void NotificationsScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (NotificationsScrollViewer == null) return;
+        int delta = e.GetCurrentPoint(NotificationsScrollViewer).Properties.MouseWheelDelta;
+        if (delta > 0 && NotificationsScrollViewer.VerticalOffset <= 1.0)
+        {
+            if (!_notifFilterChipsRevealed)
+            {
+                _notifFilterChipsRevealed = true;
+                UpdateNotificationFilterChipsVisibility();
+            }
+        }
+        else if (delta < 0 && _notifFilterChipsRevealed &&
+                 string.Equals(_activeNotifFilter, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            _notifFilterChipsRevealed = false;
+            UpdateNotificationFilterChipsVisibility();
+        }
+    }
+
+    private void UpdateNotificationFilterChipsVisibility()
+    {
+        if (NotificationsFilterChipsPanel == null) return;
+        bool show = _notifFilterChipsRevealed || !string.Equals(_activeNotifFilter, "All", StringComparison.OrdinalIgnoreCase);
+        NotificationsFilterChipsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void NotificationsFilterChip_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string tag)
         {
             _activeNotifFilter = tag;
+            UpdateNotificationFilterChipsVisibility();
             RefreshNotificationsTabUI();
         }
     }
@@ -9832,6 +9866,7 @@ public sealed partial class WindowIslandWindow : Window
 
         if (NotificationsMenuCategorizeItem != null)
             NotificationsMenuCategorizeItem.IsChecked = _settings.NotificationsGroupByApp;
+        UpdateNotificationFilterChipsVisibility();
         UpdateNotificationFilterChipVisuals();
 
         string query = NotificationsSearchBox?.Text?.Trim() ?? string.Empty;
