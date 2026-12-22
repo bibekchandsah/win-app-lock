@@ -259,8 +259,8 @@ void CCameraOverlay::Run()
     ATOM toggleAtom = RegisterClassExW(&twc);
     if (toggleAtom || GetLastError() == ERROR_CLASS_ALREADY_EXISTS)
     {
-        _tw = (int)(148.0f * _scale + 0.5f);
-        _th = (int)(34.0f * _scale + 0.5f);
+        _tw = (int)(172.0f * _scale + 0.5f);
+        _th = (int)(38.0f * _scale + 0.5f);
         _tx = _x + _w - _tw;
         _ty = _y - _th - (int)(12.0f * _scale + 0.5f);
         if (_tx < 0) _tx = 0;
@@ -508,23 +508,54 @@ void CCameraOverlay::PaintToggle()
 
             const float w = (float)_tw;
             const float h = (float)_th;
+            const float padX = 14.0f * _scale;
             const float pillW = 40.0f * _scale;
             const float pillH = 22.0f * _scale;
-            const float pillX = w - pillW - 1.0f;
+            const float pillX = w - padX - pillW;
             const float pillY = (h - pillH) / 2.0f;
             const float radius = pillH / 2.0f;
             const float knob = 16.0f * _scale;
             const float knobPad = 3.0f * _scale;
 
-            // Label on the left, centered vertically.
+            // Soft Fluent-style card behind the label and switch.
+            Gdiplus::GraphicsPath card;
+            float cardR = h / 2.0f;
+            float cardD = cardR * 2.0f;
+            card.AddArc(0.0f, 0.0f, cardD, cardD, 90.0f, 180.0f);
+            card.AddArc(w - cardD, 0.0f, cardD, cardD, 270.0f, 180.0f);
+            card.CloseFigure();
+            Gdiplus::SolidBrush cardFill(Gdiplus::Color(120, 22, 22, 28));
+            g.FillPath(&cardFill, &card);
+            Gdiplus::Pen cardBorder(Gdiplus::Color(56, 255, 255, 255), 1.0f * _scale);
+            g.DrawPath(&cardBorder, &card);
+
+            // Small brightness icon, tinted with the accent color.
+            unsigned accent = _getAccentColor ? _getAccentColor(_ctx) : 0x0078D4u;
+            if (accent == 0) accent = 0x0078D4u;
+            const float iconSize = 15.0f * _scale;
+            const float iconX = padX;
+            const float gapIcon = 8.0f * _scale;
+            const float gapPill = 10.0f * _scale;
+            Gdiplus::FontFamily iconFamily(L"Segoe Fluent Icons");
+            Gdiplus::Font iconFont(&iconFamily, iconSize, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+            Gdiplus::SolidBrush iconBrush(Gdiplus::Color(245, (accent >> 16) & 0xFF, (accent >> 8) & 0xFF, accent & 0xFF));
+            Gdiplus::StringFormat centered;
+            centered.SetAlignment(Gdiplus::StringAlignmentCenter);
+            centered.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+            centered.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+            g.DrawString(L"\uE706", -1, &iconFont, Gdiplus::RectF(iconX, 0.0f, iconSize, h), &centered, &iconBrush);
+
+            // Label fills the space between the icon and the switch.
+            float textX = iconX + iconSize + gapIcon;
+            float textW = pillX - gapPill - textX;
             Gdiplus::FontFamily family(L"Segoe UI");
-            Gdiplus::Font font(&family, 13.0f * _scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-            Gdiplus::SolidBrush textBrush(Gdiplus::Color(235, 255, 255, 255));
+            Gdiplus::Font font(&family, 14.0f * _scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+            Gdiplus::SolidBrush textBrush(Gdiplus::Color(245, 255, 255, 255));
             Gdiplus::StringFormat format;
             format.SetAlignment(Gdiplus::StringAlignmentNear);
             format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
             format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
-            g.DrawString(L"Ring light", -1, &font, Gdiplus::RectF(0.0f, 0.0f, pillX - 6.0f, h), &format, &textBrush);
+            g.DrawString(L"Ring light", -1, &font, Gdiplus::RectF(textX, 0.0f, textW, h), &format, &textBrush);
 
             // Pill track.
             Gdiplus::GraphicsPath track;
@@ -535,16 +566,14 @@ void CCameraOverlay::PaintToggle()
 
             if (_toggleOn)
             {
-                unsigned rgb = _getAccentColor ? _getAccentColor(_ctx) : 0x0078D4u;
-                if (rgb == 0) rgb = 0x0078D4u;
-                Gdiplus::SolidBrush fill(Gdiplus::Color(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF));
+                Gdiplus::SolidBrush fill(Gdiplus::Color(255, (accent >> 16) & 0xFF, (accent >> 8) & 0xFF, accent & 0xFF));
                 g.FillPath(&fill, &track);
             }
             else
             {
-                Gdiplus::SolidBrush fill(Gdiplus::Color(80, 255, 255, 255));
+                Gdiplus::SolidBrush fill(Gdiplus::Color(46, 255, 255, 255));
                 g.FillPath(&fill, &track);
-                Gdiplus::Pen border(Gdiplus::Color(190, 255, 255, 255), 1.4f * _scale);
+                Gdiplus::Pen border(Gdiplus::Color(150, 255, 255, 255), 1.3f * _scale);
                 g.DrawPath(&border, &track);
             }
 
