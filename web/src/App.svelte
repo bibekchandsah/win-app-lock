@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { firebaseConfigState } from './lib/firebase';
   import { getFirebase } from './lib/firebase-app';
