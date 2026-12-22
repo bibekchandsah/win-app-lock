@@ -807,6 +807,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.MicCamStateChanged  += OnMicCamStateChanged;
         WindowIslandNotificationService.Instance.WindowsToastReceived += OnWindowsToastReceived;
         WindowIslandHost.Instance.NotificationHistoryChanged += OnExternalNotificationHistoryChanged;
+        WindowIslandHost.Instance.NotificationRulesChanged += OnExternalNotificationRulesChanged;
 
         // Online / offline card: same Windows connectivity check as Speed Meter.
         _connectivityMonitor = new AppLock.Services.SpeedMeter.ConnectivityMonitor(DispatcherQueue);
@@ -1279,6 +1280,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.MicCamStateChanged  -= OnMicCamStateChanged;
         WindowIslandNotificationService.Instance.WindowsToastReceived -= OnWindowsToastReceived;
         WindowIslandHost.Instance.NotificationHistoryChanged -= OnExternalNotificationHistoryChanged;
+        WindowIslandHost.Instance.NotificationRulesChanged -= OnExternalNotificationRulesChanged;
 
         // Milestone 5 (Sync)
         ServiceContainer.SyncCommands.CommandCompleted -= OnRemoteCommandCompleted;
@@ -9329,6 +9331,74 @@ public sealed partial class WindowIslandWindow : Window
         catch { }
     }
 
+    private void OnExternalNotificationRulesChanged()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            var src = ServiceContainer.Settings.WindowIsland;
+            _settings.MutedNotificationApps = new List<string>(src.MutedNotificationApps ?? new());
+            _settings.BlockedNotificationApps = new List<string>(src.BlockedNotificationApps ?? new());
+            _settings.NotificationPriorityKeywords = new List<string>(src.NotificationPriorityKeywords ?? new());
+            if (_activeTab == TabIndexNotifications)
+            {
+                RefreshNotificationsTabUI();
+            }
+        });
+    }
+
+    private void SetNotificationAppMuted(string appName, bool mute)
+    {
+        if (string.IsNullOrWhiteSpace(appName)) return;
+        string name = appName.Trim();
+
+        static void Apply(List<string> list, string target, bool add)
+        {
+            list.RemoveAll(a => a.Equals(target, StringComparison.OrdinalIgnoreCase));
+            if (add) list.Add(target);
+        }
+
+        _settings.MutedNotificationApps ??= new();
+        Apply(_settings.MutedNotificationApps, name, mute);
+
+        var shared = ServiceContainer.Settings.WindowIsland;
+        shared.MutedNotificationApps ??= new();
+        Apply(shared.MutedNotificationApps, name, mute);
+
+        try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+        WindowIslandHost.Instance.NotifyNotificationRulesChanged();
+        RefreshNotificationsTabUI();
+    }
+
+    private void BlockNotificationApp(string appName)
+    {
+        if (string.IsNullOrWhiteSpace(appName)) return;
+        string name = appName.Trim();
+
+        static void EnsureAdded(List<string> list, string target)
+        {
+            if (!list.Any(a => a.Equals(target, StringComparison.OrdinalIgnoreCase)))
+                list.Add(target);
+        }
+
+        _settings.BlockedNotificationApps ??= new();
+        EnsureAdded(_settings.BlockedNotificationApps, name);
+        _settings.MutedNotificationApps?.RemoveAll(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        var shared = ServiceContainer.Settings.WindowIsland;
+        shared.BlockedNotificationApps ??= new();
+        EnsureAdded(shared.BlockedNotificationApps, name);
+        shared.MutedNotificationApps?.RemoveAll(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        _notificationHistory.RemoveAll(n => !n.IsPinned && string.Equals(n.AppName, name, StringComparison.OrdinalIgnoreCase));
+        _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+
+        try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+        SaveNotificationHistory();
+        UpdateNotificationsBadge();
+        WindowIslandHost.Instance.NotifyNotificationRulesChanged();
+        RefreshNotificationsTabUI();
+    }
+
     private void OnExternalNotificationHistoryChanged()
     {
         DispatcherQueue.TryEnqueue(LoadNotificationHistory);
@@ -9908,13 +9978,7 @@ public sealed partial class WindowIslandWindow : Window
                     Text = isMuted ? $"Unmute {appKey}" : $"Mute {appKey} pop-ups",
                     Icon = new FontIcon { Glyph = isMuted ? "\uE767" : "\uE7ED" }
                 };
-                muteItem.Click += (_, _) =>
-                {
-                    _settings.MutedNotificationApps ??= new();
-                    if (isMuted) _settings.MutedNotificationApps.RemoveAll(a => a.Equals(appKey, StringComparison.OrdinalIgnoreCase));
-                    else _settings.MutedNotificationApps.Add(appKey);
-                    try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
-                };
+                muteItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => SetNotificationAppMuted(appKey, !isMuted));
                 flyout.Items.Add(muteItem);
 
                 var blockItem = new MenuFlyoutItem
@@ -9922,16 +9986,7 @@ public sealed partial class WindowIslandWindow : Window
                     Text = $"Block {appKey} completely",
                     Icon = new FontIcon { Glyph = "\uF140" }
                 };
-                blockItem.Click += (_, _) =>
-                {
-                    _settings.BlockedNotificationApps ??= new();
-                    if (!IsAppInList(_settings.BlockedNotificationApps, appKey, null))
-                        _settings.BlockedNotificationApps.Add(appKey);
-                    _notificationHistory.RemoveAll(n => !n.IsPinned && string.Equals(n.AppName, appKey, StringComparison.OrdinalIgnoreCase));
-                    try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
-                    SaveNotificationHistory();
-                    RefreshNotificationsTabUI();
-                };
+                blockItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => BlockNotificationApp(appKey));
                 flyout.Items.Add(blockItem);
                 fe.ContextFlyout = flyout;
             }
@@ -10354,13 +10409,7 @@ public sealed partial class WindowIslandWindow : Window
                 Text = isMuted ? $"Unmute {item.AppName}" : $"Mute {item.AppName} pop-ups",
                 Icon = new FontIcon { Glyph = isMuted ? "\uE767" : "\uE7ED" }
             };
-            muteAppItem.Click += (_, _) =>
-            {
-                _settings.MutedNotificationApps ??= new();
-                if (isMuted) _settings.MutedNotificationApps.RemoveAll(a => a.Equals(item.AppName, StringComparison.OrdinalIgnoreCase));
-                else _settings.MutedNotificationApps.Add(item.AppName);
-                try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
-            };
+            muteAppItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => SetNotificationAppMuted(item.AppName, !isMuted));
             flyout.Items.Add(muteAppItem);
 
             var blockAppItem = new MenuFlyoutItem
@@ -10368,16 +10417,7 @@ public sealed partial class WindowIslandWindow : Window
                 Text = $"Block {item.AppName}",
                 Icon = new FontIcon { Glyph = "\uF140" }
             };
-            blockAppItem.Click += (_, _) =>
-            {
-                _settings.BlockedNotificationApps ??= new();
-                if (!IsAppInList(_settings.BlockedNotificationApps, item.AppName, item.PrimaryId))
-                    _settings.BlockedNotificationApps.Add(item.AppName);
-                _notificationHistory.RemoveAll(n => !n.IsPinned && string.Equals(n.AppName, item.AppName, StringComparison.OrdinalIgnoreCase));
-                try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
-                SaveNotificationHistory();
-                RefreshNotificationsTabUI();
-            };
+            blockAppItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => BlockNotificationApp(item.AppName));
             flyout.Items.Add(blockAppItem);
         }
         card.ContextFlyout = flyout;

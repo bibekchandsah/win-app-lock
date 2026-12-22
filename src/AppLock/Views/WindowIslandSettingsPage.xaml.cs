@@ -38,6 +38,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         WindowIslandHost.Instance.LyricsEnabledChanged -= OnExternalLyricsEnabledChanged;
         WindowIslandHost.Instance.CustomClocksChanged -= OnExternalCustomClocksChanged;
         WindowIslandHost.Instance.ChatSitesChanged -= OnExternalChatSitesChanged;
+        WindowIslandHost.Instance.NotificationRulesChanged -= OnExternalNotificationRulesChanged;
         AppLock.WindowIsland.Modules.Weather.WindowIslandWeatherService.Instance.WeatherCitiesChanged -= OnExternalWeatherCitiesChanged;
         _worldClockTimer?.Stop();
         FlushPendingDiskSave();
@@ -552,8 +553,11 @@ public sealed partial class WindowIslandSettingsPage : Page
         WindowIslandHost.Instance.LyricsEnabledChanged += OnExternalLyricsEnabledChanged;
         WindowIslandHost.Instance.CustomClocksChanged -= OnExternalCustomClocksChanged;
         WindowIslandHost.Instance.ChatSitesChanged -= OnExternalChatSitesChanged;
+        WindowIslandHost.Instance.NotificationRulesChanged -= OnExternalNotificationRulesChanged;
         WindowIslandHost.Instance.CustomClocksChanged += OnExternalCustomClocksChanged;
         WindowIslandHost.Instance.ChatSitesChanged += OnExternalChatSitesChanged;
+        WindowIslandHost.Instance.NotificationRulesChanged -= OnExternalNotificationRulesChanged;
+        WindowIslandHost.Instance.NotificationRulesChanged += OnExternalNotificationRulesChanged;
         InitSettingsWorldClocks();
         InitSettingsChatSites();
         SelectComboItem(TargetMonitorBox,  s.TargetMonitorMode);
@@ -1685,6 +1689,29 @@ public sealed partial class WindowIslandSettingsPage : Page
     // ── Custom AI Assistants (Chat Tab) ────────────────────────────────────────
 
     private int _editingChatSiteIndex = -1;
+
+    private void OnExternalNotificationRulesChanged()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            var s = ServiceContainer.Settings.WindowIsland;
+            bool prevLoading = _loading;
+            _loading = true;
+            try
+            {
+                if (NotificationsMutedAppsBox != null)
+                    NotificationsMutedAppsBox.Text = string.Join(", ", s.MutedNotificationApps ?? new());
+                if (NotificationsBlockedAppsBox != null)
+                    NotificationsBlockedAppsBox.Text = string.Join(", ", s.BlockedNotificationApps ?? new());
+                if (NotificationsPriorityKeywordsBox != null)
+                    NotificationsPriorityKeywordsBox.Text = string.Join(", ", s.NotificationPriorityKeywords ?? new());
+            }
+            finally
+            {
+                _loading = prevLoading;
+            }
+        });
+    }
 
     private void OnExternalChatSitesChanged()
     {

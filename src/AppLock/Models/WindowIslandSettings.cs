@@ -494,6 +494,9 @@ public sealed class WindowIslandSettings
             }
         }
         clone.ChosenApps = new System.Collections.Generic.List<string>(ChosenApps ?? new());
+        clone.MutedNotificationApps = new System.Collections.Generic.List<string>(MutedNotificationApps ?? new());
+        clone.BlockedNotificationApps = new System.Collections.Generic.List<string>(BlockedNotificationApps ?? new());
+        clone.NotificationPriorityKeywords = new System.Collections.Generic.List<string>(NotificationPriorityKeywords ?? new());
         clone.CustomSearches = new System.Collections.Generic.List<CustomSearchCommand>();
         if (CustomSearches != null)
         {
