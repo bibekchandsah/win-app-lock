@@ -116,6 +116,8 @@ public sealed partial class WindowIslandWindow : Window
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(nint hWnd, int nCmdShow);
     [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hWnd);
+    [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hWnd);
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT point);
@@ -946,6 +948,7 @@ public sealed partial class WindowIslandWindow : Window
         ApplyContentVisibility();
         UpdateTabHighlight(animate: false);
         UpdateNotificationsDndUI();
+        UpdateNotificationsBadge();
         LoadNotificationHistory();
         _screenshotSource?.Start(settings.GetEffectiveScreenshotsFolder());
         _fileCopySource?.SetEnabled(settings.CardFileCopyEnabled);
@@ -1084,6 +1087,7 @@ public sealed partial class WindowIslandWindow : Window
         SyncWatchedKeys();
         ApplyContentVisibility();
         UpdateNotificationsDndUI();
+        UpdateNotificationsBadge();
         if (PruneNotificationHistory())
         {
             SaveNotificationHistory();
@@ -9610,23 +9614,70 @@ public sealed partial class WindowIslandWindow : Window
         return false;
     }
 
-    private static void TryActivateSourceApp(string appName, string? primaryId)
+    private static void TryActivateSourceApp(string appName, string? primaryId, string? notificationTitle = null)
     {
         try
         {
             var candidates = new List<string>();
-            if (!string.IsNullOrWhiteSpace(appName)) candidates.Add(appName.Trim());
-            if (!string.IsNullOrWhiteSpace(primaryId))
+            void AddCandidate(string? value)
             {
-                string id = primaryId.Trim();
-                int bang = id.IndexOf('!');
-                if (bang > 0) id = id[..bang];
-                int us = id.IndexOf('_');
-                if (us > 0) id = id[..us];
-                int dot = id.LastIndexOf('.');
-                if (dot >= 0 && dot < id.Length - 1) id = id[(dot + 1)..];
-                if (!candidates.Contains(id, StringComparer.OrdinalIgnoreCase)) candidates.Add(id);
+                string trimmed = value?.Trim() ?? string.Empty;
+                if (trimmed.Length == 0) return;
+                if (!candidates.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                    candidates.Add(trimmed);
             }
+
+            // Antigravity IDE is a VS Code fork and emits toasts with PrimaryId "Microsoft.VisualStudioCode"
+            // (so AppName resolves to "VS Code") while the notification title names Antigravity.
+            bool isAntigravityToast =
+                (!string.IsNullOrWhiteSpace(notificationTitle) &&
+                 notificationTitle.Contains("Antigravity", StringComparison.OrdinalIgnoreCase)) &&
+                ((!string.IsNullOrWhiteSpace(appName) && appName.Contains("VS Code", StringComparison.OrdinalIgnoreCase)) ||
+                 (!string.IsNullOrWhiteSpace(primaryId) && primaryId.Contains("VisualStudioCode", StringComparison.OrdinalIgnoreCase)));
+
+            if (isAntigravityToast)
+            {
+                AddCandidate("Antigravity IDE");
+                AddCandidate("Antigravity");
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(appName))
+                {
+                    string cleanApp = appName.Trim();
+                    AddCandidate(cleanApp);
+                    AddCandidate(cleanApp.Replace(" ", string.Empty));
+
+                    if (cleanApp.Equals("VS Code", StringComparison.OrdinalIgnoreCase) ||
+                        cleanApp.Equals("Visual Studio Code", StringComparison.OrdinalIgnoreCase))
+                        AddCandidate("Code");
+                    else if (cleanApp.Equals("Phone Link", StringComparison.OrdinalIgnoreCase))
+                        AddCandidate("PhoneExperienceHost");
+                    else if (cleanApp.Equals("File Explorer", StringComparison.OrdinalIgnoreCase))
+                        AddCandidate("explorer");
+                }
+
+                if (!string.IsNullOrWhiteSpace(primaryId))
+                {
+                    string id = primaryId.Trim();
+                    int bang = id.IndexOf('!');
+                    if (bang > 0) id = id[..bang];
+                    int us = id.IndexOf('_');
+                    if (us > 0) id = id[..us];
+                    int slash = Math.Max(id.LastIndexOf('\\'), id.LastIndexOf('/'));
+                    if (slash >= 0 && slash < id.Length - 1) id = id[(slash + 1)..];
+                    if (id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) id = id[..^4];
+                    int dot = id.LastIndexOf('.');
+                    if (dot >= 0 && dot < id.Length - 1) id = id[(dot + 1)..];
+                    AddCandidate(id);
+                }
+            }
+
+            // First try to bring a matching running window to the foreground.
+            // Prefer ProcessName matches over MainWindowTitle matches so we don't accidentally
+            // focus a browser tab or editor whose title merely mentions the app.
+            nint exactMatch = nint.Zero;
+            nint titleMatch = nint.Zero;
 
             foreach (var proc in System.Diagnostics.Process.GetProcesses())
             {
@@ -9635,18 +9686,57 @@ public sealed partial class WindowIslandWindow : Window
                     if (proc.MainWindowHandle == nint.Zero) continue;
                     string pName = proc.ProcessName;
                     string title = proc.MainWindowTitle ?? string.Empty;
-                    bool match = candidates.Any(c =>
-                        pName.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                        title.Contains(c, StringComparison.OrdinalIgnoreCase) ||
-                        (c.Equals("VS Code", StringComparison.OrdinalIgnoreCase) && pName.Equals("Code", StringComparison.OrdinalIgnoreCase)));
-                    if (match)
+
+                    if (candidates.Any(c => pName.Equals(c, StringComparison.OrdinalIgnoreCase)))
                     {
-                        ShowWindow(proc.MainWindowHandle, 9 /* SW_RESTORE */);
-                        SetForegroundWindow(proc.MainWindowHandle);
-                        return;
+                        exactMatch = proc.MainWindowHandle;
+                        break;
+                    }
+                    if (exactMatch == nint.Zero &&
+                        candidates.Any(c => c.Length >= 3 && pName.Contains(c, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        exactMatch = proc.MainWindowHandle;
+                    }
+                    if (titleMatch == nint.Zero &&
+                        candidates.Any(c => c.Length >= 3 && title.Contains(c, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        titleMatch = proc.MainWindowHandle;
                     }
                 }
                 catch { }
+            }
+
+            nint target = exactMatch != nint.Zero ? exactMatch : titleMatch;
+            if (target != nint.Zero)
+            {
+                if (IsIconic(target))
+                    ShowWindow(target, 9 /* SW_RESTORE */);
+                SetForegroundWindow(target);
+                return;
+            }
+
+            // Fall back to launching/activating via Windows shell (handles UWP/MSIX/Store apps,
+            // minimized-to-tray apps, and known-folder Win32 AUMIDs from wpndatabase.db).
+            if (!isAntigravityToast && !string.IsNullOrWhiteSpace(primaryId))
+            {
+                string trimmedId = primaryId.Trim();
+                bool isRawGuid = trimmedId.StartsWith('{') && trimmedId.EndsWith('}');
+                if (System.IO.File.Exists(trimmedId))
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(trimmedId)
+                    {
+                        UseShellExecute = true
+                    });
+                    return;
+                }
+                if (!isRawGuid && (trimmedId.Contains('!') || trimmedId.Contains('\\') || trimmedId.Contains('.')))
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                        "explorer.exe", $"shell:AppsFolder\\{trimmedId}")
+                    {
+                        UseShellExecute = true
+                    });
+                }
             }
         }
         catch { }
@@ -10424,7 +10514,7 @@ public sealed partial class WindowIslandWindow : Window
             Text = string.IsNullOrWhiteSpace(item.AppName) ? "Open app" : $"Open {item.AppName}",
             Icon = new FontIcon { Glyph = "\uE8A7" }
         };
-        openAppItem.Click += (_, _) => TryActivateSourceApp(item.AppName, item.PrimaryId);
+        openAppItem.Click += (_, _) => TryActivateSourceApp(item.AppName, item.PrimaryId, item.Title);
         flyout.Items.Add(openAppItem);
 
         var copyMenuItem = new MenuFlyoutItem
@@ -10457,20 +10547,24 @@ public sealed partial class WindowIslandWindow : Window
         }
         card.ContextFlyout = flyout;
 
-        // Click row text/icon to mark as read and jump to the source app.
-        textStack.PointerPressed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        // Click row text/icon (left button only) to mark as read and jump to the source app.
+        textStack.PointerPressed += (_, e) =>
         {
-            int idx = _notificationHistory.FindIndex(n => n.Id == itemId);
-            if (idx >= 0 && !_notificationHistory[idx].IsRead)
+            if (!e.GetCurrentPoint(textStack).Properties.IsLeftButtonPressed) return;
+            DispatcherQueue.TryEnqueue(() =>
             {
-                _notificationHistory[idx] = _notificationHistory[idx] with { IsRead = true };
-                SaveNotificationHistory();
-                _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
-                UpdateNotificationsBadge();
-                RefreshNotificationsTabUI();
-            }
-            TryActivateSourceApp(item.AppName, item.PrimaryId);
-        });
+                int idx = _notificationHistory.FindIndex(n => n.Id == itemId);
+                if (idx >= 0 && !_notificationHistory[idx].IsRead)
+                {
+                    _notificationHistory[idx] = _notificationHistory[idx] with { IsRead = true };
+                    SaveNotificationHistory();
+                    _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+                    UpdateNotificationsBadge();
+                    RefreshNotificationsTabUI();
+                }
+                TryActivateSourceApp(item.AppName, item.PrimaryId, item.Title);
+            });
+        };
 
         return card;
     }
@@ -10480,6 +10574,7 @@ public sealed partial class WindowIslandWindow : Window
         _settings.NotificationsDndEnabled = !_settings.NotificationsDndEnabled;
         try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
         UpdateNotificationsDndUI();
+        UpdateNotificationsBadge();
 
         if (_settings.NotificationsDndEnabled && _eventQueue?.CurrentCard?.Kind == "windows-toast")
         {

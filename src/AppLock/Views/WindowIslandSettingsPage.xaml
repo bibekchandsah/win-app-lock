@@ -913,6 +913,22 @@
                                 <ToggleSwitch x:Name="ShowVpnNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
                             </Grid>
                         </Border>
+
+                        <!-- Unread notification count -->
+                        <Border Style="{StaticResource IslandSettingsCardStyle}">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="Notification count on folded island" Style="{StaticResource IslandSettingTitleStyle}" />
+                                    <TextBlock Text="Show a bell icon and unread notification count on the folded notch when you have unread notifications."
+                                               Style="{StaticResource IslandSettingDescStyle}" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="ShowNotificationsCountNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnNotificationsNotchToggleChanged" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
 
                     <!-- ░░ Clock & Calendar ░░ -->
@@ -1496,7 +1512,7 @@
                                         <TextBlock Text="Show unread notification bell on notch" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
                                         <TextBlock Text="Click the bell on the folded island to jump straight to the Notifications tab." Style="{StaticResource IslandSettingDescStyle}" />
                                     </StackPanel>
-                                    <ToggleSwitch x:Name="ShowNotificationsNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                                    <ToggleSwitch x:Name="ShowNotificationsNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnNotificationsNotchToggleChanged" />
                                 </Grid>
 
                                 <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />

@@ -433,6 +433,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         if (NotificationsSoundToggle != null) NotificationsSoundToggle.IsOn = s.NotificationsSoundEnabled;
         if (NotificationsOtpToggle != null) NotificationsOtpToggle.IsOn = s.NotificationsAutoDetectOtp;
         if (ShowNotificationsNotchToggle != null) ShowNotificationsNotchToggle.IsOn = s.ShowNotificationsInNotch;
+        if (ShowNotificationsCountNotchToggle != null) ShowNotificationsCountNotchToggle.IsOn = s.ShowNotificationsInNotch;
         if (NotificationsDndScheduleToggle != null) NotificationsDndScheduleToggle.IsOn = s.NotificationsDndScheduleEnabled;
         if (NotificationsDndStartBox != null) NotificationsDndStartBox.Text = string.IsNullOrWhiteSpace(s.NotificationsDndStartTime) ? "22:00" : s.NotificationsDndStartTime;
         if (NotificationsDndEndBox != null) NotificationsDndEndBox.Text = string.IsNullOrWhiteSpace(s.NotificationsDndEndTime) ? "07:00" : s.NotificationsDndEndTime;
@@ -875,6 +876,25 @@ public sealed partial class WindowIslandSettingsPage : Page
 
     private void OnSettingChanged(object sender, RoutedEventArgs e) => Save();
 
+    private void OnNotificationsNotchToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not ToggleSwitch changed) return;
+        bool isOn = changed.IsOn;
+        _loading = true;
+        try
+        {
+            if (ShowNotificationsNotchToggle != null && ShowNotificationsNotchToggle != changed)
+                ShowNotificationsNotchToggle.IsOn = isOn;
+            if (ShowNotificationsCountNotchToggle != null && ShowNotificationsCountNotchToggle != changed)
+                ShowNotificationsCountNotchToggle.IsOn = isOn;
+        }
+        finally
+        {
+            _loading = false;
+        }
+        Save();
+    }
+
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) => Save();
 
     private void OnIslandColorChanged(object sender, SelectionChangedEventArgs e)
@@ -1133,6 +1153,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         if (NotificationsSoundToggle != null) s.NotificationsSoundEnabled = NotificationsSoundToggle.IsOn;
         if (NotificationsOtpToggle != null) s.NotificationsAutoDetectOtp = NotificationsOtpToggle.IsOn;
         if (ShowNotificationsNotchToggle != null) s.ShowNotificationsInNotch = ShowNotificationsNotchToggle.IsOn;
+        else if (ShowNotificationsCountNotchToggle != null) s.ShowNotificationsInNotch = ShowNotificationsCountNotchToggle.IsOn;
         if (NotificationsDndScheduleToggle != null) s.NotificationsDndScheduleEnabled = NotificationsDndScheduleToggle.IsOn;
         if (NotificationsDndStartBox != null) s.NotificationsDndStartTime = NotificationsDndStartBox.Text?.Trim() ?? "22:00";
         if (NotificationsDndEndBox != null) s.NotificationsDndEndTime = NotificationsDndEndBox.Text?.Trim() ?? "07:00";
