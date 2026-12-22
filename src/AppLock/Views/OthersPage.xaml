@@ -383,6 +383,7 @@
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                    TextWrapping="Wrap"/>
                         <TextBlock Text="{x:Bind CameraStatusText, Mode=OneWay}"
+                                   Visibility="{x:Bind CameraStatusVisibility, Mode=OneWay}"
                                    FontSize="11"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                    TextWrapping="Wrap"/>
@@ -392,8 +393,8 @@
                                   IsEnabled="{x:Bind CameraToggleEnabled, Mode=OneWay}"
                                   Toggled="CameraToggle_Toggled"
                                   MinWidth="0"
-                                  OffContent="Disabled"
-                                  OnContent="Enabled"
+                                  OffContent=""
+                                  OnContent=""
                                   VerticalAlignment="Center"
                                   AutomationProperties.Name="Camera enabled"/>
                 </Grid>

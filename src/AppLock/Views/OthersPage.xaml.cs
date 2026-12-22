@@ -251,7 +251,8 @@ public sealed partial class OthersPage : Page
                 }
             }
 
-            SetCameraCardToggle(card, deviceEnabled, toggleEnabled: true, statusText: deviceEnabled ? "On" : "Off");
+            // The switch itself shows the state, so no status line when things are normal.
+            SetCameraCardToggle(card, deviceEnabled, toggleEnabled: true, statusText: string.Empty);
         }
         catch (Exception)
         {
@@ -1280,9 +1281,13 @@ public class UtilityCard : INotifyPropertyChanged
             {
                 _cameraStatusText = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(CameraStatusVisibility));
             }
         }
     }
+
+    public Visibility CameraStatusVisibility =>
+        string.IsNullOrEmpty(_cameraStatusText) ? Visibility.Collapsed : Visibility.Visible;
 
     private bool _keyboardEnabled;
     public bool KeyboardEnabled
