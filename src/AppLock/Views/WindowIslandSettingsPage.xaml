@@ -1394,12 +1394,21 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Windows Notifications — unavailable without package identity -->
-                        <Border Style="{StaticResource IslandSettingsCardStyle}" Opacity="0.72">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="Windows Notifications" Style="{StaticResource IslandSettingTitleStyle}" />
-                                <TextBlock Style="{StaticResource IslandSettingDescStyle}"
-                                           Text="Not available in this build — AppLock runs as an unpackaged app. Package identity (MSIX) is required to listen to Windows notifications." />
+                        <!-- Windows Notifications (reads wpndatabase.db read-only) -->
+                        <Border Style="{StaticResource IslandSettingsCardStyle}">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="Windows Notifications" Style="{StaticResource IslandSettingTitleStyle}" />
+                                        <TextBlock Text="Mirror incoming Windows toast notifications as Window Island cards (read locally from Windows' notification database)."
+                                                   Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="CardWindowsNotificationsToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                                </Grid>
                                 <HyperlinkButton Content="Open Windows Notification Settings"
                                                  NavigateUri="ms-settings:notifications" />
                             </StackPanel>

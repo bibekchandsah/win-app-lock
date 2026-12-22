@@ -9,12 +9,10 @@ using AppLock.WindowIsland.Events;
 namespace AppLock.WindowIsland.Modules.Notifications;
 
 /// <summary>
-/// Milestone 12: Monitors VPN state, battery thresholds, and mic/camera activity.
+/// Milestone 12: Monitors VPN state, battery thresholds, mic/camera activity, and
+/// incoming Windows toast notifications (via read-only wpndatabase.db watching so
+/// unpackaged builds work without MSIX package identity).
 /// Raises typed events so WindowIslandWindow can push cards into the event queue.
-///
-/// Windows Notifications (UserNotificationListener) require package identity.
-/// AppLock is unpackaged (WindowsPackageType=None), so that feature is explicitly
-/// marked unavailable — no crash, no fake data.
 /// </summary>
 public sealed class WindowIslandNotificationService : IDisposable
 {
@@ -36,17 +34,17 @@ public sealed class WindowIslandNotificationService : IDisposable
     /// <summary>Fired when mic or camera active-session state changes.</summary>
     public event EventHandler<MicCamStateArgs>? MicCamStateChanged;
 
+    /// <summary>Fired when a new Windows toast notification is recorded in wpndatabase.db.</summary>
+    public event EventHandler<WindowsToastArgs>? WindowsToastReceived;
+
     // ── Windows Notifications availability ────────────────────────────────────
     /// <summary>
-    /// Always false for unpackaged builds. UserNotificationListener requires
-    /// a package identity (sparse MSIX or full MSIX); AppLock ships as
-    /// WindowsPackageType=None, so this feature is unavailable in this build.
+    /// True when Windows' local notification database (wpndatabase.db) exists.
+    /// Read in read-only mode so no MSIX package identity is required.
     /// </summary>
-    public static bool NotificationsAvailable => false;
+    public static bool NotificationsAvailable => WindowsToastDbWatcher.IsAvailable;
     public static string NotificationsUnavailableReason =>
-        "Windows Notifications require a package identity (MSIX). " +
-        "AppLock runs as an unpackaged app, so this feature is not available in this build. " +
-        "Open Windows Settings › System › Notifications to manage app notifications.";
+        "Windows notification database (wpndatabase.db) was not found for this user profile.";
 
     // ── Battery threshold state ────────────────────────────────────────────────
     private int[] _lowThresholds = { 20, 10, 5 };
@@ -90,6 +88,9 @@ public sealed class WindowIslandNotificationService : IDisposable
     private volatile bool   _micMonitorActive;
     private volatile string? _micMonitorApp;
 
+    // ── Windows toast database watcher (unpackaged fallback) ──────────────────
+    private WindowsToastDbWatcher? _toastWatcher;
+
     // ── P/Invoke ──────────────────────────────────────────────────────────────
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
@@ -118,6 +119,10 @@ public sealed class WindowIslandNotificationService : IDisposable
         _micMonitor = new AppLock.Services.RingLight.MicrophoneUsageMonitor();
         _micMonitor.MicrophoneUsageChanged += OnMicMonitorChanged;
         _micMonitor.Start();
+
+        _toastWatcher = new WindowsToastDbWatcher();
+        _toastWatcher.ToastReceived += (_, toast) => WindowsToastReceived?.Invoke(this, toast);
+        _toastWatcher.Start();
 
         // Poll cam (registry) every 1 s; battery every 10 s.  Mic is now event-driven.
         _pollTimer = new Timer(OnPollTimer, null,
@@ -522,6 +527,8 @@ public sealed class WindowIslandNotificationService : IDisposable
         _pollTimer = null;
         try { _micMonitor?.Stop(); _micMonitor?.Dispose(); } catch { }
         _micMonitor = null;
+        try { _toastWatcher?.Dispose(); } catch { }
+        _toastWatcher = null;
         NetworkChange.NetworkAddressChanged      -= OnNetworkAddressChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         if (_instance == this) _instance = null;

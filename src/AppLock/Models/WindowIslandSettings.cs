@@ -278,6 +278,9 @@ public sealed class WindowIslandSettings
     /// <summary>Push a card when the internet connection drops and when it comes back.</summary>
     public bool CardConnectivityEnabled { get; set; } = true;
 
+    /// <summary>Mirror incoming Windows toast notifications into Window Island by reading wpndatabase.db.</summary>
+    public bool CardWindowsNotificationsEnabled { get; set; } = true;
+
     // ── Controls Tab Add-on Settings ─────────────────────────────────────────
     public ControlsSettings Controls  { get; set; } = new();
 

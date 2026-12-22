@@ -776,6 +776,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.BatteryLowCard     += OnBatteryLowCard;
         WindowIslandNotificationService.Instance.BatteryChargingCard += OnBatteryChargingCard;
         WindowIslandNotificationService.Instance.MicCamStateChanged  += OnMicCamStateChanged;
+        WindowIslandNotificationService.Instance.WindowsToastReceived += OnWindowsToastReceived;
 
         // Online / offline card: same Windows connectivity check as Speed Meter.
         _connectivityMonitor = new AppLock.Services.SpeedMeter.ConnectivityMonitor(DispatcherQueue);
@@ -1238,6 +1239,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.BatteryLowCard      -= OnBatteryLowCard;
         WindowIslandNotificationService.Instance.BatteryChargingCard -= OnBatteryChargingCard;
         WindowIslandNotificationService.Instance.MicCamStateChanged  -= OnMicCamStateChanged;
+        WindowIslandNotificationService.Instance.WindowsToastReceived -= OnWindowsToastReceived;
 
         // Milestone 5 (Sync)
         ServiceContainer.SyncCommands.CommandCompleted -= OnRemoteCommandCompleted;
@@ -9246,6 +9248,25 @@ public sealed partial class WindowIslandWindow : Window
             UpdateDynamicFoldedWidth();
         }
         catch { }
+    }
+
+    private void OnWindowsToastReceived(object? sender, WindowsToastArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_settings.CardWindowsNotificationsEnabled) return;
+            int stayMs = _settings.GetCardStayMs();
+            if (stayMs <= 0) stayMs = 4000;
+            _eventQueue?.Push(new WindowIslandCard(
+                Kind: "windows-toast",
+                Icon: "\uEA8F",
+                Title: e.Title,
+                Detail: e.Detail,
+                AccentHex: "#60CDFF",
+                Priority: WindowIslandCardPriority.Notification,
+                StayMs: stayMs,
+                IsStacked: true));
+        });
     }
 
     private void OnVpnStateChanged(object? sender, VpnStateChangedArgs e)

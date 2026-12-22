@@ -428,6 +428,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         CardFileCopyToggle.IsOn   = s.CardFileCopyEnabled;
         CardVpnToggle.IsOn        = s.CardVpnEnabled;
         CardConnectivityToggle.IsOn = s.CardConnectivityEnabled;
+        CardWindowsNotificationsToggle.IsOn = s.CardWindowsNotificationsEnabled;
         CardBatteryLowToggle.IsOn = s.CardBatteryLowEnabled;
         RefreshBatteryThresholdsUI();
         CardChargingToggle.IsOn   = s.CardChargingEnabled;
@@ -821,6 +822,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.CardStayCustomMs      = (int)Math.Round(Math.Clamp(CardStayCustomSlider?.Value ?? 4.0, 0.5, 30.0) * 1000.0);
         s.CardVpnEnabled        = CardVpnToggle.IsOn;
         s.CardConnectivityEnabled = CardConnectivityToggle.IsOn;
+        s.CardWindowsNotificationsEnabled = CardWindowsNotificationsToggle.IsOn;
         s.CardBatteryLowEnabled = CardBatteryLowToggle.IsOn;
         s.CardChargingEnabled   = CardChargingToggle.IsOn;
         s.CardMicEnabled        = CardMicToggle.IsOn;
