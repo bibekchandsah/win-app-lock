@@ -22,6 +22,7 @@ public sealed class UsageRow
 public sealed class UsagePoint
 {
     public string Label { get; init; } = string.Empty;
+    public string? TooltipLabel { get; init; }
     public long BytesDown { get; init; }
     public long BytesUp { get; init; }
     public long Total => BytesDown + BytesUp;
@@ -159,6 +160,7 @@ public sealed class UsageStore
             points.Add(new UsagePoint
             {
                 Label = $"{weekStart:d MMM}",
+                TooltipLabel = $"{weekStart:d MMM} – {weekEnd:d MMM}",
                 BytesDown = down,
                 BytesUp = up
             });

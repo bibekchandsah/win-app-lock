@@ -45,6 +45,7 @@ public sealed partial class UsageHistoryDialog : ContentDialog
         _store = store;
 
         AddRange("Last 7 days", "7d");
+        AddRange("Last 30 days (by days)", "30d-days");
         AddRange("Last 30 days (by week)", "30d");
         AddRange("Last 12 months", "12m");
 
@@ -61,6 +62,7 @@ public sealed partial class UsageHistoryDialog : ContentDialog
 
         _points = tag switch
         {
+            "30d-days" => _store.Daily(30),
             "30d" => _store.Weekly(5),
             "12m" => _store.Monthly(12),
             _ => _store.Daily(7)
@@ -174,7 +176,7 @@ public sealed partial class UsageHistoryDialog : ContentDialog
 
             ToolTipService.SetToolTip(hit, new ToolTip
             {
-                Content = $"{point.Label}\n↓ {FormatBytes(point.BytesDown)}   ↑ {FormatBytes(point.BytesUp)}"
+                Content = $"{point.TooltipLabel ?? point.Label}\n↓ {FormatBytes(point.BytesDown)}   ↑ {FormatBytes(point.BytesUp)}"
             });
 
             ChartCanvas.Children.Add(hit);
