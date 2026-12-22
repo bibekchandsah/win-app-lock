@@ -2828,7 +2828,11 @@ public sealed partial class MainWindow : Window
 
                 try { AppLock.Services.LogService.LogAction("app", "exit fallback: the process was still running, terminating"); } catch { }
 
-                Environment.Exit(0);
+                // Use TerminateProcess via Process.Kill() instead of Environment.Exit(0) because
+                // Environment.Exit runs racy DLL_PROCESS_DETACH teardown across WinUI/DComp/WebView2
+                // threads, which can trigger "Exception Processing Message 0xc0000005".
+                // All managed/native cleanup in MainWindow_ActualClose has already completed above.
+                System.Diagnostics.Process.GetCurrentProcess().Kill();
             }
             catch
             {

@@ -46,6 +46,98 @@ public sealed class WindowIslandCommandService
     [DllImport("PowrProf.dll", SetLastError = true)]
     private static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
 
+    private static readonly Regex BareDomainRegex = new(
+        @"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,24}$",
+        RegexOptions.Compiled);
+
+    private static readonly Regex IPv4Regex = new(
+        @"^(?:\d{1,3}\.){3}\d{1,3}$",
+        RegexOptions.Compiled);
+
+    private static readonly HashSet<string> NonUrlFileExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "exe", "dll", "msi", "bat", "cmd", "ps1", "vbs",
+        "txt", "md", "log", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv",
+        "png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "ico",
+        "mp4", "mkv", "avi", "mov", "wmv", "mp3", "wav", "flac", "ogg", "m4a",
+        "zip", "rar", "7z", "tar", "gz",
+        "json", "xml", "yaml", "yml", "ini", "cfg", "toml",
+        "cs", "xaml", "csproj", "sln", "py", "js", "ts", "tsx", "jsx", "css", "html", "cpp", "h", "java", "go", "rs"
+    };
+
+    private static bool TryNormalizeDirectUrl(string input, out string url)
+    {
+        url = string.Empty;
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string trimmed = input.Trim();
+        if (trimmed.Any(char.IsWhiteSpace)) return false;
+        if (trimmed.StartsWith('@') || trimmed.StartsWith('>') || trimmed.StartsWith('/') || trimmed.StartsWith('-') || trimmed.StartsWith('\\'))
+            return false;
+        // Skip Windows drive paths like C:\foo or C:/foo
+        if (trimmed.Length >= 3 && char.IsLetter(trimmed[0]) && trimmed[1] == ':' && (trimmed[2] == '\\' || trimmed[2] == '/'))
+            return false;
+
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Uri.TryCreate(trimmed, UriKind.Absolute, out var explicitUri) &&
+                !string.IsNullOrWhiteSpace(explicitUri.Host))
+            {
+                url = explicitUri.ToString();
+                return true;
+            }
+            return false;
+        }
+
+        // Isolate authority (host[:port]) from optional /path, ?query, #fragment
+        int sepIdx = trimmed.IndexOfAny(new[] { '/', '?', '#' });
+        string authority = sepIdx >= 0 ? trimmed[..sepIdx] : trimmed;
+        bool hasPathOrQuery = sepIdx >= 0;
+
+        string host = authority;
+        int colonIdx = authority.LastIndexOf(':');
+        if (colonIdx > 0)
+        {
+            string portPart = authority[(colonIdx + 1)..];
+            if (!int.TryParse(portPart, out int port) || port < 1 || port > 65535)
+                return false;
+            host = authority[..colonIdx];
+        }
+
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            url = $"http://{trimmed}";
+            return true;
+        }
+
+        if (IPv4Regex.IsMatch(host))
+        {
+            if (host.Split('.').All(p => int.TryParse(p, out int n) && n >= 0 && n <= 255))
+            {
+                url = $"http://{trimmed}";
+                return true;
+            }
+            return false;
+        }
+
+        if (!BareDomainRegex.IsMatch(host)) return false;
+
+        // Avoid treating single-dot filenames (e.g. notes.txt, setup.exe) as URLs unless a path/port is given.
+        if (!hasPathOrQuery && colonIdx < 0)
+        {
+            int dotCount = host.Count(c => c == '.');
+            if (dotCount == 1)
+            {
+                string tld = host[(host.LastIndexOf('.') + 1)..];
+                if (NonUrlFileExtensions.Contains(tld)) return false;
+            }
+        }
+
+        url = $"https://{trimmed}";
+        return true;
+    }
+
     private readonly WindowIslandFileIndex _fileIndex;
     private readonly WindowIslandLauncher _launcher;
     private WindowIslandSettings _settings;
@@ -424,7 +516,21 @@ public sealed class WindowIslandCommandService
             });
         }
 
-        // 5. Fallback: Search across configured default web engine
+        // 5. Direct URL detection (e.g. google.com, example.com.np, claude.ai, https://...)
+        if (TryNormalizeDirectUrl(query, out string directUrl))
+        {
+            results.Insert(0, new CommandBarItem
+            {
+                Title = $"Open URL: {directUrl}",
+                Subtitle = "Open directly in default browser",
+                IconGlyph = "\uE774",
+                AccentHex = "#60CDFF",
+                Kind = CommandItemKind.WebSearch,
+                ActionData = directUrl
+            });
+        }
+
+        // 6. Fallback: Search across configured default web engine
         var (engineName, _, engineAccent) = _settings.ResolveDefaultSearchEngine();
         results.Add(new CommandBarItem
         {
