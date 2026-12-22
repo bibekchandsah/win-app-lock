@@ -63,6 +63,9 @@ private:
     static bool OverlayShouldShow(void* ctx);
     static bool OverlayShouldShowRing(void* ctx);
     static bool OverlayCopyFrame(void* ctx, void* dst, int width, int height, unsigned* serial);
+    static bool OverlayShouldShowRingToggle(void* ctx);
+    static bool OverlayGetRingOn(void* ctx);
+    static void OverlaySetRingOn(void* ctx, bool on);
 
     // Background face scanner. It looks at the camera while the face tile is
     // chosen, so the sign-in screen keeps its normal view and the "Sign-in
@@ -83,7 +86,10 @@ private:
     // Ring light at the lock screen. The app turns it on and can set a daily time window.
     static bool RingConfigured();
     static bool RingScheduleAllowsNow();
+    bool ComputeRingShouldShow();
     bool ShouldShowRing();
+    void SyncRingActive();
+    bool ShouldShowRingToggle();
 
     LONG _cRef;
     HBITMAP _hbmpLogo;
@@ -100,7 +106,8 @@ private:
     volatile LONG _previewReady;    // 1 after the first camera frame is in the buffers
     volatile LONG _signedIn;        // 1 while Windows is signing in or the session is unlocked
     volatile LONG _tileSelected;    // 1 while the face tile is the selected tile
-    volatile LONG _ringUserOn;      // lock-screen ring light checkbox state for this sign-in
+    volatile LONG _ringUserOn;      // lock-screen ring light switch state for this sign-in
+    volatile LONG _ringActiveNotified; // 1 while ring.active is on disk
 
     HANDLE _scanThread;
     volatile LONG _scanStop;        // 1 while the scanner must end

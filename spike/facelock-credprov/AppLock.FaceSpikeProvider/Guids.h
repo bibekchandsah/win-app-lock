@@ -15,7 +15,6 @@ enum SPIKE_FIELD_ID
     FLD_SUBMIT_BUTTON,
     FLD_GO_LINK,      // shown only after a face match when the confirm setting is on
     FLD_COMMAND_LINK,
-    FLD_RING_CHECKBOX, // shown when the ring light is enabled in the app
     FLD_TILE_IMAGE,
     FLD_TOOLTIP,      // hidden: name of the icon under "Sign-in options"
     FLD_COUNT
@@ -30,5 +29,6 @@ enum SPIKE_FIELD_ID
 #define SPIKE_CONFIRM_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\confirm.flag"
 #define SPIKE_RING_FLAG L"C:\\ProgramData\\AppLock\\FaceLock\\ring.flag"
 #define SPIKE_RING_SCHEDULE L"C:\\ProgramData\\AppLock\\FaceLock\\ring.schedule"
+#define SPIKE_RING_ACTIVE L"C:\\ProgramData\\AppLock\\FaceLock\\ring.active"
 #define SPIKE_MESSAGE_FILE L"C:\\ProgramData\\AppLock\\FaceLock\\message.txt"
 #define SPIKE_PIPE_NAME L"\\\\.\\pipe\\AppLockFaceUnlock"

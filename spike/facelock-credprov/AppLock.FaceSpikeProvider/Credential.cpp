@@ -359,7 +359,9 @@ void CProviderCredential::StartOverlay()
     HWND parent = nullptr;
     if (_pEvents) _pEvents->OnCreatingWindow(&parent);
     _overlay.Start(parent, this, &CProviderCredential::OverlayShouldShow,
-                   &CProviderCredential::OverlayShouldShowRing, &CProviderCredential::OverlayCopyFrame);
+                   &CProviderCredential::OverlayShouldShowRing, &CProviderCredential::OverlayCopyFrame,
+                   &CProviderCredential::OverlayShouldShowRingToggle,
+                   &CProviderCredential::OverlayGetRingOn, &CProviderCredential::OverlaySetRingOn);
 }
 
 // ── Ring light at the lock screen ───────────────────────────────────────────
@@ -419,20 +421,73 @@ bool CProviderCredential::RingScheduleAllowsNow()
     return current >= start || current <= end;   // window crosses midnight
 }
 
-bool CProviderCredential::ShouldShowRing()
+bool CProviderCredential::ShouldShowRingToggle()
 {
     if (InterlockedCompareExchange(&_signedIn, 0, 0) != 0) return false;
     if (InterlockedCompareExchange(&_tileSelected, 0, 0) == 0) return false;
-    if (InterlockedCompareExchange(&_ringUserOn, 0, 0) == 0) return false;
     if (!RingConfigured()) return false;
     if (GetFileAttributesW(SPIKE_ARMED_FLAG) == INVALID_FILE_ATTRIBUTES) return false;
     if (_pProvider && _pProvider->TileHidden()) return false;
     return true;
 }
 
+bool CProviderCredential::ComputeRingShouldShow()
+{
+    if (!ShouldShowRingToggle()) return false;
+    return InterlockedCompareExchange(&_ringUserOn, 0, 0) != 0;
+}
+
+// Keeps the SYSTEM service informed while the ring light is on screen, so it can
+// set the screen brightness to 100% and restore the old level when the light ends.
+void CProviderCredential::SyncRingActive()
+{
+    bool show = ComputeRingShouldShow();
+    bool was = InterlockedCompareExchange(&_ringActiveNotified, 0, 0) != 0;
+    if (show == was) return;
+    InterlockedExchange(&_ringActiveNotified, show ? 1 : 0);
+
+    if (show)
+    {
+        HANDLE f = CreateFileW(SPIKE_RING_ACTIVE, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) { DWORD w = 0; WriteFile(f, "1", 1, &w, nullptr); CloseHandle(f); }
+    }
+    else
+    {
+        DeleteFileW(SPIKE_RING_ACTIVE);
+    }
+    ProviderLog("ring-active", show ? 1 : 0);
+}
+
+bool CProviderCredential::ShouldShowRing()
+{
+    bool show = ComputeRingShouldShow();
+    SyncRingActive();
+    return show;
+}
+
 bool CProviderCredential::OverlayShouldShowRing(void* ctx)
 {
     return static_cast<CProviderCredential*>(ctx)->ShouldShowRing();
+}
+
+bool CProviderCredential::OverlayShouldShowRingToggle(void* ctx)
+{
+    return static_cast<CProviderCredential*>(ctx)->ShouldShowRingToggle();
+}
+
+bool CProviderCredential::OverlayGetRingOn(void* ctx)
+{
+    auto* self = static_cast<CProviderCredential*>(ctx);
+    return InterlockedCompareExchange(&self->_ringUserOn, 0, 0) != 0;
+}
+
+void CProviderCredential::OverlaySetRingOn(void* ctx, bool on)
+{
+    auto* self = static_cast<CProviderCredential*>(ctx);
+    InterlockedExchange(&self->_ringUserOn, on ? 1 : 0);
+    self->SyncRingActive();
+    ProviderLog("ring-toggle", on ? 1 : 0);
 }
 
 void CProviderCredential::StopOverlay()
@@ -680,6 +735,7 @@ void CProviderCredential::DoScanTry()
 
         // Face matched: the ring light is no longer needed.
         InterlockedExchange(&_ringUserOn, 0);
+        SyncRingActive();
 
         const bool confirm = ConfirmOn();
         const ULONGLONG now = GetTickCount64();
@@ -872,7 +928,7 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
-      _previewSerial(0), _previewReady(0), _signedIn(0), _tileSelected(0), _ringUserOn(0),
+      _previewSerial(0), _previewReady(0), _signedIn(0), _tileSelected(0), _ringUserOn(0), _ringActiveNotified(0),
       _scanThread(nullptr), _scanStop(0), _scanWant(0), _scanGrant(0),
       _confirming(0), _confirmShownSec(0), _confirmUntil(0), _scanRunning(0),
       _scanDeadline(0), _retryAfter(0), _grantAt(0),
@@ -911,6 +967,11 @@ CProviderCredential::~CProviderCredential()
     DeleteCriticalSection(&_grantLock);
     DeleteCriticalSection(&_previewLock);
 
+    if (InterlockedCompareExchange(&_ringActiveNotified, 0, 0) != 0)
+    {
+        DeleteFileW(SPIKE_RING_ACTIVE);
+        InterlockedExchange(&_ringActiveNotified, 0);
+    }
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     if (_hbmpCamera) { DeleteObject(_hbmpCamera); _hbmpCamera = nullptr; }
     if (_hbmpLogo) { DeleteObject(_hbmpLogo); _hbmpLogo = nullptr; }
@@ -1082,6 +1143,7 @@ STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pc
     InterlockedExchange(&_tileSelected, 0);
     // The ring light starts on when the app allows it now (schedule permitting).
     InterlockedExchange(&_ringUserOn, (RingConfigured() && RingScheduleAllowsNow()) ? 1 : 0);
+    SyncRingActive();
 
     // The picture in the tile can then follow the camera about once a second.
     StartPreviewThread();
@@ -1096,6 +1158,8 @@ STDMETHODIMP CProviderCredential::UnAdvise()
     // new one before it calls GetSerialization for the auto logon.
     InterlockedExchange(&_scanWant, 0);
     InterlockedExchange(&_confirming, 0);
+    InterlockedExchange(&_ringUserOn, 0);
+    SyncRingActive();
     StopScanner();
     StopOverlay();
     StopPreviewThread();
@@ -1117,6 +1181,7 @@ STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
     // start a try before the user can pick another option.
     if (pbAutoLogon) *pbAutoLogon = FALSE;
     InterlockedExchange(&_tileSelected, 1);
+    SyncRingActive();
     if (InterlockedCompareExchange(&_signedIn, 0, 0) != 0) return S_OK;
 
     // The user picked the face icon: the face tile may be the default again.
@@ -1142,6 +1207,7 @@ STDMETHODIMP CProviderCredential::SetDeselected()
     // The user moved to another sign-in option: stop looking at the camera, and
     // keep the face tile out of the default spot while the password is in use.
     InterlockedExchange(&_tileSelected, 0);
+    SyncRingActive();
     InterlockedExchange(&_scanWant, 0);
     if (InterlockedCompareExchange(&_confirming, 0, 0) == 1)
     {
@@ -1186,9 +1252,6 @@ STDMETHODIMP CProviderCredential::GetFieldState(DWORD dwFieldID,
     case FLD_GO_LINK:
         *pcpfs = InterlockedCompareExchange(&_confirming, 0, 0) == 1
             ? CPFS_DISPLAY_IN_SELECTED_TILE : CPFS_HIDDEN;
-        break;
-    case FLD_RING_CHECKBOX:
-        *pcpfs = RingConfigured() ? CPFS_DISPLAY_IN_SELECTED_TILE : CPFS_HIDDEN;
         break;
     default:
         *pcpfs = CPFS_DISPLAY_IN_SELECTED_TILE;
@@ -1258,12 +1321,9 @@ STDMETHODIMP CProviderCredential::GetBitmapValue(DWORD dwFieldID, HBITMAP* phbmp
     return S_OK;
 }
 
-STDMETHODIMP CProviderCredential::GetCheckboxValue(DWORD dwFieldID, BOOL* pbChecked, PWSTR* ppwszLabel)
+STDMETHODIMP CProviderCredential::GetCheckboxValue(DWORD, BOOL*, PWSTR*)
 {
-    if (dwFieldID != FLD_RING_CHECKBOX) return E_INVALIDARG;
-    if (pbChecked) *pbChecked = InterlockedCompareExchange(&_ringUserOn, 0, 0) != 0 ? TRUE : FALSE;
-    if (ppwszLabel) AllocString(L"Ring light", ppwszLabel);
-    return S_OK;
+    return E_NOTIMPL;
 }
 
 STDMETHODIMP CProviderCredential::GetComboBoxValueCount(DWORD, DWORD*, DWORD*)
@@ -1289,12 +1349,9 @@ STDMETHODIMP CProviderCredential::SetStringValue(DWORD, PCWSTR)
     return E_NOTIMPL;
 }
 
-STDMETHODIMP CProviderCredential::SetCheckboxValue(DWORD dwFieldID, BOOL bChecked)
+STDMETHODIMP CProviderCredential::SetCheckboxValue(DWORD, BOOL)
 {
-    if (dwFieldID != FLD_RING_CHECKBOX) return E_INVALIDARG;
-    InterlockedExchange(&_ringUserOn, bChecked ? 1 : 0);
-    ProviderLog("ring-checkbox", bChecked ? 1 : 0);
-    return S_OK;
+    return E_NOTIMPL;
 }
 
 STDMETHODIMP CProviderCredential::SetComboBoxSelectedValue(DWORD, DWORD)
@@ -1419,6 +1476,7 @@ STDMETHODIMP CProviderCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS ntsS
     InterlockedExchange(&_signedIn, ntsStatus == 0 ? 1 : 0);
     InterlockedExchange(&_tileSelected, 0);
     InterlockedExchange(&_ringUserOn, 0);
+    SyncRingActive();
     InterlockedExchange(&_scanWant, 0);
     if (InterlockedCompareExchange(&_confirming, 0, 0) == 1)
         ShowGoLink(false);

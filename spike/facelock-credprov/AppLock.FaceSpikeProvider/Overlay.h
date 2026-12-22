@@ -17,6 +17,10 @@ public:
     using ShouldShowFn = bool (*)(void* ctx);
     // Return true while the ring light should show around the screen edges.
     using ShouldShowRingFn = bool (*)(void* ctx);
+    // Small on-screen switch for the ring light, drawn above the camera frame.
+    using ShouldShowToggleFn = bool (*)(void* ctx);
+    using GetRingOnFn = bool (*)(void* ctx);
+    using SetRingOnFn = void (*)(void* ctx, bool on);
     // Copies the newest 640x480 camera frame (32 bpp, top-down, B,G,R,unused)
     // into dst. Sets *serial to a value that changes with every new frame.
     using CopyFrameFn = bool (*)(void* ctx, void* dst, int width, int height, unsigned* serial);
@@ -27,21 +31,27 @@ public:
     // parent: LogonUI's window, from ICredentialProviderCredentialEvents::OnCreatingWindow.
     // It may be null; the primary monitor and 96 dpi are used then.
     void Start(HWND parent, void* ctx, ShouldShowFn shouldShow, ShouldShowRingFn shouldShowRing,
-               CopyFrameFn copyFrame);
+               CopyFrameFn copyFrame, ShouldShowToggleFn shouldShowToggle,
+               GetRingOnFn getRingOn, SetRingOnFn setRingOn);
     void Stop();
 
 private:
     static DWORD WINAPI ThreadProc(LPVOID param);
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK ToggleWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     void Run();
     void Tick();
     void Paint();
     void PaintRing();
+    void PaintToggle();
     void Show(bool show);
 
     void* _ctx;
     ShouldShowFn _shouldShow;
     ShouldShowRingFn _shouldShowRing;
+    ShouldShowToggleFn _shouldShowToggle;
+    GetRingOnFn _getRingOn;
+    SetRingOnFn _setRingOn;
     CopyFrameFn _copyFrame;
     HANDLE _thread;
     HANDLE _readyEvent;
@@ -62,4 +72,10 @@ private:
     HWND _ringHwnd;
     bool _ringShown;
     int _rx, _ry, _rw, _rh;
+
+    // Small layered switch window (label + toggle pill) above the camera frame.
+    HWND _toggleHwnd;
+    bool _toggleShown;
+    bool _toggleOn;
+    int _tx, _ty, _tw, _th;
 };

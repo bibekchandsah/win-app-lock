@@ -21,14 +21,17 @@ static const float kMarginRightDip = 24.0f;
 static const float kMarginBottomDip = 64.0f;
 
 static const wchar_t* kOverlayClass = L"AppLockFaceCameraFrame";
+static const wchar_t* kToggleClass = L"AppLockRingToggle";
 static const UINT_PTR kTimerId = 1;
 static const UINT kTimerMs = 250;
 
 CCameraOverlay::CCameraOverlay()
-    : _ctx(nullptr), _shouldShow(nullptr), _shouldShowRing(nullptr), _copyFrame(nullptr), _thread(nullptr),
+    : _ctx(nullptr), _shouldShow(nullptr), _shouldShowRing(nullptr), _shouldShowToggle(nullptr),
+      _getRingOn(nullptr), _setRingOn(nullptr), _copyFrame(nullptr), _thread(nullptr),
       _readyEvent(nullptr), _threadId(0), _stop(0), _parent(nullptr), _serial(0),
       _hwnd(nullptr), _windowShown(false), _x(0), _y(0), _w(0), _h(0), _scale(1.0f),
-      _ringHwnd(nullptr), _ringShown(false), _rx(0), _ry(0), _rw(0), _rh(0)
+      _ringHwnd(nullptr), _ringShown(false), _rx(0), _ry(0), _rw(0), _rh(0),
+      _toggleHwnd(nullptr), _toggleShown(false), _toggleOn(false), _tx(0), _ty(0), _tw(0), _th(0)
 {
 }
 
@@ -39,7 +42,8 @@ CCameraOverlay::~CCameraOverlay()
 }
 
 void CCameraOverlay::Start(HWND parent, void* ctx, ShouldShowFn shouldShow, ShouldShowRingFn shouldShowRing,
-                          CopyFrameFn copyFrame)
+                          CopyFrameFn copyFrame, ShouldShowToggleFn shouldShowToggle,
+                          GetRingOnFn getRingOn, SetRingOnFn setRingOn)
 {
     if (_thread) return;
 
@@ -47,12 +51,18 @@ void CCameraOverlay::Start(HWND parent, void* ctx, ShouldShowFn shouldShow, Shou
     _ctx = ctx;
     _shouldShow = shouldShow;
     _shouldShowRing = shouldShowRing;
+    _shouldShowToggle = shouldShowToggle;
+    _getRingOn = getRingOn;
+    _setRingOn = setRingOn;
     _copyFrame = copyFrame;
     _serial = 0;
     _hwnd = nullptr;
     _windowShown = false;
     _ringHwnd = nullptr;
     _ringShown = false;
+    _toggleHwnd = nullptr;
+    _toggleShown = false;
+    _toggleOn = false;
     _threadId = 0;
     InterlockedExchange(&_stop, 0);
     _frame.assign((size_t)kCameraWidth * kCameraHeight * 4, 0);
@@ -84,6 +94,8 @@ void CCameraOverlay::Stop()
     _windowShown = false;
     _ringHwnd = nullptr;
     _ringShown = false;
+    _toggleHwnd = nullptr;
+    _toggleShown = false;
 }
 
 DWORD WINAPI CCameraOverlay::ThreadProc(LPVOID param)
@@ -108,6 +120,28 @@ LRESULT CALLBACK CCameraOverlay::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
     if (msg == WM_TIMER && self)
     {
         self->Tick();
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT CALLBACK CCameraOverlay::ToggleWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    auto* self = reinterpret_cast<CCameraOverlay*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (msg == WM_NCCREATE)
+    {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+        return TRUE;
+    }
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_NCHITTEST) return HTCLIENT;
+    if (msg == WM_LBUTTONDOWN && self && self->_setRingOn && self->_getRingOn)
+    {
+        bool next = !self->_getRingOn(self->_ctx);
+        self->_setRingOn(self->_ctx, next);
+        self->_toggleOn = next;
+        self->PaintToggle();
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -204,6 +238,27 @@ void CCameraOverlay::Run()
     }
     ProviderLog("camera-frame-window", (long)_w);
 
+    // Small ring light switch, right-aligned with the camera frame and just above it.
+    WNDCLASSEXW twc = {};
+    twc.cbSize = sizeof(twc);
+    twc.lpfnWndProc = &CCameraOverlay::ToggleWndProc;
+    twc.hInstance = mod;
+    twc.lpszClassName = kToggleClass;
+    ATOM toggleAtom = RegisterClassExW(&twc);
+    if (toggleAtom || GetLastError() == ERROR_CLASS_ALREADY_EXISTS)
+    {
+        _tw = (int)(148.0f * _scale + 0.5f);
+        _th = (int)(34.0f * _scale + 0.5f);
+        _tx = _x + _w - _tw;
+        _ty = _y - _th - (int)(12.0f * _scale + 0.5f);
+        if (_tx < 0) _tx = 0;
+        if (_ty < 0) _ty = 0;
+        _toggleHwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                      kToggleClass, L"AppLock ring light switch", WS_POPUP,
+                                      _tx, _ty, _tw, _th, nullptr, nullptr, mod, this);
+        ProviderLog("ring-toggle-window", _toggleHwnd ? 1 : 0);
+    }
+
     SetTimer(_hwnd, kTimerId, kTimerMs, nullptr);
     Tick();
 
@@ -218,6 +273,8 @@ void CCameraOverlay::Run()
     DestroyWindow(_hwnd);
     _hwnd = nullptr;
     if (_ringHwnd) { DestroyWindow(_ringHwnd); _ringHwnd = nullptr; }
+    if (_toggleHwnd) { DestroyWindow(_toggleHwnd); _toggleHwnd = nullptr; }
+    UnregisterClassW(kToggleClass, mod);
     UnregisterClassW(kOverlayClass, mod);
     Gdiplus::GdiplusShutdown(gdiplus);
 }
@@ -264,6 +321,118 @@ void CCameraOverlay::Tick()
         ShowWindow(_ringHwnd, SW_HIDE);
         ProviderLog("ring-light-visible", 0);
     }
+
+    // Ring light toggle switch (only when the app has the ring light on).
+    bool toggleWant = _shouldShowToggle && _shouldShowToggle(_ctx);
+    if (toggleWant && _toggleHwnd)
+    {
+        bool on = _getRingOn && _getRingOn(_ctx);
+        if (!_toggleShown || on != _toggleOn)
+        {
+            _toggleOn = on;
+            PaintToggle();
+        }
+        if (!_toggleShown)
+        {
+            _toggleShown = true;
+            ShowWindow(_toggleHwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(_toggleHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+    else if (_toggleShown && _toggleHwnd)
+    {
+        _toggleShown = false;
+        ShowWindow(_toggleHwnd, SW_HIDE);
+    }
+}
+
+void CCameraOverlay::PaintToggle()
+{
+    if (!_toggleHwnd || _tw <= 0 || _th <= 0) return;
+
+    HDC screen = GetDC(nullptr);
+    if (!screen) return;
+    HDC mem = CreateCompatibleDC(screen);
+
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = _tw;
+    bi.bmiHeader.biHeight = -_th;   // top-down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (mem && dib && bits)
+    {
+        HGDIOBJ old = SelectObject(mem, dib);
+        {
+            Gdiplus::Bitmap canvas(_tw, _th, _tw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
+            Gdiplus::Graphics g(&canvas);
+            g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+            g.Clear(Gdiplus::Color(0, 0, 0, 0));
+
+            const float w = (float)_tw;
+            const float h = (float)_th;
+            const float pillW = 40.0f * _scale;
+            const float pillH = 22.0f * _scale;
+            const float pillX = w - pillW - 1.0f;
+            const float pillY = (h - pillH) / 2.0f;
+            const float radius = pillH / 2.0f;
+            const float knob = 16.0f * _scale;
+            const float knobPad = 3.0f * _scale;
+
+            // Label on the left, centered vertically.
+            Gdiplus::FontFamily family(L"Segoe UI");
+            Gdiplus::Font font(&family, 13.0f * _scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+            Gdiplus::SolidBrush textBrush(Gdiplus::Color(235, 255, 255, 255));
+            Gdiplus::StringFormat format;
+            format.SetAlignment(Gdiplus::StringAlignmentNear);
+            format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+            format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+            g.DrawString(L"Ring light", -1, &font, Gdiplus::RectF(0.0f, 0.0f, pillX - 6.0f, h), &format, &textBrush);
+
+            // Pill track.
+            Gdiplus::GraphicsPath track;
+            float d = radius * 2.0f;
+            track.AddArc(pillX, pillY, d, d, 90.0f, 180.0f);
+            track.AddArc(pillX + pillW - d, pillY, d, d, 270.0f, 180.0f);
+            track.CloseFigure();
+
+            if (_toggleOn)
+            {
+                Gdiplus::SolidBrush fill(Gdiplus::Color(255, 96, 205, 255));
+                g.FillPath(&fill, &track);
+            }
+            else
+            {
+                Gdiplus::SolidBrush fill(Gdiplus::Color(80, 255, 255, 255));
+                g.FillPath(&fill, &track);
+                Gdiplus::Pen border(Gdiplus::Color(190, 255, 255, 255), 1.4f * _scale);
+                g.DrawPath(&border, &track);
+            }
+
+            // Knob.
+            float knobX = _toggleOn ? pillX + pillW - knob - knobPad : pillX + knobPad;
+            float knobY = pillY + (pillH - knob) / 2.0f;
+            Gdiplus::SolidBrush knobBrush(Gdiplus::Color(255, 255, 255, 255));
+            g.FillEllipse(&knobBrush, knobX, knobY, knob, knob);
+        }
+
+        POINT src = {0, 0};
+        POINT dst = {_tx, _ty};
+        SIZE size = {_tw, _th};
+        BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        UpdateLayeredWindow(_toggleHwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA);
+
+        SelectObject(mem, old);
+    }
+
+    if (dib) DeleteObject(dib);
+    if (mem) DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
 }
 
 void CCameraOverlay::PaintRing()

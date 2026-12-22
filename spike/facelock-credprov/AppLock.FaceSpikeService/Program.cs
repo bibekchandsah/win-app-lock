@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -38,6 +39,7 @@ internal static class Program
     private static string CooldownFile => Path.Combine(DataDir, "cooldown.json");
     private static string PreviewFlag => Path.Combine(DataDir, "preview.flag");
     private static string PreviewTestFlag => Path.Combine(DataDir, "preview.test");
+    private static string RingActiveFile => Path.Combine(DataDir, "ring.active");
     private static DateTime _lastPreviewUtc = DateTime.MinValue;
     private static string OldEnrollFile => Path.Combine(DataDir, "enroll.json");
     private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
@@ -193,6 +195,91 @@ internal static class Program
 
         _ = Task.Run(ProbeLoopAsync);
         _ = Task.Run(PipeLoopAsync);
+        _ = Task.Run(BrightnessLoopAsync);
+    }
+
+    // While the lock-screen ring light is on (ring.active written by the provider),
+    // set the built-in screen to 100% brightness. Restore the old level when it ends.
+    private static async Task BrightnessLoopAsync()
+    {
+        bool boosted = false;
+        int saved = 100;
+        bool canTry = true;
+        while (!Stopping.IsCancellationRequested)
+        {
+            try
+            {
+                bool active = File.Exists(RingActiveFile);
+                if (active && !boosted && canTry)
+                {
+                    int? current = WmiGetBrightness();
+                    if (current.HasValue && WmiSetBrightness(100))
+                    {
+                        saved = current.Value;
+                        boosted = true;
+                        Log($"ring light: brightness set to 100 (was {saved})");
+                    }
+                    else
+                    {
+                        canTry = false;
+                        Log("ring light: screen brightness control is not available");
+                    }
+                }
+                else if (!active)
+                {
+                    if (boosted)
+                    {
+                        WmiSetBrightness(saved);
+                        Log($"ring light: brightness restored to {saved}");
+                        boosted = false;
+                    }
+                    canTry = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("ring light brightness error: " + ex.Message);
+            }
+            await Task.Delay(250, Stopping.Token).ContinueWith(_ => { });
+        }
+        if (boosted)
+        {
+            try { WmiSetBrightness(saved); } catch { }
+        }
+    }
+
+    private static int? WmiGetBrightness()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("root\\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
+            using var collection = searcher.Get();
+            foreach (ManagementObject obj in collection)
+            {
+                if (obj["CurrentBrightness"] != null) return Convert.ToInt32(obj["CurrentBrightness"]);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static bool WmiSetBrightness(int percent)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("root\\WMI", "SELECT * FROM WmiMonitorBrightnessMethods");
+            using var collection = searcher.Get();
+            foreach (ManagementObject obj in collection)
+            {
+                var inParams = obj.GetMethodParameters("WmiSetBrightness");
+                inParams["Timeout"] = 1;
+                inParams["Brightness"] = (byte)Math.Clamp(percent, 0, 100);
+                obj.InvokeMethod("WmiSetBrightness", inParams, null);
+                return true;
+            }
+        }
+        catch { }
+        return false;
     }
 
     private static async Task ProbeLoopAsync()
@@ -219,6 +306,7 @@ internal static class Program
                 if (!IsLogonUiRunning())
                 {
                     try { File.Delete(Path.Combine(DataDir, "message.txt")); } catch { }
+                    try { File.Delete(RingActiveFile); } catch { }
 
                     // Only when there is something to reset: no log line every two seconds.
                     if (File.Exists(AttemptsFile) && ReadAttempts() > 0)
