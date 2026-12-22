@@ -1241,7 +1241,59 @@ public static class ServiceContainer
             "data/bandwidth",
             CollectBandwidthAsync,
             TimeSpan.FromSeconds(120)),
+        new AppLock.Sync.Modules.MirrorSyncModule(
+            AppLock.Sync.Engine.SyncCategories.Notifications,
+            "data/notifications",
+            CollectNotificationsAsync,
+            TimeSpan.FromSeconds(15)),
     };
+
+    private sealed record PersistedNotificationDto(
+        Guid Id,
+        string? AppName,
+        string? Title,
+        string? Detail,
+        DateTime ReceivedAt,
+        bool IsPinned,
+        bool IsRead);
+
+    /// <summary>Recent Window Island notifications from local history (end-to-end encrypted).</summary>
+    private static Task<object?> CollectNotificationsAsync(CancellationToken ct)
+    {
+        return Task.Run<object?>(() =>
+        {
+            try
+            {
+                string path = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "AppLock", "island", "notifications_history.json");
+                if (!System.IO.File.Exists(path)) return null;
+
+                using var fs = new System.IO.FileStream(
+                    path,
+                    System.IO.FileMode.Open,
+                    System.IO.FileAccess.Read,
+                    System.IO.FileShare.ReadWrite);
+                var items = System.Text.Json.JsonSerializer.Deserialize<List<PersistedNotificationDto>>(fs);
+                if (items == null) return null;
+
+                var rows = items.Select(n => new AppLock.Sync.Mirrors.MirrorSnapshots.NotificationRow(
+                    n.Id.ToString("N"),
+                    n.AppName ?? "Other",
+                    n.Title ?? string.Empty,
+                    n.Detail ?? string.Empty,
+                    n.ReceivedAt,
+                    n.IsPinned,
+                    n.IsRead));
+
+                return AppLock.Sync.Mirrors.MirrorSnapshots.Notifications(rows);
+            }
+            catch
+            {
+                return null;
+            }
+        }, ct);
+    }
 
     /// <summary>The BitLocker drive list (feature 25); a machine without BitLocker reports nothing.</summary>
     private static Task<object?> CollectBitLockerAsync(CancellationToken ct)

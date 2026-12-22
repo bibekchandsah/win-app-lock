@@ -762,6 +762,25 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Notifications" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Recent Window Island notifications (app, title, message, pinned and read state). End-to-end encrypted before upload so you can view them remotely when away from this PC."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="NotificationsMirrorSwitch" Grid.Column="1" Tag="notifications"
+                                                  Toggled="EncryptedList_Toggled"
+                                                  VerticalAlignment="Center"
+                                                  AutomationProperties.Name="Sync notifications"/>
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="Keyboard &amp; microphone state" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                         <TextBlock Text="Two switches: whether the keyboard is enabled and whether the microphone lock is on. The dashboard needs them to show the action that applies."
                                                    FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>

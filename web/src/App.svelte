@@ -54,6 +54,7 @@
     parseSavedWifi,
     parseLanDevices,
     parseBandwidth,
+    parseNotifications,
     parsePcInfo,
     formatBytes,
     parseNetRules,
@@ -75,6 +76,7 @@
     type RunningApp,
     type WebLists,
     type BandwidthMirror,
+    type NotificationEntry,
     type PcInfoMirror,
   } from './lib/mirrors';
   import {
@@ -164,7 +166,7 @@
     {
       id: 'content',
       label: 'Content',
-      hint: 'Encrypted notes, reminders, clipboard history and the saved Wi-Fi keys, read on request.',
+      hint: 'Encrypted notes, reminders, clipboard history, notifications and saved Wi-Fi keys.',
     },
     {
       id: 'apps',
@@ -290,6 +292,22 @@
   const lanOfflineCount = $derived(lanDevices.length - lanOnlineCount);
   let pcInfo = $state<PcInfoMirror>({ collectedAt: 0, sections: [] });
   let bandwidth = $state<BandwidthMirror>({ capturedAt: 0, days: [], apps: [] });
+  let notifications = $state<NotificationEntry[]>([]);
+  let notifSearch = $state('');
+  let notifFilter = $state<'all' | 'unread' | 'pinned'>('all');
+  const filteredNotifications = $derived.by(() => {
+    const q = notifSearch.trim().toLowerCase();
+    return notifications.filter((n) => {
+      if (notifFilter === 'unread' && n.read) return false;
+      if (notifFilter === 'pinned' && !n.pinned) return false;
+      if (!q) return true;
+      return (
+        n.app.toLowerCase().includes(q) ||
+        n.title.toLowerCase().includes(q) ||
+        n.detail.toLowerCase().includes(q)
+      );
+    });
+  });
   let clipLimitInput = $state(50);
   let clipLimitSetAt = 0;
   let blurEcho = $state<{ on: boolean; at: number } | null>(null);
@@ -863,6 +881,7 @@
       usage = { days: [] };
       pcInfo = { collectedAt: 0, sections: [] };
       bandwidth = { capturedAt: 0, days: [], apps: [] };
+      notifications = [];
       netRules = [];
       drives = [];
       savedWifi = [];
@@ -893,6 +912,7 @@
     listen('data/controls', (json) => (controls = parseControls(json)));
     listen('data/pcinfo', (json) => (pcInfo = parsePcInfo(json)));
     listen('data/bandwidth', (json) => (bandwidth = parseBandwidth(json)));
+    listen('data/notifications', (json) => (notifications = parseNotifications(json)));
     listen('data/usage', (json) => (usage = parseUsage(json)));
     listen('data/netrules', (json) => (netRules = parseNetRules(json)));
     listen('data/bitlocker', (json) => (drives = parseBitLockerDrives(json)));
@@ -3611,6 +3631,68 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
                     {clipboardSearch ? 'No clipboard entries match your search.' : 'Nothing synced yet — clipboard rows appear while sync is on.'}
                   </p>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <div class="content-section wide-section">
+            <div class="content-section-header">
+              <div class="content-section-title">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                <h3>Notifications</h3>
+                <span class="content-count">{filteredNotifications.length}</span>
+              </div>
+              {#if keys}
+                <div class="notif-controls">
+                  <div class="notif-filters" role="group" aria-label="Filter notifications">
+                    <button type="button" class="pill-btn" class:active={notifFilter === 'all'} onclick={() => (notifFilter = 'all')}>All</button>
+                    <button type="button" class="pill-btn" class:active={notifFilter === 'unread'} onclick={() => (notifFilter = 'unread')}>Unread</button>
+                    <button type="button" class="pill-btn" class:active={notifFilter === 'pinned'} onclick={() => (notifFilter = 'pinned')}>Pinned</button>
+                  </div>
+                  <input
+                    type="search"
+                    class="content-search"
+                    placeholder="Search notifications…"
+                    bind:value={notifSearch}
+                    aria-label="Search notifications"
+                  />
+                </div>
+              {/if}
+            </div>
+            {#if !keys}
+              <p class="content-locked"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Unlock to read synced notifications.</p>
+            {:else if filteredNotifications.length === 0}
+              <p class="content-empty">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                {notifSearch || notifFilter !== 'all' ? 'No notifications match this filter.' : 'No notifications synced yet. Turn on Notifications under Read-only mirrors on the PC.'}
+              </p>
+            {:else}
+              <div class="clipboard-list scrollable-list">
+                {#each filteredNotifications as n (n.id)}
+                  <div class="clipboard-item notif-row" class:unread={!n.read}>
+                    <div class="clipboard-body">
+                      <div class="notif-head">
+                        {#if !n.read}<span class="notif-dot" title="Unread"></span>{/if}
+                        <span class="notif-title">{n.title || n.app}</span>
+                        {#if n.pinned}<span class="notif-pin" title="Pinned">Pinned</span>{/if}
+                        <span class="clipboard-meta">{n.app}{n.ts > 0 ? ` · ${describeSeen(n.ts, now)}` : ''}</span>
+                      </div>
+                      {#if n.detail}
+                        <span class="notif-detail">{n.detail}</span>
+                      {/if}
+                    </div>
+                    <div class="clipboard-actions">
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Copy notification text"
+                        onclick={() => void copyText(n.detail ? `${n.title}\n${n.detail}` : n.title)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      </button>
+                    </div>
+                  </div>
                 {/each}
               </div>
             {/if}
@@ -8840,5 +8922,74 @@
     color: var(--text-muted);
     font-size: 9px;
     white-space: nowrap;
+  }
+
+  .notif-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .notif-filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .pill-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .pill-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .notif-row.unread {
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  }
+
+  .notif-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .notif-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .notif-title {
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .notif-pin {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 999px;
+    padding: 0 6px;
+  }
+
+  .notif-detail {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    white-space: pre-wrap;
+    word-break: break-word;
   }
 </style>

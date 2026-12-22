@@ -255,6 +255,8 @@ public sealed partial class SyncSettingsPage : Page
                 sync, AppLock.Sync.Engine.SyncCategories.WifiPasswords);
             ControlsMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
                 sync, AppLock.Sync.Engine.SyncCategories.Controls);
+            NotificationsMirrorSwitch.IsOn = AppLock.Sync.Engine.SyncCategories.IsEnabled(
+                sync, AppLock.Sync.Engine.SyncCategories.Notifications);
             WifiPasswordSwitch.IsOn = sync.WifiPasswordRequests;
 
             ClipboardItemsBox.Value = Math.Clamp(sync.ClipboardItems, 1, 200);

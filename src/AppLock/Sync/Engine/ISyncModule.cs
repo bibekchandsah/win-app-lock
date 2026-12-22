@@ -90,6 +90,7 @@ public static class SyncCategories
     /// <summary>Read-only PC Checker summary and per-app bandwidth history.</summary>
     public const string PcInfo = "pcinfo";
     public const string Bandwidth = "bandwidth";
+    public const string Notifications = "notifications";
 
     /// <summary>Every plain category this milestone can sync.</summary>
     public static readonly IReadOnlyList<string> Plain = new[] { Battery, Perf, Radios, Display, Audio };

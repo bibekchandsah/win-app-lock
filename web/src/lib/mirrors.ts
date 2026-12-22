@@ -86,6 +86,16 @@ export interface SavedWifi {
   ssid: string;
 }
 
+export interface NotificationEntry {
+  id: string;
+  app: string;
+  title: string;
+  detail: string;
+  ts: number;
+  pinned: boolean;
+  read: boolean;
+}
+
 export interface WebLists {
   /** null when the PC did not report it (an older build). */
   enabled: boolean | null;
@@ -433,6 +443,25 @@ export function parseBandwidth(json: string | null): BandwidthMirror {
       (row) => row.app,
     ),
   };
+}
+
+/** Recent Window Island notifications mirrored read-only from the PC. */
+export function parseNotifications(json: string | null): NotificationEntry[] {
+  return unique(
+    rows(parseJson(json))
+      .map((row) => ({
+        id: text(row['id'], 64),
+        app: text(row['app'], 64) || 'Other',
+        title: text(row['title'], 160),
+        detail: text(row['detail'], 400),
+        ts: typeof row['ts'] === 'number' && Number.isFinite(row['ts']) ? row['ts'] : 0,
+        pinned: row['pinned'] === true,
+        read: row['read'] === true,
+      }))
+      .filter((row) => row.id.length > 0 && (row.title.length > 0 || row.detail.length > 0))
+      .sort((a, b) => b.ts - a.ts),
+    (row) => row.id,
+  );
 }
 
 /** "1.4 MB" for a byte count; the dashboard never shows a raw byte figure. */

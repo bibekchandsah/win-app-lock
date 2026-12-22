@@ -314,6 +314,35 @@ public static class MirrorSnapshots
             .ToList();
     }
 
+    /// <summary>One notification entry projected for the encrypted remote mirror.</summary>
+    public sealed record NotificationRow(
+        string Id,
+        string AppName,
+        string Title,
+        string Detail,
+        DateTime ReceivedAt,
+        bool IsPinned,
+        bool IsRead);
+
+    /// <summary>Recent Window Island notifications for viewing remotely (end-to-end encrypted).</summary>
+    public static List<object> Notifications(IEnumerable<NotificationRow> items)
+    {
+        return items
+            .OrderByDescending(n => n.ReceivedAt)
+            .Take(MaxRows)
+            .Select(n => (object)new Dictionary<string, object>
+            {
+                ["id"] = Truncate(n.Id, 64),
+                ["app"] = Truncate(n.AppName, 64),
+                ["title"] = Truncate(n.Title, 160),
+                ["detail"] = Truncate(n.Detail, 400),
+                ["ts"] = ToMillis(n.ReceivedAt),
+                ["pinned"] = n.IsPinned,
+                ["read"] = n.IsRead,
+            })
+            .ToList();
+    }
+
     private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static string Display(LockRule rule)
