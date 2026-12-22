@@ -4966,7 +4966,7 @@
                     </Grid>
 
                     <!-- ══ TAB 9: NOTIFICATIONS ════════════════════════════════ -->
-                    <Grid x:Name="ContentNotifications" Opacity="1" Visibility="Collapsed">
+                    <Grid x:Name="ContentNotifications" Opacity="1" Visibility="Collapsed" Background="Transparent">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -5107,6 +5107,7 @@
 
                         <ScrollViewer x:Name="NotificationsScrollViewer"
                                       Grid.Row="2"
+                                      Background="Transparent"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="NotificationsListPanel" Spacing="6" Padding="0,0,4,0" />

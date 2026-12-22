@@ -238,6 +238,9 @@ public sealed partial class WindowIslandWindow : Window
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? _lastToastThumb;
     private string _activeNotifFilter = "All";
     private bool _notifFilterChipsRevealed;
+    private readonly HashSet<Guid> _expandedNotificationIds = new();
+    private bool _notifPullTracking;
+    private double _notifPullStartY;
     private int _unreadNotifications;
     private bool _notificationsClearConfirming;
     private DQTimer? _notificationsClearConfirmTimer;
@@ -693,7 +696,13 @@ public sealed partial class WindowIslandWindow : Window
         // marks PointerWheelChanged handled internally before XAML instance handlers run.
         WeatherHoursScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(WeatherForecastScroll_PointerWheelChanged), true);
         WeatherWeekScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(WeatherForecastScroll_PointerWheelChanged), true);
+        ContentNotifications.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerWheelChanged), true);
         NotificationsScrollViewer.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerWheelChanged), true);
+        NotificationsListPanel.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerWheelChanged), true);
+        NotificationsScrollViewer.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerPressed), true);
+        NotificationsScrollViewer.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerMoved), true);
+        NotificationsScrollViewer.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerReleased), true);
+        NotificationsScrollViewer.ViewChanging += NotificationsScrollViewer_ViewChanging;
 
         // Grab composition visuals for layer fading
         _foldedVisual = null; // set after Show() attaches the compositor
@@ -9856,6 +9865,57 @@ public sealed partial class WindowIslandWindow : Window
         RefreshNotificationsTabUI();
     }
 
+    private void NotificationsScrollViewer_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (NotificationsScrollViewer == null) return;
+        var pt = e.GetCurrentPoint(NotificationsScrollViewer);
+        if (!pt.Properties.IsLeftButtonPressed) return;
+        _notifPullTracking = NotificationsScrollViewer.VerticalOffset <= 1.0;
+        _notifPullStartY = pt.Position.Y;
+    }
+
+    private void NotificationsScrollViewer_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_notifPullTracking || NotificationsScrollViewer == null) return;
+        var pt = e.GetCurrentPoint(NotificationsScrollViewer);
+        if (!pt.Properties.IsLeftButtonPressed)
+        {
+            _notifPullTracking = false;
+            return;
+        }
+        double dy = pt.Position.Y - _notifPullStartY;
+        if (dy > 24 && NotificationsScrollViewer.VerticalOffset <= 1.0)
+        {
+            _notifPullTracking = false;
+            if (!_notifFilterChipsRevealed)
+            {
+                _notifFilterChipsRevealed = true;
+                UpdateNotificationFilterChipsVisibility();
+            }
+        }
+        else if (dy < -24 && _notifFilterChipsRevealed &&
+                 string.Equals(_activeNotifFilter, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            _notifPullTracking = false;
+            _notifFilterChipsRevealed = false;
+            UpdateNotificationFilterChipsVisibility();
+        }
+    }
+
+    private void NotificationsScrollViewer_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        _notifPullTracking = false;
+    }
+
+    private void NotificationsScrollViewer_ViewChanging(object? sender, ScrollViewerViewChangingEventArgs e)
+    {
+        if (e.NextView.VerticalOffset < -0.5 && !_notifFilterChipsRevealed)
+        {
+            _notifFilterChipsRevealed = true;
+            UpdateNotificationFilterChipsVisibility();
+        }
+    }
+
     private void NotificationsScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
         if (NotificationsScrollViewer == null) return;
@@ -10331,9 +10391,11 @@ public sealed partial class WindowIslandWindow : Window
         }
         Grid.SetColumn(iconWrapper, 0);
 
+        var itemId = item.Id;
         var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        var header = new Grid { ColumnSpacing = 8 };
+        var header = new Grid { ColumnSpacing = 6 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var titleTb = new TextBlock
@@ -10346,6 +10408,28 @@ public sealed partial class WindowIslandWindow : Window
         };
         Grid.SetColumn(titleTb, 0);
 
+        bool isExpanded = _expandedNotificationIds.Contains(itemId);
+        var chevronIcon = new FontIcon
+        {
+            Glyph = isExpanded ? "\uE70E" : "\uE70D",
+            FontSize = 9,
+            Foreground = new SolidColorBrush(AdaptiveInkColor(0x99))
+        };
+        var expandBtn = new Button
+        {
+            Style = (Style)RootGrid.Resources["TabButtonStyle"],
+            Width = 18,
+            Height = 18,
+            MinWidth = 18,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(9),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = isExpanded ? Visibility.Visible : Visibility.Collapsed,
+            Content = chevronIcon
+        };
+        ToolTipService.SetToolTip(expandBtn, isExpanded ? "Collapse" : "Show full message");
+        Grid.SetColumn(expandBtn, 1);
+
         var timeTb = new TextBlock
         {
             Text = item.ReceivedAt.Date == DateTime.Today
@@ -10355,21 +10439,52 @@ public sealed partial class WindowIslandWindow : Window
             Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)),
             VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetColumn(timeTb, 1);
+        Grid.SetColumn(timeTb, 2);
 
         header.Children.Add(titleTb);
+        header.Children.Add(expandBtn);
         header.Children.Add(timeTb);
         textStack.Children.Add(header);
 
         if (!string.IsNullOrWhiteSpace(item.Detail))
         {
-            textStack.Children.Add(new TextBlock
+            var detailTb = new TextBlock
             {
                 Text = item.Detail,
                 FontSize = 11,
                 Foreground = new SolidColorBrush(AdaptiveInkColor(0xC8)),
-                TextWrapping = TextWrapping.Wrap
-            });
+                TextWrapping = TextWrapping.Wrap,
+                MaxLines = isExpanded ? 0 : 2,
+                TextTrimming = isExpanded
+                    ? TextTrimming.None
+                    : TextTrimming.CharacterEllipsis
+            };
+            detailTb.IsTextTrimmedChanged += (tb, _) =>
+            {
+                if (!_expandedNotificationIds.Contains(itemId))
+                {
+                    expandBtn.Visibility = tb.IsTextTrimmed ? Visibility.Visible : Visibility.Collapsed;
+                }
+            };
+            expandBtn.Click += (_, _) =>
+            {
+                bool nowExpanded;
+                if (_expandedNotificationIds.Contains(itemId))
+                {
+                    _expandedNotificationIds.Remove(itemId);
+                    nowExpanded = false;
+                }
+                else
+                {
+                    _expandedNotificationIds.Add(itemId);
+                    nowExpanded = true;
+                }
+                detailTb.MaxLines = nowExpanded ? 0 : 2;
+                detailTb.TextTrimming = nowExpanded ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+                chevronIcon.Glyph = nowExpanded ? "\uE70E" : "\uE70D";
+                ToolTipService.SetToolTip(expandBtn, nowExpanded ? "Collapse" : "Show full message");
+            };
+            textStack.Children.Add(detailTb);
         }
 
         if (otp != null)
@@ -10407,7 +10522,12 @@ public sealed partial class WindowIslandWindow : Window
             VerticalAlignment = VerticalAlignment.Top
         };
 
-        var itemId = item.Id;
+        var copyIcon = new FontIcon
+        {
+            Glyph = "\uE8C8",
+            FontSize = 9.5,
+            Foreground = new SolidColorBrush(AdaptiveInkColor(0x88))
+        };
         var copyBtn = new Button
         {
             Style = (Style)RootGrid.Resources["TabButtonStyle"],
@@ -10416,11 +10536,40 @@ public sealed partial class WindowIslandWindow : Window
             MinWidth = 22,
             Padding = new Thickness(0),
             CornerRadius = new CornerRadius(11),
-            Content = new FontIcon { Glyph = "\uE8C8", FontSize = 9.5, Foreground = new SolidColorBrush(AdaptiveInkColor(0x88)) }
+            Content = copyIcon
         };
         ToolTipService.SetToolTip(copyBtn, "Copy message");
         string fullCopy = string.IsNullOrWhiteSpace(item.Detail) ? item.Title : $"{item.Title}\n{item.Detail}";
-        copyBtn.Click += (_, _) => CopyTextToClipboard(fullCopy);
+        int copyVersion = 0;
+        copyBtn.Click += (_, _) =>
+        {
+            CopyTextToClipboard(fullCopy);
+            int myVersion = ++copyVersion;
+            var accent = GetSystemAccentColor();
+            copyBtn.Width = double.NaN;
+            copyBtn.Padding = new Thickness(6, 0, 6, 0);
+            copyBtn.Content = new TextBlock
+            {
+                Text = "Copied",
+                FontSize = 9.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(accent),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            ToolTipService.SetToolTip(copyBtn, "Copied!");
+            var revertTimer = DispatcherQueue.CreateTimer();
+            revertTimer.Interval = TimeSpan.FromSeconds(2);
+            revertTimer.IsRepeating = false;
+            revertTimer.Tick += (_, _) =>
+            {
+                if (copyVersion != myVersion) return;
+                copyBtn.Width = 22;
+                copyBtn.Padding = new Thickness(0);
+                copyBtn.Content = copyIcon;
+                ToolTipService.SetToolTip(copyBtn, "Copy message");
+            };
+            revertTimer.Start();
+        };
 
         var pinBtn = new Button
         {
