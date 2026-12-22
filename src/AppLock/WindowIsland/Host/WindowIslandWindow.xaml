@@ -572,6 +572,26 @@
                                VerticalAlignment="Center" />
                 </StackPanel>
 
+                <!-- Unread Windows notifications indicator (click to jump to Notifications tab) -->
+                <StackPanel x:Name="FoldedNotificationsMini"
+                            Orientation="Horizontal"
+                            Spacing="3"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            PointerPressed="FoldedNotificationsMini_PointerPressed"
+                            Visibility="Collapsed">
+                    <FontIcon Glyph="&#xEA8F;"
+                              FontSize="11"
+                              Foreground="#FF60CDFF"
+                              VerticalAlignment="Center" />
+                    <TextBlock x:Name="FoldedNotificationsCountText"
+                               Text="0"
+                               FontFamily="Segoe UI Variable Small"
+                               FontSize="11"
+                               Foreground="{ThemeResource IslandTextSecondary}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
                 <!-- Milestone 12: Mic / Camera indicators -->
                 <StackPanel x:Name="MicCamDotsContainer"
                             Orientation="Horizontal"
@@ -812,7 +832,9 @@
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"
                   ColumnSpacing="10"
-                  Padding="14,0,14,0">
+                  Padding="14,0,14,0"
+                  Background="Transparent"
+                  PointerPressed="CardContentGrid_PointerPressed">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
@@ -4947,10 +4969,11 @@
                     <Grid x:Name="ContentNotifications" Opacity="1" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,8" ColumnSpacing="8">
+                        <Grid Grid.Row="0" Margin="0,0,0,6" ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -5038,14 +5061,57 @@
                             </StackPanel>
                         </Grid>
 
-                        <ScrollViewer Grid.Row="1"
+                        <StackPanel x:Name="NotificationsFilterChipsPanel"
+                                    Grid.Row="1"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    Margin="0,0,0,8">
+                            <Button x:Name="NotifFilterAllBtn"
+                                    Tag="All"
+                                    Click="NotificationsFilterChip_Click"
+                                    Style="{StaticResource TabButtonStyle}"
+                                    Height="23" MinWidth="0" Padding="10,0" CornerRadius="11.5" BorderThickness="1">
+                                <TextBlock Text="All" FontSize="10.5" />
+                            </Button>
+                            <Button x:Name="NotifFilterUnreadBtn"
+                                    Tag="Unread"
+                                    Click="NotificationsFilterChip_Click"
+                                    Style="{StaticResource TabButtonStyle}"
+                                    Height="23" MinWidth="0" Padding="10,0" CornerRadius="11.5" BorderThickness="1">
+                                <TextBlock Text="Unread" FontSize="10.5" />
+                            </Button>
+                            <Button x:Name="NotifFilterPinnedBtn"
+                                    Tag="Pinned"
+                                    Click="NotificationsFilterChip_Click"
+                                    Style="{StaticResource TabButtonStyle}"
+                                    Height="23" MinWidth="0" Padding="10,0" CornerRadius="11.5" BorderThickness="1">
+                                <TextBlock Text="Pinned" FontSize="10.5" />
+                            </Button>
+                            <Button x:Name="NotifFilterTodayBtn"
+                                    Tag="Today"
+                                    Click="NotificationsFilterChip_Click"
+                                    Style="{StaticResource TabButtonStyle}"
+                                    Height="23" MinWidth="0" Padding="10,0" CornerRadius="11.5" BorderThickness="1">
+                                <TextBlock Text="Today" FontSize="10.5" />
+                            </Button>
+                            <Button x:Name="NotifMarkAllReadBtn"
+                                    Click="NotificationsMarkAllReadBtn_Click"
+                                    Style="{StaticResource TabButtonStyle}"
+                                    Height="23" MinWidth="0" Padding="8,0" CornerRadius="11.5"
+                                    ToolTipService.ToolTip="Mark all as read"
+                                    Visibility="Collapsed">
+                                <TextBlock Text="Mark all read" FontSize="10.5" Foreground="{ThemeResource IslandTextMuted}" />
+                            </Button>
+                        </StackPanel>
+
+                        <ScrollViewer Grid.Row="2"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="NotificationsListPanel" Spacing="6" Padding="0,0,4,0" />
                         </ScrollViewer>
 
                         <StackPanel x:Name="NotificationsEmptyState"
-                                    Grid.Row="1"
+                                    Grid.Row="2"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Spacing="6">

@@ -293,6 +293,36 @@ public sealed class WindowIslandSettings
     /// <summary>Group unpinned notifications by app inside the Notifications tab.</summary>
     public bool NotificationsGroupByApp { get; set; } = false;
 
+    /// <summary>Play a subtle sound when a mirrored Windows toast card pops up.</summary>
+    public bool NotificationsSoundEnabled { get; set; } = false;
+
+    /// <summary>Auto-detect OTP/verification codes in toast notifications and offer a Copy code button.</summary>
+    public bool NotificationsAutoDetectOtp { get; set; } = true;
+
+    /// <summary>Automatically enable DND during the configured schedule window.</summary>
+    public bool NotificationsDndScheduleEnabled { get; set; } = false;
+
+    /// <summary>Scheduled DND start time in 24-hour HH:mm format.</summary>
+    public string NotificationsDndStartTime { get; set; } = "22:00";
+
+    /// <summary>Scheduled DND end time in 24-hour HH:mm format.</summary>
+    public string NotificationsDndEndTime { get; set; } = "07:00";
+
+    /// <summary>Automatically silence mirrored notification cards while a fullscreen app or game is active.</summary>
+    public bool NotificationsDndOnFullscreen { get; set; } = false;
+
+    /// <summary>Show a clickable notification bell count on the folded notch when there are unread notifications.</summary>
+    public bool ShowNotificationsInNotch { get; set; } = true;
+
+    /// <summary>Apps muted from popping up toast cards (still stored in history).</summary>
+    public List<string> MutedNotificationApps { get; set; } = new();
+
+    /// <summary>Apps completely blocked from appearing in notification cards or history.</summary>
+    public List<string> BlockedNotificationApps { get; set; } = new();
+
+    /// <summary>Keywords that highlight a notification and bypass DND (comma-separated).</summary>
+    public List<string> NotificationPriorityKeywords { get; set; } = new() { "OTP", "urgent", "code" };
+
     // ── Controls Tab Add-on Settings ─────────────────────────────────────────
     public ControlsSettings Controls  { get; set; } = new();
 

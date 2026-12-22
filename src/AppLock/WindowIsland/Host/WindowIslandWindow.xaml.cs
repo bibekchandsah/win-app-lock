@@ -228,14 +228,22 @@ public sealed partial class WindowIslandWindow : Window
         DateTime ReceivedAt,
         string? PrimaryId = null,
         string? IconUri = null,
-        bool IsPinned = false);
+        bool IsPinned = false,
+        bool IsRead = false);
     private readonly List<NotificationHistoryItem> _notificationHistory = new();
     private readonly HashSet<string> _collapsedNotificationApps = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? _lastToastThumb;
+    private string _activeNotifFilter = "All";
     private int _unreadNotifications;
     private bool _notificationsClearConfirming;
     private DQTimer? _notificationsClearConfirmTimer;
+    private static readonly System.Text.RegularExpressions.Regex OtpCodeRegex = new(
+        @"(?<!\d)(\d{4,8})(?!\d)",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex OtpContextRegex = new(
+        @"\b(otp|code|verify|verification|pin|passcode|token|2fa|one[- ]time)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly string NotificationHistoryFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "AppLock", "island", "notifications_history.json");
@@ -3543,6 +3551,10 @@ public sealed partial class WindowIslandWindow : Window
                 }
                 catch (Exception ex) { WindowIslandHost.Log("OpenQrUrl: " + ex.Message); }
             }
+        }
+        else if (_activeCardKind == "windows-toast" && !string.IsNullOrEmpty(_activeCardTagId))
+        {
+            CopyTextToClipboard(_activeCardTagId);
         }
         else if (_activeCardKind == "download-done" && !string.IsNullOrEmpty(_lastDownloadPath))
         {
@@ -9424,14 +9436,163 @@ public sealed partial class WindowIslandWindow : Window
         return null;
     }
 
+    private void CardContentGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_activeCardKind != "windows-toast") return;
+        _eventQueue?.Clear();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _activeTab = TabIndexNotifications;
+            Expand();
+            SwitchTab(TabIndexNotifications, animate: false);
+        });
+    }
+
+    private void FoldedNotificationsMini_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        e.Handled = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _activeTab = TabIndexNotifications;
+            Expand();
+            SwitchTab(TabIndexNotifications, animate: false);
+        });
+    }
+
+    private static void CopyTextToClipboard(string text)
+    {
+        try
+        {
+            var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            pkg.SetText(text);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+            Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+        }
+        catch { }
+    }
+
+    private string? TryExtractOtpCode(string title, string detail)
+    {
+        if (!_settings.NotificationsAutoDetectOtp) return null;
+        string combined = $"{title}\n{detail}";
+        if (!OtpContextRegex.IsMatch(combined)) return null;
+        var m = OtpCodeRegex.Match(combined);
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    private bool MatchesPriorityKeyword(string title, string detail, string appName)
+    {
+        var keywords = _settings.NotificationPriorityKeywords;
+        if (keywords == null || keywords.Count == 0) return false;
+        string combined = $"{appName}\n{title}\n{detail}";
+        foreach (var kw in keywords)
+        {
+            if (!string.IsNullOrWhiteSpace(kw) &&
+                combined.Contains(kw.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsAppInList(List<string>? list, string appName, string? primaryId)
+    {
+        if (list == null || list.Count == 0) return false;
+        foreach (var entry in list)
+        {
+            string trimmed = entry?.Trim() ?? string.Empty;
+            if (trimmed.Length == 0) continue;
+            if (!string.IsNullOrWhiteSpace(appName) && appName.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrWhiteSpace(primaryId) && primaryId.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private bool IsEffectiveNotificationsDndActive()
+    {
+        if (_settings.NotificationsDndEnabled) return true;
+
+        if (_settings.NotificationsDndScheduleEnabled &&
+            TimeSpan.TryParse(_settings.NotificationsDndStartTime, out var start) &&
+            TimeSpan.TryParse(_settings.NotificationsDndEndTime, out var end))
+        {
+            var now = DateTime.Now.TimeOfDay;
+            bool inWindow = start <= end
+                ? (now >= start && now < end)
+                : (now >= start || now < end);
+            if (inWindow) return true;
+        }
+
+        if (_settings.NotificationsDndOnFullscreen && _visibilityService?.IsFullScreenActive == true)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void TryActivateSourceApp(string appName, string? primaryId)
+    {
+        try
+        {
+            var candidates = new List<string>();
+            if (!string.IsNullOrWhiteSpace(appName)) candidates.Add(appName.Trim());
+            if (!string.IsNullOrWhiteSpace(primaryId))
+            {
+                string id = primaryId.Trim();
+                int bang = id.IndexOf('!');
+                if (bang > 0) id = id[..bang];
+                int us = id.IndexOf('_');
+                if (us > 0) id = id[..us];
+                int dot = id.LastIndexOf('.');
+                if (dot >= 0 && dot < id.Length - 1) id = id[(dot + 1)..];
+                if (!candidates.Contains(id, StringComparer.OrdinalIgnoreCase)) candidates.Add(id);
+            }
+
+            foreach (var proc in System.Diagnostics.Process.GetProcesses())
+            {
+                try
+                {
+                    if (proc.MainWindowHandle == nint.Zero) continue;
+                    string pName = proc.ProcessName;
+                    string title = proc.MainWindowTitle ?? string.Empty;
+                    bool match = candidates.Any(c =>
+                        pName.Contains(c, StringComparison.OrdinalIgnoreCase) ||
+                        title.Contains(c, StringComparison.OrdinalIgnoreCase) ||
+                        (c.Equals("VS Code", StringComparison.OrdinalIgnoreCase) && pName.Equals("Code", StringComparison.OrdinalIgnoreCase)));
+                    if (match)
+                    {
+                        ShowWindow(proc.MainWindowHandle, 9 /* SW_RESTORE */);
+                        SetForegroundWindow(proc.MainWindowHandle);
+                        return;
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+    }
+
     private void OnWindowsToastReceived(object? sender, WindowsToastArgs e)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_settings.CardWindowsNotificationsEnabled) return;
 
+            string effectiveApp = string.IsNullOrWhiteSpace(e.AppName) ? "Other" : e.AppName.Trim();
+            if (IsAppInList(_settings.BlockedNotificationApps, effectiveApp, e.PrimaryId))
+                return;
+
+            bool isPriority = MatchesPriorityKeyword(e.Title, e.Detail, effectiveApp);
+            bool isMuted = IsAppInList(_settings.MutedNotificationApps, effectiveApp, e.PrimaryId);
+
+            bool markReadImmediately = _compositor?.IsOpen == true && _activeTab == TabIndexNotifications;
             var item = new NotificationHistoryItem(
-                Guid.NewGuid(), e.AppName, e.Title, e.Detail, DateTime.Now, e.PrimaryId, e.IconUri);
+                Guid.NewGuid(), effectiveApp, e.Title, e.Detail, DateTime.Now, e.PrimaryId, e.IconUri,
+                IsPinned: false, IsRead: markReadImmediately);
             _notificationHistory.Insert(0, item);
             PruneNotificationHistory();
             SaveNotificationHistory();
@@ -9441,20 +9602,14 @@ public sealed partial class WindowIslandWindow : Window
                 RefreshNotificationsTabUI();
             }
 
-            if (_compositor?.IsOpen == true && _activeTab == TabIndexNotifications)
-            {
-                _unreadNotifications = 0;
-                UpdateNotificationsBadge();
-            }
-            else
-            {
-                _unreadNotifications++;
-                UpdateNotificationsBadge();
-            }
+            _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+            UpdateNotificationsBadge();
 
-            if (!_settings.NotificationsDndEnabled)
+            bool suppressPopup = isMuted || (IsEffectiveNotificationsDndActive() && !isPriority);
+            if (!suppressPopup)
             {
                 _lastToastThumb = GetNotificationIcon(e.IconUri);
+                string? otp = TryExtractOtpCode(e.Title, e.Detail);
                 int stayMs = _settings.GetCardStayMs();
                 if (stayMs <= 0) stayMs = 4000;
                 _eventQueue?.Push(new WindowIslandCard(
@@ -9462,24 +9617,47 @@ public sealed partial class WindowIslandWindow : Window
                     Icon: "\uEA8F",
                     Title: e.Title,
                     Detail: e.Detail,
-                    AccentHex: "#60CDFF",
+                    AccentHex: isPriority ? "#FFC864" : "#60CDFF",
                     Priority: WindowIslandCardPriority.Notification,
                     StayMs: stayMs,
-                    IsStacked: true));
+                    IsStacked: true,
+                    PrimaryActionLabel: otp != null ? $"Copy {otp}" : null,
+                    TagId: otp));
+
+                if (_settings.NotificationsSoundEnabled)
+                {
+                    try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+                }
             }
         });
     }
 
     private void UpdateNotificationsBadge()
     {
-        if (TabNotificationsBadge == null || TabNotificationsBadgeText == null) return;
-        if (_unreadNotifications <= 0)
+        if (TabNotificationsBadge != null && TabNotificationsBadgeText != null)
         {
-            TabNotificationsBadge.Visibility = Visibility.Collapsed;
-            return;
+            if (_unreadNotifications <= 0)
+            {
+                TabNotificationsBadge.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                TabNotificationsBadgeText.Text = _unreadNotifications > 99 ? "99+" : _unreadNotifications.ToString();
+                TabNotificationsBadge.Visibility = Visibility.Visible;
+            }
         }
-        TabNotificationsBadgeText.Text = _unreadNotifications > 99 ? "99+" : _unreadNotifications.ToString();
-        TabNotificationsBadge.Visibility = Visibility.Visible;
+
+        if (FoldedNotificationsMini != null && FoldedNotificationsCountText != null)
+        {
+            bool showNotch = _settings.ShowNotificationsInNotch && _unreadNotifications > 0;
+            FoldedNotificationsMini.Visibility = showNotch ? Visibility.Visible : Visibility.Collapsed;
+            if (showNotch)
+            {
+                FoldedNotificationsCountText.Text = _unreadNotifications > 99 ? "99+" : _unreadNotifications.ToString();
+                ToolTipService.SetToolTip(FoldedNotificationsMini, $"{_unreadNotifications} unread notification(s) — click to view");
+            }
+            UpdateDynamicFoldedWidth();
+        }
     }
 
     private void NotificationsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -9512,6 +9690,71 @@ public sealed partial class WindowIslandWindow : Window
         RefreshNotificationsTabUI();
     }
 
+    private void NotificationsFilterChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag)
+        {
+            _activeNotifFilter = tag;
+            RefreshNotificationsTabUI();
+        }
+    }
+
+    private void NotificationsMarkAllReadBtn_Click(object sender, RoutedEventArgs e)
+    {
+        bool changed = false;
+        for (int i = 0; i < _notificationHistory.Count; i++)
+        {
+            if (!_notificationHistory[i].IsRead)
+            {
+                _notificationHistory[i] = _notificationHistory[i] with { IsRead = true };
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            _unreadNotifications = 0;
+            SaveNotificationHistory();
+            UpdateNotificationsBadge();
+            RefreshNotificationsTabUI();
+        }
+    }
+
+    private void UpdateNotificationFilterChipVisuals()
+    {
+        var accent = GetSystemAccentColor();
+        var chips = new (Button? Btn, string Tag)[]
+        {
+            (NotifFilterAllBtn, "All"),
+            (NotifFilterUnreadBtn, "Unread"),
+            (NotifFilterPinnedBtn, "Pinned"),
+            (NotifFilterTodayBtn, "Today")
+        };
+
+        foreach (var (btn, tag) in chips)
+        {
+            if (btn == null) continue;
+            bool active = string.Equals(_activeNotifFilter, tag, StringComparison.OrdinalIgnoreCase);
+            btn.Background = new SolidColorBrush(active
+                ? ColorHelper.FromArgb(0x40, accent.R, accent.G, accent.B)
+                : AdaptiveSurfaceColor(0x16));
+            btn.BorderBrush = new SolidColorBrush(active
+                ? ColorHelper.FromArgb(0x88, accent.R, accent.G, accent.B)
+                : AdaptiveBorderColor(0x24));
+            if (btn.Content is TextBlock tb)
+            {
+                tb.Foreground = new SolidColorBrush(active ? AdaptiveInkColor(0xFF) : AdaptiveInkColor(0xC0));
+                tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            }
+        }
+
+        if (NotifMarkAllReadBtn != null)
+        {
+            NotifMarkAllReadBtn.Visibility = _notificationHistory.Any(n => !n.IsRead)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+    }
+
     private void RefreshNotificationsTabUI()
     {
         if (NotificationsListPanel == null || NotificationsEmptyState == null) return;
@@ -9519,16 +9762,25 @@ public sealed partial class WindowIslandWindow : Window
 
         if (NotificationsMenuCategorizeItem != null)
             NotificationsMenuCategorizeItem.IsChecked = _settings.NotificationsGroupByApp;
+        UpdateNotificationFilterChipVisuals();
 
         string query = NotificationsSearchBox?.Text?.Trim() ?? string.Empty;
         bool hasQuery = !string.IsNullOrEmpty(query);
 
+        IEnumerable<NotificationHistoryItem> baseSet = _activeNotifFilter switch
+        {
+            "Unread" => _notificationHistory.Where(n => !n.IsRead),
+            "Pinned" => _notificationHistory.Where(n => n.IsPinned),
+            "Today"  => _notificationHistory.Where(n => n.ReceivedAt.Date == DateTime.Today),
+            _        => _notificationHistory
+        };
+
         var filtered = hasQuery
-            ? _notificationHistory.Where(n =>
+            ? baseSet.Where(n =>
                 (n.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (n.Detail?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (n.AppName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)).ToList()
-            : _notificationHistory.ToList();
+            : baseSet.ToList();
 
         bool hasAnyHistory = _notificationHistory.Count > 0;
         bool hasItems = filtered.Count > 0;
@@ -9537,7 +9789,9 @@ public sealed partial class WindowIslandWindow : Window
         if (!hasItems)
         {
             if (NotificationsEmptyTitle != null)
-                NotificationsEmptyTitle.Text = hasQuery ? "No matching notifications" : "No notifications yet";
+                NotificationsEmptyTitle.Text = hasQuery
+                    ? "No matching notifications"
+                    : (_activeNotifFilter != "All" ? $"No {_activeNotifFilter.ToLowerInvariant()} notifications" : "No notifications yet");
             if (NotificationsEmptyDesc != null)
                 NotificationsEmptyDesc.Text = hasQuery ? $"Nothing matches \"{query}\"." : "Missed Windows notifications will appear here.";
         }
@@ -9545,7 +9799,7 @@ public sealed partial class WindowIslandWindow : Window
         if (NotificationsClearAllBtn != null)
             NotificationsClearAllBtn.Visibility = hasAnyHistory ? Visibility.Visible : Visibility.Collapsed;
         if (NotificationsCountText != null)
-            NotificationsCountText.Text = hasQuery
+            NotificationsCountText.Text = (hasQuery || _activeNotifFilter != "All")
                 ? $"{filtered.Count} / {_notificationHistory.Count}"
                 : (hasAnyHistory ? $"{_notificationHistory.Count}" : string.Empty);
 
@@ -9571,11 +9825,30 @@ public sealed partial class WindowIslandWindow : Window
             }
         }
 
-        // 2. Remaining notifications: flat list by default, or categorized by app if enabled
+        // 2. Remaining notifications: flat list with date dividers by default, or categorized by app if enabled
         if (!_settings.NotificationsGroupByApp)
         {
+            DateTime? lastDate = null;
             foreach (var item in filtered.Where(n => !n.IsPinned).OrderByDescending(n => n.ReceivedAt))
             {
+                var d = item.ReceivedAt.Date;
+                if (lastDate != d)
+                {
+                    lastDate = d;
+                    string dayLabel = d == DateTime.Today
+                        ? "Today"
+                        : d == DateTime.Today.AddDays(-1)
+                            ? "Yesterday"
+                            : d.ToString("MMM d");
+                    NotificationsListPanel.Children.Add(new TextBlock
+                    {
+                        Text = dayLabel,
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(AdaptiveInkColor(0x8A)),
+                        Margin = new Thickness(4, NotificationsListPanel.Children.Count > 0 ? 6 : 0, 0, 1)
+                    });
+                }
                 NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
             }
             return;
@@ -9599,7 +9872,7 @@ public sealed partial class WindowIslandWindow : Window
             string appKey = group.AppName;
             bool isCollapsed = !hasQuery && _collapsedNotificationApps.Contains(appKey);
 
-            NotificationsListPanel.Children.Add(BuildNotificationSectionHeader(
+            var groupHeader = BuildNotificationSectionHeader(
                 label: appKey,
                 count: group.Items.Count,
                 iconUri: group.IconUri,
@@ -9621,8 +9894,49 @@ public sealed partial class WindowIslandWindow : Window
                             appKey,
                             StringComparison.OrdinalIgnoreCase));
                     SaveNotificationHistory();
+                    _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+                    UpdateNotificationsBadge();
                     RefreshNotificationsTabUI();
-                }));
+                });
+
+            if (groupHeader is FrameworkElement fe)
+            {
+                var flyout = new MenuFlyout();
+                bool isMuted = IsAppInList(_settings.MutedNotificationApps, appKey, null);
+                var muteItem = new MenuFlyoutItem
+                {
+                    Text = isMuted ? $"Unmute {appKey}" : $"Mute {appKey} pop-ups",
+                    Icon = new FontIcon { Glyph = isMuted ? "\uE767" : "\uE7ED" }
+                };
+                muteItem.Click += (_, _) =>
+                {
+                    _settings.MutedNotificationApps ??= new();
+                    if (isMuted) _settings.MutedNotificationApps.RemoveAll(a => a.Equals(appKey, StringComparison.OrdinalIgnoreCase));
+                    else _settings.MutedNotificationApps.Add(appKey);
+                    try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+                };
+                flyout.Items.Add(muteItem);
+
+                var blockItem = new MenuFlyoutItem
+                {
+                    Text = $"Block {appKey} completely",
+                    Icon = new FontIcon { Glyph = "\uF140" }
+                };
+                blockItem.Click += (_, _) =>
+                {
+                    _settings.BlockedNotificationApps ??= new();
+                    if (!IsAppInList(_settings.BlockedNotificationApps, appKey, null))
+                        _settings.BlockedNotificationApps.Add(appKey);
+                    _notificationHistory.RemoveAll(n => !n.IsPinned && string.Equals(n.AppName, appKey, StringComparison.OrdinalIgnoreCase));
+                    try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+                    SaveNotificationHistory();
+                    RefreshNotificationsTabUI();
+                };
+                flyout.Items.Add(blockItem);
+                fe.ContextFlyout = flyout;
+            }
+
+            NotificationsListPanel.Children.Add(groupHeader);
 
             if (!isCollapsed)
             {
@@ -9771,10 +10085,23 @@ public sealed partial class WindowIslandWindow : Window
 
     private Border BuildNotificationRowCard(NotificationHistoryItem item)
     {
+        bool isPriority = MatchesPriorityKeyword(item.Title, item.Detail, item.AppName);
+        string? otp = TryExtractOtpCode(item.Title, item.Detail);
+        var accentBorder = item.IsPinned
+            ? ColorHelper.FromArgb(0x55, 0xFF, 0xC8, 0x64)
+            : isPriority
+                ? ColorHelper.FromArgb(0x66, 0x60, 0xCD, 0xFF)
+                : AdaptiveBorderColor(0x28);
+        var cardBg = item.IsPinned
+            ? ColorHelper.FromArgb(0x1E, 0xFF, 0xC8, 0x64)
+            : isPriority
+                ? ColorHelper.FromArgb(0x16, 0x60, 0xCD, 0xFF)
+                : AdaptiveSurfaceColor(0x18);
+
         var card = new Border
         {
-            Background = new SolidColorBrush(item.IsPinned ? ColorHelper.FromArgb(0x1E, 0xFF, 0xC8, 0x64) : AdaptiveSurfaceColor(0x18)),
-            BorderBrush = new SolidColorBrush(item.IsPinned ? ColorHelper.FromArgb(0x55, 0xFF, 0xC8, 0x64) : AdaptiveBorderColor(0x28)),
+            Background = new SolidColorBrush(cardBg),
+            BorderBrush = new SolidColorBrush(accentBorder),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 8, 8, 8)
@@ -9786,6 +10113,7 @@ public sealed partial class WindowIslandWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var appIcon = GetNotificationIcon(item.IconUri);
+        var iconWrapper = new Grid { VerticalAlignment = VerticalAlignment.Top };
         var badge = new Border
         {
             Width = 28,
@@ -9793,8 +10121,7 @@ public sealed partial class WindowIslandWindow : Window
             CornerRadius = new CornerRadius(appIcon != null ? 7 : 14),
             Background = appIcon != null
                 ? new ImageBrush { ImageSource = appIcon, Stretch = Stretch.UniformToFill }
-                : new SolidColorBrush(ColorHelper.FromArgb(0x2A, 0x60, 0xCD, 0xFF)),
-            VerticalAlignment = VerticalAlignment.Top
+                : new SolidColorBrush(ColorHelper.FromArgb(0x2A, 0x60, 0xCD, 0xFF))
         };
         if (appIcon == null)
         {
@@ -9807,7 +10134,22 @@ public sealed partial class WindowIslandWindow : Window
                 VerticalAlignment = VerticalAlignment.Center
             };
         }
-        Grid.SetColumn(badge, 0);
+        iconWrapper.Children.Add(badge);
+        if (!item.IsRead)
+        {
+            iconWrapper.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 7,
+                Height = 7,
+                Fill = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
+                Stroke = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x1A, 0x1A, 0x1A)),
+                StrokeThickness = 1,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -2, -2, 0)
+            });
+        }
+        Grid.SetColumn(iconWrapper, 0);
 
         var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         var header = new Grid { ColumnSpacing = 8 };
@@ -9818,8 +10160,8 @@ public sealed partial class WindowIslandWindow : Window
         {
             Text = item.Title,
             FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(AdaptiveInkColor(0xF5)),
+            FontWeight = item.IsRead ? FontWeights.Normal : FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(AdaptiveInkColor(item.IsRead ? (byte)0xD0 : (byte)0xF8)),
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         Grid.SetColumn(titleTb, 0);
@@ -9849,6 +10191,33 @@ public sealed partial class WindowIslandWindow : Window
                 TextWrapping = TextWrapping.Wrap
             });
         }
+
+        if (otp != null)
+        {
+            var otpBtn = new Button
+            {
+                Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                Height = 20,
+                MinWidth = 0,
+                Padding = new Thickness(7, 0, 7, 0),
+                CornerRadius = new CornerRadius(5),
+                Margin = new Thickness(0, 3, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(ColorHelper.FromArgb(0x2E, 0xFF, 0xC8, 0x64)),
+                BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(0x66, 0xFF, 0xC8, 0x64)),
+                BorderThickness = new Thickness(1),
+                Content = new TextBlock
+                {
+                    Text = $"Copy code: {otp}",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xFF, 0xC8, 0x64))
+                }
+            };
+            string otpCopy = otp;
+            otpBtn.Click += (_, _) => CopyTextToClipboard(otpCopy);
+            textStack.Children.Add(otpBtn);
+        }
         Grid.SetColumn(textStack, 1);
 
         var actions = new StackPanel
@@ -9857,6 +10226,21 @@ public sealed partial class WindowIslandWindow : Window
             Spacing = 2,
             VerticalAlignment = VerticalAlignment.Top
         };
+
+        var itemId = item.Id;
+        var copyBtn = new Button
+        {
+            Style = (Style)RootGrid.Resources["TabButtonStyle"],
+            Width = 22,
+            Height = 22,
+            MinWidth = 22,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(11),
+            Content = new FontIcon { Glyph = "\uE8C8", FontSize = 9.5, Foreground = new SolidColorBrush(AdaptiveInkColor(0x88)) }
+        };
+        ToolTipService.SetToolTip(copyBtn, "Copy message");
+        string fullCopy = string.IsNullOrWhiteSpace(item.Detail) ? item.Title : $"{item.Title}\n{item.Detail}";
+        copyBtn.Click += (_, _) => CopyTextToClipboard(fullCopy);
 
         var pinBtn = new Button
         {
@@ -9889,7 +10273,6 @@ public sealed partial class WindowIslandWindow : Window
         };
         ToolTipService.SetToolTip(dismissBtn, "Dismiss");
 
-        var itemId = item.Id;
         pinBtn.Click += (_, _) =>
         {
             DispatcherQueue.TryEnqueue(() =>
@@ -9909,18 +10292,111 @@ public sealed partial class WindowIslandWindow : Window
             {
                 _notificationHistory.RemoveAll(n => n.Id == itemId);
                 SaveNotificationHistory();
+                _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+                UpdateNotificationsBadge();
                 RefreshNotificationsTabUI();
             });
         };
 
+        actions.Children.Add(copyBtn);
         actions.Children.Add(pinBtn);
         actions.Children.Add(dismissBtn);
         Grid.SetColumn(actions, 2);
 
-        row.Children.Add(badge);
+        row.Children.Add(iconWrapper);
         row.Children.Add(textStack);
         row.Children.Add(actions);
         card.Child = row;
+
+        // Right-click menu for per-item & per-app actions
+        var flyout = new MenuFlyout();
+        var readToggle = new MenuFlyoutItem
+        {
+            Text = item.IsRead ? "Mark as unread" : "Mark as read",
+            Icon = new FontIcon { Glyph = item.IsRead ? "\uE715" : "\uE8C3" }
+        };
+        readToggle.Click += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            int idx = _notificationHistory.FindIndex(n => n.Id == itemId);
+            if (idx >= 0)
+            {
+                _notificationHistory[idx] = _notificationHistory[idx] with { IsRead = !_notificationHistory[idx].IsRead };
+                SaveNotificationHistory();
+                _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+                UpdateNotificationsBadge();
+                RefreshNotificationsTabUI();
+            }
+        });
+        flyout.Items.Add(readToggle);
+
+        var openAppItem = new MenuFlyoutItem
+        {
+            Text = string.IsNullOrWhiteSpace(item.AppName) ? "Open app" : $"Open {item.AppName}",
+            Icon = new FontIcon { Glyph = "\uE8A7" }
+        };
+        openAppItem.Click += (_, _) => TryActivateSourceApp(item.AppName, item.PrimaryId);
+        flyout.Items.Add(openAppItem);
+
+        var copyMenuItem = new MenuFlyoutItem
+        {
+            Text = "Copy text",
+            Icon = new FontIcon { Glyph = "\uE8C8" }
+        };
+        copyMenuItem.Click += (_, _) => CopyTextToClipboard(fullCopy);
+        flyout.Items.Add(copyMenuItem);
+
+        if (!string.IsNullOrWhiteSpace(item.AppName) && !item.AppName.Equals("Other", StringComparison.OrdinalIgnoreCase))
+        {
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            bool isMuted = IsAppInList(_settings.MutedNotificationApps, item.AppName, item.PrimaryId);
+            var muteAppItem = new MenuFlyoutItem
+            {
+                Text = isMuted ? $"Unmute {item.AppName}" : $"Mute {item.AppName} pop-ups",
+                Icon = new FontIcon { Glyph = isMuted ? "\uE767" : "\uE7ED" }
+            };
+            muteAppItem.Click += (_, _) =>
+            {
+                _settings.MutedNotificationApps ??= new();
+                if (isMuted) _settings.MutedNotificationApps.RemoveAll(a => a.Equals(item.AppName, StringComparison.OrdinalIgnoreCase));
+                else _settings.MutedNotificationApps.Add(item.AppName);
+                try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+            };
+            flyout.Items.Add(muteAppItem);
+
+            var blockAppItem = new MenuFlyoutItem
+            {
+                Text = $"Block {item.AppName}",
+                Icon = new FontIcon { Glyph = "\uF140" }
+            };
+            blockAppItem.Click += (_, _) =>
+            {
+                _settings.BlockedNotificationApps ??= new();
+                if (!IsAppInList(_settings.BlockedNotificationApps, item.AppName, item.PrimaryId))
+                    _settings.BlockedNotificationApps.Add(item.AppName);
+                _notificationHistory.RemoveAll(n => !n.IsPinned && string.Equals(n.AppName, item.AppName, StringComparison.OrdinalIgnoreCase));
+                try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+                SaveNotificationHistory();
+                RefreshNotificationsTabUI();
+            };
+            flyout.Items.Add(blockAppItem);
+        }
+        card.ContextFlyout = flyout;
+
+        // Click row text/icon to mark as read and jump to the source app.
+        textStack.PointerPressed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            int idx = _notificationHistory.FindIndex(n => n.Id == itemId);
+            if (idx >= 0 && !_notificationHistory[idx].IsRead)
+            {
+                _notificationHistory[idx] = _notificationHistory[idx] with { IsRead = true };
+                SaveNotificationHistory();
+                _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+                UpdateNotificationsBadge();
+                RefreshNotificationsTabUI();
+            }
+            TryActivateSourceApp(item.AppName, item.PrimaryId);
+        });
+
         return card;
     }
 

@@ -1469,12 +1469,100 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="Backup notification history" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
-                                        <TextBlock Text="Export or import saved notifications as a JSON file." Style="{StaticResource IslandSettingDescStyle}" />
+                                        <TextBlock Text="Toast notification sound" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Play a subtle sound when a mirrored notification card pops up." Style="{StaticResource IslandSettingDescStyle}" />
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button Content="Import" Click="ImportNotifications_Click" MinWidth="76" />
-                                        <Button Content="Export" Click="ExportNotifications_Click" MinWidth="76" />
+                                    <ToggleSwitch x:Name="NotificationsSoundToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                                </Grid>
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Auto-detect OTP / verification codes" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Show a one-click Copy code button when a message contains a 4–8 digit code." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="NotificationsOtpToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                                </Grid>
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Show unread notification bell on notch" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Click the bell on the folded island to jump straight to the Notifications tab." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="ShowNotificationsNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                                </Grid>
+
+                                <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Scheduled DND" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Automatically silence pop-up cards during quiet hours (saved to history)." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="NotificationsDndScheduleToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <TextBox x:Name="NotificationsDndStartBox" Width="110" Header="Start (HH:mm)" PlaceholderText="22:00" TextChanged="OnNotificationRuleTextChanged" />
+                                    <TextBox x:Name="NotificationsDndEndBox" Width="110" Header="End (HH:mm)" PlaceholderText="07:00" TextChanged="OnNotificationRuleTextChanged" />
+                                </StackPanel>
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Auto-DND in fullscreen apps &amp; games" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Silence mirrored notification cards while another window is fullscreen." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="NotificationsDndFullscreenToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                                </Grid>
+
+                                <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                <TextBox x:Name="NotificationsPriorityKeywordsBox"
+                                         Header="Priority keywords (highlight &amp; bypass DND)"
+                                         PlaceholderText="OTP, urgent, code"
+                                         TextChanged="OnNotificationRuleTextChanged" />
+
+                                <TextBox x:Name="NotificationsMutedAppsBox"
+                                         Header="Muted apps (comma-separated, saved silently)"
+                                         PlaceholderText="e.g. Chrome, Edge"
+                                         TextChanged="OnNotificationRuleTextChanged" />
+
+                                <TextBox x:Name="NotificationsBlockedAppsBox"
+                                         Header="Blocked apps (comma-separated, ignored completely)"
+                                         PlaceholderText="e.g. SomeNoisyApp"
+                                         TextChanged="OnNotificationRuleTextChanged" />
+
+                                <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Backup &amp; export notification history" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Import/export JSON backup, or export readable CSV / Markdown logs." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Content="Import" Click="ImportNotifications_Click" MinWidth="66" />
+                                        <Button Content="JSON" Click="ExportNotifications_Click" MinWidth="62" />
+                                        <Button Content="CSV" Click="ExportNotificationsCsv_Click" MinWidth="56" />
+                                        <Button Content="MD" Click="ExportNotificationsMarkdown_Click" MinWidth="52" />
                                     </StackPanel>
                                 </Grid>
 

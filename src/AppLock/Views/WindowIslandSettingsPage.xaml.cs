@@ -429,6 +429,16 @@ public sealed partial class WindowIslandSettingsPage : Page
         CardVpnToggle.IsOn        = s.CardVpnEnabled;
         CardConnectivityToggle.IsOn = s.CardConnectivityEnabled;
         CardWindowsNotificationsToggle.IsOn = s.CardWindowsNotificationsEnabled;
+        if (NotificationsSoundToggle != null) NotificationsSoundToggle.IsOn = s.NotificationsSoundEnabled;
+        if (NotificationsOtpToggle != null) NotificationsOtpToggle.IsOn = s.NotificationsAutoDetectOtp;
+        if (ShowNotificationsNotchToggle != null) ShowNotificationsNotchToggle.IsOn = s.ShowNotificationsInNotch;
+        if (NotificationsDndScheduleToggle != null) NotificationsDndScheduleToggle.IsOn = s.NotificationsDndScheduleEnabled;
+        if (NotificationsDndStartBox != null) NotificationsDndStartBox.Text = string.IsNullOrWhiteSpace(s.NotificationsDndStartTime) ? "22:00" : s.NotificationsDndStartTime;
+        if (NotificationsDndEndBox != null) NotificationsDndEndBox.Text = string.IsNullOrWhiteSpace(s.NotificationsDndEndTime) ? "07:00" : s.NotificationsDndEndTime;
+        if (NotificationsDndFullscreenToggle != null) NotificationsDndFullscreenToggle.IsOn = s.NotificationsDndOnFullscreen;
+        if (NotificationsPriorityKeywordsBox != null) NotificationsPriorityKeywordsBox.Text = string.Join(", ", s.NotificationPriorityKeywords ?? new());
+        if (NotificationsMutedAppsBox != null) NotificationsMutedAppsBox.Text = string.Join(", ", s.MutedNotificationApps ?? new());
+        if (NotificationsBlockedAppsBox != null) NotificationsBlockedAppsBox.Text = string.Join(", ", s.BlockedNotificationApps ?? new());
         SelectComboItem(NotificationRetentionBox, s.NotificationHistoryRetentionDays.ToString());
         string maxStr = s.NotificationHistoryMaxItems.ToString();
         bool isPresetMax = maxStr is "25" or "50" or "100" or "250" or "500" or "0";
@@ -741,6 +751,113 @@ public sealed partial class WindowIslandSettingsPage : Page
         }
     }
 
+    private void OnNotificationRuleTextChanged(object sender, TextChangedEventArgs e) => Save(debounceDisk: true);
+
+    private static List<string> ParseCsvList(string? raw) =>
+        (raw ?? string.Empty)
+            .Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim())
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private void ExportNotificationsCsv_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string suggested = $"AppLock_Notifications_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
+            string? path = NativeFileDialog.Save(
+                "Export notification history (CSV)",
+                "CSV file (*.csv)\0*.csv\0All files (*.*)\0*.*\0",
+                "csv",
+                suggested);
+            if (path is null) return;
+
+            var items = LoadBackupEntries();
+            static string Csv(string? v) => $"\"{(v ?? string.Empty).Replace("\"", "\"\"")}\"";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Timestamp,App,Title,Detail,Pinned,Read");
+            foreach (var i in items)
+            {
+                sb.AppendLine($"{Csv(i.ReceivedAt.ToString("yyyy-MM-dd HH:mm:ss"))},{Csv(i.AppName)},{Csv(i.Title)},{Csv(i.Detail)},{i.IsPinned},{i.IsRead}");
+            }
+            System.IO.File.WriteAllText(path, sb.ToString(), System.Text.Encoding.UTF8);
+
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"Exported {items.Count} notification(s) to {System.IO.Path.GetFileName(path)}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"CSV export failed: {ex.Message}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+    }
+
+    private void ExportNotificationsMarkdown_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string suggested = $"AppLock_Notifications_{DateTime.Now:yyyyMMdd_HHmmss}.md";
+            string? path = NativeFileDialog.Save(
+                "Export notification history (Markdown)",
+                "Markdown file (*.md)\0*.md\0All files (*.*)\0*.*\0",
+                "md",
+                suggested);
+            if (path is null) return;
+
+            var items = LoadBackupEntries();
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("# Notification History");
+            sb.AppendLine();
+            foreach (var i in items)
+            {
+                string pin = i.IsPinned ? " [Pinned]" : string.Empty;
+                string app = string.IsNullOrWhiteSpace(i.AppName) ? "App" : i.AppName;
+                sb.AppendLine($"## {i.Title}{pin}");
+                sb.AppendLine($"- **App:** {app}  ");
+                sb.AppendLine($"- **Time:** {i.ReceivedAt:yyyy-MM-dd h:mm tt}");
+                if (!string.IsNullOrWhiteSpace(i.Detail))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(i.Detail);
+                }
+                sb.AppendLine();
+            }
+            System.IO.File.WriteAllText(path, sb.ToString(), System.Text.Encoding.UTF8);
+
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"Exported {items.Count} notification(s) to {System.IO.Path.GetFileName(path)}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"Markdown export failed: {ex.Message}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+    }
+
+    private static List<NotificationBackupEntry> LoadBackupEntries()
+    {
+        if (!System.IO.File.Exists(NotificationHistoryFilePath)) return new();
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<List<NotificationBackupEntry>>(
+                System.IO.File.ReadAllText(NotificationHistoryFilePath)) ?? new();
+        }
+        catch { return new(); }
+    }
+
     private sealed record NotificationBackupEntry(
         Guid Id,
         string AppName,
@@ -749,7 +866,8 @@ public sealed partial class WindowIslandSettingsPage : Page
         DateTime ReceivedAt,
         string? PrimaryId = null,
         string? IconUri = null,
-        bool IsPinned = false);
+        bool IsPinned = false,
+        bool IsRead = false);
 
     private void OnSettingChanged(object sender, RoutedEventArgs e) => Save();
 
@@ -1008,6 +1126,16 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.CardVpnEnabled        = CardVpnToggle.IsOn;
         s.CardConnectivityEnabled = CardConnectivityToggle.IsOn;
         s.CardWindowsNotificationsEnabled = CardWindowsNotificationsToggle.IsOn;
+        if (NotificationsSoundToggle != null) s.NotificationsSoundEnabled = NotificationsSoundToggle.IsOn;
+        if (NotificationsOtpToggle != null) s.NotificationsAutoDetectOtp = NotificationsOtpToggle.IsOn;
+        if (ShowNotificationsNotchToggle != null) s.ShowNotificationsInNotch = ShowNotificationsNotchToggle.IsOn;
+        if (NotificationsDndScheduleToggle != null) s.NotificationsDndScheduleEnabled = NotificationsDndScheduleToggle.IsOn;
+        if (NotificationsDndStartBox != null) s.NotificationsDndStartTime = NotificationsDndStartBox.Text?.Trim() ?? "22:00";
+        if (NotificationsDndEndBox != null) s.NotificationsDndEndTime = NotificationsDndEndBox.Text?.Trim() ?? "07:00";
+        if (NotificationsDndFullscreenToggle != null) s.NotificationsDndOnFullscreen = NotificationsDndFullscreenToggle.IsOn;
+        if (NotificationsPriorityKeywordsBox != null) s.NotificationPriorityKeywords = ParseCsvList(NotificationsPriorityKeywordsBox.Text);
+        if (NotificationsMutedAppsBox != null) s.MutedNotificationApps = ParseCsvList(NotificationsMutedAppsBox.Text);
+        if (NotificationsBlockedAppsBox != null) s.BlockedNotificationApps = ParseCsvList(NotificationsBlockedAppsBox.Text);
         if (int.TryParse(TagOf(NotificationRetentionBox), out int retDays))
             s.NotificationHistoryRetentionDays = Math.Max(0, retDays);
         if (int.TryParse(TagOf(NotificationMaxItemsBox), out int maxNotifs))

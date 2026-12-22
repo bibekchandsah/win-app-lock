@@ -103,6 +103,7 @@ public sealed class WindowIslandVisibilityService : IDisposable
     private readonly Stopwatch _dwellStopwatch = new();
 
     private bool _isCurrentlyHidden;
+    private bool _lastIsFullScreen;
     private bool _edgeDwellTriggered;
     private bool _temporaryRevealActive;
     private DateTime _temporaryRevealExpiry = DateTime.MinValue;
@@ -111,6 +112,7 @@ public sealed class WindowIslandVisibilityService : IDisposable
     public event Action? EdgeDwellTriggered;
 
     public bool IsCurrentlyHidden => _isCurrentlyHidden;
+    public bool IsFullScreenActive => _lastIsFullScreen;
 
     /// <summary>
     /// Production constructor — pass a DispatcherQueue to marshal callbacks onto the UI thread.
@@ -383,6 +385,7 @@ public sealed class WindowIslandVisibilityService : IDisposable
             }
         }
 
+        _lastIsFullScreen = ctx.IsFullScreen;
         return ctx;
     }
 
