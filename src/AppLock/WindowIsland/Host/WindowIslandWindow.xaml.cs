@@ -9185,8 +9185,8 @@ public sealed partial class WindowIslandWindow : Window
         catch { }
     }
 
-    private const string VpnConnectedGlyph    = "\uE72E";
-    private const string VpnDisconnectedGlyph = "\uE785";
+    private const string VpnConnectedGlyph    = "\uF760";
+    private const string VpnDisconnectedGlyph = "\uE730";
 
     // VPN stays in the notch while connected. After disconnecting, VPN Off shows for a
     // few seconds and then hides (mirroring Online after Offline).
@@ -9230,7 +9230,7 @@ public sealed partial class WindowIslandWindow : Window
                 if (_vpnIsConnected)
                 {
                     FoldedVpnIcon.Glyph = VpnConnectedGlyph;
-                    FoldedVpnIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x00, 0xB4, 0xD8));
+                    FoldedVpnIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x22, 0xCC, 0x44));
                     FoldedVpnText.Text = "VPN";
                     string tip = string.IsNullOrWhiteSpace(_vpnAdapterName) ? "VPN Connected" : $"VPN Connected ({_vpnAdapterName})";
                     ToolTipService.SetToolTip(FoldedVpnMini, tip);
@@ -9238,7 +9238,7 @@ public sealed partial class WindowIslandWindow : Window
                 else
                 {
                     FoldedVpnIcon.Glyph = VpnDisconnectedGlyph;
-                    FoldedVpnIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xA0, 0xA0, 0xA0));
+                    FoldedVpnIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xFF, 0x6B, 0x6B));
                     FoldedVpnText.Text = "VPN Off";
                     ToolTipService.SetToolTip(FoldedVpnMini, "VPN Disconnected");
                 }
@@ -9255,18 +9255,21 @@ public sealed partial class WindowIslandWindow : Window
             UpdateVpnIndicatorFor(e.Connected, e.AdapterName);
             if (!_settings.CardVpnEnabled) return;
             int stayMs = _settings.GetCardStayMs();
+            if (stayMs <= 0) stayMs = 3500;
             if (e.Connected)
             {
-                string name = string.IsNullOrWhiteSpace(e.AdapterName) ? "VPN" : e.AdapterName;
+                string detail = string.IsNullOrWhiteSpace(e.AdapterName)
+                    ? "Your connection is protected"
+                    : $"{e.AdapterName} · Protected";
                 _eventQueue?.Push(new WindowIslandCard(
-                    "vpn", "\uE701", "VPN Connected", name,
-                    "#00B4D8", WindowIslandCardPriority.Vpn, stayMs));
+                    "vpn", VpnConnectedGlyph, "VPN Connected", detail,
+                    "#22CC44", WindowIslandCardPriority.Vpn, stayMs, IsStacked: true));
             }
             else
             {
                 _eventQueue?.Push(new WindowIslandCard(
-                    "vpn", "\uE701", "VPN Disconnected", "No active VPN",
-                    "#808080", WindowIslandCardPriority.Vpn, stayMs));
+                    "vpn", VpnDisconnectedGlyph, "VPN Disconnected", "No active VPN connection",
+                    "#FF6B6B", WindowIslandCardPriority.Vpn, stayMs, IsStacked: true));
             }
         });
     }

@@ -560,9 +560,9 @@
                             VerticalAlignment="Center"
                             Visibility="Collapsed">
                     <FontIcon x:Name="FoldedVpnIcon"
-                              Glyph="&#xE72E;"
+                              Glyph="&#xF760;"
                               FontSize="11"
-                              Foreground="#FF00B4D8"
+                              Foreground="#FF22CC44"
                               VerticalAlignment="Center" />
                     <TextBlock x:Name="FoldedVpnText"
                                Text="VPN"
