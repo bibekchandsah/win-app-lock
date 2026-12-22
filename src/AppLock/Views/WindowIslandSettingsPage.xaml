@@ -897,6 +897,22 @@
                                 <ToggleSwitch x:Name="ShowConnectivityNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
                             </Grid>
                         </Border>
+
+                        <!-- VPN connected / disconnected status -->
+                        <Border Style="{StaticResource IslandSettingsCardStyle}">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="VPN status on folded island" Style="{StaticResource IslandSettingTitleStyle}" />
+                                    <TextBlock Text="Show VPN in the notch while a VPN is connected. When it disconnects, VPN Off shows for a few seconds and then hides."
+                                               Style="{StaticResource IslandSettingDescStyle}" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="ShowVpnNotchToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
 
                     <!-- ░░ Clock & Calendar ░░ -->

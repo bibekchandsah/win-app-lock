@@ -270,6 +270,10 @@ public sealed partial class WindowIslandWindow : Window
     private DQTimer? _connectivityIndicatorTimer;
     private bool _connectivityIsOnline = true;
     private bool _connectivityIndicatorVisible;
+    private DQTimer? _vpnIndicatorTimer;
+    private bool _vpnIsConnected;
+    private bool _vpnIndicatorVisible;
+    private string _vpnAdapterName = string.Empty;
     private DQTimer? _dragHoverTimer;
     private int _dragHoverTabIndex = -1;
     private DQTimer? _chatDragHoverTimer;
@@ -785,6 +789,15 @@ public sealed partial class WindowIslandWindow : Window
         _connectivityIndicatorTimer.IsRepeating = false;
         _connectivityIndicatorTimer.Tick += (_, _) => HideConnectivityIndicatorAfterOnline();
 
+        var (initialVpnConnected, initialVpnName) = WindowIslandNotificationService.GetCurrentVpnState();
+        _vpnIsConnected = initialVpnConnected;
+        _vpnAdapterName = initialVpnName;
+        _vpnIndicatorVisible = _vpnIsConnected;
+        _vpnIndicatorTimer = DispatcherQueue.CreateTimer();
+        _vpnIndicatorTimer.Interval = TimeSpan.FromSeconds(4);
+        _vpnIndicatorTimer.IsRepeating = false;
+        _vpnIndicatorTimer.Tick += (_, _) => HideVpnIndicatorAfterDisconnect();
+
         // Milestone 5 (Sync): the Remote chip while a dashboard is open, and a card per remote command.
         ServiceContainer.SyncCommands.CommandCompleted += OnRemoteCommandCompleted;
         ServiceContainer.SyncEngine.StateChanged += OnSyncViewerStateChanged;
@@ -1172,6 +1185,8 @@ public sealed partial class WindowIslandWindow : Window
         }
         _connectivityIndicatorTimer?.Stop();
         _connectivityIndicatorTimer = null;
+        _vpnIndicatorTimer?.Stop();
+        _vpnIndicatorTimer = null;
         CancelDragHover();
         if (_lockKeySource != null)
         {
@@ -2106,6 +2121,7 @@ public sealed partial class WindowIslandWindow : Window
         if (FoldedUpSpeedMini != null)   FoldedUpSpeedMini.Visibility   = _settings.ShowUpSpeedInNotch   ? Visibility.Visible : Visibility.Collapsed;
         _homeState?.SetTrackDiskGpu(_settings.ShowDiskInNotch, _settings.ShowGpuInNotch);
         UpdateConnectivityIndicator();
+        UpdateVpnIndicator();
         UpdateDynamicFoldedWidth();
     }
 
@@ -9169,10 +9185,74 @@ public sealed partial class WindowIslandWindow : Window
         catch { }
     }
 
+    private const string VpnConnectedGlyph    = "\uE72E";
+    private const string VpnDisconnectedGlyph = "\uE785";
+
+    // VPN stays in the notch while connected. After disconnecting, VPN Off shows for a
+    // few seconds and then hides (mirroring Online after Offline).
+    private void UpdateVpnIndicatorFor(bool connected, string? adapterName)
+    {
+        _vpnIsConnected = connected;
+        _vpnAdapterName = adapterName ?? string.Empty;
+        _vpnIndicatorTimer?.Stop();
+        if (connected)
+        {
+            _vpnIndicatorVisible = true;
+            UpdateVpnIndicator();
+        }
+        else
+        {
+            _vpnIndicatorVisible = _settings.ShowVpnInNotch;
+            UpdateVpnIndicator();
+            if (_vpnIndicatorVisible) _vpnIndicatorTimer?.Start();
+        }
+    }
+
+    private void HideVpnIndicatorAfterDisconnect()
+    {
+        _vpnIndicatorTimer?.Stop();
+        if (_vpnIsConnected) return;
+        _vpnIndicatorVisible = false;
+        UpdateVpnIndicator();
+    }
+
+    private void UpdateVpnIndicator()
+    {
+        try
+        {
+            if (FoldedVpnMini == null) return;
+            if (_vpnIsConnected) _vpnIndicatorVisible = true;
+
+            bool show = _settings.ShowVpnInNotch && _vpnIndicatorVisible;
+            FoldedVpnMini.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show)
+            {
+                if (_vpnIsConnected)
+                {
+                    FoldedVpnIcon.Glyph = VpnConnectedGlyph;
+                    FoldedVpnIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x00, 0xB4, 0xD8));
+                    FoldedVpnText.Text = "VPN";
+                    string tip = string.IsNullOrWhiteSpace(_vpnAdapterName) ? "VPN Connected" : $"VPN Connected ({_vpnAdapterName})";
+                    ToolTipService.SetToolTip(FoldedVpnMini, tip);
+                }
+                else
+                {
+                    FoldedVpnIcon.Glyph = VpnDisconnectedGlyph;
+                    FoldedVpnIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xA0, 0xA0, 0xA0));
+                    FoldedVpnText.Text = "VPN Off";
+                    ToolTipService.SetToolTip(FoldedVpnMini, "VPN Disconnected");
+                }
+            }
+            UpdateDynamicFoldedWidth();
+        }
+        catch { }
+    }
+
     private void OnVpnStateChanged(object? sender, VpnStateChangedArgs e)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            UpdateVpnIndicatorFor(e.Connected, e.AdapterName);
             if (!_settings.CardVpnEnabled) return;
             int stayMs = _settings.GetCardStayMs();
             if (e.Connected)

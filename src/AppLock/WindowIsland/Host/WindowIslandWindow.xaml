@@ -553,6 +553,25 @@
                                VerticalAlignment="Center" />
                 </StackPanel>
 
+                <!-- VPN connected / disconnected status indicator -->
+                <StackPanel x:Name="FoldedVpnMini"
+                            Orientation="Horizontal"
+                            Spacing="3"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                    <FontIcon x:Name="FoldedVpnIcon"
+                              Glyph="&#xE72E;"
+                              FontSize="11"
+                              Foreground="#FF00B4D8"
+                              VerticalAlignment="Center" />
+                    <TextBlock x:Name="FoldedVpnText"
+                               Text="VPN"
+                               FontFamily="Segoe UI Variable Small"
+                               FontSize="11"
+                               Foreground="{ThemeResource IslandTextSecondary}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
                 <!-- Milestone 12: Mic / Camera indicators -->
                 <StackPanel x:Name="MicCamDotsContainer"
                             Orientation="Horizontal"

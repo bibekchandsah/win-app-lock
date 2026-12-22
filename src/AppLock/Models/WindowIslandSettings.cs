@@ -65,6 +65,9 @@ public sealed class WindowIslandSettings
     /// <summary>Show Offline / Online indicator in folded notch when the connection changes.</summary>
     public bool ShowConnectivityInNotch { get; set; } = true;
 
+    /// <summary>Show VPN connected / disconnected indicator in folded notch.</summary>
+    public bool ShowVpnInNotch { get; set; } = true;
+
     /// <summary>Vertical offset in DIPs from top of screen.</summary>
     public int YOffsetDip { get; set; } = 0;
 

@@ -442,6 +442,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         ShowDownSpeedNotchToggle.IsOn = s.ShowDownSpeedInNotch;
         ShowUpSpeedNotchToggle.IsOn   = s.ShowUpSpeedInNotch;
         ShowConnectivityNotchToggle.IsOn = s.ShowConnectivityInNotch;
+        ShowVpnNotchToggle.IsOn = s.ShowVpnInNotch;
         SelectComboItem(MediaPlayerStyleBox, s.MediaPlayerStyle);
         _mediaPillMode = string.IsNullOrWhiteSpace(s.MediaPillMode) ? "Usual" : s.MediaPillMode;
         UpdateMediaPillModeButtons();
@@ -835,6 +836,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.ShowDownSpeedInNotch  = ShowDownSpeedNotchToggle.IsOn;
         s.ShowUpSpeedInNotch    = ShowUpSpeedNotchToggle.IsOn;
         s.ShowConnectivityInNotch = ShowConnectivityNotchToggle.IsOn;
+        s.ShowVpnInNotch = ShowVpnNotchToggle.IsOn;
         s.MicCamDotsEnabled     = s.MicDotEnabled || s.CamDotEnabled;
         s.MediaPlayerStyle      = TagOf(MediaPlayerStyleBox) ?? s.MediaPlayerStyle;
         s.MediaPillMode         = _mediaPillMode;
