@@ -138,11 +138,32 @@ public sealed class MetNorwayWeatherProvider : IWeatherProvider
                 return null;
             }
 
-            var points = timeseries.EnumerateArray();
-            if (!points.MoveNext()) return null;
+            DateTime now = DateTime.UtcNow;
+            JsonElement currentPoint = default;
+            bool hasCurrentPoint = false;
+            JsonElement firstValidPoint = default;
+            bool hasFirstPoint = false;
 
-            var firstPoint = points.Current;
-            var dataElem = firstPoint.GetProperty("data");
+            foreach (var pt in timeseries.EnumerateArray())
+            {
+                if (!hasFirstPoint)
+                {
+                    firstValidPoint = pt;
+                    hasFirstPoint = true;
+                }
+                if (pt.TryGetProperty("time", out var tProp) &&
+                    DateTime.TryParse(tProp.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out DateTime ptUtc) &&
+                    ptUtc >= now.AddMinutes(-30))
+                {
+                    currentPoint = pt;
+                    hasCurrentPoint = true;
+                    break;
+                }
+            }
+
+            if (!hasFirstPoint) return null;
+            var activePoint = hasCurrentPoint ? currentPoint : firstValidPoint;
+            var dataElem = activePoint.GetProperty("data");
             var instant = dataElem.GetProperty("instant").GetProperty("details");
 
             double currentTemp = instant.GetProperty("air_temperature").GetDouble();
@@ -203,7 +224,6 @@ public sealed class MetNorwayWeatherProvider : IWeatherProvider
             double todayLow  = currentTemp;
             double todayPrecip = precipNext1h;
 
-            DateTime now = DateTime.UtcNow;
             DateTime prevPressureTime = DateTime.MinValue;
             double prevPressureVal = pressure;
 

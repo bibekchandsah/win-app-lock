@@ -32,7 +32,9 @@ public sealed class WindowIslandWeatherService
 
     private WeatherForecastData? _cachedData;
     private DateTime _lastFetchUtc = DateTime.MinValue;
+    private DateTime _lastFailedFetchUtc = DateTime.MinValue;
     private DateTime _lastRainWarningTime = DateTime.MinValue;
+    private int _isRefreshing;
     private readonly Dictionary<string, (WeatherForecastData Data, DateTime FetchedUtc)> _memoryCaches = new();
 
     public event EventHandler<WeatherForecastData?>? WeatherUpdated;
@@ -125,6 +127,17 @@ public sealed class WindowIslandWeatherService
             return entry.Data;
         }
 
+        // Back off briefly after a failed fetch so toggling tabs offline doesn't spam the API.
+        if (!force && DateTime.UtcNow - _lastFailedFetchUtc < TimeSpan.FromSeconds(60))
+        {
+            return CurrentWeather;
+        }
+
+        if (Interlocked.CompareExchange(ref _isRefreshing, 1, 0) != 0)
+        {
+            return CurrentWeather;
+        }
+
         try
         {
             var fresh = await _provider.GetForecastAsync(city.Latitude, city.Longitude).ConfigureAwait(false);
@@ -132,6 +145,7 @@ public sealed class WindowIslandWeatherService
             {
                 fresh.CityName = city.Name;
                 _lastFetchUtc = DateTime.UtcNow;
+                _lastFailedFetchUtc = DateTime.MinValue;
 
                 lock (_lock)
                 {
@@ -144,8 +158,16 @@ public sealed class WindowIslandWeatherService
                 WeatherUpdated?.Invoke(this, fresh);
                 return fresh;
             }
+            _lastFailedFetchUtc = DateTime.UtcNow;
         }
-        catch { }
+        catch
+        {
+            _lastFailedFetchUtc = DateTime.UtcNow;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isRefreshing, 0);
+        }
 
         return CurrentWeather;
     }

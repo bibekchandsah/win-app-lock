@@ -9643,6 +9643,10 @@ public sealed partial class WindowIslandWindow : Window
         WeatherFeelsLikeText.Text = $"Feels like {WindowIslandWeatherService.FormatTemp(weather.FeelsLikeC, settings.WeatherUnits)} · Today {WindowIslandWeatherService.FormatTemp(weather.LowC, settings.WeatherUnits)}...{WindowIslandWeatherService.FormatTemp(weather.HighC, settings.WeatherUnits)}";
         WeatherOutlookText.Text = string.IsNullOrWhiteSpace(weather.SummaryOutlook) ? $"{weather.ConditionText} throughout the day." : weather.SummaryOutlook;
         WeatherUpdatedText.Text = GetFriendlyUpdatedTime(weather.UpdatedTime);
+        if (DateTime.UtcNow - weather.UpdatedTime >= TimeSpan.FromMinutes(30))
+        {
+            _ = WindowIslandWeatherService.Instance.RefreshAsync();
+        }
 
         // Metric Tiles visuals & values
         // 1. Wind: Compass rotation, speed & direction text
