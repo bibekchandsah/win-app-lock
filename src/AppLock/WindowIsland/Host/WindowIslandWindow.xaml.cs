@@ -220,8 +220,17 @@ public sealed partial class WindowIslandWindow : Window
     private const int TabIndexControls = 8;
     private const int TabIndexNotifications = 9;
 
-    private sealed record NotificationHistoryItem(Guid Id, string AppName, string Title, string Detail, DateTime ReceivedAt);
+    private sealed record NotificationHistoryItem(
+        Guid Id,
+        string AppName,
+        string Title,
+        string Detail,
+        DateTime ReceivedAt,
+        string? PrimaryId = null,
+        string? IconUri = null);
     private readonly List<NotificationHistoryItem> _notificationHistory = new();
+    private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
+    private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? _lastToastThumb;
     private int _unreadNotifications;
     private static readonly string NotificationHistoryFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -3347,12 +3356,17 @@ public sealed partial class WindowIslandWindow : Window
                 "clipboard" when card.Icon == "\uEB9F" => _lastCopiedThumb,
                 "screenshot" => _lastScreenshotThumb,
                 "download-done" => _lastDownloadThumb,
+                "windows-toast" => _lastToastThumb,
                 _ => null
             };
 
             bool showThumb = thumb != null;
             if (showThumb)
             {
+                bool isSquareIcon = card.Kind == "windows-toast";
+                CardThumbBorder.Width = isSquareIcon ? 34 : 44;
+                CardThumbBorder.Height = 34;
+                CardThumbBorder.CornerRadius = new CornerRadius(isSquareIcon ? 8 : 6);
                 CardThumbBorder.Background = new ImageBrush
                 {
                     ImageSource = thumb,
@@ -9355,13 +9369,47 @@ public sealed partial class WindowIslandWindow : Window
         return changed;
     }
 
+    private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? GetNotificationIcon(string? iconUri)
+    {
+        if (string.IsNullOrWhiteSpace(iconUri)) return null;
+        if (_notificationIconCache.TryGetValue(iconUri, out var cached)) return cached;
+
+        try
+        {
+            if (Uri.TryCreate(iconUri, UriKind.Absolute, out var uri) &&
+                (uri.Scheme.Equals("file", StringComparison.OrdinalIgnoreCase) ||
+                 uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) ||
+                 uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (uri.IsFile && !File.Exists(uri.LocalPath))
+                {
+                    _notificationIconCache[iconUri] = null;
+                    return null;
+                }
+
+                var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage
+                {
+                    DecodePixelWidth = 64,
+                    UriSource = uri
+                };
+                _notificationIconCache[iconUri] = bmp;
+                return bmp;
+            }
+        }
+        catch { }
+
+        _notificationIconCache[iconUri] = null;
+        return null;
+    }
+
     private void OnWindowsToastReceived(object? sender, WindowsToastArgs e)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_settings.CardWindowsNotificationsEnabled) return;
 
-            var item = new NotificationHistoryItem(Guid.NewGuid(), e.AppName, e.Title, e.Detail, DateTime.Now);
+            var item = new NotificationHistoryItem(
+                Guid.NewGuid(), e.AppName, e.Title, e.Detail, DateTime.Now, e.PrimaryId, e.IconUri);
             _notificationHistory.Insert(0, item);
             PruneNotificationHistory();
             SaveNotificationHistory();
@@ -9384,6 +9432,7 @@ public sealed partial class WindowIslandWindow : Window
 
             if (!_settings.NotificationsDndEnabled)
             {
+                _lastToastThumb = GetNotificationIcon(e.IconUri);
                 int stayMs = _settings.GetCardStayMs();
                 if (stayMs <= 0) stayMs = 4000;
                 _eventQueue?.Push(new WindowIslandCard(
@@ -9441,22 +9490,28 @@ public sealed partial class WindowIslandWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            var appIcon = GetNotificationIcon(item.IconUri);
             var badge = new Border
             {
                 Width = 28,
                 Height = 28,
-                CornerRadius = new CornerRadius(14),
-                Background = new SolidColorBrush(ColorHelper.FromArgb(0x2A, 0x60, 0xCD, 0xFF)),
+                CornerRadius = new CornerRadius(appIcon != null ? 7 : 14),
+                Background = appIcon != null
+                    ? new ImageBrush { ImageSource = appIcon, Stretch = Stretch.UniformToFill }
+                    : new SolidColorBrush(ColorHelper.FromArgb(0x2A, 0x60, 0xCD, 0xFF)),
                 VerticalAlignment = VerticalAlignment.Top
             };
-            badge.Child = new FontIcon
+            if (appIcon == null)
             {
-                Glyph = "\uEA8F",
-                FontSize = 12,
-                Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
+                badge.Child = new FontIcon
+                {
+                    Glyph = "\uEA8F",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+            }
             Grid.SetColumn(badge, 0);
 
             var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };

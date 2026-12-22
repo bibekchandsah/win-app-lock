@@ -9,12 +9,20 @@ using Microsoft.Data.Sqlite;
 
 namespace AppLock.WindowIsland.Modules.Notifications;
 
-public sealed class WindowsToastArgs(long order, string appName, string title, string detail) : EventArgs
+public sealed class WindowsToastArgs(
+    long order,
+    string appName,
+    string title,
+    string detail,
+    string primaryId = "",
+    string? iconUri = null) : EventArgs
 {
-    public long   Order   { get; } = order;
-    public string AppName { get; } = appName;
-    public string Title   { get; } = title;
-    public string Detail  { get; } = detail;
+    public long    Order     { get; } = order;
+    public string  AppName   { get; } = appName;
+    public string  Title     { get; } = title;
+    public string  Detail    { get; } = detail;
+    public string  PrimaryId { get; } = primaryId;
+    public string? IconUri   { get; } = iconUri;
 }
 
 /// <summary>
@@ -230,7 +238,7 @@ public sealed class WindowsToastDbWatcher : IDisposable
                     if (primaryId.Contains("AppLock", StringComparison.OrdinalIgnoreCase))
                         continue;
 
-                    var (title, detail) = ParseToastXml(payload);
+                    var (title, detail, xmlIconUri) = ParseToastXml(payload);
                     string appName = FriendlyAppName(primaryId);
 
                     if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(detail))
@@ -252,7 +260,7 @@ public sealed class WindowsToastDbWatcher : IDisposable
                     }
 
                     pending ??= new List<WindowsToastArgs>();
-                    pending.Add(new WindowsToastArgs(order, appName, title, detail));
+                    pending.Add(new WindowsToastArgs(order, appName, title, detail, primaryId, xmlIconUri));
                 }
             }
 
@@ -308,15 +316,15 @@ public sealed class WindowsToastDbWatcher : IDisposable
         }
     }
 
-    private static (string Title, string Detail) ParseToastXml(string xml)
+    private static (string Title, string Detail, string? IconUri) ParseToastXml(string xml)
     {
-        if (string.IsNullOrWhiteSpace(xml)) return (string.Empty, string.Empty);
+        if (string.IsNullOrWhiteSpace(xml)) return (string.Empty, string.Empty, null);
         try
         {
             // Strip any leading NULs or BOMs before parsing.
             string cleaned = xml.Trim('\0', '\uFEFF', ' ', '\r', '\n', '\t');
             int start = cleaned.IndexOf('<');
-            if (start < 0) return (string.Empty, string.Empty);
+            if (start < 0) return (string.Empty, string.Empty, null);
             if (start > 0) cleaned = cleaned[start..];
 
             var doc = XDocument.Parse(cleaned);
@@ -329,14 +337,37 @@ public sealed class WindowsToastDbWatcher : IDisposable
                 if (value.Length > 0) texts.Add(value);
             }
 
-            if (texts.Count == 0) return (string.Empty, string.Empty);
+            string? iconUri = null;
+            string? fallbackImg = null;
+            foreach (var img in doc.Descendants())
+            {
+                if (!string.Equals(img.Name.LocalName, "image", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string? src = img.Attribute("src")?.Value?.Trim();
+                if (string.IsNullOrWhiteSpace(src)) continue;
+                bool isSupported = src.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
+                                || src.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                                || src.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+                if (!isSupported) continue;
+
+                string? placement = img.Attribute("placement")?.Value;
+                if (string.Equals(placement, "appLogoOverride", StringComparison.OrdinalIgnoreCase))
+                {
+                    iconUri = src;
+                    break;
+                }
+                fallbackImg ??= src;
+            }
+            iconUri ??= fallbackImg;
+
+            if (texts.Count == 0) return (string.Empty, string.Empty, iconUri);
             string title = texts[0];
             string detail = texts.Count > 1 ? string.Join("\n", texts.GetRange(1, texts.Count - 1)) : string.Empty;
-            return (title, detail);
+            return (title, detail, iconUri);
         }
         catch
         {
-            return (string.Empty, string.Empty);
+            return (string.Empty, string.Empty, null);
         }
     }
 
