@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#pragma comment(lib, "advapi32.lib")
+
 extern LONG g_cDllRef;
 extern void ProviderLog(const char* stage, long value);
 
@@ -359,9 +361,10 @@ void CProviderCredential::StartOverlay()
     HWND parent = nullptr;
     if (_pEvents) _pEvents->OnCreatingWindow(&parent);
     _overlay.Start(parent, this, &CProviderCredential::OverlayShouldShow,
-                   &CProviderCredential::OverlayShouldShowRing, &CProviderCredential::OverlayCopyFrame,
+                   &CProviderCredential::OverlayShouldShowRing,                    &CProviderCredential::OverlayCopyFrame,
                    &CProviderCredential::OverlayShouldShowRingToggle,
-                   &CProviderCredential::OverlayGetRingOn, &CProviderCredential::OverlaySetRingOn);
+                   &CProviderCredential::OverlayGetRingOn, &CProviderCredential::OverlaySetRingOn,
+                   &CProviderCredential::OverlayGetAccentColor);
 }
 
 // ── Ring light at the lock screen ───────────────────────────────────────────
@@ -488,6 +491,29 @@ void CProviderCredential::OverlaySetRingOn(void* ctx, bool on)
     InterlockedExchange(&self->_ringUserOn, on ? 1 : 0);
     self->SyncRingActive();
     ProviderLog("ring-toggle", on ? 1 : 0);
+}
+
+// Reads the user's Windows accent color from their loaded registry hive.
+// AccentColorMenu is 0xAARRGGBB. Falls back to the Windows default blue.
+unsigned CProviderCredential::GetAccentColorRgb()
+{
+    if (!_sid.empty())
+    {
+        std::wstring key = _sid + L"\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent";
+        DWORD value = 0, size = sizeof(value), type = 0;
+        if (RegGetValueW(HKEY_USERS, key.c_str(), L"AccentColorMenu", RRF_RT_REG_DWORD,
+                         &type, &value, &size) == ERROR_SUCCESS)
+        {
+            unsigned rgb = value & 0x00FFFFFFu;
+            if (rgb != 0) return rgb;
+        }
+    }
+    return 0x0078D4u;
+}
+
+unsigned CProviderCredential::OverlayGetAccentColor(void* ctx)
+{
+    return static_cast<CProviderCredential*>(ctx)->GetAccentColorRgb();
 }
 
 void CProviderCredential::StopOverlay()

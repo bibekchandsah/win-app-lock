@@ -66,6 +66,7 @@ private:
     static bool OverlayShouldShowRingToggle(void* ctx);
     static bool OverlayGetRingOn(void* ctx);
     static void OverlaySetRingOn(void* ctx, bool on);
+    static unsigned OverlayGetAccentColor(void* ctx);
 
     // Background face scanner. It looks at the camera while the face tile is
     // chosen, so the sign-in screen keeps its normal view and the "Sign-in
@@ -90,6 +91,7 @@ private:
     bool ShouldShowRing();
     void SyncRingActive();
     bool ShouldShowRingToggle();
+    unsigned GetAccentColorRgb();
 
     LONG _cRef;
     HBITMAP _hbmpLogo;

@@ -29,7 +29,7 @@ static const UINT kTimerMs = 250;
 
 CCameraOverlay::CCameraOverlay()
     : _ctx(nullptr), _shouldShow(nullptr), _shouldShowRing(nullptr), _shouldShowToggle(nullptr),
-      _getRingOn(nullptr), _setRingOn(nullptr), _copyFrame(nullptr), _thread(nullptr),
+      _getRingOn(nullptr), _setRingOn(nullptr), _getAccentColor(nullptr), _copyFrame(nullptr), _thread(nullptr),
       _readyEvent(nullptr), _threadId(0), _stop(0), _parent(nullptr), _serial(0),
       _hwnd(nullptr), _windowShown(false), _x(0), _y(0), _w(0), _h(0), _scale(1.0f),
       _ringHwnd(nullptr), _ringShown(false), _rx(0), _ry(0), _rw(0), _rh(0),
@@ -46,7 +46,7 @@ CCameraOverlay::~CCameraOverlay()
 
 void CCameraOverlay::Start(HWND parent, void* ctx, ShouldShowFn shouldShow, ShouldShowRingFn shouldShowRing,
                           CopyFrameFn copyFrame, ShouldShowToggleFn shouldShowToggle,
-                          GetRingOnFn getRingOn, SetRingOnFn setRingOn)
+                          GetRingOnFn getRingOn, SetRingOnFn setRingOn, GetAccentColorFn getAccentColor)
 {
     if (_thread) return;
 
@@ -57,6 +57,7 @@ void CCameraOverlay::Start(HWND parent, void* ctx, ShouldShowFn shouldShow, Shou
     _shouldShowToggle = shouldShowToggle;
     _getRingOn = getRingOn;
     _setRingOn = setRingOn;
+    _getAccentColor = getAccentColor;
     _copyFrame = copyFrame;
     _serial = 0;
     _hwnd = nullptr;
@@ -378,6 +379,8 @@ void CCameraOverlay::UpdateTogglePosition()
 
     int foundX = 0, foundY = 0;
     bool found = false;
+    RECT linkRect = {};
+    long maxBottom = 0;
     IUIAutomation* uia = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
                                    IID_PPV_ARGS(&uia))) && uia)
@@ -407,21 +410,47 @@ void CCameraOverlay::UpdateTogglePosition()
                         BSTR name = nullptr;
                         if (SUCCEEDED(e->get_CurrentName(&name)) && name)
                         {
-                            if (_wcsicmp(name, L"Use the password tile instead") == 0)
+                            if (!found && _wcsicmp(name, L"Use the password tile instead") == 0)
                             {
                                 RECT r = {};
                                 if (SUCCEEDED(e->get_CurrentBoundingRectangle(&r)) &&
                                     r.right > r.left && r.bottom > r.top)
                                 {
-                                    foundX = (r.left + r.right) / 2 - _tw / 2;
-                                    foundY = r.bottom + (int)(14.0f * _scale + 0.5f);
+                                    linkRect = r;
                                     found = true;
                                 }
                             }
                             SysFreeString(name);
                         }
                         e->Release();
-                        if (found) break;
+                    }
+
+                    // Find the bottom of the sign-in options row (label and icons)
+                    // in the same column below the link, so the switch goes under it.
+                    if (found)
+                    {
+                        long linkCenterX = (linkRect.left + linkRect.right) / 2;
+                        long column = (long)(220.0f * _scale);
+                        long maxExtra = (long)(260.0f * _scale);
+                        for (int i = 0; i < len; ++i)
+                        {
+                            IUIAutomationElement* e = nullptr;
+                            if (FAILED(arr->GetElement(i, &e)) || !e) continue;
+                            RECT br = {};
+                            if (SUCCEEDED(e->get_CurrentBoundingRectangle(&br)))
+                            {
+                                long w = br.right - br.left;
+                                long h = br.bottom - br.top;
+                                long cx = (br.left + br.right) / 2;
+                                if (w > 0 && h > 0 && w <= (long)(450.0f * _scale) && h <= (long)(180.0f * _scale) &&
+                                    br.top >= linkRect.bottom - 4 && br.bottom <= linkRect.bottom + maxExtra &&
+                                    cx >= linkCenterX - column && cx <= linkCenterX + column)
+                                {
+                                    if (br.bottom > maxBottom) maxBottom = br.bottom;
+                                }
+                            }
+                            e->Release();
+                        }
                     }
                     arr->Release();
                 }
@@ -433,6 +462,13 @@ void CCameraOverlay::UpdateTogglePosition()
     }
 
     if (!found) return;   // keep the current spot
+
+    long linkCenterX = (linkRect.left + linkRect.right) / 2;
+    if (maxBottom > linkRect.bottom)
+        foundY = (int)maxBottom + (int)(16.0f * _scale + 0.5f);
+    else
+        foundY = linkRect.bottom + (int)(90.0f * _scale + 0.5f);
+    foundX = (int)linkCenterX - _tw / 2;
 
     int minX = _rx, maxX = _rx + _rw - _tw;
     if (foundX < minX) foundX = minX;
@@ -499,7 +535,9 @@ void CCameraOverlay::PaintToggle()
 
             if (_toggleOn)
             {
-                Gdiplus::SolidBrush fill(Gdiplus::Color(255, 96, 205, 255));
+                unsigned rgb = _getAccentColor ? _getAccentColor(_ctx) : 0x0078D4u;
+                if (rgb == 0) rgb = 0x0078D4u;
+                Gdiplus::SolidBrush fill(Gdiplus::Color(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF));
                 g.FillPath(&fill, &track);
             }
             else

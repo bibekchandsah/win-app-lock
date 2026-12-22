@@ -21,6 +21,7 @@ public:
     using ShouldShowToggleFn = bool (*)(void* ctx);
     using GetRingOnFn = bool (*)(void* ctx);
     using SetRingOnFn = void (*)(void* ctx, bool on);
+    using GetAccentColorFn = unsigned (*)(void* ctx);
     // Copies the newest 640x480 camera frame (32 bpp, top-down, B,G,R,unused)
     // into dst. Sets *serial to a value that changes with every new frame.
     using CopyFrameFn = bool (*)(void* ctx, void* dst, int width, int height, unsigned* serial);
@@ -32,7 +33,7 @@ public:
     // It may be null; the primary monitor and 96 dpi are used then.
     void Start(HWND parent, void* ctx, ShouldShowFn shouldShow, ShouldShowRingFn shouldShowRing,
                CopyFrameFn copyFrame, ShouldShowToggleFn shouldShowToggle,
-               GetRingOnFn getRingOn, SetRingOnFn setRingOn);
+               GetRingOnFn getRingOn, SetRingOnFn setRingOn, GetAccentColorFn getAccentColor);
     void Stop();
 
 private:
@@ -53,6 +54,7 @@ private:
     ShouldShowToggleFn _shouldShowToggle;
     GetRingOnFn _getRingOn;
     SetRingOnFn _setRingOn;
+    GetAccentColorFn _getAccentColor;
     CopyFrameFn _copyFrame;
     HANDLE _thread;
     HANDLE _readyEvent;
