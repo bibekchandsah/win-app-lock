@@ -35,10 +35,12 @@ public sealed class WindowIslandHost
     public event Action<bool>? LyricsEnabledChanged;
     public event Action? CustomClocksChanged;
     public event Action? ChatSitesChanged;
+    public event Action? NotificationHistoryChanged;
 
     public void NotifyLyricsEnabledChanged(bool enabled) => LyricsEnabledChanged?.Invoke(enabled);
     public void NotifyCustomClocksChanged() => CustomClocksChanged?.Invoke();
     public void NotifyChatSitesChanged() => ChatSitesChanged?.Invoke();
+    public void NotifyNotificationHistoryChanged() => NotificationHistoryChanged?.Invoke();
 
     private WindowIslandHost() { }
 

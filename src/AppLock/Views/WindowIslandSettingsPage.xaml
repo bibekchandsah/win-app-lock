@@ -1461,8 +1461,31 @@
                                 </StackPanel>
                                 </Grid>
 
+                                <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Backup notification history" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Export or import saved notifications as a JSON file." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Button Content="Import" Click="ImportNotifications_Click" MinWidth="76" />
+                                        <Button Content="Export" Click="ExportNotifications_Click" MinWidth="76" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock x:Name="NotificationBackupStatusText"
+                                           FontSize="11.5"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Visibility="Collapsed" />
+
                                 <HyperlinkButton Content="Open Windows Notification Settings"
-                                                 NavigateUri="ms-settings:notifications" />
+                                                 Click="OpenWindowsNotificationSettings_Click" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

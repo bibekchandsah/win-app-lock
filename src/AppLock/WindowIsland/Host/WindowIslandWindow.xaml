@@ -4947,10 +4947,11 @@
                     <Grid x:Name="ContentNotifications" Opacity="1" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid Grid.Row="0" Margin="0,0,0,6">
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Text="Notifications"
                                            FontSize="12.5"
@@ -4989,24 +4990,36 @@
                             </StackPanel>
                         </Grid>
 
-                        <ScrollViewer Grid.Row="1"
+                        <TextBox x:Name="NotificationsSearchBox"
+                                 Grid.Row="1"
+                                 Margin="0,0,0,8"
+                                 PlaceholderText="Search notifications or app name..."
+                                 TextChanged="NotificationsSearchBox_TextChanged"
+                                 FontSize="11.5"
+                                 Padding="10,5"
+                                 CornerRadius="6"
+                                 MinHeight="30" />
+
+                        <ScrollViewer Grid.Row="2"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="NotificationsListPanel" Spacing="6" Padding="0,0,4,0" />
                         </ScrollViewer>
 
                         <StackPanel x:Name="NotificationsEmptyState"
-                                    Grid.Row="1"
+                                    Grid.Row="2"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Spacing="6">
                             <FontIcon Glyph="&#xEA8F;" FontSize="22" Foreground="{ThemeResource IslandTextMuted}" HorizontalAlignment="Center" />
-                            <TextBlock Text="No notifications yet"
+                            <TextBlock x:Name="NotificationsEmptyTitle"
+                                       Text="No notifications yet"
                                        FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{ThemeResource IslandTextSecondary}"
                                        HorizontalAlignment="Center" />
-                            <TextBlock Text="Missed Windows notifications will appear here."
+                            <TextBlock x:Name="NotificationsEmptyDesc"
+                                       Text="Missed Windows notifications will appear here."
                                        FontSize="11"
                                        Foreground="{ThemeResource IslandTextMuted}"
                                        HorizontalAlignment="Center" />

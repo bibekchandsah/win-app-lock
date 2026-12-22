@@ -607,6 +607,150 @@ public sealed partial class WindowIslandSettingsPage : Page
         Save(debounceDisk: true);
     }
 
+    private void OpenWindowsNotificationSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch { }
+    }
+
+    private static string NotificationHistoryFilePath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "AppLock", "island", "notifications_history.json");
+
+    private void ExportNotifications_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string suggested = $"AppLock_Notifications_{DateTime.Now:yyyyMMdd_HHmmss}.json";
+            string? path = NativeFileDialog.Save(
+                "Export notification history",
+                "JSON file (*.json)\0*.json\0All files (*.*)\0*.*\0",
+                "json",
+                suggested);
+            if (path is null) return;
+
+            string content = System.IO.File.Exists(NotificationHistoryFilePath)
+                ? System.IO.File.ReadAllText(NotificationHistoryFilePath)
+                : "[]";
+            using var doc = System.Text.Json.JsonDocument.Parse(content);
+            string formatted = System.Text.Json.JsonSerializer.Serialize(
+                doc.RootElement,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            System.IO.File.WriteAllText(path, formatted);
+
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"Exported notifications to {System.IO.Path.GetFileName(path)}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"Export failed: {ex.Message}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+    }
+
+    private void ImportNotifications_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string? path = NativeFileDialog.Open(
+                "Import notification history",
+                "JSON file (*.json)\0*.json\0All files (*.*)\0*.*\0",
+                "json");
+            if (path is null) return;
+
+            string importJson = System.IO.File.ReadAllText(path);
+            var imported = System.Text.Json.JsonSerializer.Deserialize<List<NotificationBackupEntry>>(importJson);
+            if (imported == null)
+            {
+                if (NotificationBackupStatusText != null)
+                {
+                    NotificationBackupStatusText.Text = "Import failed: invalid JSON format.";
+                    NotificationBackupStatusText.Visibility = Visibility.Visible;
+                }
+                return;
+            }
+
+            var existing = new List<NotificationBackupEntry>();
+            if (System.IO.File.Exists(NotificationHistoryFilePath))
+            {
+                try
+                {
+                    var loaded = System.Text.Json.JsonSerializer.Deserialize<List<NotificationBackupEntry>>(
+                        System.IO.File.ReadAllText(NotificationHistoryFilePath));
+                    if (loaded != null) existing.AddRange(loaded);
+                }
+                catch { }
+            }
+
+            var seenIds = new HashSet<Guid>(existing.Select(x => x.Id));
+            var seenKeys = new HashSet<string>(
+                existing.Select(x => $"{x.Title}\n{x.Detail}\n{x.ReceivedAt.Ticks}"),
+                StringComparer.Ordinal);
+
+            int added = 0;
+            foreach (var entry in imported)
+            {
+                string key = $"{entry.Title}\n{entry.Detail}\n{entry.ReceivedAt.Ticks}";
+                if ((entry.Id != Guid.Empty && seenIds.Contains(entry.Id)) || seenKeys.Contains(key))
+                    continue;
+                var normalized = entry.Id == Guid.Empty ? entry with { Id = Guid.NewGuid() } : entry;
+                existing.Add(normalized);
+                seenIds.Add(normalized.Id);
+                seenKeys.Add(key);
+                added++;
+            }
+
+            var ordered = existing
+                .OrderByDescending(x => x.IsPinned)
+                .ThenByDescending(x => x.ReceivedAt)
+                .ToList();
+
+            string? dir = System.IO.Path.GetDirectoryName(NotificationHistoryFilePath);
+            if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+            string temp = NotificationHistoryFilePath + ".tmp";
+            System.IO.File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(ordered));
+            System.IO.File.Move(temp, NotificationHistoryFilePath, overwrite: true);
+
+            WindowIslandHost.Instance.NotifyNotificationHistoryChanged();
+
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"Imported {added} notification(s) from {System.IO.Path.GetFileName(path)}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (NotificationBackupStatusText != null)
+            {
+                NotificationBackupStatusText.Text = $"Import failed: {ex.Message}";
+                NotificationBackupStatusText.Visibility = Visibility.Visible;
+            }
+        }
+    }
+
+    private sealed record NotificationBackupEntry(
+        Guid Id,
+        string AppName,
+        string Title,
+        string Detail,
+        DateTime ReceivedAt,
+        string? PrimaryId = null,
+        string? IconUri = null,
+        bool IsPinned = false);
+
     private void OnSettingChanged(object sender, RoutedEventArgs e) => Save();
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) => Save();

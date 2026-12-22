@@ -227,11 +227,15 @@ public sealed partial class WindowIslandWindow : Window
         string Detail,
         DateTime ReceivedAt,
         string? PrimaryId = null,
-        string? IconUri = null);
+        string? IconUri = null,
+        bool IsPinned = false);
     private readonly List<NotificationHistoryItem> _notificationHistory = new();
+    private readonly HashSet<string> _collapsedNotificationApps = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? _lastToastThumb;
     private int _unreadNotifications;
+    private bool _notificationsClearConfirming;
+    private DQTimer? _notificationsClearConfirmTimer;
     private static readonly string NotificationHistoryFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "AppLock", "island", "notifications_history.json");
@@ -794,6 +798,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.BatteryChargingCard += OnBatteryChargingCard;
         WindowIslandNotificationService.Instance.MicCamStateChanged  += OnMicCamStateChanged;
         WindowIslandNotificationService.Instance.WindowsToastReceived += OnWindowsToastReceived;
+        WindowIslandHost.Instance.NotificationHistoryChanged += OnExternalNotificationHistoryChanged;
 
         // Online / offline card: same Windows connectivity check as Speed Meter.
         _connectivityMonitor = new AppLock.Services.SpeedMeter.ConnectivityMonitor(DispatcherQueue);
@@ -1265,6 +1270,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.BatteryChargingCard -= OnBatteryChargingCard;
         WindowIslandNotificationService.Instance.MicCamStateChanged  -= OnMicCamStateChanged;
         WindowIslandNotificationService.Instance.WindowsToastReceived -= OnWindowsToastReceived;
+        WindowIslandHost.Instance.NotificationHistoryChanged -= OnExternalNotificationHistoryChanged;
 
         // Milestone 5 (Sync)
         ServiceContainer.SyncCommands.CommandCompleted -= OnRemoteCommandCompleted;
@@ -1416,6 +1422,7 @@ public sealed partial class WindowIslandWindow : Window
             UpdateNotificationsBadge();
             RefreshNotificationsTabUI();
         }
+        else ResetNotificationsClearButton();
 
         // Show new content, collapse previous
         for (int i = 0; i < TabCount; i++)
@@ -9310,6 +9317,11 @@ public sealed partial class WindowIslandWindow : Window
         catch { }
     }
 
+    private void OnExternalNotificationHistoryChanged()
+    {
+        DispatcherQueue.TryEnqueue(LoadNotificationHistory);
+    }
+
     private void LoadNotificationHistory()
     {
         try
@@ -9320,7 +9332,7 @@ public sealed partial class WindowIslandWindow : Window
             _notificationHistory.Clear();
             if (items != null)
             {
-                _notificationHistory.AddRange(items.OrderByDescending(i => i.ReceivedAt));
+                _notificationHistory.AddRange(items.OrderByDescending(i => i.IsPinned).ThenByDescending(i => i.ReceivedAt));
             }
             if (PruneNotificationHistory())
             {
@@ -9355,15 +9367,25 @@ public sealed partial class WindowIslandWindow : Window
         if (retDays > 0)
         {
             var cutoff = DateTime.Now.AddDays(-retDays);
-            int removed = _notificationHistory.RemoveAll(i => i.ReceivedAt < cutoff);
+            // Never auto-delete pinned notifications.
+            int removed = _notificationHistory.RemoveAll(i => !i.IsPinned && i.ReceivedAt < cutoff);
             if (removed > 0) changed = true;
         }
 
         int maxItems = _settings.NotificationHistoryMaxItems;
         if (maxItems > 0 && _notificationHistory.Count > maxItems)
         {
-            _notificationHistory.RemoveRange(maxItems, _notificationHistory.Count - maxItems);
-            changed = true;
+            // Keep all pinned items and trim the oldest unpinned items first.
+            int toRemove = _notificationHistory.Count - maxItems;
+            for (int i = _notificationHistory.Count - 1; i >= 0 && toRemove > 0; i--)
+            {
+                if (!_notificationHistory[i].IsPinned)
+                {
+                    _notificationHistory.RemoveAt(i);
+                    toRemove--;
+                    changed = true;
+                }
+            }
         }
 
         return changed;
@@ -9460,132 +9482,409 @@ public sealed partial class WindowIslandWindow : Window
         TabNotificationsBadge.Visibility = Visibility.Visible;
     }
 
+    private void NotificationsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        RefreshNotificationsTabUI();
+    }
+
     private void RefreshNotificationsTabUI()
     {
         if (NotificationsListPanel == null || NotificationsEmptyState == null) return;
         NotificationsListPanel.Children.Clear();
 
-        bool hasItems = _notificationHistory.Count > 0;
+        string query = NotificationsSearchBox?.Text?.Trim() ?? string.Empty;
+        bool hasQuery = !string.IsNullOrEmpty(query);
+
+        var filtered = hasQuery
+            ? _notificationHistory.Where(n =>
+                (n.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (n.Detail?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (n.AppName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)).ToList()
+            : _notificationHistory.ToList();
+
+        bool hasAnyHistory = _notificationHistory.Count > 0;
+        bool hasItems = filtered.Count > 0;
+
         NotificationsEmptyState.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+        if (!hasItems)
+        {
+            if (NotificationsEmptyTitle != null)
+                NotificationsEmptyTitle.Text = hasQuery ? "No matching notifications" : "No notifications yet";
+            if (NotificationsEmptyDesc != null)
+                NotificationsEmptyDesc.Text = hasQuery ? $"Nothing matches \"{query}\"." : "Missed Windows notifications will appear here.";
+        }
+
         if (NotificationsClearAllBtn != null)
-            NotificationsClearAllBtn.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+            NotificationsClearAllBtn.Visibility = hasAnyHistory ? Visibility.Visible : Visibility.Collapsed;
         if (NotificationsCountText != null)
-            NotificationsCountText.Text = hasItems ? $"{_notificationHistory.Count}" : string.Empty;
+            NotificationsCountText.Text = hasQuery
+                ? $"{filtered.Count} / {_notificationHistory.Count}"
+                : (hasAnyHistory ? $"{_notificationHistory.Count}" : string.Empty);
 
         if (!hasItems) return;
 
-        foreach (var item in _notificationHistory)
+        // 1. Pinned section at the top
+        var pinned = filtered.Where(n => n.IsPinned).OrderByDescending(n => n.ReceivedAt).ToList();
+        if (pinned.Count > 0)
         {
-            var card = new Border
-            {
-                Background = new SolidColorBrush(AdaptiveSurfaceColor(0x18)),
-                BorderBrush = new SolidColorBrush(AdaptiveBorderColor(0x28)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(10, 8, 10, 8)
-            };
+            NotificationsListPanel.Children.Add(BuildNotificationSectionHeader(
+                label: "Pinned",
+                count: pinned.Count,
+                iconUri: null,
+                fallbackGlyph: "\uE718",
+                isPinnedHeader: true,
+                onToggleCollapse: null,
+                isCollapsed: false,
+                onClearGroup: null));
 
-            var row = new Grid { ColumnSpacing = 10 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var appIcon = GetNotificationIcon(item.IconUri);
-            var badge = new Border
+            foreach (var item in pinned)
             {
-                Width = 28,
-                Height = 28,
-                CornerRadius = new CornerRadius(appIcon != null ? 7 : 14),
-                Background = appIcon != null
-                    ? new ImageBrush { ImageSource = appIcon, Stretch = Stretch.UniformToFill }
-                    : new SolidColorBrush(ColorHelper.FromArgb(0x2A, 0x60, 0xCD, 0xFF)),
-                VerticalAlignment = VerticalAlignment.Top
-            };
-            if (appIcon == null)
-            {
-                badge.Child = new FontIcon
-                {
-                    Glyph = "\uEA8F",
-                    FontSize = 12,
-                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
+                NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
             }
-            Grid.SetColumn(badge, 0);
+        }
 
-            var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            var header = new Grid { ColumnSpacing = 8 };
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var titleTb = new TextBlock
+        // 2. Remaining notifications categorized by app (Android-style grouping, newest first)
+        var unpinnedGroups = filtered
+            .Where(n => !n.IsPinned)
+            .GroupBy(n => string.IsNullOrWhiteSpace(n.AppName) ? "Other" : n.AppName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g => new
             {
-                Text = item.Title,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(AdaptiveInkColor(0xF5)),
-                TextTrimming = TextTrimming.CharacterEllipsis
-            };
-            Grid.SetColumn(titleTb, 0);
+                AppName = g.Key,
+                Items = g.OrderByDescending(x => x.ReceivedAt).ToList(),
+                Latest = g.Max(x => x.ReceivedAt),
+                IconUri = g.Select(x => x.IconUri).FirstOrDefault(u => !string.IsNullOrWhiteSpace(u))
+            })
+            .OrderByDescending(g => g.Latest)
+            .ToList();
 
-            var timeTb = new TextBlock
-            {
-                Text = item.ReceivedAt.Date == DateTime.Today
-                    ? item.ReceivedAt.ToString("h:mm tt")
-                    : item.ReceivedAt.ToString("MMM d, h:mm tt"),
-                FontSize = 10,
-                Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(timeTb, 1);
+        foreach (var group in unpinnedGroups)
+        {
+            string appKey = group.AppName;
+            bool isCollapsed = !hasQuery && _collapsedNotificationApps.Contains(appKey);
 
-            header.Children.Add(titleTb);
-            header.Children.Add(timeTb);
-            textStack.Children.Add(header);
-
-            if (!string.IsNullOrWhiteSpace(item.Detail))
-            {
-                textStack.Children.Add(new TextBlock
+            NotificationsListPanel.Children.Add(BuildNotificationSectionHeader(
+                label: appKey,
+                count: group.Items.Count,
+                iconUri: group.IconUri,
+                fallbackGlyph: "\uEA8F",
+                isPinnedHeader: false,
+                onToggleCollapse: () =>
                 {
-                    Text = item.Detail,
-                    FontSize = 11,
-                    Foreground = new SolidColorBrush(AdaptiveInkColor(0xC8)),
-                    TextWrapping = TextWrapping.Wrap
-                });
-            }
-            Grid.SetColumn(textStack, 1);
-
-            var dismissBtn = new Button
-            {
-                Style = (Style)RootGrid.Resources["TabButtonStyle"],
-                Width = 22,
-                Height = 22,
-                MinWidth = 22,
-                Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(11),
-                VerticalAlignment = VerticalAlignment.Top,
-                Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(AdaptiveInkColor(0x99)) }
-            };
-            ToolTipService.SetToolTip(dismissBtn, "Dismiss");
-            var itemId = item.Id;
-            dismissBtn.Click += (_, _) =>
-            {
-                DispatcherQueue.TryEnqueue(() =>
+                    if (!_collapsedNotificationApps.Add(appKey))
+                        _collapsedNotificationApps.Remove(appKey);
+                    RefreshNotificationsTabUI();
+                },
+                isCollapsed: isCollapsed,
+                onClearGroup: () =>
                 {
-                    _notificationHistory.RemoveAll(n => n.Id == itemId);
+                    _notificationHistory.RemoveAll(n =>
+                        !n.IsPinned &&
+                        string.Equals(
+                            string.IsNullOrWhiteSpace(n.AppName) ? "Other" : n.AppName.Trim(),
+                            appKey,
+                            StringComparison.OrdinalIgnoreCase));
                     SaveNotificationHistory();
                     RefreshNotificationsTabUI();
-                });
-            };
-            Grid.SetColumn(dismissBtn, 2);
+                }));
 
-            row.Children.Add(badge);
-            row.Children.Add(textStack);
-            row.Children.Add(dismissBtn);
-            card.Child = row;
-            NotificationsListPanel.Children.Add(card);
+            if (!isCollapsed)
+            {
+                foreach (var item in group.Items)
+                {
+                    NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
+                }
+            }
         }
+    }
+
+    private UIElement BuildNotificationSectionHeader(
+        string label,
+        int count,
+        string? iconUri,
+        string fallbackGlyph,
+        bool isPinnedHeader,
+        Action? onToggleCollapse,
+        bool isCollapsed,
+        Action? onClearGroup)
+    {
+        var headerGrid = new Grid
+        {
+            ColumnSpacing = 6,
+            Margin = new Thickness(2, 4, 2, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var appIcon = !isPinnedHeader ? GetNotificationIcon(iconUri) : null;
+        var iconHost = new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(appIcon != null ? 4 : 9),
+            Background = appIcon != null
+                ? new ImageBrush { ImageSource = appIcon, Stretch = Stretch.UniformToFill }
+                : new SolidColorBrush(isPinnedHeader
+                    ? ColorHelper.FromArgb(0x2E, 0xFF, 0xC8, 0x64)
+                    : ColorHelper.FromArgb(0x24, 0x60, 0xCD, 0xFF)),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (appIcon == null)
+        {
+            iconHost.Child = new FontIcon
+            {
+                Glyph = fallbackGlyph,
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(isPinnedHeader
+                    ? ColorHelper.FromArgb(0xFF, 0xFF, 0xC8, 0x64)
+                    : ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+        Grid.SetColumn(iconHost, 0);
+
+        var titleRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(isPinnedHeader
+                ? ColorHelper.FromArgb(0xFF, 0xFF, 0xC8, 0x64)
+                : AdaptiveInkColor(0xD8)),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        titleRow.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(AdaptiveSurfaceColor(0x24)),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(5, 0, 5, 0),
+            Height = 15,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = count.ToString(),
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0xB8)),
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        });
+        if (onToggleCollapse != null)
+        {
+            titleRow.Children.Add(new FontIcon
+            {
+                Glyph = isCollapsed ? "\uE76C" : "\uE70D",
+                FontSize = 9,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        UIElement titleElement = titleRow;
+        if (onToggleCollapse != null)
+        {
+            var collapseBtn = new Button
+            {
+                Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                Height = 22,
+                Padding = new Thickness(4, 0, 6, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                CornerRadius = new CornerRadius(5),
+                Content = titleRow
+            };
+            collapseBtn.Click += (_, _) => onToggleCollapse();
+            titleElement = collapseBtn;
+        }
+        Grid.SetColumn((FrameworkElement)titleElement, 1);
+
+        headerGrid.Children.Add(iconHost);
+        headerGrid.Children.Add((FrameworkElement)titleElement);
+
+        if (onClearGroup != null)
+        {
+            var clearGroupBtn = new Button
+            {
+                Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                Height = 20,
+                Padding = new Thickness(6, 0, 6, 0),
+                CornerRadius = new CornerRadius(5),
+                Content = new TextBlock
+                {
+                    Text = "Clear",
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(AdaptiveInkColor(0x99))
+                }
+            };
+            ToolTipService.SetToolTip(clearGroupBtn, $"Clear {label} notifications");
+            clearGroupBtn.Click += (_, _) => DispatcherQueue.TryEnqueue(() => onClearGroup());
+            Grid.SetColumn(clearGroupBtn, 2);
+            headerGrid.Children.Add(clearGroupBtn);
+        }
+
+        return headerGrid;
+    }
+
+    private Border BuildNotificationRowCard(NotificationHistoryItem item)
+    {
+        var card = new Border
+        {
+            Background = new SolidColorBrush(item.IsPinned ? ColorHelper.FromArgb(0x1E, 0xFF, 0xC8, 0x64) : AdaptiveSurfaceColor(0x18)),
+            BorderBrush = new SolidColorBrush(item.IsPinned ? ColorHelper.FromArgb(0x55, 0xFF, 0xC8, 0x64) : AdaptiveBorderColor(0x28)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 8, 8, 8)
+        };
+
+        var row = new Grid { ColumnSpacing = 10 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var appIcon = GetNotificationIcon(item.IconUri);
+        var badge = new Border
+        {
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(appIcon != null ? 7 : 14),
+            Background = appIcon != null
+                ? new ImageBrush { ImageSource = appIcon, Stretch = Stretch.UniformToFill }
+                : new SolidColorBrush(ColorHelper.FromArgb(0x2A, 0x60, 0xCD, 0xFF)),
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        if (appIcon == null)
+        {
+            badge.Child = new FontIcon
+            {
+                Glyph = "\uEA8F",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+        Grid.SetColumn(badge, 0);
+
+        var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var header = new Grid { ColumnSpacing = 8 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var titleTb = new TextBlock
+        {
+            Text = item.Title,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(AdaptiveInkColor(0xF5)),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        Grid.SetColumn(titleTb, 0);
+
+        var timeTb = new TextBlock
+        {
+            Text = item.ReceivedAt.Date == DateTime.Today
+                ? item.ReceivedAt.ToString("h:mm tt")
+                : item.ReceivedAt.ToString("MMM d, h:mm tt"),
+            FontSize = 10,
+            Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(timeTb, 1);
+
+        header.Children.Add(titleTb);
+        header.Children.Add(timeTb);
+        textStack.Children.Add(header);
+
+        if (!string.IsNullOrWhiteSpace(item.Detail))
+        {
+            textStack.Children.Add(new TextBlock
+            {
+                Text = item.Detail,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0xC8)),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+        Grid.SetColumn(textStack, 1);
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+
+        var pinBtn = new Button
+        {
+            Style = (Style)RootGrid.Resources["TabButtonStyle"],
+            Width = 22,
+            Height = 22,
+            MinWidth = 22,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(11),
+            Content = new FontIcon
+            {
+                Glyph = item.IsPinned ? "\uE77A" : "\uE718",
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(item.IsPinned
+                    ? ColorHelper.FromArgb(0xFF, 0xFF, 0xC8, 0x64)
+                    : AdaptiveInkColor(0x88))
+            }
+        };
+        ToolTipService.SetToolTip(pinBtn, item.IsPinned ? "Unpin notification" : "Pin notification");
+
+        var dismissBtn = new Button
+        {
+            Style = (Style)RootGrid.Resources["TabButtonStyle"],
+            Width = 22,
+            Height = 22,
+            MinWidth = 22,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(11),
+            Content = new FontIcon { Glyph = "\uE711", FontSize = 9, Foreground = new SolidColorBrush(AdaptiveInkColor(0x99)) }
+        };
+        ToolTipService.SetToolTip(dismissBtn, "Dismiss");
+
+        var itemId = item.Id;
+        pinBtn.Click += (_, _) =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                int idx = _notificationHistory.FindIndex(n => n.Id == itemId);
+                if (idx >= 0)
+                {
+                    _notificationHistory[idx] = _notificationHistory[idx] with { IsPinned = !_notificationHistory[idx].IsPinned };
+                    SaveNotificationHistory();
+                    RefreshNotificationsTabUI();
+                }
+            });
+        };
+        dismissBtn.Click += (_, _) =>
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _notificationHistory.RemoveAll(n => n.Id == itemId);
+                SaveNotificationHistory();
+                RefreshNotificationsTabUI();
+            });
+        };
+
+        actions.Children.Add(pinBtn);
+        actions.Children.Add(dismissBtn);
+        Grid.SetColumn(actions, 2);
+
+        row.Children.Add(badge);
+        row.Children.Add(textStack);
+        row.Children.Add(actions);
+        card.Child = row;
+        return card;
     }
 
     private void NotificationsDndBtn_Click(object sender, RoutedEventArgs e)
@@ -9627,13 +9926,56 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
+    private void ResetNotificationsClearButton()
+    {
+        _notificationsClearConfirming = false;
+        _notificationsClearConfirmTimer?.Stop();
+        _notificationsClearConfirmTimer = null;
+        if (NotificationsClearAllBtn != null)
+        {
+            NotificationsClearAllBtn.Content = new TextBlock
+            {
+                Text = "Clear all",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0xC0)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+    }
+
     private void NotificationsClearAllBtn_Click(object sender, RoutedEventArgs e)
     {
-        _notificationHistory.Clear();
-        _unreadNotifications = 0;
-        SaveNotificationHistory();
-        UpdateNotificationsBadge();
-        RefreshNotificationsTabUI();
+        if (_notificationsClearConfirming)
+        {
+            ResetNotificationsClearButton();
+            // Keep pinned notifications when clearing all.
+            _notificationHistory.RemoveAll(n => !n.IsPinned);
+            _unreadNotifications = 0;
+            SaveNotificationHistory();
+            UpdateNotificationsBadge();
+            RefreshNotificationsTabUI();
+            return;
+        }
+
+        _notificationsClearConfirming = true;
+        if (NotificationsClearAllBtn != null)
+        {
+            NotificationsClearAllBtn.Content = new TextBlock
+            {
+                Text = "Clear all?",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 99, 71)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        _notificationsClearConfirmTimer?.Stop();
+        _notificationsClearConfirmTimer = DispatcherQueue.CreateTimer();
+        _notificationsClearConfirmTimer.Interval = TimeSpan.FromSeconds(3);
+        _notificationsClearConfirmTimer.IsRepeating = false;
+        _notificationsClearConfirmTimer.Tick += (_, _) => ResetNotificationsClearButton();
+        _notificationsClearConfirmTimer.Start();
     }
 
     private void OnVpnStateChanged(object? sender, VpnStateChangedArgs e)
