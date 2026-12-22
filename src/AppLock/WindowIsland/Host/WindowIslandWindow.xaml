@@ -971,20 +971,21 @@
               Height="380"
               Opacity="0"
               IsHitTestVisible="False">
-            <Grid Margin="24,14,24,14">
+            <Grid Margin="18,12,18,12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" /> <!-- Search Box -->
                     <RowDefinition Height="*"    /> <!-- Results list -->
                     <RowDefinition Height="Auto" /> <!-- Footer shortcuts -->
                 </Grid.RowDefinitions>
 
-                <!-- Search Input Box -->
-                <Border Grid.Row="0"
+                <!-- Search Input Box (seamless Spotlight-style bar) -->
+                <Border x:Name="CommandSearchBorder"
+                        Grid.Row="0"
                         Background="{ThemeResource IslandSurfaceSubtle}"
                         BorderBrush="{ThemeResource IslandBorderDefault}"
                         BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="8,2,6,2"
+                        CornerRadius="12"
+                        Padding="12,5,8,5"
                         Margin="0,0,0,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -995,25 +996,39 @@
                         <FontIcon x:Name="CommandSearchIcon"
                                   Grid.Column="0"
                                   Glyph="&#xE721;"
-                                  FontSize="13"
+                                  FontSize="15"
                                   Foreground="{ThemeResource IslandCyanAccent}"
                                   VerticalAlignment="Center"
-                                  Margin="4,0,8,0" />
+                                  Margin="2,0,10,0" />
                         <TextBox x:Name="CommandInput"
                                  Grid.Column="1"
-                                 PlaceholderText="Search files, apps, math, or @command (e.g. @youtube, @google, @github)…"
-                                 FontSize="12"
+                                 PlaceholderText="Search apps, files, URLs, math, or @command…"
+                                 FontSize="14"
                                  Background="Transparent"
                                  BorderBrush="Transparent"
                                  BorderThickness="0"
                                  Foreground="{ThemeResource IslandTextPrimary}"
-                                 Padding="2,5"
+                                 Padding="0,6"
+                                 VerticalAlignment="Center"
                                  TextChanged="CommandInput_TextChanged"
-                                 KeyDown="CommandInput_KeyDown" />
+                                 KeyDown="CommandInput_KeyDown">
+                            <TextBox.Resources>
+                                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                                <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
+                                <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                            </TextBox.Resources>
+                        </TextBox>
                         <Button x:Name="CommandCloseBtn"
                                 Grid.Column="2"
                                 Style="{StaticResource TabButtonStyle}"
-                                Width="26" Height="26"
+                                Width="28" Height="28"
+                                CornerRadius="8"
                                 Click="CommandClose_Click"
                                 ToolTipService.ToolTip="Close (Esc)">
                             <FontIcon Glyph="&#xE711;" FontSize="11" />
@@ -1026,22 +1041,57 @@
                               Margin="0,0,0,8"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="CommandResultList" Spacing="3" />
+                    <StackPanel x:Name="CommandResultList" Spacing="4" />
                 </ScrollViewer>
 
-                <!-- Footer Hints -->
+                <!-- Footer Shortcut Keycaps -->
                 <Border Grid.Row="2"
                         Margin="0,2,0,0"
-                        Padding="8,4"
-                        Background="{ThemeResource IslandHeaderBarBg}"
-                        CornerRadius="6"
+                        Padding="10,6"
+                        Background="Transparent"
                         BorderBrush="{ThemeResource IslandBorderSubtle}"
                         BorderThickness="0,1,0,0">
-                    <TextBlock Text="↵ Open  ·  Tab Auto-fill  ·  Ctrl+↵ In folder  ·  Alt+↵ Copy  ·  Type @ for web searches  ·  Esc Close"
-                               FontSize="9.5"
-                               Foreground="{ThemeResource IslandTextMuted}"
-                               HorizontalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="12"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Background="{ThemeResource IslandSurfaceSubtle}" BorderBrush="{ThemeResource IslandBorderDefault}" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                <TextBlock Text="↵" FontSize="9.5" FontWeight="SemiBold" Foreground="{ThemeResource IslandTextPrimary}" />
+                            </Border>
+                            <TextBlock Text="Open" FontSize="10" Foreground="{ThemeResource IslandTextMuted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Background="{ThemeResource IslandSurfaceSubtle}" BorderBrush="{ThemeResource IslandBorderDefault}" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                <TextBlock Text="Tab" FontSize="9.5" FontWeight="SemiBold" Foreground="{ThemeResource IslandTextPrimary}" />
+                            </Border>
+                            <TextBlock Text="Auto-fill" FontSize="10" Foreground="{ThemeResource IslandTextMuted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Background="{ThemeResource IslandSurfaceSubtle}" BorderBrush="{ThemeResource IslandBorderDefault}" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                <TextBlock Text="Ctrl+↵" FontSize="9.5" FontWeight="SemiBold" Foreground="{ThemeResource IslandTextPrimary}" />
+                            </Border>
+                            <TextBlock Text="Folder" FontSize="10" Foreground="{ThemeResource IslandTextMuted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Background="{ThemeResource IslandSurfaceSubtle}" BorderBrush="{ThemeResource IslandBorderDefault}" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                <TextBlock Text="Alt+↵" FontSize="9.5" FontWeight="SemiBold" Foreground="{ThemeResource IslandTextPrimary}" />
+                            </Border>
+                            <TextBlock Text="Copy" FontSize="10" Foreground="{ThemeResource IslandTextMuted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Background="{ThemeResource IslandSurfaceSubtle}" BorderBrush="{ThemeResource IslandBorderDefault}" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                <TextBlock Text="@" FontSize="9.5" FontWeight="SemiBold" Foreground="{ThemeResource IslandTextPrimary}" />
+                            </Border>
+                            <TextBlock Text="Web" FontSize="10" Foreground="{ThemeResource IslandTextMuted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Background="{ThemeResource IslandSurfaceSubtle}" BorderBrush="{ThemeResource IslandBorderDefault}" BorderThickness="1" CornerRadius="4" Padding="5,1">
+                                <TextBlock Text="Esc" FontSize="9.5" FontWeight="SemiBold" Foreground="{ThemeResource IslandTextPrimary}" />
+                            </Border>
+                            <TextBlock Text="Close" FontSize="10" Foreground="{ThemeResource IslandTextMuted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
                 </Border>
             </Grid>
         </Grid>

@@ -7240,20 +7240,104 @@ public sealed partial class WindowIslandWindow : Window
     private void RenderCommandResults()
     {
         CommandResultList.Children.Clear();
+        var accent = GetSystemAccentColor();
 
         if (_currentCommandItems.Count == 0)
         {
-            var hint = new TextBlock
+            var emptyHost = new StackPanel
             {
-                Text = "Type a file name, app name, math (e.g. 2*(3+4)), or @command (e.g. @youtube, @google, @github, @incognito, lock, note, weather)…",
-                FontSize = 11,
-                Foreground = new SolidColorBrush(AdaptiveInkColor(120)),
+                Spacing = 14,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(8, 28, 8, 8)
+            };
+
+            emptyHost.Children.Add(new TextBlock
+            {
+                Text = "Quick shortcuts",
+                FontSize = 11.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(175)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+
+            Button MakeChip(string label, string queryToInsert, string glyph)
+            {
+                var chipStack = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                chipStack.Children.Add(new FontIcon
+                {
+                    Glyph = glyph,
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(accent)
+                });
+                chipStack.Children.Add(new TextBlock
+                {
+                    Text = label,
+                    FontSize = 11.5,
+                    Foreground = new SolidColorBrush(AdaptiveInkColor(225)),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                var chip = new Button
+                {
+                    Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                    Height = 30,
+                    MinWidth = 0,
+                    Padding = new Thickness(12, 0, 12, 0),
+                    CornerRadius = new CornerRadius(15),
+                    Background = new SolidColorBrush(AdaptiveSurfaceColor(20)),
+                    BorderBrush = new SolidColorBrush(AdaptiveSurfaceColor(36)),
+                    BorderThickness = new Thickness(1),
+                    Content = chipStack
+                };
+                chip.Click += (_, _) =>
+                {
+                    CommandInput.Text = queryToInsert;
+                    CommandInput.SelectionStart = CommandInput.Text.Length;
+                    CommandInput.Focus(FocusState.Programmatic);
+                };
+                return chip;
+            }
+
+            var webRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            webRow.Children.Add(MakeChip("@youtube", "@youtube ", "\uE714"));
+            webRow.Children.Add(MakeChip("@google", "@google ", "\uE774"));
+            webRow.Children.Add(MakeChip("@github", "@github ", "\uE943"));
+            webRow.Children.Add(MakeChip("@incognito", "@incognito ", "\uE727"));
+            emptyHost.Children.Add(webRow);
+
+            var actionRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            actionRow.Children.Add(MakeChip("2*(3+4)", "2*(3+4)", "\uE8EF"));
+            actionRow.Children.Add(MakeChip("weather", "weather", "\uE753"));
+            actionRow.Children.Add(MakeChip("note", "note", "\uE70B"));
+            actionRow.Children.Add(MakeChip("lock", "lock", "\uE72E"));
+            emptyHost.Children.Add(actionRow);
+
+            emptyHost.Children.Add(new TextBlock
+            {
+                Text = "Type an app name, file, math expression, or URL like github.com",
+                FontSize = 10.5,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(115)),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
-                Margin = new Thickness(12, 36, 12, 0),
-                TextWrapping = TextWrapping.Wrap
-            };
-            CommandResultList.Children.Add(hint);
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+
+            CommandResultList.Children.Add(emptyHost);
             return;
         }
 
@@ -7271,30 +7355,41 @@ public sealed partial class WindowIslandWindow : Window
     private Border BuildCommandResultRow(CommandBarItem item, bool isSelected, int index)
     {
         var accent = GetSystemAccentColor();
+        var itemAccent = HexToColor(item.AccentHex);
         var border = new Border
         {
             Background = isSelected
-                ? new SolidColorBrush(Windows.UI.Color.FromArgb(45, accent.R, accent.G, accent.B))
-                : new SolidColorBrush(AdaptiveSurfaceColor(14)),
+                ? new SolidColorBrush(Windows.UI.Color.FromArgb(46, accent.R, accent.G, accent.B))
+                : new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
             BorderBrush = isSelected
-                ? new SolidColorBrush(Windows.UI.Color.FromArgb(140, accent.R, accent.G, accent.B))
-                : new SolidColorBrush(AdaptiveSurfaceColor(20)),
+                ? new SolidColorBrush(Windows.UI.Color.FromArgb(130, accent.R, accent.G, accent.B))
+                : new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10, 6, 10, 6)
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(10, 7, 12, 7)
         };
 
-        var grid = new Grid();
+        var grid = new Grid { ColumnSpacing = 10 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var icon = new FontIcon
         {
             Glyph = item.IconGlyph,
             FontSize = 13,
-            Foreground = new SolidColorBrush(HexToColor(item.AccentHex)),
+            Foreground = new SolidColorBrush(itemAccent),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
+        };
+
+        var iconBadge = new Border
+        {
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(30, itemAccent.R, itemAccent.G, itemAccent.B)),
+            VerticalAlignment = VerticalAlignment.Center
         };
 
         if ((item.Kind == CommandItemKind.Application || item.Kind == CommandItemKind.LauncherShortcut) &&
@@ -7302,15 +7397,15 @@ public sealed partial class WindowIslandWindow : Window
         {
             var iconHost = new Grid
             {
-                Width = 20,
-                Height = 20,
-                Margin = new Thickness(2, 0, 8, 0),
+                Width = 22,
+                Height = 22,
+                HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
             var img = new Image
             {
-                Width = 20,
-                Height = 20,
+                Width = 22,
+                Height = 22,
                 Stretch = Stretch.Uniform
             };
             iconHost.Children.Add(icon);
@@ -7326,30 +7421,30 @@ public sealed partial class WindowIslandWindow : Window
                 _ = LoadCommandAppIconAsync(item.ActionData, img, icon);
             }
 
-            Grid.SetColumn(iconHost, 0);
-            grid.Children.Add(iconHost);
+            iconBadge.Child = iconHost;
         }
         else
         {
-            icon.Margin = new Thickness(2, 0, 8, 0);
-            Grid.SetColumn(icon, 0);
-            grid.Children.Add(icon);
+            iconBadge.Child = icon;
         }
 
-        var stack = new StackPanel { Spacing = 1 };
+        Grid.SetColumn(iconBadge, 0);
+        grid.Children.Add(iconBadge);
+
+        var stack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var title = new TextBlock
         {
             Text = item.Title,
-            FontSize = 11,
+            FontSize = 12.5,
             FontWeight = isSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-            Foreground = new SolidColorBrush(AdaptiveInkColor(240)),
+            Foreground = new SolidColorBrush(AdaptiveInkColor(242)),
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         var sub = new TextBlock
         {
             Text = item.Subtitle,
-            FontSize = 9,
-            Foreground = new SolidColorBrush(AdaptiveInkColor(120)),
+            FontSize = 10,
+            Foreground = new SolidColorBrush(AdaptiveInkColor(135)),
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         stack.Children.Add(title);
@@ -7357,8 +7452,26 @@ public sealed partial class WindowIslandWindow : Window
         Grid.SetColumn(stack, 1);
         grid.Children.Add(stack);
 
+        var enterHint = new Border
+        {
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(38, accent.R, accent.G, accent.B)),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 2, 6, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed,
+            Child = new TextBlock
+            {
+                Text = "↵",
+                FontSize = 10,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(accent)
+            }
+        };
+        Grid.SetColumn(enterHint, 2);
+        grid.Children.Add(enterHint);
+
         border.Child = grid;
-        border.Tag = title;
+        border.Tag = (title, enterHint);
 
         border.PointerEntered += (_, _) =>
         {
@@ -7448,10 +7561,10 @@ public sealed partial class WindowIslandWindow : Window
     private void UpdateCommandSelectionVisuals(bool scrollIntoView)
     {
         var accent = GetSystemAccentColor();
-        var selBg = new SolidColorBrush(Windows.UI.Color.FromArgb(45, accent.R, accent.G, accent.B));
-        var selBorder = new SolidColorBrush(Windows.UI.Color.FromArgb(140, accent.R, accent.G, accent.B));
-        var normalBg = new SolidColorBrush(AdaptiveSurfaceColor(14));
-        var normalBorder = new SolidColorBrush(AdaptiveSurfaceColor(20));
+        var selBg = new SolidColorBrush(Windows.UI.Color.FromArgb(46, accent.R, accent.G, accent.B));
+        var selBorder = new SolidColorBrush(Windows.UI.Color.FromArgb(130, accent.R, accent.G, accent.B));
+        var normalBg = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        var normalBorder = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
 
         for (int i = 0; i < CommandResultList.Children.Count; i++)
         {
@@ -7461,7 +7574,12 @@ public sealed partial class WindowIslandWindow : Window
             border.Background = isSel ? selBg : normalBg;
             border.BorderBrush = isSel ? selBorder : normalBorder;
 
-            if (border.Tag is TextBlock title)
+            if (border.Tag is ValueTuple<TextBlock, Border> tag)
+            {
+                tag.Item1.FontWeight = isSel ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                tag.Item2.Visibility = isSel ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else if (border.Tag is TextBlock title)
             {
                 title.FontWeight = isSel ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             }
