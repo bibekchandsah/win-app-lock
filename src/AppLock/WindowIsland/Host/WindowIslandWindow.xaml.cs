@@ -9487,10 +9487,38 @@ public sealed partial class WindowIslandWindow : Window
         RefreshNotificationsTabUI();
     }
 
+    private void NotificationsMenuSearch_Click(object sender, RoutedEventArgs e)
+    {
+        if (NotificationsSearchBox == null) return;
+        bool show = NotificationsSearchBox.Visibility != Visibility.Visible;
+        NotificationsSearchBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (NotificationsMenuSearchItem != null)
+            NotificationsMenuSearchItem.Text = show ? "Hide search" : "Search";
+
+        if (show)
+        {
+            DispatcherQueue.TryEnqueue(() => NotificationsSearchBox.Focus(FocusState.Programmatic));
+        }
+        else if (!string.IsNullOrEmpty(NotificationsSearchBox.Text))
+        {
+            NotificationsSearchBox.Text = string.Empty;
+        }
+    }
+
+    private void NotificationsMenuCategorize_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.NotificationsGroupByApp = NotificationsMenuCategorizeItem?.IsChecked == true;
+        try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+        RefreshNotificationsTabUI();
+    }
+
     private void RefreshNotificationsTabUI()
     {
         if (NotificationsListPanel == null || NotificationsEmptyState == null) return;
         NotificationsListPanel.Children.Clear();
+
+        if (NotificationsMenuCategorizeItem != null)
+            NotificationsMenuCategorizeItem.IsChecked = _settings.NotificationsGroupByApp;
 
         string query = NotificationsSearchBox?.Text?.Trim() ?? string.Empty;
         bool hasQuery = !string.IsNullOrEmpty(query);
@@ -9543,7 +9571,16 @@ public sealed partial class WindowIslandWindow : Window
             }
         }
 
-        // 2. Remaining notifications categorized by app (Android-style grouping, newest first)
+        // 2. Remaining notifications: flat list by default, or categorized by app if enabled
+        if (!_settings.NotificationsGroupByApp)
+        {
+            foreach (var item in filtered.Where(n => !n.IsPinned).OrderByDescending(n => n.ReceivedAt))
+            {
+                NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
+            }
+            return;
+        }
+
         var unpinnedGroups = filtered
             .Where(n => !n.IsPinned)
             .GroupBy(n => string.IsNullOrWhiteSpace(n.AppName) ? "Other" : n.AppName.Trim(), StringComparer.OrdinalIgnoreCase)

@@ -290,6 +290,9 @@ public sealed class WindowIslandSettings
     /// <summary>Do Not Disturb mode for mirrored Windows notifications (still stored in Notifications tab).</summary>
     public bool NotificationsDndEnabled { get; set; } = false;
 
+    /// <summary>Group unpinned notifications by app inside the Notifications tab.</summary>
+    public bool NotificationsGroupByApp { get; set; } = false;
+
     // ── Controls Tab Add-on Settings ─────────────────────────────────────────
     public ControlsSettings Controls  { get; set; } = new();
 
