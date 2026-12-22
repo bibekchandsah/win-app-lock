@@ -382,10 +382,16 @@
                                     <Button x:Name="StopCameraButton" Content="Stop" Click="StopCamera_Click" IsEnabled="False"/>
                                 </StackPanel>
                                 <Border Height="320" Background="#11000000" CornerRadius="6">
-                                    <MediaPlayerElement x:Name="CameraPreview"
-                                                        AreTransportControlsEnabled="False"
-                                                        Stretch="Uniform"
-                                                        AutomationProperties.Name="Camera preview"/>
+                                    <Grid>
+                                        <MediaPlayerElement x:Name="CameraPreview"
+                                                            AreTransportControlsEnabled="False"
+                                                            Stretch="Uniform"
+                                                            AutomationProperties.Name="Camera preview"/>
+                                        <Image x:Name="CameraFrameImage"
+                                               Stretch="Uniform"
+                                               Visibility="Collapsed"
+                                               AutomationProperties.Name="Camera preview"/>
+                                    </Grid>
                                 </Border>
                                 <TextBlock x:Name="CameraStatusText"
                                            Text="Idle."

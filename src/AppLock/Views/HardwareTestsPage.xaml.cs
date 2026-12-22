@@ -11,9 +11,11 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using Windows.Devices.Enumeration;
+using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.Core;
@@ -85,6 +87,11 @@ namespace AppLock.Views
         private WaveInEvent? _microphone;
         private MediaCapture? _camera;
         private MediaPlayer? _cameraPlayer;
+        private MediaFrameReader? _cameraReader;
+        private WriteableBitmap? _cameraBitmap;
+        private SoftwareBitmap? _cameraPendingBitmap;
+        private int _cameraFrameScheduled;
+        private bool _cameraStopping;
 
         private int _keyCount;
         private nint _keyboardHook;
@@ -1175,6 +1182,7 @@ namespace AppLock.Views
             }
 
             var device = _cameras[CameraBox.SelectedIndex];
+            bool isVirtual = device.Id.Contains("VCAMDEVAPI", StringComparison.OrdinalIgnoreCase);
             StartCameraButton.IsEnabled = false;
             CameraStatusText.Text = $"Starting {device.Name}…";
 
@@ -1185,20 +1193,29 @@ namespace AppLock.Views
                 {
                     VideoDeviceId = device.Id,
                     StreamingCaptureMode = StreamingCaptureMode.Video,
-                    SharingMode = MediaCaptureSharingMode.ExclusiveControl
+                    SharingMode = isVirtual
+                        ? MediaCaptureSharingMode.SharedReadOnly
+                        : MediaCaptureSharingMode.ExclusiveControl
                 };
 
-                try
+                if (isVirtual)
                 {
                     await _camera.InitializeAsync(settings);
                 }
-                catch
+                else
                 {
-                    // A camera already in use (for example the AppLock virtual camera) only opens shared.
-                    try { _camera.Dispose(); } catch { }
-                    _camera = new MediaCapture();
-                    settings.SharingMode = MediaCaptureSharingMode.SharedReadOnly;
-                    await _camera.InitializeAsync(settings);
+                    try
+                    {
+                        await _camera.InitializeAsync(settings);
+                    }
+                    catch
+                    {
+                        // A camera already in use only opens shared.
+                        try { _camera.Dispose(); } catch { }
+                        _camera = new MediaCapture();
+                        settings.SharingMode = MediaCaptureSharingMode.SharedReadOnly;
+                        await _camera.InitializeAsync(settings);
+                    }
                 }
 
                 var frameSource = _camera.FrameSources.Values
@@ -1208,13 +1225,45 @@ namespace AppLock.Views
                 if (frameSource == null)
                     throw new InvalidOperationException("No camera video source was found.");
 
-                // MediaPlayer renders camera frames itself. Pulling single frames into a SoftwareBitmap and
-                // pushing them into an Image only produced a blank surface, because the frames arrive in a
-                // pixel format the XAML image source rejects.
-                _cameraPlayer = new MediaPlayer { RealTimePlayback = true };
-                _cameraPlayer.Source = MediaSource.CreateFromMediaFrameSource(frameSource);
-                CameraPreview.SetMediaPlayer(_cameraPlayer);
-                _cameraPlayer.Play();
+                if (isVirtual)
+                {
+                    // MediaPlayer closed the app on the AppLock virtual camera, so read frames the
+                    // same way the Camera page does and draw them into an Image.
+                    CameraPreview.SetMediaPlayer(null);
+                    CameraPreview.Visibility = Visibility.Collapsed;
+                    CameraFrameImage.Visibility = Visibility.Visible;
+                    CameraFrameImage.Source = null;
+                    _cameraBitmap = null;
+                    _cameraStopping = false;
+
+                    try
+                    {
+                        _cameraReader = await _camera.CreateFrameReaderAsync(
+                            frameSource, Windows.Media.MediaProperties.MediaEncodingSubtypes.Bgra8);
+                    }
+                    catch
+                    {
+                        _cameraReader = await _camera.CreateFrameReaderAsync(frameSource);
+                    }
+
+                    _cameraReader.FrameArrived += CameraReader_FrameArrived;
+                    var startStatus = await _cameraReader.StartAsync();
+                    if (startStatus != MediaFrameReaderStartStatus.Success)
+                        throw new InvalidOperationException($"The preview reader did not start ({startStatus}).");
+                }
+                else
+                {
+                    CameraFrameImage.Visibility = Visibility.Collapsed;
+                    CameraPreview.Visibility = Visibility.Visible;
+
+                    // MediaPlayer renders camera frames itself. Pulling single frames into a SoftwareBitmap and
+                    // pushing them into an Image only produced a blank surface, because the frames arrive in a
+                    // pixel format the XAML image source rejects.
+                    _cameraPlayer = new MediaPlayer { RealTimePlayback = true };
+                    _cameraPlayer.Source = MediaSource.CreateFromMediaFrameSource(frameSource);
+                    CameraPreview.SetMediaPlayer(_cameraPlayer);
+                    _cameraPlayer.Play();
+                }
 
                 StopCameraButton.IsEnabled = true;
                 CameraStatusText.Text = $"{device.Name}: preview running. Nothing is recorded or saved.";
@@ -1235,6 +1284,27 @@ namespace AppLock.Views
 
         private async Task StopCameraAsync()
         {
+            _cameraStopping = true;
+
+            try
+            {
+                if (_cameraReader != null)
+                {
+                    _cameraReader.FrameArrived -= CameraReader_FrameArrived;
+                    await _cameraReader.StopAsync();
+                    _cameraReader.Dispose();
+                }
+            }
+            catch { }
+            _cameraReader = null;
+
+            try { Interlocked.Exchange(ref _cameraPendingBitmap, null)?.Dispose(); } catch { }
+            Interlocked.Exchange(ref _cameraFrameScheduled, 0);
+            _cameraBitmap = null;
+            CameraFrameImage.Source = null;
+            CameraFrameImage.Visibility = Visibility.Collapsed;
+            CameraPreview.Visibility = Visibility.Visible;
+
             try
             {
                 _cameraPlayer?.Pause();
@@ -1252,6 +1322,71 @@ namespace AppLock.Views
             StopCameraButton.IsEnabled = false;
 
             await Task.CompletedTask;
+        }
+
+        /// <summary>Draws one frame of the AppLock virtual camera into the preview Image.</summary>
+        private void CameraReader_FrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+        {
+            if (_cameraStopping) return;
+            // Skip decode when the UI thread still shows the previous frame.
+            if (Interlocked.CompareExchange(ref _cameraFrameScheduled, 1, 0) != 0) return;
+
+            using var frame = sender.TryAcquireLatestFrame();
+            var rawBitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
+            if (rawBitmap == null || rawBitmap.PixelWidth <= 0 || rawBitmap.PixelHeight <= 0)
+            {
+                Interlocked.Exchange(ref _cameraFrameScheduled, 0);
+                return;
+            }
+
+            SoftwareBitmap displayBitmap;
+            try
+            {
+                displayBitmap = (rawBitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8
+                    && rawBitmap.BitmapAlphaMode == BitmapAlphaMode.Premultiplied)
+                    ? SoftwareBitmap.Copy(rawBitmap)
+                    : SoftwareBitmap.Convert(rawBitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _cameraFrameScheduled, 0);
+                return;
+            }
+
+            Interlocked.Exchange(ref _cameraPendingBitmap, displayBitmap)?.Dispose();
+
+            if (!DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    var bmp = Interlocked.Exchange(ref _cameraPendingBitmap, null);
+                    if (bmp != null)
+                    {
+                        using (bmp)
+                        {
+                            if (!_cameraStopping && CameraFrameImage != null)
+                            {
+                                if (_cameraBitmap == null || _cameraBitmap.PixelWidth != bmp.PixelWidth || _cameraBitmap.PixelHeight != bmp.PixelHeight)
+                                {
+                                    _cameraBitmap = new WriteableBitmap(bmp.PixelWidth, bmp.PixelHeight);
+                                    CameraFrameImage.Source = _cameraBitmap;
+                                }
+
+                                bmp.CopyToBuffer(_cameraBitmap.PixelBuffer);
+                                _cameraBitmap.Invalidate();
+                            }
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref _cameraFrameScheduled, 0);
+                }
+            }))
+            {
+                Interlocked.Exchange(ref _cameraFrameScheduled, 0);
+            }
         }
 
         // ── Touch & pen ──────────────────────────────────────────────────────────
