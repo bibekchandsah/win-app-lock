@@ -28,6 +28,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
     public DataTemplate? WindowIslandTemplate { get; set; }
     public DataTemplate? SyncTemplate { get; set; }
     public DataTemplate? FaceLockTemplate { get; set; }
+    public DataTemplate? CameraTemplate { get; set; }
 
     protected override DataTemplate? SelectTemplateCore(object item)
     {
@@ -49,6 +50,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
                 "windowisland" => WindowIslandTemplate, // Windows Native Island
                 "sync" => SyncTemplate,
                 "facelock" => FaceLockTemplate,
+                "camera" => CameraTemplate,
                 _ => null
             };
         }
@@ -71,6 +73,7 @@ public sealed partial class OthersPage : Page
     // Guards the programmatic IsOn revert below from re-entering the Toggled handler.
     private bool _syncingKeyboardToggle;
     private bool _syncingFaceLockToggle;
+    private bool _syncingCameraToggle;
 
     private double _savedScrollOffset;
 
@@ -89,6 +92,8 @@ public sealed partial class OthersPage : Page
         UpdateCustomNotificationCardState();
         // The switch also lives on the Face Lock page, so pick its real value back up.
         RefreshFaceLockCardState();
+        // The switch also lives on the Camera page, so pick its real value back up.
+        _ = RefreshCameraCardAsync();
         // Restore scroll position after returning from a sub-page
         if (_savedScrollOffset > 0 && CardsScrollViewer != null)
         {
@@ -179,6 +184,8 @@ public sealed partial class OthersPage : Page
         ServiceContainer.KeyboardEnabledChanged += OnKeyboardEnabledChanged;
         ServiceContainer.SyncAuth.StateChanged -= OnSyncStateChanged;
         ServiceContainer.SyncAuth.StateChanged += OnSyncStateChanged;
+        ServiceContainer.CameraService.AccessChanged -= OnCameraAccessChanged;
+        ServiceContainer.CameraService.AccessChanged += OnCameraAccessChanged;
 
         // Show what the input state really is, not what was written to the settings last.
         RefreshKeyboardCardFromHardware();
@@ -204,32 +211,146 @@ public sealed partial class OthersPage : Page
 
         try
         {
-            var access = await ServiceContainer.CameraService.GetAccessStateAsync();
+            var service = ServiceContainer.CameraService;
+            var access = await service.GetAccessStateAsync();
             if (access.ManagedByPolicy && !access.Enabled)
             {
                 card.Status = "Blocked by policy";
+                SetCameraCardToggle(card, isOn: false, toggleEnabled: false, statusText: "Blocked by policy");
                 return;
             }
 
             if (!access.Enabled)
             {
                 card.Status = "Blocked";
+                SetCameraCardToggle(card, isOn: false, toggleEnabled: true, statusText: "Blocked in Windows privacy settings");
                 return;
             }
 
-            var cameras = await ServiceContainer.CameraService.GetCamerasAsync();
+            var cameras = await service.GetCamerasAsync();
             card.Status = cameras.Count switch
             {
                 0 => "No camera found",
                 1 => cameras[0].Name,
                 _ => $"{cameras.Count} cameras"
             };
+
+            // The switch matches the Camera page: on only when a physical camera is enabled.
+            var physical = cameras.Where(IsPhysicalCamera).ToList();
+            bool deviceEnabled = true;
+            if (physical.Count > 0)
+            {
+                deviceEnabled = false;
+                foreach (var camera in physical)
+                {
+                    if (await service.IsDeviceEnabledAsync(camera.DeviceInstancePath))
+                    {
+                        deviceEnabled = true;
+                        break;
+                    }
+                }
+            }
+
+            SetCameraCardToggle(card, deviceEnabled, toggleEnabled: true, statusText: deviceEnabled ? "On" : "Off");
         }
         catch (Exception)
         {
             card.Status = "Camera status unavailable";
         }
     }
+
+    /// <summary>AppLock virtual cameras stay out of the enable/disable action.</summary>
+    private static bool IsPhysicalCamera(AppLock.Camera.CameraInfo camera)
+        => !string.IsNullOrWhiteSpace(camera.DeviceInstancePath)
+           && camera.DeviceInstancePath.Contains('\\')
+           && !camera.DeviceInstancePath.StartsWith("SWD\\", StringComparison.OrdinalIgnoreCase);
+
+    private void SetCameraCardToggle(UtilityCard card, bool isOn, bool toggleEnabled, string statusText)
+    {
+        _syncingCameraToggle = true;
+        try
+        {
+            card.CameraEnabled = isOn;
+            card.CameraToggleEnabled = toggleEnabled;
+            card.CameraStatusText = statusText;
+        }
+        finally
+        {
+            _syncingCameraToggle = false;
+        }
+    }
+
+    /// <summary>The card switch and the Camera page switch share the same camera devices.</summary>
+    private async void CameraToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncingCameraToggle) return;
+        if (sender is not ToggleSwitch toggle || toggle.DataContext is not UtilityCard card) return;
+
+        bool enable = toggle.IsOn;
+        // A binding that sets the switch to its current value fires Toggled too. Only a real change runs.
+        if (card.CameraEnabled == enable) return;
+
+        card.CameraEnabled = enable;
+        card.CameraStatusText = enable ? "Enabling..." : "Disabling...";
+
+        bool ok = await ApplyCameraEnabledAsync(enable);
+        await RefreshCameraCardAsync();
+
+        if (!ok)
+        {
+            var current = Cards.FirstOrDefault(c => c.Id == "camera");
+            if (current != null)
+            {
+                SetCameraCardToggle(current, current.CameraEnabled, current.CameraToggleEnabled,
+                    "Administrator approval is required to change the camera");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Turns the camera on or off the same way as the Camera page switch: each physical camera
+    /// device is enabled or disabled, and turning on also allows camera access in Windows.
+    /// </summary>
+    private async System.Threading.Tasks.Task<bool> ApplyCameraEnabledAsync(bool enabled)
+    {
+        try
+        {
+            var service = ServiceContainer.CameraService;
+            var cameras = await service.GetCamerasAsync();
+            var physical = cameras.Where(IsPhysicalCamera).ToList();
+
+            if (physical.Count == 0)
+                return await service.SetCameraAccessAsync(enabled);
+
+            bool ok = true;
+            foreach (var camera in physical)
+            {
+                bool currentlyEnabled = await service.IsDeviceEnabledAsync(camera.DeviceInstancePath);
+                if (currentlyEnabled == enabled)
+                    continue;
+
+                if (!await service.SetDeviceEnabledAsync(camera.DeviceInstancePath, enabled))
+                    ok = false;
+            }
+
+            if (ok && enabled)
+                await service.SetCameraAccessAsync(true);
+
+            return ok;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private void OpenCameraSettings_Click(object sender, RoutedEventArgs e)
+    {
+        Frame.Navigate(typeof(CameraPage));
+    }
+
+    private void OnCameraAccessChanged(object? sender, AppLock.Camera.CameraAccessChangedEventArgs e)
+        => DispatcherQueue?.TryEnqueue(() => _ = RefreshCameraCardAsync());
 
     private void OthersPage_Unloaded(object sender, RoutedEventArgs e)
     {
@@ -244,6 +365,7 @@ public sealed partial class OthersPage : Page
         ServiceContainer.SpeedMeterEnabledChanged -= OnSpeedMeterEnabledChanged;
         ServiceContainer.WindowIslandEnabledChanged -= OnWindowIslandEnabledChanged;
         ServiceContainer.SyncAuth.StateChanged -= OnSyncStateChanged;
+        ServiceContainer.CameraService.AccessChanged -= OnCameraAccessChanged;
     }
 
     private void OnSyncStateChanged(object? sender, EventArgs e)
@@ -738,6 +860,8 @@ public sealed partial class OthersPage : Page
         if (card.IsKeyboardCard) RefreshKeyboardCardFromHardware();
         // The Face Lock switch can be changed on its page, so read the installed tile before showing it.
         if (card.Id == "facelock") RefreshFaceLockCardState();
+        // The camera switch can be changed on the Camera page, so read the live state before showing it.
+        if (card.Id == "camera") _ = RefreshCameraCardAsync();
 
         var content = new ContentControl
         {
@@ -1113,6 +1237,48 @@ public class UtilityCard : INotifyPropertyChanged
             if (_faceLockStatusText != value)
             {
                 _faceLockStatusText = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private bool _cameraEnabled = true;
+    public bool CameraEnabled
+    {
+        get => _cameraEnabled;
+        set
+        {
+            if (_cameraEnabled != value)
+            {
+                _cameraEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private bool _cameraToggleEnabled = true;
+    public bool CameraToggleEnabled
+    {
+        get => _cameraToggleEnabled;
+        set
+        {
+            if (_cameraToggleEnabled != value)
+            {
+                _cameraToggleEnabled = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private string _cameraStatusText = string.Empty;
+    public string CameraStatusText
+    {
+        get => _cameraStatusText;
+        set
+        {
+            if (_cameraStatusText != value)
+            {
+                _cameraStatusText = value;
                 OnPropertyChanged();
             }
         }

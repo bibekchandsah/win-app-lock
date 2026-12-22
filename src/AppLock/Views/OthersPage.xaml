@@ -369,6 +369,41 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Camera Card Template -->
+        <DataTemplate x:Key="CameraTemplate" x:DataType="local:UtilityCard">
+            <StackPanel Spacing="10" Margin="0,8,0,0">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Enable Camera"
+                                   FontSize="13"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock Text="{x:Bind CameraStatusText, Mode=OneWay}"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsOn="{x:Bind CameraEnabled, Mode=OneWay}"
+                                  IsEnabled="{x:Bind CameraToggleEnabled, Mode=OneWay}"
+                                  Toggled="CameraToggle_Toggled"
+                                  MinWidth="0"
+                                  OffContent="Disabled"
+                                  OnContent="Enabled"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="Camera enabled"/>
+                </Grid>
+                <Button Content="Open Camera settings"
+                        Click="OpenCameraSettings_Click"
+                        HorizontalAlignment="Left"
+                        AutomationProperties.Name="Open Camera settings"/>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- Template Selector -->
         <local:CardContentTemplateSelector x:Key="CardContentSelector"
                                            BrightnessTemplate="{StaticResource BrightnessTemplate}"
@@ -384,7 +419,8 @@
                                            PcCheckerTemplate="{StaticResource PcCheckerTemplate}"
                                            WindowIslandTemplate="{StaticResource WindowIslandTemplate}"
                                            SyncTemplate="{StaticResource SyncTemplate}"
-                                           FaceLockTemplate="{StaticResource FaceLockTemplate}"/>
+                                           FaceLockTemplate="{StaticResource FaceLockTemplate}"
+                                           CameraTemplate="{StaticResource CameraTemplate}"/>
     </Page.Resources>
 
     <Grid Padding="24,20,24,24">
