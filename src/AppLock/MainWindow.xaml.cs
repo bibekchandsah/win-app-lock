@@ -2466,6 +2466,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    public static void RecordActivity() => Instance?.NoteWindowActivity();
+
     private void NoteWindowActivity() => _lastWindowActivity = DateTime.UtcNow;
 
     private void CheckIdleLock()
@@ -2480,6 +2482,18 @@ public sealed partial class MainWindow : Window
             // tray is exactly when the idle lock has to keep working, and treating "not visible"
             // as "skip and restart the clock" meant a minimised AppLock never locked at all.
             if (!_isMainAuthenticated || _isAuthDialogOpen)
+            {
+                NoteWindowActivity();
+                return;
+            }
+
+            // ContentDialog, ComboBox, CalendarDatePicker, and MenuFlyout popups live in WinUI's
+            // PopupRoot sibling layer rather than under MainWindow.Content, so their pointer/key
+            // events never reach root.AddHandler(...). When AppLock is the foreground window and
+            // the user recently interacted via mouse or keyboard, keep the window active.
+            if (_hwnd != HWND.Null &&
+                PInvoke.GetForegroundWindow() == _hwnd &&
+                IdleService.CurrentIdleMinutes < 0.25)
             {
                 NoteWindowActivity();
                 return;

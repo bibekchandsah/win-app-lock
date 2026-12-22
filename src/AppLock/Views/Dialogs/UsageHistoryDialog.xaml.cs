@@ -64,6 +64,7 @@ public sealed partial class UsageHistoryDialog : ContentDialog
 
     private void RangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        MainWindow.RecordActivity();
         var tag = (RangeCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "7d";
         bool isCustom = tag == "custom";
         CustomRangePanel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
@@ -87,6 +88,7 @@ public sealed partial class UsageHistoryDialog : ContentDialog
 
     private void CustomDate_Changed(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
     {
+        MainWindow.RecordActivity();
         if (CustomRangePanel.Visibility != Visibility.Visible) return;
         RefreshCustomRange();
     }
