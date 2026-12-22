@@ -2894,6 +2894,17 @@ public sealed partial class MainWindow : Window
             System.Diagnostics.Debug.WriteLine($"[WindowIsland] Shutdown error: {ex.Message}");
         }
 
+        // Close secondary WinUI windows (brightness OSD, blur overlay, volume overlay, eye care)
+        // while the XAML host is still alive to avoid 0xC0000409 during process teardown.
+        try
+        {
+            ServiceContainer.ShutdownSecondaryWindows();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SecondaryWindows] Shutdown error: {ex.Message}");
+        }
+
         // AppLock's own notification banners are separate top-level windows as well: close them
         // while XAML is still alive, or an on-screen banner keeps the process running after
         // Application.Exit() and AppLock stays in Task Manager with no window to reach. BeginShutdown

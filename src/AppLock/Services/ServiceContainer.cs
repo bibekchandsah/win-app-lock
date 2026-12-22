@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -2050,6 +2050,26 @@ public static class ServiceContainer
 
             _brightnessHotkeyManager.RegisterAllHotkeys();
         }
+    }
+
+    /// <summary>
+    /// Closes and disposes secondary WinUI windows (brightness OSD, blur overlay, volume overlay,
+    /// eye care overlay) while the XAML host is still alive, preventing 0xC0000409 during exit teardown.
+    /// </summary>
+    public static void ShutdownSecondaryWindows()
+    {
+        try { _brightnessHotkeyManager?.Dispose(); } catch { }
+        _brightnessHotkeyManager = null;
+
+        try { _blurOverlayService?.Dispose(); } catch { }
+        _blurOverlayService = null;
+
+        try { _volumeOverlayService?.Dispose(); } catch { }
+        _volumeOverlayService = null;
+
+        try { _eyeCareScheduler?.Dispose(); } catch { }
+        _eyeCareScheduler = null;
+        _eyeCareOverlayService = null;
     }
 
     public static AppLock.Services.EyeCare.EyeCareOverlayService? EyeCareOverlayService => _eyeCareOverlayService;

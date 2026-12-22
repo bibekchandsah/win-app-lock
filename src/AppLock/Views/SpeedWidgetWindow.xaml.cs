@@ -156,6 +156,16 @@ public sealed partial class SpeedWidgetWindow : Window
             _tapTimer?.Stop();
             _strictTopmostTimer?.Stop();
             Widget.StopLiveCapture();
+            if (_subclassProc != null)
+            {
+                try
+                {
+                    var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                    if (hWnd != nint.Zero) RemoveWindowSubclass(hWnd, _subclassProc, 1);
+                }
+                catch { }
+                _subclassProc = null;
+            }
         };
     }
 
@@ -340,6 +350,9 @@ public sealed partial class SpeedWidgetWindow : Window
 
     [DllImport("comctl32.dll", SetLastError = true)]
     private static extern bool SetWindowSubclass(nint hWnd, SubclassProc proc, nint id, nint data);
+
+    [DllImport("comctl32.dll")]
+    private static extern bool RemoveWindowSubclass(nint hWnd, SubclassProc proc, nint id);
 
     [DllImport("comctl32.dll")]
     private static extern nint DefSubclassProc(nint hWnd, uint msg, nint wParam, nint lParam);
