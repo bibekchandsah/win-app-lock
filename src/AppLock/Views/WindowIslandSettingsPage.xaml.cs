@@ -479,8 +479,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         }
 
         HotkeyBox.Text = string.IsNullOrWhiteSpace(s.Hotkey) ? "Ctrl+Shift+W" : s.Hotkey;
-        string defaultShotsFolder = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+        string defaultShotsFolder = WindowIslandSettings.GetDefaultScreenshotsFolder();
         ScreenshotsFolderBox.PlaceholderText = defaultShotsFolder;
         ScreenshotsFolderBox.Text = string.IsNullOrWhiteSpace(s.ScreenshotsFolder)
             ? defaultShotsFolder
@@ -754,8 +753,7 @@ public sealed partial class WindowIslandSettingsPage : Page
 
     private void ScreenshotsFolderResetBtn_Click(object sender, RoutedEventArgs e)
     {
-        string defaultShotsFolder = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+        string defaultShotsFolder = WindowIslandSettings.GetDefaultScreenshotsFolder();
         if (ScreenshotsFolderBox != null)
         {
             ScreenshotsFolderBox.Text = defaultShotsFolder;
@@ -849,8 +847,7 @@ public sealed partial class WindowIslandSettingsPage : Page
             s.ChatIdleMinutes = AppLock.WindowIsland.Modules.Chat.WindowIslandChatManager.ClampIdleMinutes(idleMin);
         }
         s.Hotkey        = HotkeyBox.Text.Trim();
-        string defaultShotsFolder = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+        string defaultShotsFolder = WindowIslandSettings.GetDefaultScreenshotsFolder();
         string enteredShots = ScreenshotsFolderBox?.Text?.Trim() ?? string.Empty;
         s.ScreenshotsFolder = string.Equals(enteredShots, defaultShotsFolder, StringComparison.OrdinalIgnoreCase)
             ? string.Empty

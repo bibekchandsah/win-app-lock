@@ -420,8 +420,13 @@ public sealed class WindowIslandSettings
     /// <summary>Show developer frame-stats overlay on the island.</summary>
     public bool ShowFrameStats { get; set; } = false;
 
-    /// <summary>Custom folder path for saving screenshots (empty = default Pictures\Screenshots).</summary>
+    /// <summary>Custom folder path for saving screenshots (empty = default Pictures\Window Island).</summary>
     public string ScreenshotsFolder { get; set; } = string.Empty;
+
+    public static string GetDefaultScreenshotsFolder()
+        => System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+            "Window Island");
 
     public string GetEffectiveScreenshotsFolder()
     {
@@ -429,8 +434,7 @@ public sealed class WindowIslandSettings
         {
             try { return System.IO.Path.GetFullPath(ScreenshotsFolder.Trim()); } catch { }
         }
-        return System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+        return GetDefaultScreenshotsFolder();
     }
 
     public WindowIslandSettings Clone()

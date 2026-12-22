@@ -229,7 +229,7 @@ public sealed class IslandTileActions
         if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured);
 
         return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots", "Island");
+            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Window Island");
     }
 
     private static async Task CopyImageToClipboardAsync(string path)
