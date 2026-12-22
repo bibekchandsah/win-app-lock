@@ -61,6 +61,7 @@ private:
     void StartOverlay();
     void StopOverlay();
     static bool OverlayShouldShow(void* ctx);
+    static bool OverlayShouldShowRing(void* ctx);
     static bool OverlayCopyFrame(void* ctx, void* dst, int width, int height, unsigned* serial);
 
     // Background face scanner. It looks at the camera while the face tile is
@@ -79,6 +80,11 @@ private:
     void ScannerLoop();
     void DoScanTry();
 
+    // Ring light at the lock screen. The app turns it on and can set a daily time window.
+    static bool RingConfigured();
+    static bool RingScheduleAllowsNow();
+    bool ShouldShowRing();
+
     LONG _cRef;
     HBITMAP _hbmpLogo;
     HBITMAP _hbmpCamera;
@@ -93,6 +99,8 @@ private:
     unsigned _previewSerial;        // changes with every new frame, guarded by _previewLock
     volatile LONG _previewReady;    // 1 after the first camera frame is in the buffers
     volatile LONG _signedIn;        // 1 while Windows is signing in or the session is unlocked
+    volatile LONG _tileSelected;    // 1 while the face tile is the selected tile
+    volatile LONG _ringUserOn;      // lock-screen ring light checkbox state for this sign-in
 
     HANDLE _scanThread;
     volatile LONG _scanStop;        // 1 while the scanner must end

@@ -25,9 +25,10 @@ static const UINT_PTR kTimerId = 1;
 static const UINT kTimerMs = 250;
 
 CCameraOverlay::CCameraOverlay()
-    : _ctx(nullptr), _shouldShow(nullptr), _copyFrame(nullptr), _thread(nullptr),
+    : _ctx(nullptr), _shouldShow(nullptr), _shouldShowRing(nullptr), _copyFrame(nullptr), _thread(nullptr),
       _readyEvent(nullptr), _threadId(0), _stop(0), _parent(nullptr), _serial(0),
-      _hwnd(nullptr), _windowShown(false), _x(0), _y(0), _w(0), _h(0), _scale(1.0f)
+      _hwnd(nullptr), _windowShown(false), _x(0), _y(0), _w(0), _h(0), _scale(1.0f),
+      _ringHwnd(nullptr), _ringShown(false), _rx(0), _ry(0), _rw(0), _rh(0)
 {
 }
 
@@ -37,17 +38,21 @@ CCameraOverlay::~CCameraOverlay()
     if (_readyEvent) { CloseHandle(_readyEvent); _readyEvent = nullptr; }
 }
 
-void CCameraOverlay::Start(HWND parent, void* ctx, ShouldShowFn shouldShow, CopyFrameFn copyFrame)
+void CCameraOverlay::Start(HWND parent, void* ctx, ShouldShowFn shouldShow, ShouldShowRingFn shouldShowRing,
+                          CopyFrameFn copyFrame)
 {
     if (_thread) return;
 
     _parent = parent;
     _ctx = ctx;
     _shouldShow = shouldShow;
+    _shouldShowRing = shouldShowRing;
     _copyFrame = copyFrame;
     _serial = 0;
     _hwnd = nullptr;
     _windowShown = false;
+    _ringHwnd = nullptr;
+    _ringShown = false;
     _threadId = 0;
     InterlockedExchange(&_stop, 0);
     _frame.assign((size_t)kCameraWidth * kCameraHeight * 4, 0);
@@ -77,6 +82,8 @@ void CCameraOverlay::Stop()
     _threadId = 0;
     _hwnd = nullptr;
     _windowShown = false;
+    _ringHwnd = nullptr;
+    _ringShown = false;
 }
 
 DWORD WINAPI CCameraOverlay::ThreadProc(LPVOID param)
@@ -172,6 +179,19 @@ void CCameraOverlay::Run()
     _x = mi.rcMonitor.right - _w - marginRight;
     _y = mi.rcMonitor.bottom - _h - marginBottom;
 
+    // The ring light covers the whole monitor and is created first, so the
+    // camera frame stays above it.
+    _rx = mi.rcMonitor.left;
+    _ry = mi.rcMonitor.top;
+    _rw = mi.rcMonitor.right - mi.rcMonitor.left;
+    _rh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    if (_rw > 0 && _rh > 0)
+    {
+        _ringHwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                    kOverlayClass, L"AppLock ring light", WS_POPUP,
+                                    _rx, _ry, _rw, _rh, nullptr, nullptr, mod, this);
+    }
+
     _hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                             kOverlayClass, L"AppLock camera frame", WS_POPUP,
                             _x, _y, _w, _h, nullptr, nullptr, mod, this);
@@ -197,6 +217,7 @@ void CCameraOverlay::Run()
     KillTimer(_hwnd, kTimerId);
     DestroyWindow(_hwnd);
     _hwnd = nullptr;
+    if (_ringHwnd) { DestroyWindow(_ringHwnd); _ringHwnd = nullptr; }
     UnregisterClassW(kOverlayClass, mod);
     Gdiplus::GdiplusShutdown(gdiplus);
 }
@@ -225,6 +246,93 @@ void CCameraOverlay::Tick()
         Paint();
     }
     if (want != _windowShown) Show(want);
+
+    // Ring light around the screen edges (6500 K, 100% brightness, 20% thickness,
+    // 50% softness). It only needs to render once when it appears.
+    bool ringWant = _shouldShowRing && _shouldShowRing(_ctx);
+    if (ringWant && !_ringShown && _ringHwnd)
+    {
+        PaintRing();
+        _ringShown = true;
+        ShowWindow(_ringHwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(_ringHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        ProviderLog("ring-light-visible", 1);
+    }
+    else if (!ringWant && _ringShown && _ringHwnd)
+    {
+        _ringShown = false;
+        ShowWindow(_ringHwnd, SW_HIDE);
+        ProviderLog("ring-light-visible", 0);
+    }
+}
+
+void CCameraOverlay::PaintRing()
+{
+    if (!_ringHwnd || _rw <= 0 || _rh <= 0) return;
+
+    HDC screen = GetDC(nullptr);
+    if (!screen) return;
+    HDC mem = CreateCompatibleDC(screen);
+
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = _rw;
+    bi.bmiHeader.biHeight = -_rh;   // top-down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (mem && dib && bits)
+    {
+        HGDIOBJ old = SelectObject(mem, dib);
+        {
+            Gdiplus::Bitmap canvas(_rw, _rh, _rw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
+            Gdiplus::Graphics g(&canvas);
+            g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+            g.Clear(Gdiplus::Color(0, 0, 0, 0));
+
+            const float w = (float)_rw;
+            const float h = (float)_rh;
+            const float thickness = (std::max)(2.0f, (std::min)(w, h) * 0.20f);
+            const float hardStop = 0.50f;   // softness 50%
+
+            Gdiplus::Color solid(255, 255, 255);
+            Gdiplus::Color clear(0, 255, 255, 255);
+            Gdiplus::Color colors[3] = { solid, solid, clear };
+            Gdiplus::REAL positions[3] = { 0.0f, hardStop, 1.0f };
+
+            Gdiplus::LinearGradientBrush topBrush(Gdiplus::PointF(0, 0), Gdiplus::PointF(0, thickness), solid, clear);
+            topBrush.SetInterpolationColors(colors, positions, 3);
+            g.FillRectangle(&topBrush, 0.0f, 0.0f, w, thickness);
+
+            Gdiplus::LinearGradientBrush bottomBrush(Gdiplus::PointF(0, h), Gdiplus::PointF(0, h - thickness), solid, clear);
+            bottomBrush.SetInterpolationColors(colors, positions, 3);
+            g.FillRectangle(&bottomBrush, 0.0f, h - thickness, w, thickness);
+
+            Gdiplus::LinearGradientBrush leftBrush(Gdiplus::PointF(0, 0), Gdiplus::PointF(thickness, 0), solid, clear);
+            leftBrush.SetInterpolationColors(colors, positions, 3);
+            g.FillRectangle(&leftBrush, 0.0f, 0.0f, thickness, h);
+
+            Gdiplus::LinearGradientBrush rightBrush(Gdiplus::PointF(w, 0), Gdiplus::PointF(w - thickness, 0), solid, clear);
+            rightBrush.SetInterpolationColors(colors, positions, 3);
+            g.FillRectangle(&rightBrush, w - thickness, 0.0f, thickness, h);
+        }
+
+        POINT src = {0, 0};
+        POINT dst = {_rx, _ry};
+        SIZE size = {_rw, _rh};
+        BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        UpdateLayeredWindow(_ringHwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA);
+
+        SelectObject(mem, old);
+    }
+
+    if (dib) DeleteObject(dib);
+    if (mem) DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
 }
 
 void CCameraOverlay::Show(bool show)

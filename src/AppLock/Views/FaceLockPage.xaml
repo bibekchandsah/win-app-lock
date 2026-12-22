@@ -389,6 +389,82 @@
                                                       AutomationProperties.Name="Ask before going to the screen"/>
                                     </Grid>
                                 </Border>
+
+                                <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,10">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="Use ring light during Face Unlock"
+                                                           FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="On: a bright glow shows around the screen edge at the lock screen while Face Unlock looks at you. Use it in a dark room. It uses 6500 K light at 100% brightness, 20% edge thickness and 50% softness. A 'Ring light' checkbox on the face tile lets you turn it off for that sign-in."
+                                                           FontSize="11"
+                                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                           TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ToggleSwitch x:Name="FaceSpikeRingToggle"
+                                                          Grid.Column="1"
+                                                          MinWidth="0"
+                                                          OnContent=""
+                                                          OffContent=""
+                                                          VerticalAlignment="Center"
+                                                          Toggled="FaceSpikeRing_Toggled"
+                                                          AutomationProperties.Name="Use ring light during Face Unlock"/>
+                                        </Grid>
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="Show ring light only on a schedule"
+                                                           FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="On: the ring light turns on only between the start and end time (24-hour clock). The time may cross midnight, for example 20:00 to 07:00. You can still turn the ring light on or off on the lock-screen tile."
+                                                           FontSize="11"
+                                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                           TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <ToggleSwitch x:Name="FaceSpikeRingScheduleToggle"
+                                                          Grid.Column="1"
+                                                          MinWidth="0"
+                                                          OnContent=""
+                                                          OffContent=""
+                                                          VerticalAlignment="Center"
+                                                          Toggled="FaceSpikeRingSchedule_Toggled"
+                                                          AutomationProperties.Name="Show ring light only on a schedule"/>
+                                        </Grid>
+                                        <StackPanel x:Name="FaceSpikeRingSchedulePanel"
+                                                    Orientation="Horizontal"
+                                                    Spacing="8"
+                                                    Visibility="Collapsed">
+                                            <TextBlock Text="From"
+                                                       FontSize="12"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       VerticalAlignment="Center"/>
+                                            <TimePicker x:Name="FaceSpikeRingStartPicker"
+                                                        ClockIdentifier="24HourClock"
+                                                        MinuteIncrement="1"
+                                                        TimeChanged="FaceSpikeRingTime_Changed"
+                                                        AutomationProperties.Name="Ring light start time"/>
+                                            <TextBlock Text="To"
+                                                       FontSize="12"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       VerticalAlignment="Center"/>
+                                            <TimePicker x:Name="FaceSpikeRingEndPicker"
+                                                        ClockIdentifier="24HourClock"
+                                                        MinuteIncrement="1"
+                                                        TimeChanged="FaceSpikeRingTime_Changed"
+                                                        AutomationProperties.Name="Ring light end time"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Grid>
 

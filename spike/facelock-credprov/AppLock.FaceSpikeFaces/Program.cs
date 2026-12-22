@@ -26,6 +26,8 @@ internal static class Program
     private static string PublicPolicy => Path.Combine(PublicDir, "policy.state");
     private static string PreviewFlag => Path.Combine(DataDir, "preview.flag");
     private static string ConfirmFlag => Path.Combine(DataDir, "confirm.flag");
+    private static string RingFlag => Path.Combine(DataDir, "ring.flag");
+    private static string RingScheduleFile => Path.Combine(DataDir, "ring.schedule");
     private static string ArmedFlag => Path.Combine(DataDir, "armed.flag");
     private static string AttemptsFile => Path.Combine(DataDir, "attempts.json");
     private static string FramePath => Path.Combine(Path.GetTempPath(), "facespike-add", "probe.nv12");
@@ -51,6 +53,8 @@ internal static class Program
             if (args.Contains("--test", StringComparer.OrdinalIgnoreCase)) return Test();
             if (args.Contains("--preview", StringComparer.OrdinalIgnoreCase)) return SetPreview(args);
             if (args.Contains("--confirm", StringComparer.OrdinalIgnoreCase)) return SetConfirm(args);
+            if (args.Contains("--ring", StringComparer.OrdinalIgnoreCase)) return SetRing(args);
+            if (args.Contains("--ring-schedule", StringComparer.OrdinalIgnoreCase)) return SetRingSchedule(args);
             Console.WriteLine("usage: --list | --add --name <name> | --remove --id <id> | --on | --off | --status");
             return 1;
         }
@@ -102,6 +106,73 @@ internal static class Program
 
         Console.WriteLine(on ? "confirm on" : "confirm off");
         return 0;
+    }
+
+    // Ring light at the lock screen. The app turns it on; the lock-screen tile
+    // shows a "Ring light" checkbox so the user can switch it off for one sign-in.
+    private static int SetRing(string[] args)
+    {
+        int i = Array.FindIndex(args, a => a.Equals("--ring", StringComparison.OrdinalIgnoreCase));
+        string value = i >= 0 && i + 1 < args.Length ? args[i + 1].Trim().ToLowerInvariant() : "";
+        bool on = value is "on" or "1" or "true";
+
+        if (on) File.WriteAllText(RingFlag, "on");
+        else try { File.Delete(RingFlag); } catch { }
+
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(Path.Combine(PublicDir, "ring.state"), on ? "on" : "off", new UTF8Encoding(false));
+        }
+        catch { }
+
+        Console.WriteLine(on ? "ring on" : "ring off");
+        return 0;
+    }
+
+    // Daily window for the ring light: "HH:mm-HH:mm" in local time, or "off" for always.
+    private static int SetRingSchedule(string[] args)
+    {
+        int i = Array.FindIndex(args, a => a.Equals("--ring-schedule", StringComparison.OrdinalIgnoreCase));
+        string value = i >= 0 && i + 1 < args.Length ? args[i + 1].Trim() : "";
+
+        string state = "off";
+        if (value.Length > 0 && !value.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            string[] parts = value.Split('-');
+            if (parts.Length != 2 || !TryClock(parts[0], out int startMin) || !TryClock(parts[1], out int endMin))
+            {
+                Console.WriteLine("ERROR ring schedule must be HH:mm-HH:mm or off");
+                return 1;
+            }
+            state = $"{startMin / 60:00}:{startMin % 60:00}-{endMin / 60:00}:{endMin % 60:00}";
+            File.WriteAllText(RingScheduleFile, state);
+        }
+        else
+        {
+            try { File.Delete(RingScheduleFile); } catch { }
+        }
+
+        try
+        {
+            Directory.CreateDirectory(PublicDir);
+            File.WriteAllText(Path.Combine(PublicDir, "ring.schedule.state"), state, new UTF8Encoding(false));
+        }
+        catch { }
+
+        Console.WriteLine("ring schedule " + state);
+        return 0;
+    }
+
+    private static bool TryClock(string text, out int minutes)
+    {
+        minutes = 0;
+        string[] hm = text.Trim().Split(':');
+        if (hm.Length != 2) return false;
+        if (!int.TryParse(hm[0], out int h) || !int.TryParse(hm[1], out int m)) return false;
+        if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+        minutes = h * 60 + m;
+        return true;
     }
 
     // Takes two pictures now and reports what the lock screen would decide.
@@ -288,6 +359,10 @@ internal static class Program
                 File.Exists(PreviewFlag) ? "on" : "off", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(PublicDir, "confirm.state"),
                 File.Exists(ConfirmFlag) ? "on" : "off", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(PublicDir, "ring.state"),
+                File.Exists(RingFlag) ? "on" : "off", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(PublicDir, "ring.schedule.state"),
+                File.Exists(RingScheduleFile) ? File.ReadAllText(RingScheduleFile).Trim() : "off", new UTF8Encoding(false));
         }
         catch { }
         Console.WriteLine(on ? "on" : "off");

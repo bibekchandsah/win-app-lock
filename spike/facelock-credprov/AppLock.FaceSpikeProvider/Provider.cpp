@@ -134,6 +134,7 @@ void CProvider::SetFields()
         { CPFT_SUBMIT_BUTTON, L"Sign in" },
         { CPFT_COMMAND_LINK,  L"Go to screen" },
         { CPFT_COMMAND_LINK,  L"Use the password tile instead" },
+        { CPFT_CHECKBOX,      L"Ring light" },
         { CPFT_TILE_IMAGE,    L"Face Unlock icon" },
         { CPFT_SMALL_TEXT,    L"Face Unlock" },
     };

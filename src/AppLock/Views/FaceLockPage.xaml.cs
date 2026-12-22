@@ -26,6 +26,8 @@ public sealed partial class FaceLockPage : Page
     private bool _loadingScreenUnlock;
     private bool _loadingPreview;
     private bool _loadingConfirm;
+    private bool _loadingRing;
+    private bool _loadingRingSchedule;
     private bool _isAdmin;
     private bool _passwordStored;
     private int _faceCount;
@@ -61,6 +63,11 @@ public sealed partial class FaceLockPage : Page
         FaceSpikeRefreshButton.IsEnabled = _isAdmin;
         FaceSpikePreviewToggle.IsEnabled = _isAdmin && faceReady;
         FaceSpikeConfirmToggle.IsEnabled = _isAdmin && faceReady;
+        FaceSpikeRingToggle.IsEnabled = _isAdmin && faceReady;
+        FaceSpikeRingScheduleToggle.IsEnabled = _isAdmin && faceReady && FaceSpikeRingToggle.IsOn;
+        FaceSpikeRingSchedulePanel.Visibility = FaceSpikeRingScheduleToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        FaceSpikeRingStartPicker.IsEnabled = _isAdmin && faceReady && FaceSpikeRingToggle.IsOn && FaceSpikeRingScheduleToggle.IsOn;
+        FaceSpikeRingEndPicker.IsEnabled = FaceSpikeRingStartPicker.IsEnabled;
 
         ScreenUnlockToggle.IsEnabled = _isAdmin && _passwordStored && faceReady;
 
@@ -181,6 +188,134 @@ public sealed partial class FaceLockPage : Page
         RefreshFaceSpikePasswordState();
         RefreshFaceSpikePreviewState();
         RefreshFaceSpikeConfirmState();
+        RefreshFaceSpikeRingState();
+        RefreshFaceSpikeRingScheduleState();
+    }
+
+    private void RefreshFaceSpikeRingState()
+    {
+        bool on = false;
+        try
+        {
+            string path = System.IO.Path.Combine(FaceSpikePublicDir, "ring.state");
+            on = System.IO.File.Exists(path) &&
+                 System.IO.File.ReadAllText(path).Trim().TrimStart('\uFEFF') == "on";
+        }
+        catch { }
+
+        _loadingRing = true;
+        try { FaceSpikeRingToggle.IsOn = on; } finally { _loadingRing = false; }
+        UpdateSetupState();
+    }
+
+    private void RefreshFaceSpikeRingScheduleState()
+    {
+        bool on = false;
+        TimeSpan start = new(20, 0, 0);
+        TimeSpan end = new(7, 0, 0);
+        try
+        {
+            string path = System.IO.Path.Combine(FaceSpikePublicDir, "ring.schedule.state");
+            string text = System.IO.File.Exists(path)
+                ? System.IO.File.ReadAllText(path).Trim().TrimStart('\uFEFF')
+                : string.Empty;
+            string[] parts = text.Split('-');
+            if (parts.Length == 2 &&
+                TimeSpan.TryParse(parts[0], out TimeSpan s) &&
+                TimeSpan.TryParse(parts[1], out TimeSpan e))
+            {
+                on = true;
+                start = s;
+                end = e;
+            }
+        }
+        catch { }
+
+        _loadingRingSchedule = true;
+        try
+        {
+            FaceSpikeRingScheduleToggle.IsOn = on;
+            FaceSpikeRingStartPicker.Time = start;
+            FaceSpikeRingEndPicker.Time = end;
+        }
+        finally { _loadingRingSchedule = false; }
+        UpdateSetupState();
+    }
+
+    private async void FaceSpikeRing_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingRing) return;
+        if (!await CanChangeFaceSettingAsync()) return;
+
+        bool on = FaceSpikeRingToggle.IsOn;
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeHelper, "--ring", on ? "on" : "off"));
+            if (process != null) await process.WaitForExitAsync();
+
+            FaceSpikeMessageText.Text = on
+                ? "The ring light shows at the lock screen while Face Unlock looks at you. It uses 6500 K light at 100% brightness, 20% edge thickness and 50% softness. You can turn it off on the lock-screen tile."
+                : "The ring light is off.";
+        }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "The ring light setting was not changed: " + ex.Message;
+        }
+
+        RefreshFaceSpikeRingState();
+    }
+
+    private async void FaceSpikeRingSchedule_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingRingSchedule) return;
+        if (!await CanChangeFaceSettingAsync()) return;
+        await SaveRingScheduleAsync(FaceSpikeRingScheduleToggle.IsOn);
+    }
+
+    private async void FaceSpikeRingTime_Changed(object sender, TimePickerValueChangedEventArgs e)
+    {
+        if (_loadingRingSchedule || !FaceSpikeRingScheduleToggle.IsOn) return;
+        await SaveRingScheduleAsync(true);
+    }
+
+    private async System.Threading.Tasks.Task<bool> CanChangeFaceSettingAsync()
+    {
+        if (!System.IO.File.Exists(FaceSpikeHelper))
+        {
+            FaceSpikeMessageText.Text = "The face tool is not installed. Run the app installer again.";
+            return false;
+        }
+        if (!ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            RefreshFaceSpikeRingState();
+            RefreshFaceSpikeRingScheduleState();
+            return false;
+        }
+        return true;
+    }
+
+    private async System.Threading.Tasks.Task SaveRingScheduleAsync(bool on)
+    {
+        TimeSpan start = FaceSpikeRingStartPicker.Time;
+        TimeSpan end = FaceSpikeRingEndPicker.Time;
+        string range = $"{start.Hours:00}:{start.Minutes:00}-{end.Hours:00}:{end.Minutes:00}";
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(
+                HelperStart(FaceSpikeHelper, "--ring-schedule", on ? range : "off"));
+            if (process != null) await process.WaitForExitAsync();
+
+            FaceSpikeMessageText.Text = on
+                ? $"The ring light shows only from {start.Hours:00}:{start.Minutes:00} to {end.Hours:00}:{end.Minutes:00}."
+                : "The ring light can show at any time.";
+        }
+        catch (Exception ex)
+        {
+            FaceSpikeMessageText.Text = "The ring light schedule was not changed: " + ex.Message;
+        }
+
+        RefreshFaceSpikeRingScheduleState();
     }
 
     private void RefreshFaceSpikePreviewState()
@@ -608,6 +743,8 @@ public sealed partial class FaceLockPage : Page
         RefreshFaceSpikePasswordState();
         RefreshFaceSpikePreviewState();
         RefreshFaceSpikeConfirmState();
+        RefreshFaceSpikeRingState();
+        RefreshFaceSpikeRingScheduleState();
 
         UpdateSetupState();
         _isLoading = false;

@@ -15,6 +15,8 @@ class CCameraOverlay
 public:
     // Called on the overlay thread from its timer, about four times a second.
     using ShouldShowFn = bool (*)(void* ctx);
+    // Return true while the ring light should show around the screen edges.
+    using ShouldShowRingFn = bool (*)(void* ctx);
     // Copies the newest 640x480 camera frame (32 bpp, top-down, B,G,R,unused)
     // into dst. Sets *serial to a value that changes with every new frame.
     using CopyFrameFn = bool (*)(void* ctx, void* dst, int width, int height, unsigned* serial);
@@ -24,7 +26,8 @@ public:
 
     // parent: LogonUI's window, from ICredentialProviderCredentialEvents::OnCreatingWindow.
     // It may be null; the primary monitor and 96 dpi are used then.
-    void Start(HWND parent, void* ctx, ShouldShowFn shouldShow, CopyFrameFn copyFrame);
+    void Start(HWND parent, void* ctx, ShouldShowFn shouldShow, ShouldShowRingFn shouldShowRing,
+               CopyFrameFn copyFrame);
     void Stop();
 
 private:
@@ -33,10 +36,12 @@ private:
     void Run();
     void Tick();
     void Paint();
+    void PaintRing();
     void Show(bool show);
 
     void* _ctx;
     ShouldShowFn _shouldShow;
+    ShouldShowRingFn _shouldShowRing;
     CopyFrameFn _copyFrame;
     HANDLE _thread;
     HANDLE _readyEvent;
@@ -52,4 +57,9 @@ private:
     bool _windowShown;
     int _x, _y, _w, _h;
     float _scale;
+
+    // Full-screen ring light window, under the camera frame.
+    HWND _ringHwnd;
+    bool _ringShown;
+    int _rx, _ry, _rw, _rh;
 };

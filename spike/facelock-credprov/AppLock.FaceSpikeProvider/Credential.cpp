@@ -358,7 +358,81 @@ void CProviderCredential::StartOverlay()
     // LogonUI's window tells the overlay which desktop (and monitor) to use.
     HWND parent = nullptr;
     if (_pEvents) _pEvents->OnCreatingWindow(&parent);
-    _overlay.Start(parent, this, &CProviderCredential::OverlayShouldShow, &CProviderCredential::OverlayCopyFrame);
+    _overlay.Start(parent, this, &CProviderCredential::OverlayShouldShow,
+                   &CProviderCredential::OverlayShouldShowRing, &CProviderCredential::OverlayCopyFrame);
+}
+
+// ── Ring light at the lock screen ───────────────────────────────────────────
+
+// The app writes ring.flag when the user turns on the ring light, and often
+// ring.schedule with "HH:mm-HH:mm" when the light should show only at night.
+bool CProviderCredential::RingConfigured()
+{
+    DWORD attrs = GetFileAttributesW(SPIKE_RING_FLAG);
+    return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static bool ReadClock(const wchar_t*& p, int& minutes)
+{
+    while (*p == L' ' || *p == L'\t') ++p;
+    if (p[0] < L'0' || p[0] > L'2' || p[1] < L'0' || p[1] > L'9' || p[2] != L':') return false;
+    int h = (p[0] - L'0') * 10 + (p[1] - L'0');
+    const wchar_t* q = p + 3;
+    if (q[0] < L'0' || q[0] > L'5' || q[1] < L'0' || q[1] > L'9') return false;
+    int m = (q[0] - L'0') * 10 + (q[1] - L'0');
+    if (h > 23) return false;
+    minutes = h * 60 + m;
+    p = q + 2;
+    return true;
+}
+
+bool CProviderCredential::RingScheduleAllowsNow()
+{
+    HANDLE file = CreateFileW(SPIKE_RING_SCHEDULE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return true;   // no schedule: always allowed
+
+    char bytes[64] = {};
+    DWORD read = 0;
+    ReadFile(file, bytes, sizeof(bytes) - 1, &read, nullptr);
+    CloseHandle(file);
+    if (!read) return true;
+
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, bytes, (int)read, nullptr, 0);
+    if (wlen <= 0) return true;
+    std::wstring text((size_t)wlen, 0);
+    MultiByteToWideChar(CP_UTF8, 0, bytes, (int)read, &text[0], wlen);
+
+    const wchar_t* p = text.c_str();
+    if (p[0] == 0xFEFF) ++p;
+    int start = 0, end = 0;
+    if (!ReadClock(p, start)) return true;
+    while (*p == L' ' || *p == L'\t') ++p;
+    if (*p != L'-') return true;
+    ++p;
+    if (!ReadClock(p, end)) return true;
+
+    SYSTEMTIME now = {};
+    GetLocalTime(&now);
+    int current = now.wHour * 60 + now.wMinute;
+    if (start <= end) return current >= start && current <= end;
+    return current >= start || current <= end;   // window crosses midnight
+}
+
+bool CProviderCredential::ShouldShowRing()
+{
+    if (InterlockedCompareExchange(&_signedIn, 0, 0) != 0) return false;
+    if (InterlockedCompareExchange(&_tileSelected, 0, 0) == 0) return false;
+    if (InterlockedCompareExchange(&_ringUserOn, 0, 0) == 0) return false;
+    if (!RingConfigured()) return false;
+    if (GetFileAttributesW(SPIKE_ARMED_FLAG) == INVALID_FILE_ATTRIBUTES) return false;
+    if (_pProvider && _pProvider->TileHidden()) return false;
+    return true;
+}
+
+bool CProviderCredential::OverlayShouldShowRing(void* ctx)
+{
+    return static_cast<CProviderCredential*>(ctx)->ShouldShowRing();
 }
 
 void CProviderCredential::StopOverlay()
@@ -604,6 +678,9 @@ void CProviderCredential::DoScanTry()
             return;
         }
 
+        // Face matched: the ring light is no longer needed.
+        InterlockedExchange(&_ringUserOn, 0);
+
         const bool confirm = ConfirmOn();
         const ULONGLONG now = GetTickCount64();
         EnterCriticalSection(&_grantLock);
@@ -795,7 +872,7 @@ void CProviderCredential::UpdatePreviewBitmap()
 CProviderCredential::CProviderCredential()
     : _cRef(1), _hbmpLogo(nullptr), _hbmpCamera(nullptr), _cameraTime{},
       _pEvents(nullptr), _previewThread(nullptr), _previewStop(0), _previewNext(0), _previewTime{},
-      _previewSerial(0), _previewReady(0), _signedIn(0),
+      _previewSerial(0), _previewReady(0), _signedIn(0), _tileSelected(0), _ringUserOn(0),
       _scanThread(nullptr), _scanStop(0), _scanWant(0), _scanGrant(0),
       _confirming(0), _confirmShownSec(0), _confirmUntil(0), _scanRunning(0),
       _scanDeadline(0), _retryAfter(0), _grantAt(0),
@@ -1002,6 +1079,9 @@ STDMETHODIMP CProviderCredential::Advise(ICredentialProviderCredentialEvents* pc
     // A new sign-in screen: the camera frame comes back and the scanner may run.
     InterlockedExchange(&_signedIn, 0);
     InterlockedExchange(&_confirming, 0);
+    InterlockedExchange(&_tileSelected, 0);
+    // The ring light starts on when the app allows it now (schedule permitting).
+    InterlockedExchange(&_ringUserOn, (RingConfigured() && RingScheduleAllowsNow()) ? 1 : 0);
 
     // The picture in the tile can then follow the camera about once a second.
     StartPreviewThread();
@@ -1036,6 +1116,7 @@ STDMETHODIMP CProviderCredential::SetSelected(BOOL* pbAutoLogon)
     // Windows is not asked to auto log on here: that would hide the row and
     // start a try before the user can pick another option.
     if (pbAutoLogon) *pbAutoLogon = FALSE;
+    InterlockedExchange(&_tileSelected, 1);
     if (InterlockedCompareExchange(&_signedIn, 0, 0) != 0) return S_OK;
 
     // The user picked the face icon: the face tile may be the default again.
@@ -1060,6 +1141,7 @@ STDMETHODIMP CProviderCredential::SetDeselected()
 {
     // The user moved to another sign-in option: stop looking at the camera, and
     // keep the face tile out of the default spot while the password is in use.
+    InterlockedExchange(&_tileSelected, 0);
     InterlockedExchange(&_scanWant, 0);
     if (InterlockedCompareExchange(&_confirming, 0, 0) == 1)
     {
@@ -1104,6 +1186,9 @@ STDMETHODIMP CProviderCredential::GetFieldState(DWORD dwFieldID,
     case FLD_GO_LINK:
         *pcpfs = InterlockedCompareExchange(&_confirming, 0, 0) == 1
             ? CPFS_DISPLAY_IN_SELECTED_TILE : CPFS_HIDDEN;
+        break;
+    case FLD_RING_CHECKBOX:
+        *pcpfs = RingConfigured() ? CPFS_DISPLAY_IN_SELECTED_TILE : CPFS_HIDDEN;
         break;
     default:
         *pcpfs = CPFS_DISPLAY_IN_SELECTED_TILE;
@@ -1173,9 +1258,12 @@ STDMETHODIMP CProviderCredential::GetBitmapValue(DWORD dwFieldID, HBITMAP* phbmp
     return S_OK;
 }
 
-STDMETHODIMP CProviderCredential::GetCheckboxValue(DWORD, BOOL*, PWSTR*)
+STDMETHODIMP CProviderCredential::GetCheckboxValue(DWORD dwFieldID, BOOL* pbChecked, PWSTR* ppwszLabel)
 {
-    return E_NOTIMPL;
+    if (dwFieldID != FLD_RING_CHECKBOX) return E_INVALIDARG;
+    if (pbChecked) *pbChecked = InterlockedCompareExchange(&_ringUserOn, 0, 0) != 0 ? TRUE : FALSE;
+    if (ppwszLabel) AllocString(L"Ring light", ppwszLabel);
+    return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::GetComboBoxValueCount(DWORD, DWORD*, DWORD*)
@@ -1201,9 +1289,12 @@ STDMETHODIMP CProviderCredential::SetStringValue(DWORD, PCWSTR)
     return E_NOTIMPL;
 }
 
-STDMETHODIMP CProviderCredential::SetCheckboxValue(DWORD, BOOL)
+STDMETHODIMP CProviderCredential::SetCheckboxValue(DWORD dwFieldID, BOOL bChecked)
 {
-    return E_NOTIMPL;
+    if (dwFieldID != FLD_RING_CHECKBOX) return E_INVALIDARG;
+    InterlockedExchange(&_ringUserOn, bChecked ? 1 : 0);
+    ProviderLog("ring-checkbox", bChecked ? 1 : 0);
+    return S_OK;
 }
 
 STDMETHODIMP CProviderCredential::SetComboBoxSelectedValue(DWORD, DWORD)
@@ -1326,6 +1417,8 @@ STDMETHODIMP CProviderCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS ntsS
     // STATUS_SUCCESS means the session is unlocked. Keep the camera frame and the
     // scanner off until LogonUI sets up the next sign-in screen.
     InterlockedExchange(&_signedIn, ntsStatus == 0 ? 1 : 0);
+    InterlockedExchange(&_tileSelected, 0);
+    InterlockedExchange(&_ringUserOn, 0);
     InterlockedExchange(&_scanWant, 0);
     if (InterlockedCompareExchange(&_confirming, 0, 0) == 1)
         ShowGoLink(false);
