@@ -4963,16 +4963,30 @@
                                            Foreground="{ThemeResource IslandTextMuted}"
                                            VerticalAlignment="Center" />
                             </StackPanel>
-                            <Button x:Name="NotificationsClearAllBtn"
-                                    Click="NotificationsClearAllBtn_Click"
-                                    Style="{StaticResource TabButtonStyle}"
-                                    HorizontalAlignment="Right"
-                                    Height="26"
-                                    Padding="10,0"
-                                    CornerRadius="6"
-                                    Visibility="Collapsed">
-                                <TextBlock Text="Clear all" FontSize="11" Foreground="{ThemeResource IslandTextSecondary}" />
-                            </Button>
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button x:Name="NotificationsDndBtn"
+                                        Click="NotificationsDndBtn_Click"
+                                        Style="{StaticResource TabButtonStyle}"
+                                        Height="26"
+                                        Padding="9,0"
+                                        CornerRadius="6"
+                                        BorderThickness="1"
+                                        ToolTipService.ToolTip="Do Not Disturb — silence pop-up notification cards">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <FontIcon x:Name="NotificationsDndIcon" Glyph="&#xE708;" FontSize="11" />
+                                        <TextBlock x:Name="NotificationsDndText" Text="DND" FontSize="11" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="NotificationsClearAllBtn"
+                                        Click="NotificationsClearAllBtn_Click"
+                                        Style="{StaticResource TabButtonStyle}"
+                                        Height="26"
+                                        Padding="10,0"
+                                        CornerRadius="6"
+                                        Visibility="Collapsed">
+                                    <TextBlock Text="Clear all" FontSize="11" Foreground="{ThemeResource IslandTextSecondary}" />
+                                </Button>
+                            </StackPanel>
                         </Grid>
 
                         <ScrollViewer Grid.Row="1"

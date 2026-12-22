@@ -1396,7 +1396,7 @@
 
                         <!-- Windows Notifications (reads wpndatabase.db read-only) -->
                         <Border Style="{StaticResource IslandSettingsCardStyle}">
-                            <StackPanel Spacing="6">
+                            <StackPanel Spacing="10">
                                 <Grid ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -1409,6 +1409,46 @@
                                     </StackPanel>
                                     <ToggleSwitch x:Name="CardWindowsNotificationsToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" Toggled="OnSettingChanged" />
                                 </Grid>
+
+                                <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Keep notification history for" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Automatically delete notifications older than this." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="NotificationRetentionBox" Grid.Column="1" MinWidth="130" SelectionChanged="OnSettingChanged">
+                                        <ComboBoxItem Content="1 day" Tag="1" />
+                                        <ComboBoxItem Content="3 days" Tag="3" />
+                                        <ComboBoxItem Content="7 days" Tag="7" />
+                                        <ComboBoxItem Content="30 days" Tag="30" />
+                                        <ComboBoxItem Content="90 days" Tag="90" />
+                                        <ComboBoxItem Content="Forever" Tag="0" />
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Max notifications stored" Style="{StaticResource IslandSettingTitleStyle}" FontSize="12.5" />
+                                        <TextBlock Text="Oldest entries are removed once this limit is reached." Style="{StaticResource IslandSettingDescStyle}" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="NotificationMaxItemsBox" Grid.Column="1" MinWidth="130" SelectionChanged="OnSettingChanged">
+                                        <ComboBoxItem Content="25" Tag="25" />
+                                        <ComboBoxItem Content="50" Tag="50" />
+                                        <ComboBoxItem Content="100" Tag="100" />
+                                        <ComboBoxItem Content="250" Tag="250" />
+                                        <ComboBoxItem Content="500" Tag="500" />
+                                    </ComboBox>
+                                </Grid>
+
                                 <HyperlinkButton Content="Open Windows Notification Settings"
                                                  NavigateUri="ms-settings:notifications" />
                             </StackPanel>

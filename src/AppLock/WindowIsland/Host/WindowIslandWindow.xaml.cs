@@ -221,9 +221,11 @@ public sealed partial class WindowIslandWindow : Window
     private const int TabIndexNotifications = 9;
 
     private sealed record NotificationHistoryItem(Guid Id, string AppName, string Title, string Detail, DateTime ReceivedAt);
-    private const int MaxNotificationHistory = 50;
     private readonly List<NotificationHistoryItem> _notificationHistory = new();
     private int _unreadNotifications;
+    private static readonly string NotificationHistoryFilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "AppLock", "island", "notifications_history.json");
 
     // ── Fields ─────────────────────────────────────────────────────────────────
     private readonly nint         _hwnd;
@@ -918,6 +920,8 @@ public sealed partial class WindowIslandWindow : Window
         ApplyThemeColors(settings);
         ApplyContentVisibility();
         UpdateTabHighlight(animate: false);
+        UpdateNotificationsDndUI();
+        LoadNotificationHistory();
         _screenshotSource?.Start(settings.GetEffectiveScreenshotsFolder());
         _fileCopySource?.SetEnabled(settings.CardFileCopyEnabled);
 
@@ -1054,6 +1058,12 @@ public sealed partial class WindowIslandWindow : Window
         UpdateShapeContentOffset();
         SyncWatchedKeys();
         ApplyContentVisibility();
+        UpdateNotificationsDndUI();
+        if (PruneNotificationHistory())
+        {
+            SaveNotificationHistory();
+            if (_activeTab == TabIndexNotifications) RefreshNotificationsTabUI();
+        }
         UpdateTabHighlight(animate: false);
         UpdateClock();
         RefreshCalendarTabUI();
@@ -2322,6 +2332,15 @@ public sealed partial class WindowIslandWindow : Window
                 {
                     ResetChatIdleTimer();
                     ResumeChatWebView();
+                });
+            }
+            if (_activeTab == TabIndexNotifications)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    _unreadNotifications = 0;
+                    UpdateNotificationsBadge();
+                    RefreshNotificationsTabUI();
                 });
             }
         });
@@ -9277,6 +9296,65 @@ public sealed partial class WindowIslandWindow : Window
         catch { }
     }
 
+    private void LoadNotificationHistory()
+    {
+        try
+        {
+            if (!File.Exists(NotificationHistoryFilePath)) return;
+            string json = File.ReadAllText(NotificationHistoryFilePath);
+            var items = System.Text.Json.JsonSerializer.Deserialize<List<NotificationHistoryItem>>(json);
+            _notificationHistory.Clear();
+            if (items != null)
+            {
+                _notificationHistory.AddRange(items.OrderByDescending(i => i.ReceivedAt));
+            }
+            if (PruneNotificationHistory())
+            {
+                SaveNotificationHistory();
+            }
+            if (_activeTab == TabIndexNotifications)
+            {
+                RefreshNotificationsTabUI();
+            }
+        }
+        catch { }
+    }
+
+    private void SaveNotificationHistory()
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(NotificationHistoryFilePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string json = System.Text.Json.JsonSerializer.Serialize(_notificationHistory);
+            string temp = NotificationHistoryFilePath + ".tmp";
+            File.WriteAllText(temp, json);
+            File.Move(temp, NotificationHistoryFilePath, overwrite: true);
+        }
+        catch { }
+    }
+
+    private bool PruneNotificationHistory()
+    {
+        bool changed = false;
+        int retDays = _settings.NotificationHistoryRetentionDays;
+        if (retDays > 0)
+        {
+            var cutoff = DateTime.Now.AddDays(-retDays);
+            int removed = _notificationHistory.RemoveAll(i => i.ReceivedAt < cutoff);
+            if (removed > 0) changed = true;
+        }
+
+        int maxItems = Math.Clamp(_settings.NotificationHistoryMaxItems > 0 ? _settings.NotificationHistoryMaxItems : 100, 10, 1000);
+        if (_notificationHistory.Count > maxItems)
+        {
+            _notificationHistory.RemoveRange(maxItems, _notificationHistory.Count - maxItems);
+            changed = true;
+        }
+
+        return changed;
+    }
+
     private void OnWindowsToastReceived(object? sender, WindowsToastArgs e)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -9285,14 +9363,18 @@ public sealed partial class WindowIslandWindow : Window
 
             var item = new NotificationHistoryItem(Guid.NewGuid(), e.AppName, e.Title, e.Detail, DateTime.Now);
             _notificationHistory.Insert(0, item);
-            if (_notificationHistory.Count > MaxNotificationHistory)
+            PruneNotificationHistory();
+            SaveNotificationHistory();
+
+            if (_activeTab == TabIndexNotifications)
             {
-                _notificationHistory.RemoveRange(MaxNotificationHistory, _notificationHistory.Count - MaxNotificationHistory);
+                RefreshNotificationsTabUI();
             }
 
             if (_compositor?.IsOpen == true && _activeTab == TabIndexNotifications)
             {
-                RefreshNotificationsTabUI();
+                _unreadNotifications = 0;
+                UpdateNotificationsBadge();
             }
             else
             {
@@ -9300,17 +9382,20 @@ public sealed partial class WindowIslandWindow : Window
                 UpdateNotificationsBadge();
             }
 
-            int stayMs = _settings.GetCardStayMs();
-            if (stayMs <= 0) stayMs = 4000;
-            _eventQueue?.Push(new WindowIslandCard(
-                Kind: "windows-toast",
-                Icon: "\uEA8F",
-                Title: e.Title,
-                Detail: e.Detail,
-                AccentHex: "#60CDFF",
-                Priority: WindowIslandCardPriority.Notification,
-                StayMs: stayMs,
-                IsStacked: true));
+            if (!_settings.NotificationsDndEnabled)
+            {
+                int stayMs = _settings.GetCardStayMs();
+                if (stayMs <= 0) stayMs = 4000;
+                _eventQueue?.Push(new WindowIslandCard(
+                    Kind: "windows-toast",
+                    Icon: "\uEA8F",
+                    Title: e.Title,
+                    Detail: e.Detail,
+                    AccentHex: "#60CDFF",
+                    Priority: WindowIslandCardPriority.Notification,
+                    StayMs: stayMs,
+                    IsStacked: true));
+            }
         });
     }
 
@@ -9391,7 +9476,9 @@ public sealed partial class WindowIslandWindow : Window
 
             var timeTb = new TextBlock
             {
-                Text = item.ReceivedAt.ToString("h:mm tt"),
+                Text = item.ReceivedAt.Date == DateTime.Today
+                    ? item.ReceivedAt.ToString("h:mm tt")
+                    : item.ReceivedAt.ToString("MMM d, h:mm tt"),
                 FontSize = 10,
                 Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)),
                 VerticalAlignment = VerticalAlignment.Center
@@ -9432,6 +9519,7 @@ public sealed partial class WindowIslandWindow : Window
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     _notificationHistory.RemoveAll(n => n.Id == itemId);
+                    SaveNotificationHistory();
                     RefreshNotificationsTabUI();
                 });
             };
@@ -9445,10 +9533,50 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
+    private void NotificationsDndBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.NotificationsDndEnabled = !_settings.NotificationsDndEnabled;
+        try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+        UpdateNotificationsDndUI();
+
+        if (_settings.NotificationsDndEnabled && _eventQueue?.CurrentCard?.Kind == "windows-toast")
+        {
+            _eventQueue.Clear();
+        }
+    }
+
+    private void UpdateNotificationsDndUI()
+    {
+        if (NotificationsDndBtn == null || NotificationsDndIcon == null || NotificationsDndText == null) return;
+        bool dnd = _settings.NotificationsDndEnabled;
+        if (dnd)
+        {
+            var tint = ColorHelper.FromArgb(0xFF, 0xFF, 0x6B, 0x6B);
+            NotificationsDndBtn.Background = new SolidColorBrush(ColorHelper.FromArgb(0x30, 0xFF, 0x6B, 0x6B));
+            NotificationsDndBtn.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(0x70, 0xFF, 0x6B, 0x6B));
+            NotificationsDndIcon.Glyph = "\uE7ED";
+            NotificationsDndIcon.Foreground = new SolidColorBrush(tint);
+            NotificationsDndText.Text = "DND On";
+            NotificationsDndText.Foreground = new SolidColorBrush(tint);
+            ToolTipService.SetToolTip(NotificationsDndBtn, "Do Not Disturb is ON — notifications are saved silently");
+        }
+        else
+        {
+            NotificationsDndBtn.Background = new SolidColorBrush(AdaptiveSurfaceColor(0x18));
+            NotificationsDndBtn.BorderBrush = new SolidColorBrush(AdaptiveBorderColor(0x28));
+            NotificationsDndIcon.Glyph = "\uE708";
+            NotificationsDndIcon.Foreground = new SolidColorBrush(AdaptiveInkColor(0xC0));
+            NotificationsDndText.Text = "DND";
+            NotificationsDndText.Foreground = new SolidColorBrush(AdaptiveInkColor(0xC0));
+            ToolTipService.SetToolTip(NotificationsDndBtn, "Do Not Disturb — silence pop-up notification cards");
+        }
+    }
+
     private void NotificationsClearAllBtn_Click(object sender, RoutedEventArgs e)
     {
         _notificationHistory.Clear();
         _unreadNotifications = 0;
+        SaveNotificationHistory();
         UpdateNotificationsBadge();
         RefreshNotificationsTabUI();
     }

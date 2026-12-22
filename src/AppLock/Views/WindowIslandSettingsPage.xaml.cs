@@ -429,6 +429,8 @@ public sealed partial class WindowIslandSettingsPage : Page
         CardVpnToggle.IsOn        = s.CardVpnEnabled;
         CardConnectivityToggle.IsOn = s.CardConnectivityEnabled;
         CardWindowsNotificationsToggle.IsOn = s.CardWindowsNotificationsEnabled;
+        SelectComboItem(NotificationRetentionBox, s.NotificationHistoryRetentionDays.ToString());
+        SelectComboItem(NotificationMaxItemsBox, s.NotificationHistoryMaxItems.ToString());
         CardBatteryLowToggle.IsOn = s.CardBatteryLowEnabled;
         RefreshBatteryThresholdsUI();
         CardChargingToggle.IsOn   = s.CardChargingEnabled;
@@ -823,6 +825,10 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.CardVpnEnabled        = CardVpnToggle.IsOn;
         s.CardConnectivityEnabled = CardConnectivityToggle.IsOn;
         s.CardWindowsNotificationsEnabled = CardWindowsNotificationsToggle.IsOn;
+        if (int.TryParse(TagOf(NotificationRetentionBox), out int retDays))
+            s.NotificationHistoryRetentionDays = Math.Max(0, retDays);
+        if (int.TryParse(TagOf(NotificationMaxItemsBox), out int maxNotifs))
+            s.NotificationHistoryMaxItems = Math.Clamp(maxNotifs, 10, 1000);
         s.CardBatteryLowEnabled = CardBatteryLowToggle.IsOn;
         s.CardChargingEnabled   = CardChargingToggle.IsOn;
         s.CardMicEnabled        = CardMicToggle.IsOn;
