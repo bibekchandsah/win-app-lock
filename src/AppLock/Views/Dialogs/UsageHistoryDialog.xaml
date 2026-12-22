@@ -18,6 +18,23 @@
                   HorizontalAlignment="Stretch"
                   SelectionChanged="RangeCombo_SelectionChanged"/>
 
+        <Grid x:Name="CustomRangePanel" ColumnSpacing="10" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <CalendarDatePicker x:Name="FromDatePicker"
+                                Grid.Column="0"
+                                Header="From"
+                                HorizontalAlignment="Stretch"
+                                DateChanged="CustomDate_Changed"/>
+            <CalendarDatePicker x:Name="ToDatePicker"
+                                Grid.Column="1"
+                                Header="To"
+                                HorizontalAlignment="Stretch"
+                                DateChanged="CustomDate_Changed"/>
+        </Grid>
+
         <TextBlock x:Name="TotalsText"
                    FontSize="13"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"

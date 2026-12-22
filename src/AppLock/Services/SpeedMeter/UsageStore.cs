@@ -191,6 +191,68 @@ public sealed class UsageStore
         return points;
     }
 
+    /// <summary>Buckets for a custom inclusive date range, choosing daily/weekly/monthly automatically.</summary>
+    public List<UsagePoint> Range(DateTime fromInclusive, DateTime toInclusive, string? adapterId = null)
+    {
+        var start = fromInclusive.Date;
+        var end = toInclusive.Date;
+        if (start > end) (start, end) = (end, start);
+
+        var totalDays = (end - start).Days + 1;
+        var points = new List<UsagePoint>();
+
+        if (totalDays <= 62)
+        {
+            for (var day = start; day <= end; day = day.AddDays(1))
+            {
+                var (down, up) = Total(day, day.AddDays(1), adapterId);
+                points.Add(new UsagePoint
+                {
+                    Label = day.ToString("d MMM", CultureInfo.CurrentCulture),
+                    TooltipLabel = day.ToString("d MMM yyyy", CultureInfo.CurrentCulture),
+                    BytesDown = down,
+                    BytesUp = up
+                });
+            }
+        }
+        else if (totalDays <= 180)
+        {
+            for (var weekStart = start; weekStart <= end; weekStart = weekStart.AddDays(7))
+            {
+                var weekEnd = weekStart.AddDays(6) <= end ? weekStart.AddDays(6) : end;
+                var (down, up) = Total(weekStart, weekEnd.AddDays(1), adapterId);
+                points.Add(new UsagePoint
+                {
+                    Label = weekStart.ToString("d MMM", CultureInfo.CurrentCulture),
+                    TooltipLabel = $"{weekStart:d MMM} – {weekEnd:d MMM yyyy}",
+                    BytesDown = down,
+                    BytesUp = up
+                });
+            }
+        }
+        else
+        {
+            var cursor = new DateTime(start.Year, start.Month, 1);
+            while (cursor <= end)
+            {
+                var nextMonth = cursor.AddMonths(1);
+                var sliceStart = cursor < start ? start : cursor;
+                var sliceEndExclusive = nextMonth.AddDays(-1) > end ? end.AddDays(1) : nextMonth;
+                var (down, up) = Total(sliceStart, sliceEndExclusive, adapterId);
+                points.Add(new UsagePoint
+                {
+                    Label = cursor.ToString("MMM yy", CultureInfo.CurrentCulture),
+                    TooltipLabel = cursor.ToString("MMMM yyyy", CultureInfo.CurrentCulture),
+                    BytesDown = down,
+                    BytesUp = up
+                });
+                cursor = nextMonth;
+            }
+        }
+
+        return points;
+    }
+
     /// <summary>Start of the current "month" using the user's monthly reset day (1–28).</summary>
     public static DateTime MonthStart(DateTime today, int resetDay)
     {

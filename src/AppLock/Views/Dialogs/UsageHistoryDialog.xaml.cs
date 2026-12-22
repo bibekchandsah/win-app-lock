@@ -48,6 +48,12 @@ public sealed partial class UsageHistoryDialog : ContentDialog
         AddRange("Last 30 days (by days)", "30d-days");
         AddRange("Last 30 days (by week)", "30d");
         AddRange("Last 12 months", "12m");
+        AddRange("Custom range", "custom");
+
+        FromDatePicker.MaxDate = DateTimeOffset.Now.Date;
+        ToDatePicker.MaxDate = DateTimeOffset.Now.Date;
+        FromDatePicker.Date = DateTimeOffset.Now.Date.AddDays(-13);
+        ToDatePicker.Date = DateTimeOffset.Now.Date;
 
         RangeCombo.SelectedIndex = 0;
         Loaded += (_, _) => DrawChart();
@@ -59,6 +65,14 @@ public sealed partial class UsageHistoryDialog : ContentDialog
     private void RangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var tag = (RangeCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "7d";
+        bool isCustom = tag == "custom";
+        CustomRangePanel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+
+        if (isCustom)
+        {
+            RefreshCustomRange();
+            return;
+        }
 
         _points = tag switch
         {
@@ -68,6 +82,25 @@ public sealed partial class UsageHistoryDialog : ContentDialog
             _ => _store.Daily(7)
         };
 
+        DrawChart();
+    }
+
+    private void CustomDate_Changed(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
+    {
+        if (CustomRangePanel.Visibility != Visibility.Visible) return;
+        RefreshCustomRange();
+    }
+
+    private void RefreshCustomRange()
+    {
+        if (FromDatePicker.Date is not { } from || ToDatePicker.Date is not { } to)
+        {
+            _points = new();
+            DrawChart();
+            return;
+        }
+
+        _points = _store.Range(from.DateTime, to.DateTime);
         DrawChart();
     }
 
