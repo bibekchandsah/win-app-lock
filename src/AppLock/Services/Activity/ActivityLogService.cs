@@ -28,38 +28,6 @@ public sealed record ActivityScreenshotResult(bool Ok, string? FileName, string?
 /// </summary>
 public sealed class ActivityLogService : IDisposable
 {
-    private const int WH_KEYBOARD_LL = 13;
-    private const int WM_KEYDOWN = 0x0100;
-    private const int WM_KEYUP = 0x0101;
-    private const int WM_SYSKEYDOWN = 0x0104;
-    private const int WM_SYSKEYUP = 0x0105;
-    private const uint LLKHF_INJECTED = 0x00000010;
-    private const uint LLKHF_EXTENDED = 0x00000001;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KBDLLHOOKSTRUCT
-    {
-        public uint vkCode;
-        public uint scanCode;
-        public uint flags;
-        public uint time;
-        public nint dwExtraInfo;
-    }
-
-    private delegate nint LowLevelProc(int nCode, nint wParam, nint lParam);
-
-    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern nint SetWindowsHookExW(int idHook, LowLevelProc lpfn, nint hMod, uint dwThreadId);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool UnhookWindowsHookEx(nint hhk);
-
-    [DllImport("user32.dll")]
-    private static extern nint CallNextHookEx(nint hhk, int nCode, nint wParam, nint lParam);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint GetModuleHandleW(string? lpModuleName);
-
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
@@ -80,8 +48,7 @@ public sealed class ActivityLogService : IDisposable
     private ActivityLogStatus _status = ActivityLogStatus.Stopped;
     private DateTimeOffset? _startedAtLocal;
 
-    private nint _keyboardHook;
-    private LowLevelProc? _keyboardProc;
+    private bool _keyboardSubscribed;
     private readonly HashSet<uint> _keysDown = new();
 
     private Timer? _windowTimer;
@@ -284,16 +251,13 @@ public sealed class ActivityLogService : IDisposable
 
     private void InstallKeyboardHook()
     {
-        if (_keyboardHook != nint.Zero) return;
+        if (_keyboardSubscribed) return;
 
         try
         {
-            _keyboardProc = KeyboardHookProc;
-            _keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, _keyboardProc, GetModuleHandleW(null), 0);
-            if (_keyboardHook == nint.Zero)
-            {
-                Debug.WriteLine($"[ActivityLog] keyboard hook failed: {Marshal.GetLastWin32Error()}");
-            }
+            // Shared with the PC Checker keyboard test (log.md section 3).
+            LowLevelKeyboardHook.Instance.Subscribe(OnLowLevelKeyDown, OnLowLevelKeyUp);
+            _keyboardSubscribed = true;
         }
         catch (Exception ex)
         {
@@ -303,86 +267,66 @@ public sealed class ActivityLogService : IDisposable
 
     private void RemoveKeyboardHook()
     {
-        if (_keyboardHook == nint.Zero) return;
-        try { UnhookWindowsHookEx(_keyboardHook); } catch { }
-        _keyboardHook = nint.Zero;
+        if (!_keyboardSubscribed) return;
+        _keyboardSubscribed = false;
+        try { LowLevelKeyboardHook.Instance.Unsubscribe(OnLowLevelKeyDown, OnLowLevelKeyUp); } catch { }
     }
 
-    private nint KeyboardHookProc(int nCode, nint wParam, nint lParam)
+    // Runs for every keystroke, so keep it tiny and never throw. Only allow-listed key names
+    // leave this function; printable characters are dropped here and never stored.
+    private void OnLowLevelKeyDown(uint vk, uint scanCode, bool extended, bool injected)
     {
-        // Runs for every keystroke, so keep it tiny and never throw. Only allow-listed key names
-        // leave this function; printable characters are dropped here and never stored.
-        if (nCode >= 0 && Status == ActivityLogStatus.Recording && Options.SpecialKeyLoggingEnabled)
+        if (injected || Status != ActivityLogStatus.Recording || !Options.SpecialKeyLoggingEnabled) return;
+
+        try
         {
-            try
+            bool repeat;
+            lock (_sync)
             {
-                int message = (int)wParam;
-                bool down = message is WM_KEYDOWN or WM_SYSKEYDOWN;
-                bool up = message is WM_KEYUP or WM_SYSKEYUP;
-
-                if (down || up)
-                {
-                    var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                    if ((info.flags & LLKHF_INJECTED) == 0)
-                    {
-                        uint vk = info.vkCode;
-
-                        if (up)
-                        {
-                            lock (_sync) _keysDown.Remove(vk);
-                        }
-                        else
-                        {
-                            bool repeat;
-                            lock (_sync)
-                            {
-                                repeat = !_keysDown.Add(vk);
-                            }
-
-                            if (!repeat)
-                            {
-                                string? shortcut = ActivityKeyMapper.MapAllowedShortcut(
-                                    vk,
-                                    IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3),
-                                    IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5),
-                                    IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1),
-                                    IsKeyDown(0x5B) || IsKeyDown(0x5C));
-                                if (shortcut is not null)
-                                {
-                                    // Disk work is queued off the hook thread so typing never waits for it.
-                                    QueueRecord(new ActivityLogEntry
-                                    {
-                                        TimestampUtc = DateTimeOffset.UtcNow,
-                                        EventType = ActivityEventType.Shortcut,
-                                        Shortcut = shortcut
-                                    });
-                                }
-                                else
-                                {
-                                    string? name = ActivityKeyMapper.MapSpecialKey(
-                                        vk, info.scanCode, (info.flags & LLKHF_EXTENDED) != 0);
-                                    if (name is not null)
-                                    {
-                                        QueueRecord(new ActivityLogEntry
-                                        {
-                                            TimestampUtc = DateTimeOffset.UtcNow,
-                                            EventType = ActivityEventType.SpecialKey,
-                                            Key = name
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                repeat = !_keysDown.Add(vk);
             }
-            catch
+
+            if (repeat) return;
+
+            string? shortcut = ActivityKeyMapper.MapAllowedShortcut(
+                vk,
+                IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3),
+                IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5),
+                IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1),
+                IsKeyDown(0x5B) || IsKeyDown(0x5C));
+
+            if (shortcut is not null)
             {
-                // A hook must never throw into the input pipeline.
+                // Disk work is queued off the input thread so typing never waits for it.
+                QueueRecord(new ActivityLogEntry
+                {
+                    TimestampUtc = DateTimeOffset.UtcNow,
+                    EventType = ActivityEventType.Shortcut,
+                    Shortcut = shortcut
+                });
+                return;
+            }
+
+            string? name = ActivityKeyMapper.MapSpecialKey(vk, scanCode, extended);
+            if (name is not null)
+            {
+                QueueRecord(new ActivityLogEntry
+                {
+                    TimestampUtc = DateTimeOffset.UtcNow,
+                    EventType = ActivityEventType.SpecialKey,
+                    Key = name
+                });
             }
         }
+        catch
+        {
+            // A hook must never throw into the input pipeline.
+        }
+    }
 
-        return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+    private void OnLowLevelKeyUp(uint vk, uint scanCode, bool extended, bool injected)
+    {
+        lock (_sync) _keysDown.Remove(vk);
     }
 
     private static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;

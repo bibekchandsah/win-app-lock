@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using AppLock.Services;
 using AppLock.Services.PcChecker;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -94,8 +95,7 @@ namespace AppLock.Views
         private bool _cameraStopping;
 
         private int _keyCount;
-        private nint _keyboardHook;
-        private LowLevelKeyboardProc? _keyboardHookProc;
+        private bool _hookSubscribed;
         private int _leftClicks;
         private int _rightClicks;
         private int _otherClicks;
@@ -132,14 +132,13 @@ namespace AppLock.Views
 
         private void InstallKeyboardHook()
         {
-            if (_keyboardHook != 0) return;
+            if (_hookSubscribed) return;
 
             try
             {
-                _keyboardHookProc = KeyboardHookProc;
-                _keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, _keyboardHookProc, GetModuleHandleW(null), 0);
-                if (_keyboardHook == 0)
-                    System.Diagnostics.Debug.WriteLine($"[HardwareTests] keyboard hook failed: {Marshal.GetLastWin32Error()}");
+                // The hook itself is shared with the activity log (Services/LowLevelKeyboardHook.cs).
+                LowLevelKeyboardHook.Instance.Subscribe(OnLowLevelKeyDown, OnLowLevelKeyUp);
+                _hookSubscribed = true;
             }
             catch (Exception ex)
             {
@@ -147,39 +146,46 @@ namespace AppLock.Views
             }
         }
 
-        private nint KeyboardHookProc(int nCode, nint wParam, nint lParam)
+        private void OnLowLevelKeyDown(uint vk, uint scanCode, bool extended, bool injected)
         {
-            if (nCode >= 0 && _keyboardHook != 0 && ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab) && IsAppForeground())
+            if (!ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab) || !IsAppForeground()) return;
+
+            try
             {
-                try
-                {
-                    int message = (int)wParam;
-                    bool down = message is WM_KEYDOWN or WM_SYSKEYDOWN;
-                    bool up = message is WM_KEYUP or WM_SYSKEYUP;
+                string? name = MapPhysicalKey(vk, scanCode, extended ? LLKHF_EXTENDED : 0u);
+                if (string.IsNullOrEmpty(name)) return;
 
-                    if (down || up)
-                    {
-                        var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                        string? name = MapPhysicalKey(info.vkCode, info.scanCode, info.flags);
-                        if (!string.IsNullOrEmpty(name))
-                        {
-                            DispatcherQueue.TryEnqueue(() =>
-                            {
-                                if (!ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab)) return;
-
-                                if (down) RegisterKeyDown(name, (Windows.System.VirtualKey)info.vkCode);
-                                else RegisterKeyUp(name);
-                            });
-                        }
-                    }
-                }
-                catch
+                DispatcherQueue.TryEnqueue(() =>
                 {
-                    // A hook must never throw into the input pipeline.
-                }
+                    if (!ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab)) return;
+                    RegisterKeyDown(name, (Windows.System.VirtualKey)vk);
+                });
             }
+            catch
+            {
+                // A hook must never throw into the input pipeline.
+            }
+        }
 
-            return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+        private void OnLowLevelKeyUp(uint vk, uint scanCode, bool extended, bool injected)
+        {
+            if (!ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab) || !IsAppForeground()) return;
+
+            try
+            {
+                string? name = MapPhysicalKey(vk, scanCode, extended ? LLKHF_EXTENDED : 0u);
+                if (string.IsNullOrEmpty(name)) return;
+
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab)) return;
+                    RegisterKeyUp(name);
+                });
+            }
+            catch
+            {
+                // A hook must never throw into the input pipeline.
+            }
         }
 
         private static bool IsAppForeground()
@@ -546,11 +552,10 @@ namespace AppLock.Views
             _ = StopCameraAsync();
             _http.Dispose();
 
-            if (_keyboardHook != 0)
+            if (_hookSubscribed)
             {
-                UnhookWindowsHookEx(_keyboardHook);
-                _keyboardHook = 0;
-                _keyboardHookProc = null;
+                _hookSubscribed = false;
+                LowLevelKeyboardHook.Instance.Unsubscribe(OnLowLevelKeyDown, OnLowLevelKeyUp);
             }
         }
 
@@ -984,7 +989,7 @@ namespace AppLock.Views
         private void HardwareTestsPage_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
             if (!ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab)) return;
-            if (_keyboardHook != 0) return; // the low-level hook handles every physical key
+            if (_hookSubscribed) return; // the low-level hook handles every physical key
 
             RegisterKeyDown(e.Key.ToString(), e.Key);
         }
@@ -992,7 +997,7 @@ namespace AppLock.Views
         private void HardwareTestsPage_KeyUp(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
             if (!ReferenceEquals(TestsTabs.SelectedItem, KeyboardTab)) return;
-            if (_keyboardHook != 0) return;
+            if (_hookSubscribed) return;
 
             RegisterKeyUp(e.Key.ToString());
         }
