@@ -747,6 +747,38 @@ public sealed class WifiPasswordCommandExecutor : ICommandExecutor
     }
 }
 
+/// <summary>Silences or allows Window Island cards for remote commands.</summary>
+public sealed class RemoteDndCommandExecutor : ICommandExecutor
+{
+    private readonly Func<bool, SyncPowerOutcome>? _setDnd;
+
+    public RemoteDndCommandExecutor(Func<bool, SyncPowerOutcome>? setDnd) => _setDnd = setDnd;
+
+    public Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct)
+    {
+        if (command.Type != "remote.dnd.set")
+        {
+            return Task.FromResult(SyncCommandOutcome.Rejected("That is not a remote DND command."));
+        }
+
+        if (_setDnd is null)
+        {
+            return Task.FromResult(SyncCommandOutcome.Rejected("This PC cannot change remote DND."));
+        }
+
+        if (!command.Payload.TryGetProperty("enabled", out var enabled) ||
+            enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return Task.FromResult(SyncCommandOutcome.Rejected("The DND value is missing."));
+        }
+
+        var outcome = _setDnd(enabled.GetBoolean());
+        return Task.FromResult(outcome.Ok
+            ? SyncCommandOutcome.Ok(outcome.Message)
+            : SyncCommandOutcome.Failed(outcome.Message));
+    }
+}
+
 /// <summary>Puts text from the dashboard on this PC's clipboard (feature 21, tier 2).</summary>
 public sealed class ClipboardCommandExecutor : ICommandExecutor
 {

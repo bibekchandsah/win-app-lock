@@ -37,12 +37,14 @@ public sealed class WindowIslandHost
     public event Action? ChatSitesChanged;
     public event Action? NotificationHistoryChanged;
     public event Action? NotificationRulesChanged;
+    public event Action<bool>? RemoteDndChanged;
 
     public void NotifyLyricsEnabledChanged(bool enabled) => LyricsEnabledChanged?.Invoke(enabled);
     public void NotifyCustomClocksChanged() => CustomClocksChanged?.Invoke();
     public void NotifyChatSitesChanged() => ChatSitesChanged?.Invoke();
     public void NotifyNotificationHistoryChanged() => NotificationHistoryChanged?.Invoke();
     public void NotifyNotificationRulesChanged() => NotificationRulesChanged?.Invoke();
+    public void NotifyRemoteDndChanged(bool enabled) => RemoteDndChanged?.Invoke(enabled);
 
     private WindowIslandHost() { }
 

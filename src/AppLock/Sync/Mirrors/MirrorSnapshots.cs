@@ -273,13 +273,14 @@ public static class MirrorSnapshots
     /// direction. The key stays <c>micLocked</c> so an older dashboard keeps reading it.
     /// </summary>
     public static IReadOnlyDictionary<string, object> Controls(
-        bool keyboardEnabled, bool micLocked, int clipboardItems = 50)
+        bool keyboardEnabled, bool micLocked, int clipboardItems = 50, bool remoteDnd = false)
     {
         return new Dictionary<string, object>
         {
             ["keyboardEnabled"] = keyboardEnabled,
             ["micLocked"] = micLocked,
             ["clipboardItems"] = Math.Clamp(clipboardItems, 1, 200),
+            ["remoteDnd"] = remoteDnd,
         };
     }
 

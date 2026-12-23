@@ -1253,14 +1253,14 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Text="Show Island cards for remote commands" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock Text="A card appears on the Island for every command the dashboard sends, so it is visible on the PC."
+                                    <TextBlock Text="Remote notifications DND" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Silence Window Island notification cards for remote commands triggered from the web dashboard. DND status changes themselves still show a brief confirmation."
                                                FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                 </StackPanel>
                                 <ToggleSwitch MinWidth="0" OnContent="" OffContent="" Grid.Column="1"
-                                              IsOn="{x:Bind ViewModel.ShowRemoteCards, Mode=TwoWay}"
+                                              IsOn="{x:Bind ViewModel.RemoteDndEnabled, Mode=TwoWay}"
                                               VerticalAlignment="Center"
-                                              AutomationProperties.Name="Show remote command cards"/>
+                                              AutomationProperties.Name="Remote notifications Do Not Disturb"/>
                             </Grid>
                         </Border>
 

@@ -340,11 +340,11 @@
   let lanDevicesSort = $state<'name' | 'ip' | 'lastSeen'>('name');
   let screenTimeSort = $state<'app' | 'duration'>('duration');
   let screenTime = $state<ScreenTimeMirror>({ enabled: null, from: '', to: '', unlocks: 0, apps: [] });
-  let controls = $state<ControlsMirror>({ keyboardEnabled: null, micLocked: null, clipboardItems: null });
+  let controls = $state<ControlsMirror>({ keyboardEnabled: null, micLocked: null, clipboardItems: null, remoteDnd: null });
   // A command's own answer wins for a moment, so a single button never flips back to the old state
   // while the PC's next control-state mirror is still on its way.
   const CONTROL_ECHO_GRACE_MS = 20_000;
-  let controlEcho = $state<{ keyboardEnabled?: boolean; micLocked?: boolean; at: number } | null>(null);
+  let controlEcho = $state<{ keyboardEnabled?: boolean; micLocked?: boolean; remoteDnd?: boolean; at: number } | null>(null);
   const keyboardEnabled = $derived(
     controlEcho?.keyboardEnabled !== undefined && now - controlEcho.at < CONTROL_ECHO_GRACE_MS
       ? controlEcho.keyboardEnabled
@@ -354,6 +354,11 @@
     controlEcho?.micLocked !== undefined && now - controlEcho.at < CONTROL_ECHO_GRACE_MS
       ? controlEcho.micLocked
       : (controls.micLocked ?? false),
+  );
+  const remoteDnd = $derived(
+    controlEcho?.remoteDnd !== undefined && now - controlEcho.at < CONTROL_ECHO_GRACE_MS
+      ? controlEcho.remoteDnd
+      : (controls.remoteDnd ?? false),
   );
   const blurOn = $derived(
     blurEcho !== null && now - blurEcho.at < CONTROL_ECHO_GRACE_MS
@@ -877,7 +882,7 @@
       listeningPorts = [];
       webLists = { enabled: null, allow: [], block: [], categories: [] };
       screenTime = { enabled: null, from: '', to: '', unlocks: 0, apps: [] };
-      controls = { keyboardEnabled: null, micLocked: null, clipboardItems: null };
+      controls = { keyboardEnabled: null, micLocked: null, clipboardItems: null, remoteDnd: null };
       usage = { days: [] };
       pcInfo = { collectedAt: 0, sections: [] };
       bandwidth = { capturedAt: 0, days: [], apps: [] };
@@ -1069,6 +1074,12 @@
   async function setMicLock(locked: boolean): Promise<void> {
     const cmdId = await send('audio.capture.lock', { locked });
     if (cmdId) controlEcho = { ...controlEcho, micLocked: locked, at: Date.now() };
+  }
+
+  /** Silences or allows Window Island notification cards triggered by remote commands. */
+  async function setRemoteDnd(enabled: boolean): Promise<void> {
+    const cmdId = await send('remote.dnd.set', { enabled });
+    if (cmdId) controlEcho = { ...controlEcho, remoteDnd: enabled, at: Date.now() };
   }
 
   /** Disables or enables the keyboard; the auto re-enable minutes only matter when disabling. */
@@ -2809,6 +2820,31 @@
                   onclick={() => void setMicLock(!micLocked)}
                 >
                   {micLocked ? 'Unlock mic' : 'Lock mic'}
+                </button>
+              </div>
+            </section>
+
+            <section class="control-group">
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                Remote notifications
+              </h3>
+              <p class="group-hint">
+                {remoteDnd
+                  ? 'DND is on — the PC will not show Island notification cards for remote commands.'
+                  : 'DND is off — remote commands show a brief Island card on the PC.'}
+              </p>
+              <div class="actions">
+                <button
+                  type="button"
+                  class:primary={remoteDnd}
+                  disabled={!selected.online || busy}
+                  onclick={() => void setRemoteDnd(!remoteDnd)}
+                >
+                  {remoteDnd ? 'Turn DND off' : 'Turn DND on'}
                 </button>
               </div>
             </section>

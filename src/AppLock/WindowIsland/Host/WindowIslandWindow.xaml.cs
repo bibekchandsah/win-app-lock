@@ -821,6 +821,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.WindowsToastReceived += OnWindowsToastReceived;
         WindowIslandHost.Instance.NotificationHistoryChanged += OnExternalNotificationHistoryChanged;
         WindowIslandHost.Instance.NotificationRulesChanged += OnExternalNotificationRulesChanged;
+        WindowIslandHost.Instance.RemoteDndChanged += OnExternalRemoteDndChanged;
 
         // Online / offline card: same Windows connectivity check as Speed Meter.
         _connectivityMonitor = new AppLock.Services.SpeedMeter.ConnectivityMonitor(DispatcherQueue);
@@ -1296,6 +1297,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.Instance.WindowsToastReceived -= OnWindowsToastReceived;
         WindowIslandHost.Instance.NotificationHistoryChanged -= OnExternalNotificationHistoryChanged;
         WindowIslandHost.Instance.NotificationRulesChanged -= OnExternalNotificationRulesChanged;
+        WindowIslandHost.Instance.RemoteDndChanged -= OnExternalRemoteDndChanged;
 
         // Milestone 5 (Sync)
         ServiceContainer.SyncCommands.CommandCompleted -= OnRemoteCommandCompleted;
@@ -9219,11 +9221,30 @@ public sealed partial class WindowIslandWindow : Window
     private void OnSyncViewerStateChanged(object? sender, EventArgs e)
         => DispatcherQueue.TryEnqueue(UpdateRemoteChip);
 
+    private void OnExternalRemoteDndChanged(bool enabled)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            int stayMs = _settings.GetCardStayMs();
+            string title = enabled ? "Remote DND: On" : "Remote DND: Off";
+            string detail = enabled
+                ? "Remote event cards are silenced on this PC."
+                : "Remote event cards will appear on this PC.";
+            string glyph = enabled ? "\uE708" : "\uEA8F";
+            string color = enabled ? "#FF8C00" : "#22CC44";
+
+            _eventQueue?.Push(new WindowIslandCard(
+                "remote-command", glyph, title, detail,
+                color, WindowIslandCardPriority.Notification, stayMs));
+        });
+    }
+
     private void OnRemoteCommandCompleted(object? sender, SyncCommandCompleted e)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (!ServiceContainer.Settings.Sync.ShowRemoteCards) return;
+            bool isDndToggle = string.Equals(e.Command?.Type, "remote.dnd.set", StringComparison.Ordinal);
+            if (!ServiceContainer.Settings.Sync.ShowRemoteCards && !isDndToggle) return;
 
             int stayMs = _settings.GetCardStayMs();
 
@@ -9241,9 +9262,12 @@ public sealed partial class WindowIslandWindow : Window
             string detail = string.IsNullOrWhiteSpace(e.Outcome.Message)
                 ? "From the web dashboard"
                 : e.Outcome.Message;
+            string glyph = isDndToggle && !ServiceContainer.Settings.Sync.ShowRemoteCards
+                ? "\uE708"
+                : (done ? "\uE72E" : "\uE7BA");
 
             _eventQueue?.Push(new WindowIslandCard(
-                "remote-command", done ? "\uE72E" : "\uE7BA", title, detail,
+                "remote-command", glyph, title, detail,
                 done ? "#22CC44" : "#FF8C00", WindowIslandCardPriority.Notification, stayMs));
         });
     }

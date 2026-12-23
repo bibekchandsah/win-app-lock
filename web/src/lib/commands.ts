@@ -41,6 +41,7 @@ const COMMAND_TYPES = {
   'media.prev': 'Previous track',
   'clipboard.set': 'Send text to clipboard',
   'clipboard.items.set': 'Clipboard history size',
+  'remote.dnd.set': 'Remote notifications DND',
   'protected.lock': 'Protect app',
   'protected.add': 'Add protected app',
   'protected.remove': 'Unprotect app',

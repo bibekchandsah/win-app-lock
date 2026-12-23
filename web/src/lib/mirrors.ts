@@ -272,6 +272,7 @@ export interface ControlsMirror {
   keyboardEnabled: boolean | null;
   micLocked: boolean | null;
   clipboardItems: number | null;
+  remoteDnd: boolean | null;
 }
 
 export function parseControls(json: string | null): ControlsMirror {
@@ -285,6 +286,7 @@ export function parseControls(json: string | null): ControlsMirror {
       typeof items === 'number' && Number.isFinite(items)
         ? Math.min(200, Math.max(1, Math.floor(items)))
         : null,
+    remoteDnd: state(root?.['remoteDnd']),
   };
 }
 

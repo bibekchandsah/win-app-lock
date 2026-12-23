@@ -412,6 +412,7 @@ public static class ServiceContainer
             [SyncCommandCatalog.MediaClass] = new MediaCommandExecutor(ControlMediaAsync),
             [SyncCommandCatalog.ClipboardClass] = new ClipboardCommandExecutor(
                 SetRemoteClipboardAsync, SetRemoteClipboardItemsAsync),
+            [SyncCommandCatalog.NotificationsClass] = new RemoteDndCommandExecutor(SetRemoteDnd),
             [SyncCommandCatalog.ProtectedClass] = new ProtectedCommandExecutor(
                 LockProtectedApp, AddProtectedApp, RemoveProtectedApp),
             [SyncCommandCatalog.WebFilterClass] = new WebFilterCommandExecutor(EditWebList, EditWebCategory),
@@ -1110,6 +1111,20 @@ public static class ServiceContainer
 
     /// <summary>Text the dashboard asked this PC to copy (feature 21, tier 2).</summary>
     /// <summary>Changes how many clipboard rows the PC keeps and uploads.</summary>
+    /// <summary>Silences or enables Window Island event cards for remote commands.</summary>
+    private static SyncPowerOutcome SetRemoteDnd(bool enabled)
+    {
+        var settings = Settings;
+        settings.Sync.ShowRemoteCards = !enabled;
+        SettingsStore.Save(settings);
+        _ = Task.Run(() => SyncEngine.SyncNowAsync());
+
+        return new SyncPowerOutcome(true,
+            enabled
+                ? "Remote DND turned on — remote event cards are silenced on this PC."
+                : "Remote DND turned off — remote event cards will appear on this PC.");
+    }
+
     private static SyncPowerOutcome SetRemoteClipboardItemsAsync(int count)
     {
         var settings = Settings;
@@ -1229,7 +1244,7 @@ public static class ServiceContainer
             "data/controls",
             _ => Task.FromResult<object?>(AppLock.Sync.Mirrors.MirrorSnapshots.Controls(
                 Settings.Keyboard.Enabled, Settings.VolumeMixer.LockMicrophoneVolume,
-                Settings.Sync.ClipboardItems)),
+                Settings.Sync.ClipboardItems, remoteDnd: !Settings.Sync.ShowRemoteCards)),
             TimeSpan.FromSeconds(15)),
         new AppLock.Sync.Modules.MirrorSyncModule(
             AppLock.Sync.Engine.SyncCategories.PcInfo,

@@ -61,6 +61,38 @@ Distribute / Create Installer
 
 
 
+deploy web:
+-----------------
+Push your repo to GitHub (if you haven't already).
+Go to vercel.com, sign in, and click Add New → Project.
+Import your GitHub repository.
+Configure the build settings:
+     Root Directory: web (click Edit and select web)
+     Framework Preset: Vite
+     Build Command: npm run build
+     Output Directory: dist
+Add Environment Variables (from web/.env.example / your web/.env.local):
+     VITE_FIREBASE_API_KEY 
+     VITE_FIREBASE_AUTH_DOMAIN
+     VITE_FIREBASE_DATABASE_URL
+     VITE_FIREBASE_PROJECT_ID
+     VITE_FIREBASE_APP_ID
+     VITE_USE_EMULATORS = 0
+     VITE_WEB_PUSH_PUBLIC_KEY (optional)
+Click Deploy. Vercel will build web/dist and give you a live https://<your-app>.vercel.app URL.
+
+Required Post-Deploy Steps (Firebase)
+Authorize your Vercel domain for Sign-In
+     Open Firebase Console → Authentication → Settings → Authorized domains
+     Click Add domain and add <your-app>.vercel.app (without https://).
+Deploy updated Realtime Database rules (needed for data/notifications in database.rules.json):
+     powershell
+          Set-Location "d:\programming exercise\winUI\win app lock\firebase"
+firebase deploy --only database
+In AppLock on your PC: open Sync → Read-only mirrors and toggle Notifications on.
+
+
+
 
 done - running & locked program count
 done - lock icon in locked program tab in program icon

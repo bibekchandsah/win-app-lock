@@ -72,6 +72,7 @@ public static class SyncCommandCatalog
     public const string BitLockerClass = "bitlocker";
     public const string WifiPasswordClass = "wifipasswords";
     public const string WindowsClass = "windows";
+    public const string NotificationsClass = "notifications";
 
     private static readonly Regex s_clockPattern = new(
         "^([01][0-9]|2[0-3]):[0-5][0-9]$",
@@ -140,6 +141,10 @@ public static class SyncCommandCatalog
         new SyncCommandClass(
             WindowsClass, "App windows",
             "Bring an open app window to the front, maximize, minimize or close it. Window titles are never read.",
+            SyncCommandTier.SignedIn),
+        new SyncCommandClass(
+            NotificationsClass, "Remote notifications DND",
+            "Silence or allow Window Island notification cards triggered by remote commands.",
             SyncCommandTier.SignedIn),
     };
 
@@ -227,6 +232,8 @@ public static class SyncCommandCatalog
             ProcessPayload),
         new SyncCommandDefinition("window.close", WindowsClass, SyncCommandTier.Proof, "Close window",
             ProcessPayload),
+        new SyncCommandDefinition("remote.dnd.set", NotificationsClass, SyncCommandTier.SignedIn,
+            "Remote notifications DND", SwitchPayload("enabled")),
     };
 
     private static readonly Dictionary<string, SyncCommandDefinition> s_byType =

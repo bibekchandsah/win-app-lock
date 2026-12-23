@@ -216,6 +216,7 @@ public partial class SyncSettingsViewModel : ObservableObject
     [ObservableProperty] private string _remoteStatusText = string.Empty;
     [ObservableProperty] private string _lastCommandText = string.Empty;
     [ObservableProperty] private bool _showRemoteCards;
+    [ObservableProperty] private bool _remoteDndEnabled;
 
     private bool _loadingRemote;
 
@@ -296,6 +297,29 @@ public partial class SyncSettingsViewModel : ObservableObject
         var settings = AppLock.Services.ServiceContainer.Settings;
         settings.Sync.ShowRemoteCards = value;
         AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+
+        _loadingRemote = true;
+        RemoteDndEnabled = !value;
+        _loadingRemote = false;
+
+        AppLock.WindowIsland.Host.WindowIslandHost.Instance.NotifyRemoteDndChanged(!value);
+        _ = System.Threading.Tasks.Task.Run(() => AppLock.Services.ServiceContainer.SyncEngine.SyncNowAsync());
+    }
+
+    partial void OnRemoteDndEnabledChanged(bool value)
+    {
+        if (_loadingRemote) return;
+
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        settings.Sync.ShowRemoteCards = !value;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+
+        _loadingRemote = true;
+        ShowRemoteCards = !value;
+        _loadingRemote = false;
+
+        AppLock.WindowIsland.Host.WindowIslandHost.Instance.NotifyRemoteDndChanged(value);
+        _ = System.Threading.Tasks.Task.Run(() => AppLock.Services.ServiceContainer.SyncEngine.SyncNowAsync());
     }
 
     /// <summary>Copies the master switch, Pause and the pipeline counters into the page's labels.</summary>
@@ -303,6 +327,7 @@ public partial class SyncSettingsViewModel : ObservableObject
     {
         _loadingRemote = true;
         ShowRemoteCards = RemoteSettings.ShowRemoteCards;
+        RemoteDndEnabled = !RemoteSettings.ShowRemoteCards;
         _loadingRemote = false;
 
         var processor = AppLock.Services.ServiceContainer.SyncCommands;
