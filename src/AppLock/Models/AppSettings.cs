@@ -119,6 +119,9 @@ public class AppSettings
     // Sync & Remote Control add-on (secrets live in the DPAPI store, not here)
     public SyncSettings Sync { get; set; } = new();
 
+    // Local activity log and screenshots (log.md); files stay under %LOCALAPPDATA%\AppLock\Logs
+    public ActivityLogSettings ActivityLog { get; set; } = new();
+
     // Camera
     public CameraSettings Camera { get; set; } = new();
 

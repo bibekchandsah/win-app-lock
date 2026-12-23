@@ -1,0 +1,673 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using AppLock.Services;
+using AppLock.Services.Activity;
+using AppLock.ViewModels.Activity;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace AppLock.Views;
+
+/// <summary>
+/// Activity log section of the Sync page (log.md). The page owns the controls and the timeline
+/// rows; the service owns the session, the keyboard hook, window sampling and screenshots.
+/// </summary>
+public sealed partial class SyncSettingsPage
+{
+    private bool _refreshingActivity;
+    private bool _activityDirty;
+    private DispatcherQueueTimer? _activityTimer;
+
+    private ActivityLogService ActivitySvc => ServiceContainer.ActivityLog;
+
+    private void InitActivityLogUi()
+    {
+        _refreshingActivity = true;
+        try
+        {
+            var options = ServiceContainer.Settings.ActivityLog;
+            options.Clamp();
+
+            ActiveWindowToggle.IsOn = options.ActiveWindowLoggingEnabled;
+            SpecialKeyToggle.IsOn = options.SpecialKeyLoggingEnabled;
+            AutoScreenshotToggle.IsOn = options.AutomaticScreenshotsEnabled;
+
+            SelectInterval(options.ScreenshotIntervalSeconds);
+            SelectRetention(options.RetentionDays);
+
+            ActivityDateFilterBox.SelectedIndex = 0;
+            ActivityFilterBox.SelectedIndex = 0;
+            ActivityStoragePathText.Text = "Saved in " + ActivitySvc.Store.RootDirectory;
+        }
+        finally
+        {
+            _refreshingActivity = false;
+        }
+
+        ActivitySvc.StateChanged -= OnActivityStateChanged;
+        ActivitySvc.StateChanged += OnActivityStateChanged;
+        ActivitySvc.EntryAdded -= OnActivityEntryAdded;
+        ActivitySvc.EntryAdded += OnActivityEntryAdded;
+        ActivitySvc.ScreenshotsChanged -= OnActivityScreenshotsChanged;
+        ActivitySvc.ScreenshotsChanged += OnActivityScreenshotsChanged;
+
+        if (_activityTimer is null)
+        {
+            _activityTimer = DispatcherQueue.CreateTimer();
+            _activityTimer.Interval = TimeSpan.FromMilliseconds(500);
+            _activityTimer.Tick += ActivityTimer_Tick;
+        }
+        _activityTimer.Start();
+
+        _ = LoadActivityRecentAsync();
+        RefreshActivityLogUi();
+    }
+
+    private async Task LoadActivityRecentAsync()
+    {
+        try { await ActivitySvc.Store.LoadRecentAsync(); } catch { }
+        _activityDirty = true;
+    }
+
+    private void ShutdownActivityLogUi()
+    {
+        ActivitySvc.StateChanged -= OnActivityStateChanged;
+        ActivitySvc.EntryAdded -= OnActivityEntryAdded;
+        ActivitySvc.ScreenshotsChanged -= OnActivityScreenshotsChanged;
+        _activityTimer?.Stop();
+        _activityTimer = null;
+    }
+
+    private void OnActivityStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() => { _activityDirty = true; });
+    }
+
+    private void OnActivityEntryAdded(object? sender, ActivityLogEntry e)
+    {
+        _activityDirty = true;
+    }
+
+    private void OnActivityScreenshotsChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() => { _activityDirty = true; });
+    }
+
+    private void ActivityTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        if (_activityDirty)
+        {
+            _activityDirty = false;
+            RefreshActivityLogUi();
+        }
+        else
+        {
+            UpdateActivitySessionText();
+        }
+    }
+
+    // ------------------------------------------------------------------ session controls
+
+    private void ActivityStart_Click(object sender, RoutedEventArgs e)
+    {
+        var (started, error) = ActivitySvc.Start();
+        ActivityLogMessageText.Text = started
+            ? "Logging started. Only the categories you turned on are recorded."
+            : error ?? "Could not start logging.";
+        RefreshActivityLogUi();
+    }
+
+    private void ActivityPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivitySvc.Status == ActivityLogStatus.Recording)
+        {
+            ActivitySvc.Pause();
+            ActivityLogMessageText.Text = "Logging paused. Nothing is recorded until you resume.";
+        }
+        else if (ActivitySvc.Status == ActivityLogStatus.Paused)
+        {
+            ActivitySvc.Resume();
+            ActivityLogMessageText.Text = "Logging resumed.";
+        }
+
+        RefreshActivityLogUi();
+    }
+
+    private void ActivityStop_Click(object sender, RoutedEventArgs e)
+    {
+        ActivitySvc.Stop();
+        ActivityLogMessageText.Text = "Logging stopped. Automatic screenshots also stopped.";
+        RefreshActivityLogUi();
+    }
+
+    private async void ActivityCapture_Click(object sender, RoutedEventArgs e)
+    {
+        ActivityCaptureButton.IsEnabled = false;
+        ActivityLogMessageText.Text = "Taking a screenshot...";
+
+        try
+        {
+            var result = await ActivitySvc.CaptureScreenshotAsync(manual: true);
+            ActivityLogMessageText.Text = result.Ok
+                ? $"Screenshot saved: {result.FileName}"
+                : result.Error ?? "Screenshot failed.";
+        }
+        finally
+        {
+            ActivityCaptureButton.IsEnabled = true;
+            RefreshActivityLogUi();
+        }
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    private void ActiveWindow_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingActivity) return;
+        ServiceContainer.Settings.ActivityLog.ActiveWindowLoggingEnabled = ActiveWindowToggle.IsOn;
+        SaveActivitySettings();
+    }
+
+    private void SpecialKey_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingActivity) return;
+        ServiceContainer.Settings.ActivityLog.SpecialKeyLoggingEnabled = SpecialKeyToggle.IsOn;
+        SaveActivitySettings();
+    }
+
+    private void AutoScreenshot_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingActivity) return;
+        ServiceContainer.Settings.ActivityLog.AutomaticScreenshotsEnabled = AutoScreenshotToggle.IsOn;
+        SaveActivitySettings();
+    }
+
+    private void SaveActivitySettings()
+    {
+        var options = ServiceContainer.Settings.ActivityLog;
+        options.Clamp();
+        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+        ActivitySvc.ApplySettingsChanged();
+        UpdateActivityIntervalHint();
+        UpdateActivitySessionText();
+    }
+
+    private static readonly int[] IntervalPresets = { 5, 10, 30, 60, 300, 600 };
+
+    private void SelectInterval(int seconds)
+    {
+        int index = Array.IndexOf(IntervalPresets, seconds);
+        if (index >= 0)
+        {
+            ScreenshotIntervalBox.SelectedIndex = index;
+            ScreenshotCustomIntervalBox.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            ScreenshotIntervalBox.SelectedIndex = IntervalPresets.Length; // Custom
+            ScreenshotCustomIntervalBox.Visibility = Visibility.Visible;
+            ScreenshotCustomIntervalBox.Value = seconds;
+        }
+
+        UpdateActivityIntervalHint();
+    }
+
+    private static string FormatInterval(int seconds)
+    {
+        if (seconds < 60) return $"{seconds} seconds";
+        if (seconds % 60 == 0 && seconds < 3600) return $"{seconds / 60} minute{(seconds == 60 ? "" : "s")}";
+        if (seconds % 3600 == 0) return $"{seconds / 3600} hour{(seconds == 3600 ? "" : "s")}";
+        return $"{seconds / 60} min {seconds % 60} s";
+    }
+
+    private void UpdateActivityIntervalHint()
+    {
+        int seconds = ServiceContainer.Settings.ActivityLog.ScreenshotIntervalSeconds;
+        ScreenshotIntervalHintText.Text = ServiceContainer.Settings.ActivityLog.AutomaticScreenshotsEnabled
+            ? $"A screenshot is saved every {FormatInterval(seconds)} while logging is on."
+            : $"Interval is set to {FormatInterval(seconds)}. Turn on automatic screenshots to use it.";
+    }
+
+    private void ScreenshotInterval_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingActivity || ScreenshotIntervalBox.SelectedItem is not ComboBoxItem item) return;
+
+        if (item.Tag is string tag && tag == "custom")
+        {
+            ScreenshotCustomIntervalBox.Visibility = Visibility.Visible;
+            double value = double.IsNaN(ScreenshotCustomIntervalBox.Value)
+                ? ServiceContainer.Settings.ActivityLog.ScreenshotIntervalSeconds
+                : ScreenshotCustomIntervalBox.Value;
+            ScreenshotCustomIntervalBox.Value = Math.Clamp(value, 5, 86400);
+            return;
+        }
+
+        ScreenshotCustomIntervalBox.Visibility = Visibility.Collapsed;
+
+        if (item.Tag is string preset && int.TryParse(preset, out int seconds))
+        {
+            ServiceContainer.Settings.ActivityLog.ScreenshotIntervalSeconds = Math.Clamp(seconds, 5, 86400);
+            SaveActivitySettings();
+        }
+    }
+
+    private void ScreenshotCustomInterval_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_refreshingActivity) return;
+        if (double.IsNaN(args.NewValue)) return;
+
+        int seconds = (int)Math.Clamp(Math.Round(args.NewValue), 5, 86400);
+        if (seconds != ServiceContainer.Settings.ActivityLog.ScreenshotIntervalSeconds)
+        {
+            ServiceContainer.Settings.ActivityLog.ScreenshotIntervalSeconds = seconds;
+            SaveActivitySettings();
+        }
+    }
+
+    private void SelectRetention(int days)
+    {
+        switch (days)
+        {
+            case 10:
+                RetentionBox.SelectedIndex = 0;
+                RetentionCustomBox.Visibility = Visibility.Collapsed;
+                break;
+            case 20:
+                RetentionBox.SelectedIndex = 1;
+                RetentionCustomBox.Visibility = Visibility.Collapsed;
+                break;
+            case 30:
+                RetentionBox.SelectedIndex = 2;
+                RetentionCustomBox.Visibility = Visibility.Collapsed;
+                break;
+            case 0:
+                RetentionBox.SelectedIndex = 4;
+                RetentionCustomBox.Visibility = Visibility.Collapsed;
+                break;
+            default:
+                RetentionBox.SelectedIndex = 3;
+                RetentionCustomBox.Visibility = Visibility.Visible;
+                RetentionCustomBox.Value = days;
+                break;
+        }
+    }
+
+    private void Retention_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingActivity || RetentionBox.SelectedItem is not ComboBoxItem item) return;
+        if (item.Tag is not string tag) return;
+
+        if (tag == "custom")
+        {
+            RetentionCustomBox.Visibility = Visibility.Visible;
+            if (double.IsNaN(RetentionCustomBox.Value))
+                RetentionCustomBox.Value = ServiceContainer.Settings.ActivityLog.RetentionDays > 0
+                    ? ServiceContainer.Settings.ActivityLog.RetentionDays
+                    : 10;
+            return;
+        }
+
+        RetentionCustomBox.Visibility = Visibility.Collapsed;
+
+        if (int.TryParse(tag, out int days))
+        {
+            ServiceContainer.Settings.ActivityLog.RetentionDays = Math.Clamp(days, 0, 3650);
+            ServiceContainer.Settings.ActivityLog.AutomaticCleanupEnabled = days > 0;
+            SaveActivitySettings();
+        }
+    }
+
+    private void RetentionCustom_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_refreshingActivity) return;
+        if (double.IsNaN(args.NewValue)) return;
+
+        int days = (int)Math.Clamp(Math.Round(args.NewValue), 1, 3650);
+        if (days != ServiceContainer.Settings.ActivityLog.RetentionDays)
+        {
+            ServiceContainer.Settings.ActivityLog.RetentionDays = days;
+            ServiceContainer.Settings.ActivityLog.AutomaticCleanupEnabled = true;
+            SaveActivitySettings();
+        }
+    }
+
+    // ------------------------------------------------------------------ refresh
+
+    private void RefreshActivityLogUi()
+    {
+        if (ActivityLogStatusText is null) return;
+
+        UpdateActivitySessionText();
+        RefreshActivityTimeline();
+        RefreshActivityScreenshots();
+    }
+
+    private void UpdateActivitySessionText()
+    {
+        var status = ActivitySvc.Status;
+        var started = ActivitySvc.StartedAtLocal;
+
+        ActivityLogStatusText.Text = status switch
+        {
+            ActivityLogStatus.Recording => "Recording",
+            ActivityLogStatus.Paused => "Paused",
+            _ => "Stopped"
+        };
+
+        ActivityLogStartedText.Text = started is null
+            ? "Not started"
+            : started.Value.ToLocalTime().ToString("HH:mm:ss");
+
+        if (started is null)
+        {
+            ActivityLogDurationText.Text = "00:00:00";
+        }
+        else
+        {
+            var elapsed = DateTimeOffset.Now - started.Value;
+            if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+            ActivityLogDurationText.Text = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+        }
+
+        ActivityLogCategoriesText.Text = ActivitySvc.ActiveCategoriesText;
+
+        ActivityCaptureBadge.Visibility = status == ActivityLogStatus.Stopped ? Visibility.Collapsed : Visibility.Visible;
+        ActivityCaptureBadgeText.Text = status == ActivityLogStatus.Recording ? "Recording" : "Paused";
+
+        ActivityStartButton.IsEnabled = status == ActivityLogStatus.Stopped;
+        ActivityPauseButton.IsEnabled = status != ActivityLogStatus.Stopped;
+        ActivityPauseButton.Content = status == ActivityLogStatus.Paused ? "Resume" : "Pause";
+        ActivityStopButton.IsEnabled = status != ActivityLogStatus.Stopped;
+    }
+
+    private bool EntryMatchesFilter(ActivityLogEntry entry)
+    {
+        string filter = (ActivityFilterBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
+
+        bool typeOk = filter switch
+        {
+            "window" => entry.EventType == ActivityEventType.ActiveWindowChanged,
+            "key" => entry.EventType == ActivityEventType.SpecialKey,
+            "shortcut" => entry.EventType == ActivityEventType.Shortcut,
+            "screenshot" => entry.EventType == ActivityEventType.ScreenshotSaved,
+            _ => true
+        };
+        if (!typeOk) return false;
+
+        var local = entry.TimestampUtc.ToLocalTime();
+        string dateFilter = (ActivityDateFilterBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
+
+        bool dateOk = dateFilter switch
+        {
+            "today" => local.Date == DateTime.Today,
+            "7" => local.Date >= DateTime.Today.AddDays(-6),
+            "30" => local.Date >= DateTime.Today.AddDays(-29),
+            _ => true
+        };
+        if (!dateOk) return false;
+
+        string search = ActivitySearchBox.Text?.Trim() ?? string.Empty;
+        if (search.Length > 0)
+        {
+            string haystack = DescribeKind(entry) + " " + DescribeEntry(entry) + " " + (entry.Application ?? string.Empty);
+            if (haystack.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0) return false;
+        }
+
+        return true;
+    }
+
+    private static string DescribeKind(ActivityLogEntry entry) => entry.EventType switch
+    {
+        ActivityEventType.ActiveWindowChanged => "Active window",
+        ActivityEventType.SpecialKey => "Special key",
+        ActivityEventType.Shortcut => "Shortcut",
+        ActivityEventType.ScreenshotSaved => "Screenshot",
+        ActivityEventType.SessionStarted => "Session started",
+        ActivityEventType.SessionPaused => "Session paused",
+        ActivityEventType.SessionResumed => "Session resumed",
+        ActivityEventType.SessionStopped => "Session stopped",
+        ActivityEventType.RetentionCleanup => "Cleanup",
+        _ => entry.EventType.ToString()
+    };
+
+    private static string DescribeEntry(ActivityLogEntry entry)
+    {
+        switch (entry.EventType)
+        {
+            case ActivityEventType.ActiveWindowChanged:
+                string title = entry.WindowTitle ?? string.Empty;
+                if (!string.IsNullOrEmpty(entry.Application) &&
+                    !title.Equals(entry.Application, StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"{title} ({entry.Application})";
+                }
+                return title.Length > 0 ? title : entry.Application ?? string.Empty;
+            case ActivityEventType.SpecialKey: return entry.Key ?? string.Empty;
+            case ActivityEventType.Shortcut: return entry.Shortcut ?? string.Empty;
+            case ActivityEventType.ScreenshotSaved: return entry.FileName ?? string.Empty;
+            default: return string.Empty;
+        }
+    }
+
+    private void RefreshActivityTimeline()
+    {
+        if (ActivityTimelineList is null) return;
+
+        IReadOnlyList<ActivityLogEntry> recent = ActivitySvc.GetRecentEntries();
+        var rows = new List<ActivityLogRow>();
+        DateTime lastDate = DateTime.MinValue;
+
+        foreach (var entry in recent
+                     .OrderByDescending(x => x.TimestampUtc)
+                     .Where(EntryMatchesFilter)
+                     .Take(500))
+        {
+            var local = entry.TimestampUtc.ToLocalTime();
+            string header = local.ToString("d MMMM yyyy", CultureInfo.CurrentCulture);
+
+            rows.Add(new ActivityLogRow
+            {
+                DateHeader = header,
+                ShowDateHeader = local.Date != lastDate,
+                TimeText = local.ToString("HH:mm:ss"),
+                TypeText = DescribeKind(entry),
+                DescriptionText = DescribeEntry(entry),
+                Entry = entry
+            });
+
+            lastDate = local.Date;
+        }
+
+        ActivityTimelineList.ItemsSource = rows;
+        ActivityTimelineEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshActivityScreenshots()
+    {
+        if (ActivityScreenshotsList is null) return;
+
+        var items = new List<ActivityLogScreenshotItem>();
+
+        foreach (var shot in ActivitySvc.Store.GetScreenshots().Take(200))
+        {
+            BitmapImage? thumb = null;
+            try
+            {
+                thumb = new BitmapImage(new Uri(shot.FullPath)) { DecodePixelWidth = 160 };
+            }
+            catch
+            {
+                // A missing or unreadable image still appears with its name.
+            }
+
+            items.Add(new ActivityLogScreenshotItem
+            {
+                FileName = shot.FileName,
+                FullPath = shot.FullPath,
+                TimeText = shot.CapturedLocal.ToString("yyyy-MM-dd HH:mm:ss"),
+                Thumbnail = thumb
+            });
+        }
+
+        ActivityScreenshotsList.ItemsSource = items;
+        ActivityScreenshotsEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ActivityFilter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        RefreshActivityTimeline();
+    }
+
+    private void ActivitySearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        RefreshActivityTimeline();
+    }
+
+    // ------------------------------------------------------------------ row and gallery actions
+
+    private async void ActivityEntryDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not ActivityLogRow row || row.Entry is null)
+            return;
+
+        await ActivitySvc.Store.DeleteEntryAsync(row.Entry);
+        RefreshActivityTimeline();
+    }
+
+    private async void ActivityScreenshotPreview_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not ActivityLogScreenshotItem item)
+            return;
+
+        BitmapImage? image = null;
+        try
+        {
+            image = new BitmapImage(new Uri(item.FullPath));
+        }
+        catch
+        {
+            ActivityLogMessageText.Text = "This screenshot could not be opened.";
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = item.FileName,
+            Content = new Image
+            {
+                Source = image,
+                Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+                MaxWidth = 800,
+                MaxHeight = 500
+            },
+            CloseButtonText = "Close",
+            XamlRoot = XamlRoot,
+            RequestedTheme = ServiceContainer.CurrentTheme
+        };
+
+        await dialog.ShowAsync();
+    }
+
+    private async void ActivityScreenshotDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not ActivityLogScreenshotItem item)
+            return;
+
+        await ActivitySvc.Store.DeleteScreenshotAsync(item.FileName);
+        ActivityLogMessageText.Text = $"Screenshot deleted: {item.FileName}";
+        RefreshActivityLogUi();
+    }
+
+    private async Task<bool> ConfirmActivityAsync(string title, string message, string primaryText)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = message,
+            PrimaryButtonText = primaryText,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+            RequestedTheme = ServiceContainer.CurrentTheme
+        };
+
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private async void ActivityClearLogs_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await ConfirmActivityAsync(
+                "Clear local logs?",
+                "This deletes the activity timeline files on this PC. Screenshots stay. Any file you already exported is not touched.",
+                "Clear logs"))
+            return;
+
+        await ActivitySvc.Store.ClearActivityAsync();
+        ActivityLogMessageText.Text = "Local activity logs cleared.";
+        RefreshActivityLogUi();
+    }
+
+    private async void ActivityClearScreenshots_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await ConfirmActivityAsync(
+                "Clear screenshots?",
+                "This deletes every screenshot saved in the log folder on this PC. Activity entries stay. Any file you already exported is not touched.",
+                "Clear screenshots"))
+            return;
+
+        await ActivitySvc.Store.ClearScreenshotsAsync();
+        ActivityLogMessageText.Text = "Local screenshots cleared.";
+        RefreshActivityLogUi();
+    }
+
+    private async void ActivityExport_Click(object sender, RoutedEventArgs e)
+    {
+        var entries = ActivitySvc.GetRecentEntries()
+            .OrderByDescending(x => x.TimestampUtc)
+            .Where(EntryMatchesFilter)
+            .ToList();
+
+        if (entries.Count == 0)
+        {
+            ActivityLogMessageText.Text = "Nothing to export with the current filters.";
+            return;
+        }
+
+        string? path = await ActivitySvc.ExportAsync(entries);
+        ActivityLogMessageText.Text = path is null
+            ? "Export failed. Check that the log folder is writable."
+            : $"Exported {entries.Count} entries to {path}";
+    }
+
+    private void ActivityOpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string folder = ActivitySvc.Store.RootDirectory;
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ActivityLogMessageText.Text = "Could not open the log folder: " + ex.Message;
+        }
+    }
+
+    private async void ActivityCleanupNow_Click(object sender, RoutedEventArgs e)
+    {
+        int removed = await ActivitySvc.RunCleanupAsync();
+        ActivityLogMessageText.Text = removed == 0
+            ? "Nothing is older than the retention period."
+            : $"Removed {removed} old file{(removed == 1 ? "" : "s")} outside the retention period.";
+        RefreshActivityLogUi();
+    }
+}

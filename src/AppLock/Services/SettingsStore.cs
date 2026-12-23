@@ -129,6 +129,13 @@ public class SettingsStore
         }
         settings.Clipboard.Clamp();
 
+        if (settings.ActivityLog == null)
+        {
+            settings.ActivityLog = new ActivityLogSettings();
+            modified = true;
+        }
+        settings.ActivityLog.Clamp();
+
         if (settings.RingLight == null)
         {
             settings.RingLight = new RingLightSettings();

@@ -1,0 +1,450 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AppLock.Services.Activity;
+
+/// <summary>One saved screenshot on disk.</summary>
+public sealed record ActivityScreenshot(string FileName, string FullPath, DateTime CapturedLocal);
+
+/// <summary>
+/// All file access for the activity log (log.md section 7). Files live under
+/// %LOCALAPPDATA%\AppLock\Logs: activity\yyyy-MM-dd.jsonl and screenshots\yyyy-MM-dd\name.png.
+/// A single writer gate keeps concurrent appends safe, and every delete checks that the target
+/// stays inside the log folder.
+/// </summary>
+public sealed class ActivityLogStore
+{
+    private const int MaxRecent = 2000;
+
+    public string RootDirectory { get; }
+    public string ActivityDirectory => Path.Combine(RootDirectory, "activity");
+    public string ScreenshotsDirectory => Path.Combine(RootDirectory, "screenshots");
+    public string ExportDirectory => Path.Combine(RootDirectory, "export");
+
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly object _recentLock = new();
+    private readonly List<ActivityLogEntry> _recent = new();
+
+    public ActivityLogStore(string? rootOverride = null)
+    {
+        RootDirectory = rootOverride ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AppLock", "Logs");
+    }
+
+    private static string DayKey(DateTimeOffset timestampUtc)
+        => timestampUtc.ToLocalTime().ToString("yyyy-MM-dd");
+
+    private string DayFilePath(DateTimeOffset timestampUtc)
+        => Path.Combine(ActivityDirectory, DayKey(timestampUtc) + ".jsonl");
+
+    private static string Serialize(ActivityLogEntry entry) => JsonSerializer.Serialize(entry, ActivityLogJson.Options);
+
+    /// <summary>True only when the path is inside the configured log folder.</summary>
+    private bool IsInsideRoot(string fullPath)
+    {
+        string root = Path.GetFullPath(RootDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string target = Path.GetFullPath(fullPath);
+        return target.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ------------------------------------------------------------------ recent cache
+
+    public async Task LoadRecentAsync()
+    {
+        var entries = new List<ActivityLogEntry>();
+
+        try
+        {
+            if (Directory.Exists(ActivityDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(ActivityDirectory, "*.jsonl")
+                             .OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    entries.AddRange(await ReadFileAsync(file).ConfigureAwait(false));
+                    if (entries.Count >= MaxRecent) break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] load failed: {ex.Message}");
+        }
+
+        entries.Sort((a, b) => b.TimestampUtc.CompareTo(a.TimestampUtc));
+
+        lock (_recentLock)
+        {
+            _recent.Clear();
+            _recent.AddRange(entries.Take(MaxRecent));
+        }
+    }
+
+    private static async Task<List<ActivityLogEntry>> ReadFileAsync(string file)
+    {
+        var list = new List<ActivityLogEntry>();
+        string[] lines;
+
+        try
+        {
+            lines = await File.ReadAllLinesAsync(file, Encoding.UTF8).ConfigureAwait(false);
+        }
+        catch
+        {
+            return list;
+        }
+
+        foreach (string line in lines)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                var entry = JsonSerializer.Deserialize<ActivityLogEntry>(line, ActivityLogJson.Options);
+                // A broken or half-written final line is skipped; the file keeps working.
+                if (entry is not null && entry.TimestampUtc != default) list.Add(entry);
+            }
+            catch
+            {
+                // Skip corrupt line.
+            }
+        }
+
+        return list;
+    }
+
+    public IReadOnlyList<ActivityLogEntry> GetRecent()
+    {
+        lock (_recentLock) return _recent.ToList();
+    }
+
+    private void AddRecent(ActivityLogEntry entry)
+    {
+        lock (_recentLock)
+        {
+            _recent.Insert(0, entry);
+            if (_recent.Count > MaxRecent) _recent.RemoveRange(MaxRecent, _recent.Count - MaxRecent);
+        }
+    }
+
+    // ------------------------------------------------------------------ writing
+
+    public async Task AppendAsync(ActivityLogEntry entry)
+    {
+        if (!ActivityKeyAllowList.IsValid(entry)) return;
+
+        await _writeGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Directory.CreateDirectory(ActivityDirectory);
+            string path = DayFilePath(entry.TimestampUtc);
+            string line = Serialize(entry) + "\n";
+            await File.AppendAllTextAsync(path, line, Encoding.UTF8).ConfigureAwait(false);
+            AddRecent(entry);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] write failed: {ex.Message}");
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
+
+    /// <summary>Removes one entry from its day file. Returns true when the entry was found.</summary>
+    public async Task<bool> DeleteEntryAsync(ActivityLogEntry target)
+    {
+        await _writeGate.WaitAsync().ConfigureAwait(false);
+        bool removed = false;
+
+        try
+        {
+            string path = DayFilePath(target.TimestampUtc);
+            if (!IsInsideRoot(path) || !File.Exists(path)) return false;
+
+            string[] lines = await File.ReadAllLinesAsync(path, Encoding.UTF8).ConfigureAwait(false);
+            var kept = new List<string>(lines.Length);
+
+            foreach (string line in lines)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+
+                bool match = false;
+                if (!removed)
+                {
+                    try
+                    {
+                        var entry = JsonSerializer.Deserialize<ActivityLogEntry>(line, ActivityLogJson.Options);
+                        match = entry is not null && SameEntry(entry, target);
+                    }
+                    catch
+                    {
+                        match = false;
+                    }
+                }
+
+                if (match) removed = true;
+                else kept.Add(line);
+            }
+
+            if (removed)
+            {
+                await File.WriteAllLinesAsync(path, kept, Encoding.UTF8).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] delete entry failed: {ex.Message}");
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+
+        if (removed)
+        {
+            lock (_recentLock) _recent.Remove(target);
+        }
+
+        return removed;
+    }
+
+    private static bool SameEntry(ActivityLogEntry a, ActivityLogEntry b)
+        => a.TimestampUtc == b.TimestampUtc &&
+           a.EventType == b.EventType &&
+           a.Application == b.Application &&
+           a.WindowTitle == b.WindowTitle &&
+           a.Key == b.Key &&
+           a.Shortcut == b.Shortcut &&
+           a.FileName == b.FileName;
+
+    // ------------------------------------------------------------------ screenshots
+
+    /// <summary>Saves a captured bitmap as PNG and returns the file name (not the full path).</summary>
+    public string SaveScreenshotImage(Bitmap bitmap, DateTimeOffset capturedLocalTime)
+    {
+        string dayFolder = Path.Combine(ScreenshotsDirectory, capturedLocalTime.ToString("yyyy-MM-dd"));
+        Directory.CreateDirectory(dayFolder);
+
+        string baseName = capturedLocalTime.ToString("yyyy-MM-dd_HH-mm-ss-fff");
+        string name = baseName + ".png";
+        int suffix = 1;
+
+        while (File.Exists(Path.Combine(dayFolder, name)))
+        {
+            name = $"{baseName}-{suffix++}.png";
+        }
+
+        string fullPath = Path.Combine(dayFolder, name);
+        if (!IsInsideRoot(fullPath)) throw new InvalidOperationException("Screenshot path leaves the log folder.");
+
+        bitmap.Save(fullPath, ImageFormat.Png);
+        return name;
+    }
+
+    public IReadOnlyList<ActivityScreenshot> GetScreenshots()
+    {
+        var list = new List<ActivityScreenshot>();
+
+        try
+        {
+            if (Directory.Exists(ScreenshotsDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(ScreenshotsDirectory, "*.png", SearchOption.AllDirectories))
+                {
+                    if (!IsInsideRoot(file)) continue;
+                    list.Add(new ActivityScreenshot(
+                        Path.GetFileName(file),
+                        file,
+                        File.GetLastWriteTime(file)));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] list screenshots failed: {ex.Message}");
+        }
+
+        list.Sort((a, b) => b.CapturedLocal.CompareTo(a.CapturedLocal));
+        return list;
+    }
+
+    public Task<bool> DeleteScreenshotAsync(string fileName)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(fileName) ||
+                fileName.IndexOfAny(new[] { '/', '\\' }) >= 0 ||
+                !fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(false);
+            }
+
+            string day = fileName.Length >= 10 ? fileName[..10] : string.Empty;
+            string fullPath = Path.GetFullPath(Path.Combine(ScreenshotsDirectory, day, fileName));
+            if (!IsInsideRoot(fullPath) || !File.Exists(fullPath)) return Task.FromResult(false);
+
+            File.Delete(fullPath);
+            return Task.FromResult(true);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] delete screenshot failed: {ex.Message}");
+            return Task.FromResult(false);
+        }
+    }
+
+    // ------------------------------------------------------------------ cleanup and clear
+
+    /// <summary>Deletes activity files and screenshots older than the retention period. Returns files removed.</summary>
+    public Task<int> RunRetentionCleanupAsync(int retentionDays)
+    {
+        if (retentionDays <= 0) return Task.FromResult(0);
+
+        return Task.Run(() =>
+        {
+            int removed = 0;
+            DateTime cutoff = DateTime.Today.AddDays(-retentionDays);
+
+            try
+            {
+                if (Directory.Exists(ActivityDirectory))
+                {
+                    foreach (string file in Directory.EnumerateFiles(ActivityDirectory, "*.jsonl"))
+                    {
+                        string name = Path.GetFileNameWithoutExtension(file);
+                        if (DateTime.TryParseExact(name, "yyyy-MM-dd", null,
+                                System.Globalization.DateTimeStyles.None, out DateTime day) &&
+                            day < cutoff && IsInsideRoot(file))
+                        {
+                            try { File.Delete(file); removed++; } catch { }
+                        }
+                    }
+                }
+
+                if (Directory.Exists(ScreenshotsDirectory))
+                {
+                    foreach (string file in Directory.EnumerateFiles(ScreenshotsDirectory, "*.png", SearchOption.AllDirectories))
+                    {
+                        if (!IsInsideRoot(file)) continue;
+                        try
+                        {
+                            if (File.GetLastWriteTime(file) < cutoff)
+                            {
+                                File.Delete(file);
+                                removed++;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    foreach (string folder in Directory.EnumerateDirectories(ScreenshotsDirectory))
+                    {
+                        try
+                        {
+                            if (IsInsideRoot(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                            {
+                                Directory.Delete(folder);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ActivityLog] cleanup failed: {ex.Message}");
+            }
+
+            return removed;
+        });
+    }
+
+    public async Task ClearActivityAsync()
+    {
+        await _writeGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Directory.Exists(ActivityDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(ActivityDirectory, "*.jsonl"))
+                {
+                    if (IsInsideRoot(file)) { try { File.Delete(file); } catch { } }
+                }
+            }
+
+            lock (_recentLock) _recent.Clear();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] clear activity failed: {ex.Message}");
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
+
+    public Task ClearScreenshotsAsync()
+    {
+        return Task.Run(() =>
+        {
+            try
+            {
+                if (!Directory.Exists(ScreenshotsDirectory)) return;
+
+                foreach (string file in Directory.EnumerateFiles(ScreenshotsDirectory, "*.png", SearchOption.AllDirectories))
+                {
+                    if (IsInsideRoot(file)) { try { File.Delete(file); } catch { } }
+                }
+
+                foreach (string folder in Directory.EnumerateDirectories(ScreenshotsDirectory))
+                {
+                    try
+                    {
+                        if (IsInsideRoot(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                            Directory.Delete(folder);
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ActivityLog] clear screenshots failed: {ex.Message}");
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ export
+
+    public async Task<string?> ExportAsync(IReadOnlyList<ActivityLogEntry> entries)
+    {
+        try
+        {
+            Directory.CreateDirectory(ExportDirectory);
+            string path = Path.Combine(ExportDirectory, $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl");
+            var builder = new StringBuilder();
+
+            foreach (var entry in entries)
+            {
+                builder.AppendLine(Serialize(entry));
+            }
+
+            await File.WriteAllTextAsync(path, builder.ToString(), Encoding.UTF8).ConfigureAwait(false);
+            return path;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] export failed: {ex.Message}");
+            return null;
+        }
+    }
+}

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AppLock.Models;
+using AppLock.Services.Activity;
 using AppLock.Services.SpeedMeter;
 using AppLock.Services.VolumeMixer;
 using AppLock.Services.WebFilter;
@@ -1899,8 +1900,26 @@ public static class ServiceContainer
         }
     }
 
+    private static ActivityLogService? _activityLog;
+
+    /// <summary>Local activity log and screenshots (log.md). Inert until the user starts a session on the Sync page.</summary>
+    public static ActivityLogService ActivityLog
+    {
+        get
+        {
+            if (_activityLog == null)
+            {
+                _activityLog = new ActivityLogService(Settings, () => SettingsStore.Save(Settings));
+            }
+            return _activityLog;
+        }
+    }
+
     public static void Reset()
     {
+        _activityLog?.Dispose();
+        _activityLog = null;
+
         // Stop and dispose services that need cleanup
         _selfDisciplineService?.Dispose(); // flushes quota on exit
         if (_screenTimeService != null)

@@ -65,6 +65,8 @@ public sealed partial class SyncSettingsPage : Page
         // First visit with a verified account links this PC; later visits only refresh the heartbeat.
         await ViewModel.LinkDeviceIfNeededAsync();
         RefreshRemoteUi();
+
+        InitActivityLogUi();
     }
 
     private void SyncSettingsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -76,6 +78,7 @@ public sealed partial class SyncSettingsPage : Page
         ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         StopVerificationPolling();
+        ShutdownActivityLogUi();
     }
 
     private void OnAuthStateChanged(object? sender, EventArgs e)

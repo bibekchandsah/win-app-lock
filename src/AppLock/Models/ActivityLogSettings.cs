@@ -1,0 +1,30 @@
+namespace AppLock.Models;
+
+/// <summary>
+/// Preferences for the local activity log (log.md). Everything starts off, so nothing is
+/// collected until the user turns it on. Logs and screenshots stay on this PC.
+/// </summary>
+public sealed class ActivityLogSettings
+{
+    public bool ActivityLoggingEnabled { get; set; }
+    public bool ActiveWindowLoggingEnabled { get; set; }
+    public bool SpecialKeyLoggingEnabled { get; set; }
+
+    public bool AutomaticScreenshotsEnabled { get; set; }
+
+    /// <summary>Seconds between automatic screenshots. Clamped to 5..86400.</summary>
+    public int ScreenshotIntervalSeconds { get; set; } = 60;
+
+    /// <summary>Days to keep logs. 0 means never delete automatically.</summary>
+    public int RetentionDays { get; set; } = 10;
+
+    public bool AutomaticCleanupEnabled { get; set; } = true;
+
+    public void Clamp()
+    {
+        if (ScreenshotIntervalSeconds < 5) ScreenshotIntervalSeconds = 5;
+        if (ScreenshotIntervalSeconds > 86400) ScreenshotIntervalSeconds = 86400;
+        if (RetentionDays < 0) RetentionDays = 0;
+        if (RetentionDays > 3650) RetentionDays = 3650;
+    }
+}
