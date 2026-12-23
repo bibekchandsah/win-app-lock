@@ -153,9 +153,13 @@ public sealed partial class SyncSettingsPage
         try
         {
             var result = await ActivitySvc.CaptureScreenshotAsync(manual: true);
-            ActivityLogMessageText.Text = result.Ok
+            string message = result.Ok
                 ? $"Screenshot saved: {result.FileName}"
                 : result.Error ?? "Screenshot failed.";
+            ActivityLogMessageText.Text = message;
+
+            // Shared AppLock toast, as log.md section 5.1 asks.
+            try { ClipboardToastWindow.ShowToast(message); } catch { }
         }
         finally
         {

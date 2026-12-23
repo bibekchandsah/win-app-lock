@@ -27,6 +27,20 @@ public class ActivityLogTests : IDisposable
     // ------------------------------------------------------------------ settings
 
     [Fact]
+    public void Settings_Defaults_MatchTheSpec()
+    {
+        var settings = new ActivityLogSettings();
+        Assert.False(settings.ActivityLoggingEnabled);
+        Assert.False(settings.ActiveWindowLoggingEnabled);
+        Assert.False(settings.SpecialKeyLoggingEnabled);
+        Assert.False(settings.AutomaticScreenshotsEnabled);
+        Assert.Equal(180, settings.ScreenshotIntervalSeconds); // 3 minutes
+        Assert.Equal(10, settings.RetentionDays);
+        Assert.True(settings.AutomaticCleanupEnabled);
+        Assert.Equal(string.Empty, settings.CustomStoragePath);
+    }
+
+    [Fact]
     public void Settings_Clamp_RejectsInvalidIntervalsAndRetention()
     {
         var settings = new ActivityLogSettings { ScreenshotIntervalSeconds = 0, RetentionDays = -5 };

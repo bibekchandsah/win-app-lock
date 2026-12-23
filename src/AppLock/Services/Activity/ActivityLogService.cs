@@ -349,7 +349,8 @@ public sealed class ActivityLogService : IDisposable
                                     IsKeyDown(0x5B) || IsKeyDown(0x5C));
                                 if (shortcut is not null)
                                 {
-                                    _ = RecordAsync(new ActivityLogEntry
+                                    // Disk work is queued off the hook thread so typing never waits for it.
+                                    QueueRecord(new ActivityLogEntry
                                     {
                                         TimestampUtc = DateTimeOffset.UtcNow,
                                         EventType = ActivityEventType.Shortcut,
@@ -362,7 +363,7 @@ public sealed class ActivityLogService : IDisposable
                                         vk, info.scanCode, (info.flags & LLKHF_EXTENDED) != 0);
                                     if (name is not null)
                                     {
-                                        _ = RecordAsync(new ActivityLogEntry
+                                        QueueRecord(new ActivityLogEntry
                                         {
                                             TimestampUtc = DateTimeOffset.UtcNow,
                                             EventType = ActivityEventType.SpecialKey,
@@ -385,6 +386,9 @@ public sealed class ActivityLogService : IDisposable
     }
 
     private static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    private void QueueRecord(ActivityLogEntry entry)
+        => ThreadPool.QueueUserWorkItem(_ => _ = RecordAsync(entry));
 
     // ------------------------------------------------------------------ active window metadata
 

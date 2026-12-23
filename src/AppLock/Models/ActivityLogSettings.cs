@@ -12,8 +12,8 @@ public sealed class ActivityLogSettings
 
     public bool AutomaticScreenshotsEnabled { get; set; }
 
-    /// <summary>Seconds between automatic screenshots. Clamped to 5..86400.</summary>
-    public int ScreenshotIntervalSeconds { get; set; } = 60;
+    /// <summary>Seconds between automatic screenshots. Default 3 minutes (log.md section 12); clamped to 5..86400.</summary>
+    public int ScreenshotIntervalSeconds { get; set; } = 180;
 
     /// <summary>Days to keep logs. 0 means never delete automatically.</summary>
     public int RetentionDays { get; set; } = 10;
