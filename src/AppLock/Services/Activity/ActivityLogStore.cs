@@ -33,11 +33,53 @@ public sealed class ActivityLogStore
     private readonly object _recentLock = new();
     private readonly List<ActivityLogEntry> _recent = new();
 
+    /// <summary>The folder used when no custom folder is set: %LOCALAPPDATA%\AppLock\Logs.</summary>
+    public static string DefaultRootDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "AppLock", "Logs");
+
+    /// <summary>
+    /// Accepts only an absolute folder path that is not a drive root and not inside the Windows
+    /// folder. This keeps the retention cleanup inside a folder the user really chose.
+    /// </summary>
+    public static bool TryNormalizeRoot(string? path, out string fullPath)
+    {
+        fullPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(path)) return false;
+
+        try
+        {
+            string trimmedInput = path.Trim();
+            if (!Path.IsPathFullyQualified(trimmedInput)) return false;
+
+            string full = Path.GetFullPath(trimmedInput);
+            string? root = Path.GetPathRoot(full);
+            if (string.IsNullOrEmpty(root)) return false;
+
+            string trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string trimmedRoot = root!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (trimmed.Length == 0 || trimmed.Equals(trimmedRoot, StringComparison.OrdinalIgnoreCase)) return false;
+
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            if (!string.IsNullOrEmpty(windows) &&
+                (full.Equals(windows, StringComparison.OrdinalIgnoreCase) ||
+                 full.StartsWith(windows + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            fullPath = full;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public ActivityLogStore(string? rootOverride = null)
     {
-        RootDirectory = rootOverride ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AppLock", "Logs");
+        RootDirectory = rootOverride ?? DefaultRootDirectory;
     }
 
     private static string DayKey(DateTimeOffset timestampUtc)

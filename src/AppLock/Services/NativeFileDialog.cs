@@ -90,6 +90,52 @@ public static class NativeFileDialog
         return dialog.lpstrFile?.TrimEnd('\0');
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct BROWSEINFO
+    {
+        public IntPtr hwndOwner;
+        public IntPtr pidlRoot;
+        public IntPtr pszDisplayName;
+        public string lpszTitle;
+        public uint ulFlags;
+        public IntPtr lpfn;
+        public IntPtr lParam;
+        public int iImage;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SHBrowseForFolder(ref BROWSEINFO lpbi);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SHGetPathFromIDList(IntPtr pidl, System.Text.StringBuilder pszPath);
+
+    [DllImport("shell32.dll")]
+    private static extern void CoTaskMemFree(IntPtr pv);
+
+    /// <summary>Shows a native folder picker; returns null when the user cancels.</summary>
+    public static string? PickFolder(string title)
+    {
+        var info = new BROWSEINFO
+        {
+            hwndOwner = OwnerHandle(),
+            lpszTitle = title,
+            ulFlags = 0x0001 | 0x0010 | 0x0040 // return only folders, edit box, new dialog style
+        };
+
+        IntPtr pidl = SHBrowseForFolder(ref info);
+        if (pidl == IntPtr.Zero) return null;
+
+        try
+        {
+            var buffer = new System.Text.StringBuilder(260);
+            return SHGetPathFromIDList(pidl, buffer) ? buffer.ToString() : null;
+        }
+        finally
+        {
+            CoTaskMemFree(pidl);
+        }
+    }
+
     private static IntPtr OwnerHandle()
     {
         try

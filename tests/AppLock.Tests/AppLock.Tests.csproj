@@ -186,6 +186,7 @@
     <!-- Window Island Notifications (Milestone 12) -->
     <Compile Include="..\..\src\AppLock\Services\RingLight\MicrophoneUsageMonitor.cs" Link="Services\RingLight\MicrophoneUsageMonitor.cs" />
     <Compile Include="..\..\src\AppLock\WindowIsland\Modules\Notifications\WindowIslandNotificationService.cs" Link="WindowIsland\Modules\Notifications\WindowIslandNotificationService.cs" />
+    <Compile Include="..\..\src\AppLock\WindowIsland\Modules\Notifications\WindowsToastDbWatcher.cs" Link="WindowIsland\Modules\Notifications\WindowsToastDbWatcher.cs" />
     <!-- Window Island Chat (Milestone 13) -->
     <Compile Include="..\..\src\AppLock\WindowIsland\Modules\Chat\WindowIslandChatManager.cs" Link="WindowIsland\Modules\Chat\WindowIslandChatManager.cs" />
     <!-- Window Island Text (Milestone 14) -->

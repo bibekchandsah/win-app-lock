@@ -14,8 +14,14 @@ public sealed class ActivityLogRow
     public string TypeText { get; init; } = string.Empty;
     public string DescriptionText { get; init; } = string.Empty;
 
-    /// <summary>The backing entry, used by the row Delete button.</summary>
+    /// <summary>The backing entry, used by the row Delete and Open buttons.</summary>
     public AppLock.Services.Activity.ActivityLogEntry? Entry { get; init; }
+
+    /// <summary>Only screenshot rows offer the Open action (log.md section 6.2).</summary>
+    public Visibility ScreenshotActionVisibility =>
+        Entry?.EventType == AppLock.Services.Activity.ActivityEventType.ScreenshotSaved
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 }
 
 /// <summary>One card in the screenshot gallery.</summary>

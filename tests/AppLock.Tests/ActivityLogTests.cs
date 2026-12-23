@@ -311,6 +311,43 @@ public class ActivityLogTests : IDisposable
     }
 
     [Fact]
+    public void Store_CustomRoot_IsUsedForNewFilesAndRejectsUnsafeFolders()
+    {
+        string? windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+
+        Assert.False(ActivityLogStore.TryNormalizeRoot(null, out _));
+        Assert.False(ActivityLogStore.TryNormalizeRoot("", out _));
+        Assert.False(ActivityLogStore.TryNormalizeRoot("logs", out _)); // relative
+        Assert.False(ActivityLogStore.TryNormalizeRoot(Path.GetPathRoot(_root)!, out _)); // drive root
+        if (!string.IsNullOrEmpty(windows))
+        {
+            Assert.False(ActivityLogStore.TryNormalizeRoot(windows, out _));
+        }
+
+        string custom = Path.Combine(_root, "custom-logs");
+        Assert.True(ActivityLogStore.TryNormalizeRoot(custom, out string normalized));
+        Assert.Equal(Path.GetFullPath(custom), normalized);
+
+        var store = new ActivityLogStore(normalized);
+        Assert.Equal(normalized, store.RootDirectory);
+        Assert.Equal(Path.Combine(normalized, "activity"), store.ActivityDirectory);
+        Assert.StartsWith(normalized, store.ScreenshotsDirectory, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Store_CustomRoot_AppendWritesUnderThatFolder()
+    {
+        string custom = Path.Combine(_root, "custom-logs");
+        Assert.True(ActivityLogStore.TryNormalizeRoot(custom, out string normalized));
+        var store = new ActivityLogStore(normalized);
+
+        await store.AppendAsync(new ActivityLogEntry { TimestampUtc = DateTimeOffset.UtcNow, EventType = ActivityEventType.SpecialKey, Key = "Esc" });
+
+        Assert.Single(Directory.GetFiles(Path.Combine(normalized, "activity"), "*.jsonl"));
+        Assert.Equal("Esc", store.GetRecent()[0].Key);
+    }
+
+    [Fact]
     public async Task Store_ClearActivity_KeepsScreenshots()
     {
         var store = NewStore();

@@ -20,6 +20,9 @@ public sealed class ActivityLogSettings
 
     public bool AutomaticCleanupEnabled { get; set; } = true;
 
+    /// <summary>Optional custom root folder for new logs and screenshots. Empty means the default folder.</summary>
+    public string CustomStoragePath { get; set; } = string.Empty;
+
     public void Clamp()
     {
         if (ScreenshotIntervalSeconds < 5) ScreenshotIntervalSeconds = 5;

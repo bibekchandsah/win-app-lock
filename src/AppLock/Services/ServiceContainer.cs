@@ -1909,10 +1909,52 @@ public static class ServiceContainer
         {
             if (_activityLog == null)
             {
-                _activityLog = new ActivityLogService(Settings, () => SettingsStore.Save(Settings));
+                string? root = ActivityLogStore.TryNormalizeRoot(Settings.ActivityLog.CustomStoragePath, out string custom)
+                    ? custom
+                    : null;
+                _activityLog = new ActivityLogService(Settings, () => SettingsStore.Save(Settings), new ActivityLogStore(root));
             }
             return _activityLog;
         }
+    }
+
+    /// <summary>
+    /// Changes the folder for new activity logs and screenshots. Pass null to return to the default
+    /// folder. Existing logs stay where they are. Returns false with a message when the folder is unusable.
+    /// </summary>
+    public static bool SetActivityLogFolder(string? path, out string error)
+    {
+        error = string.Empty;
+        string? root = null;
+
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            if (!ActivityLogStore.TryNormalizeRoot(path, out string full))
+            {
+                error = "Choose an absolute folder that is not a drive root or the Windows folder.";
+                return false;
+            }
+
+            try
+            {
+                System.IO.Directory.CreateDirectory(full);
+            }
+            catch (Exception ex)
+            {
+                error = "Cannot use that folder: " + ex.Message;
+                return false;
+            }
+
+            root = full;
+        }
+
+        var log = _activityLog;
+        _activityLog = null;
+        log?.Shutdown();
+
+        Settings.ActivityLog.CustomStoragePath = root ?? string.Empty;
+        SettingsStore.Save(Settings);
+        return true;
     }
 
     /// <summary>Called from the main window's exit path; stops the session without creating the service.</summary>

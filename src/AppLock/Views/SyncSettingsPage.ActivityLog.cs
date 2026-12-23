@@ -43,7 +43,6 @@ public sealed partial class SyncSettingsPage
 
             ActivityDateFilterBox.SelectedIndex = 0;
             ActivityFilterBox.SelectedIndex = 0;
-            ActivityStoragePathText.Text = "Saved in " + ActivitySvc.Store.RootDirectory;
         }
         finally
         {
@@ -384,6 +383,65 @@ public sealed partial class SyncSettingsPage
         ActivityPauseButton.IsEnabled = status != ActivityLogStatus.Stopped;
         ActivityPauseButton.Content = status == ActivityLogStatus.Paused ? "Resume" : "Pause";
         ActivityStopButton.IsEnabled = status != ActivityLogStatus.Stopped;
+
+        UpdateActivityFolderUi();
+    }
+
+    // ------------------------------------------------------------------ storage folder
+
+    private void UpdateActivityFolderUi()
+    {
+        if (ActivityStoragePathText is null) return;
+
+        bool custom = !string.IsNullOrWhiteSpace(ServiceContainer.Settings.ActivityLog.CustomStoragePath);
+        ActivityStoragePathText.Text = (custom ? "Saved in your folder: " : "Saved in the default folder: ")
+                                       + ActivitySvc.Store.RootDirectory;
+
+        bool stopped = ActivitySvc.Status == ActivityLogStatus.Stopped;
+        ActivityChangeFolderButton.IsEnabled = stopped;
+        ActivityUseDefaultFolderButton.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+        ActivityUseDefaultFolderButton.IsEnabled = stopped;
+    }
+
+    private void ActivityChangeFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivitySvc.Status != ActivityLogStatus.Stopped)
+        {
+            ActivityLogMessageText.Text = "Stop logging before you change the log folder.";
+            return;
+        }
+
+        string? picked = NativeFileDialog.PickFolder("Choose a folder for activity logs and screenshots");
+        if (string.IsNullOrEmpty(picked)) return;
+
+        ApplyActivityFolder(picked);
+    }
+
+    private void ActivityUseDefaultFolder_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyActivityFolder(null);
+    }
+
+    private void ApplyActivityFolder(string? path)
+    {
+        if (ActivitySvc.Status != ActivityLogStatus.Stopped)
+        {
+            ActivityLogMessageText.Text = "Stop logging before you change the log folder.";
+            return;
+        }
+
+        // The page holds the old service's events, so detach first and attach again to the new one.
+        ShutdownActivityLogUi();
+
+        if (!ServiceContainer.SetActivityLogFolder(path, out string error))
+        {
+            ActivityLogMessageText.Text = error;
+            InitActivityLogUi();
+            return;
+        }
+
+        InitActivityLogUi();
+        ActivityLogMessageText.Text = "Log folder changed. Existing logs and screenshots stay in the old folder.";
     }
 
     private bool EntryMatchesFilter(ActivityLogEntry entry)
@@ -545,10 +603,15 @@ public sealed partial class SyncSettingsPage
         if (sender is not FrameworkElement element || element.DataContext is not ActivityLogScreenshotItem item)
             return;
 
+        await ShowScreenshotPreviewAsync(item.FullPath, item.FileName);
+    }
+
+    private async Task ShowScreenshotPreviewAsync(string fullPath, string fileName)
+    {
         BitmapImage? image = null;
         try
         {
-            image = new BitmapImage(new Uri(item.FullPath));
+            image = new BitmapImage(new Uri(fullPath));
         }
         catch
         {
@@ -558,7 +621,7 @@ public sealed partial class SyncSettingsPage
 
         var dialog = new ContentDialog
         {
-            Title = item.FileName,
+            Title = fileName,
             Content = new Image
             {
                 Source = image,
@@ -572,6 +635,25 @@ public sealed partial class SyncSettingsPage
         };
 
         await dialog.ShowAsync();
+    }
+
+    /// <summary>Opens the image of a screenshot entry directly from the timeline (log.md section 6.2).</summary>
+    private async void ActivityEntryPreview_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not ActivityLogRow row ||
+            row.Entry?.FileName is not { Length: > 0 } name)
+            return;
+
+        var shot = ActivitySvc.Store.GetScreenshots()
+            .FirstOrDefault(s => s.FileName.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        if (shot is null)
+        {
+            ActivityLogMessageText.Text = "That screenshot is no longer in the log folder.";
+            return;
+        }
+
+        await ShowScreenshotPreviewAsync(shot.FullPath, shot.FileName);
     }
 
     private async void ActivityScreenshotDelete_Click(object sender, RoutedEventArgs e)

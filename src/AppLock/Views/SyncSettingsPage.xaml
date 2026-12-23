@@ -1625,6 +1625,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Clean up old files now" Click="ActivityCleanupNow_Click"/>
                                 <Button Content="Open log folder" Click="ActivityOpenFolder_Click"/>
+                                <Button x:Name="ActivityChangeFolderButton" Content="Change log folder..." Click="ActivityChangeFolder_Click"/>
+                                <Button x:Name="ActivityUseDefaultFolderButton" Content="Use default folder" Visibility="Collapsed" Click="ActivityUseDefaultFolder_Click"/>
                                 <Button Content="Export logs" Click="ActivityExport_Click"/>
                                 <Button Content="Clear logs" Click="ActivityClearLogs_Click"/>
                                 <Button Content="Clear screenshots" Click="ActivityClearScreenshots_Click"/>
@@ -1677,12 +1679,17 @@
                                                     <ColumnDefinition Width="120"/>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="0" Text="{x:Bind TimeText}" FontSize="12"
                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                                 <TextBlock Grid.Column="1" Text="{x:Bind TypeText}" FontSize="12"/>
                                                 <TextBlock Grid.Column="2" Text="{x:Bind DescriptionText}" FontSize="12" TextWrapping="Wrap"/>
-                                                <Button Grid.Column="3" Content="Delete" FontSize="11" Padding="8,2"
+                                                <Button Grid.Column="3" Content="Open" FontSize="11" Padding="8,2"
+                                                        Visibility="{x:Bind ScreenshotActionVisibility}"
+                                                        Click="ActivityEntryPreview_Click"
+                                                        AutomationProperties.Name="Open this screenshot"/>
+                                                <Button Grid.Column="4" Content="Delete" FontSize="11" Padding="8,2"
                                                         Click="ActivityEntryDelete_Click"
                                                         AutomationProperties.Name="Delete this activity entry"/>
                                             </Grid>
