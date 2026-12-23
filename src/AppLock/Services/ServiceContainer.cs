@@ -1915,6 +1915,14 @@ public static class ServiceContainer
         }
     }
 
+    /// <summary>Called from the main window's exit path; stops the session without creating the service.</summary>
+    public static void ShutdownActivityLog()
+    {
+        var log = _activityLog;
+        _activityLog = null;
+        log?.Shutdown();
+    }
+
     public static void Reset()
     {
         _activityLog?.Dispose();

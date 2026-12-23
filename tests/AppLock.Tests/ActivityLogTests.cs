@@ -1,0 +1,328 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using AppLock.Models;
+using AppLock.Services.Activity;
+
+namespace AppLock.Tests;
+
+/// <summary>
+/// Unit tests for the log.md feature (section 14): JSONL format, allow-lists, validation,
+/// retention, path safety and screenshot naming. No WinUI types are involved.
+/// </summary>
+public class ActivityLogTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "applock-activity-tests-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { }
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    [Fact]
+    public void Settings_Clamp_RejectsInvalidIntervalsAndRetention()
+    {
+        var settings = new ActivityLogSettings { ScreenshotIntervalSeconds = 0, RetentionDays = -5 };
+        settings.Clamp();
+        Assert.Equal(5, settings.ScreenshotIntervalSeconds);
+        Assert.Equal(0, settings.RetentionDays);
+
+        settings.ScreenshotIntervalSeconds = 999999;
+        settings.RetentionDays = 99999;
+        settings.Clamp();
+        Assert.Equal(86400, settings.ScreenshotIntervalSeconds);
+        Assert.Equal(3650, settings.RetentionDays);
+    }
+
+    // ------------------------------------------------------------------ allow-lists and validation
+
+    [Theory]
+    [InlineData("Enter")]
+    [InlineData("Backspace")]
+    [InlineData("Left-Ctrl")]
+    [InlineData("F12")]
+    [InlineData("Left Arrow")]
+    public void Validation_AcceptsAllowListedSpecialKeys(string key)
+    {
+        Assert.True(ActivityKeyAllowList.IsAllowedSpecialKey(key));
+        Assert.True(ActivityKeyAllowList.IsValid(new ActivityLogEntry
+        {
+            EventType = ActivityEventType.SpecialKey,
+            Key = key
+        }));
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("Z")]
+    [InlineData("5")]
+    [InlineData("password")]
+    public void Validation_RejectsPrintableCharactersAsSpecialKeys(string key)
+    {
+        Assert.False(ActivityKeyAllowList.IsAllowedSpecialKey(key));
+        Assert.False(ActivityKeyAllowList.IsValid(new ActivityLogEntry
+        {
+            EventType = ActivityEventType.SpecialKey,
+            Key = key
+        }));
+    }
+
+    [Theory]
+    [InlineData("Ctrl+C", true)]
+    [InlineData("Ctrl+Shift+S", true)]
+    [InlineData("Win+L", true)]
+    [InlineData("Ctrl+Q", false)]
+    [InlineData("a", false)]
+    public void Validation_EnforcesShortcutAllowList(string shortcut, bool allowed)
+    {
+        Assert.Equal(allowed, ActivityKeyAllowList.IsAllowedShortcut(shortcut));
+    }
+
+    [Fact]
+    public void Validation_RejectsUnknownEventPayloads()
+    {
+        Assert.False(ActivityKeyAllowList.IsValid(new ActivityLogEntry { EventType = ActivityEventType.ActiveWindowChanged }));
+        Assert.False(ActivityKeyAllowList.IsValid(new ActivityLogEntry { EventType = ActivityEventType.ScreenshotSaved }));
+        Assert.True(ActivityKeyAllowList.IsValid(new ActivityLogEntry
+        {
+            EventType = ActivityEventType.ActiveWindowChanged,
+            Application = "notepad",
+            WindowTitle = "Untitled - Notepad"
+        }));
+    }
+
+    // ------------------------------------------------------------------ key mapping
+
+    [Theory]
+    [InlineData(0x0D, 0, false, "Enter")]
+    [InlineData(0x08, 0, false, "Backspace")]
+    [InlineData(0x1B, 0, false, "Esc")]
+    [InlineData(0x09, 0, false, "Tab")]
+    [InlineData(0x25, 0, false, "Left Arrow")]
+    [InlineData(0x70, 0, false, "F1")]
+    [InlineData(0x7B, 0, false, "F12")]
+    [InlineData(0xA2, 0, false, "Left-Ctrl")]
+    [InlineData(0xA3, 0, false, "Right-Ctrl")]
+    [InlineData(0x5B, 0, false, "Windows key")]
+    public void KeyMapper_MapsSpecialKeys(uint vk, uint scan, bool extended, string expected)
+    {
+        Assert.Equal(expected, ActivityKeyMapper.MapSpecialKey(vk, scan, extended));
+        Assert.True(ActivityKeyAllowList.SpecialKeys.Contains(expected));
+    }
+
+    [Theory]
+    [InlineData(0x41u, false)] // 'A'
+    [InlineData(0x61u, false)] // numpad 1
+    [InlineData(0x51u, false)] // Q
+    public void KeyMapper_DropsPrintableKeys(uint vk, bool extended)
+    {
+        Assert.Null(ActivityKeyMapper.MapSpecialKey(vk, 0, extended));
+    }
+
+    [Fact]
+    public void KeyMapper_MapsOnlyAllowListedShortcuts()
+    {
+        Assert.Equal("Ctrl+C", ActivityKeyMapper.MapAllowedShortcut(0x43, ctrl: true, alt: false, shift: false, win: false));
+        Assert.Equal("Ctrl+Shift+S", ActivityKeyMapper.MapAllowedShortcut(0x53, ctrl: true, alt: false, shift: true, win: false));
+        Assert.Equal("Win+L", ActivityKeyMapper.MapAllowedShortcut(0x4C, ctrl: false, alt: false, shift: false, win: true));
+        Assert.Null(ActivityKeyMapper.MapAllowedShortcut(0x51, ctrl: true, alt: false, shift: false, win: false));
+        Assert.Null(ActivityKeyMapper.MapAllowedShortcut(0x53, ctrl: false, alt: false, shift: false, win: false));
+    }
+
+    // ------------------------------------------------------------------ JSONL format
+
+    [Fact]
+    public void Entry_RoundTrips_WithSnakeCaseEventType()
+    {
+        var entry = new ActivityLogEntry
+        {
+            TimestampUtc = new DateTimeOffset(2026, 1, 21, 0, 31, 9, TimeSpan.Zero),
+            EventType = ActivityEventType.ActiveWindowChanged,
+            Application = "WhatsApp",
+            WindowTitle = "WhatsApp"
+        };
+
+        string json = JsonSerializer.Serialize(entry, ActivityLogJson.Options);
+
+        Assert.Contains("\"eventType\":\"active_window_changed\"", json);
+        Assert.Contains("\"timestampUtc\"", json);
+        Assert.Contains("\"schemaVersion\":1", json);
+
+        var back = JsonSerializer.Deserialize<ActivityLogEntry>(json, ActivityLogJson.Options);
+        Assert.NotNull(back);
+        Assert.Equal(ActivityEventType.ActiveWindowChanged, back!.EventType);
+        Assert.Equal("WhatsApp", back.Application);
+        Assert.Equal(entry.TimestampUtc, back.TimestampUtc);
+    }
+
+    // ------------------------------------------------------------------ store
+
+    private ActivityLogStore NewStore() => new(_root);
+
+    [Fact]
+    public async Task Store_AppendAndLoad_SkipsIncompleteFinalLine()
+    {
+        var store = NewStore();
+        var now = DateTimeOffset.UtcNow;
+
+        await store.AppendAsync(new ActivityLogEntry { TimestampUtc = now, EventType = ActivityEventType.SpecialKey, Key = "Enter" });
+
+        string file = Directory.GetFiles(store.ActivityDirectory, "*.jsonl").Single();
+        await File.AppendAllTextAsync(file, "{\"timestampUtc\":\"2026-01-21T00:31:16.000Z\",\"eventType\":\"special_ke");
+
+        await store.LoadRecentAsync();
+        var recent = store.GetRecent();
+
+        Assert.Single(recent);
+        Assert.Equal("Enter", recent[0].Key);
+    }
+
+    [Fact]
+    public async Task Store_RejectsUnsafeEntriesBeforeWriting()
+    {
+        var store = NewStore();
+        await store.AppendAsync(new ActivityLogEntry
+        {
+            TimestampUtc = DateTimeOffset.UtcNow,
+            EventType = ActivityEventType.SpecialKey,
+            Key = "a" // printable: must never be stored
+        });
+
+        Assert.False(Directory.Exists(store.ActivityDirectory) &&
+                     Directory.GetFiles(store.ActivityDirectory, "*.jsonl").Length > 0);
+        Assert.Empty(store.GetRecent());
+    }
+
+    [Fact]
+    public async Task Store_DeleteEntry_RemovesOnlyThatEntry()
+    {
+        var store = NewStore();
+        var first = new ActivityLogEntry { TimestampUtc = DateTimeOffset.UtcNow, EventType = ActivityEventType.SpecialKey, Key = "Enter" };
+        var second = new ActivityLogEntry { TimestampUtc = first.TimestampUtc.AddSeconds(1), EventType = ActivityEventType.SpecialKey, Key = "Tab" };
+
+        await store.AppendAsync(first);
+        await store.AppendAsync(second);
+
+        bool removed = await store.DeleteEntryAsync(first);
+
+        Assert.True(removed);
+        await store.LoadRecentAsync();
+        var recent = store.GetRecent();
+        Assert.Single(recent);
+        Assert.Equal("Tab", recent[0].Key);
+    }
+
+    [Fact]
+    public async Task Store_Retention_DeletesOnlyExpiredFilesInsideRoot()
+    {
+        var store = NewStore();
+        Directory.CreateDirectory(store.ActivityDirectory);
+        Directory.CreateDirectory(Path.Combine(store.ScreenshotsDirectory, "2020-01-01"));
+        Directory.CreateDirectory(Path.Combine(store.ScreenshotsDirectory, "2099-01-01"));
+
+        string expiredLog = Path.Combine(store.ActivityDirectory, "2020-01-01.jsonl");
+        string freshLog = Path.Combine(store.ActivityDirectory, DateTime.Today.ToString("yyyy-MM-dd") + ".jsonl");
+        string expiredShot = Path.Combine(store.ScreenshotsDirectory, "2020-01-01", "2020-01-01_10-00-00-000.png");
+        string freshShot = Path.Combine(store.ScreenshotsDirectory, "2099-01-01", "2099-01-01_10-00-00-000.png");
+
+        File.WriteAllText(expiredLog, "");
+        File.WriteAllText(freshLog, "");
+        File.WriteAllText(expiredShot, "x");
+        File.WriteAllText(freshShot, "x");
+        File.SetLastWriteTime(expiredShot, DateTime.Now.AddDays(-60));
+
+        // A file outside the log folder must never be touched.
+        string outside = Path.Combine(Path.GetDirectoryName(_root)!, Path.GetFileName(_root) + "-outside.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.WriteAllText(outside, "keep");
+        File.SetLastWriteTime(outside, DateTime.Now.AddDays(-60));
+
+        try
+        {
+            int removed = await store.RunRetentionCleanupAsync(10);
+
+            Assert.Equal(2, removed);
+            Assert.False(File.Exists(expiredLog));
+            Assert.True(File.Exists(freshLog));
+            Assert.False(File.Exists(expiredShot));
+            Assert.True(File.Exists(freshShot));
+            Assert.True(File.Exists(outside));
+        }
+        finally
+        {
+            try { File.Delete(outside); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Store_DeleteScreenshot_RejectsPathTraversal()
+    {
+        var store = NewStore();
+        Directory.CreateDirectory(_root);
+        string outside = Path.Combine(_root, "outside.png");
+        await File.WriteAllTextAsync(outside, "keep");
+
+        // Names with separators and names that resolve outside the screenshots folder are refused.
+        Assert.False(await store.DeleteScreenshotAsync("..\\outside.png"));
+        Assert.False(await store.DeleteScreenshotAsync("../outside.png"));
+        Assert.False(await store.DeleteScreenshotAsync("..\\..\\outside.png"));
+        Assert.True(File.Exists(outside));
+    }
+
+    [Fact]
+    public async Task Store_SaveScreenshot_AddsUniqueSuffixOnCollision()
+    {
+        var store = NewStore();
+        var when = new DateTimeOffset(2026, 1, 21, 6, 16, 9, 125, TimeSpan.Zero);
+
+        using var bitmap = new Bitmap(4, 4);
+        string first = store.SaveScreenshotImage(bitmap, when);
+        string second = store.SaveScreenshotImage(bitmap, when);
+
+        Assert.Equal("2026-01-21_06-16-09-125.png", first);
+        Assert.Equal("2026-01-21_06-16-09-125-1.png", second);
+        Assert.True(File.Exists(Path.Combine(store.ScreenshotsDirectory, "2026-01-21", first)));
+        Assert.True(File.Exists(Path.Combine(store.ScreenshotsDirectory, "2026-01-21", second)));
+
+        Assert.Equal(2, store.GetScreenshots().Count);
+        Assert.True(await store.DeleteScreenshotAsync(first));
+        Assert.Single(store.GetScreenshots());
+    }
+
+    [Fact]
+    public async Task Store_Export_WritesReadableJsonl()
+    {
+        var store = NewStore();
+        var entry = new ActivityLogEntry { TimestampUtc = DateTimeOffset.UtcNow, EventType = ActivityEventType.Shortcut, Shortcut = "Ctrl+Shift+S" };
+
+        string? path = await store.ExportAsync(new List<ActivityLogEntry> { entry });
+
+        Assert.NotNull(path);
+        string text = await File.ReadAllTextAsync(path!);
+        Assert.Contains("\"shortcut\":\"Ctrl+Shift+S\"", text);
+        Assert.Contains("\"eventType\":\"shortcut\"", text);
+    }
+
+    [Fact]
+    public async Task Store_ClearActivity_KeepsScreenshots()
+    {
+        var store = NewStore();
+        await store.AppendAsync(new ActivityLogEntry { TimestampUtc = DateTimeOffset.UtcNow, EventType = ActivityEventType.SpecialKey, Key = "Enter" });
+
+        using var bitmap = new Bitmap(4, 4);
+        store.SaveScreenshotImage(bitmap, DateTimeOffset.Now);
+
+        await store.ClearActivityAsync();
+
+        Assert.Empty(store.GetRecent());
+        Assert.Empty(Directory.GetFiles(store.ActivityDirectory, "*.jsonl"));
+        Assert.Single(store.GetScreenshots());
+    }
+}

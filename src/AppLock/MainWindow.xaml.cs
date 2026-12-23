@@ -2865,6 +2865,10 @@ public sealed partial class MainWindow : Window
         ServiceContainer.IdleService.StopMonitoring();
         ServiceContainer.OverlayManager.Stop();
 
+        // Stop the activity log session (hook, timers, scheduler) and flush its closing entry.
+        try { ServiceContainer.ShutdownActivityLog(); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ActivityLog] Shutdown error: {ex.Message}"); }
+
         // Lock all open vaults and wipe temp files on exit
         try
         {

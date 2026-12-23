@@ -26,6 +26,7 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.10" />
   </ItemGroup>
 
   <ItemGroup>
@@ -205,6 +206,10 @@
     <!-- Sync add-on (milestone 1): the UI-free auth core -->
     <Compile Include="..\..\src\AppLock\Models\SyncConfig.cs" Link="Models\SyncConfig.cs" />
     <Compile Include="..\..\src\AppLock\Models\SyncSettings.cs" Link="Models\SyncSettings.cs" />
+    <!-- Activity log (log.md): settings, allow-lists and the local store -->
+    <Compile Include="..\..\src\AppLock\Models\ActivityLogSettings.cs" Link="Models\ActivityLogSettings.cs" />
+    <Compile Include="..\..\src\AppLock\Services\Activity\ActivityLogModels.cs" Link="Services\Activity\ActivityLogModels.cs" />
+    <Compile Include="..\..\src\AppLock\Services\Activity\ActivityLogStore.cs" Link="Services\Activity\ActivityLogStore.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Auth\IdentityToolkitClient.cs" Link="Sync\Auth\IdentityToolkitClient.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Auth\SyncTokenStore.cs" Link="Sync\Auth\SyncTokenStore.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Auth\SyncPasswordPolicy.cs" Link="Sync\Auth\SyncPasswordPolicy.cs" />

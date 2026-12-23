@@ -159,6 +159,29 @@ public sealed class ActivityLogStore
         }
     }
 
+    /// <summary>Synchronous append for application shutdown, when async work may not finish in time.</summary>
+    public void AppendSync(ActivityLogEntry entry)
+    {
+        if (!ActivityKeyAllowList.IsValid(entry)) return;
+
+        _writeGate.Wait();
+        try
+        {
+            Directory.CreateDirectory(ActivityDirectory);
+            string path = DayFilePath(entry.TimestampUtc);
+            File.AppendAllText(path, Serialize(entry) + "\n", Encoding.UTF8);
+            AddRecent(entry);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] sync write failed: {ex.Message}");
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
+
     /// <summary>Removes one entry from its day file. Returns true when the entry was found.</summary>
     public async Task<bool> DeleteEntryAsync(ActivityLogEntry target)
     {

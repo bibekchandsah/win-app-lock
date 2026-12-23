@@ -341,7 +341,12 @@ public sealed class ActivityLogService : IDisposable
 
                             if (!repeat)
                             {
-                                string? shortcut = MapAllowedShortcut(vk);
+                                string? shortcut = ActivityKeyMapper.MapAllowedShortcut(
+                                    vk,
+                                    IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3),
+                                    IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5),
+                                    IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1),
+                                    IsKeyDown(0x5B) || IsKeyDown(0x5C));
                                 if (shortcut is not null)
                                 {
                                     _ = RecordAsync(new ActivityLogEntry
@@ -353,7 +358,8 @@ public sealed class ActivityLogService : IDisposable
                                 }
                                 else
                                 {
-                                    string? name = MapSpecialKey(vk, info.scanCode, info.flags);
+                                    string? name = ActivityKeyMapper.MapSpecialKey(
+                                        vk, info.scanCode, (info.flags & LLKHF_EXTENDED) != 0);
                                     if (name is not null)
                                     {
                                         _ = RecordAsync(new ActivityLogEntry
@@ -379,99 +385,6 @@ public sealed class ActivityLogService : IDisposable
     }
 
     private static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
-
-    /// <summary>Returns a shortcut identifier only for the explicit allow-list (log.md section 3).</summary>
-    private static string? MapAllowedShortcut(uint vk)
-    {
-        bool ctrl = IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3);
-        bool alt = IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5);
-        bool shift = IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1);
-        bool win = IsKeyDown(0x5B) || IsKeyDown(0x5C);
-
-        if (win && !ctrl && !alt && !shift)
-        {
-            return vk switch
-            {
-                0x44 => "Win+D",
-                0x45 => "Win+E",
-                0x4C => "Win+L",
-                0x56 => "Win+V",
-                _ => null
-            };
-        }
-
-        if (alt && !ctrl && !win && !shift && vk == 0x09) return "Alt+Tab";
-
-        if (ctrl && !alt && !win)
-        {
-            if (shift)
-            {
-                return vk switch
-                {
-                    0x53 => "Ctrl+Shift+S",
-                    0x56 => "Ctrl+Shift+V",
-                    _ => null
-                };
-            }
-
-            return vk switch
-            {
-                0x43 => "Ctrl+C",
-                0x56 => "Ctrl+V",
-                0x58 => "Ctrl+X",
-                0x5A => "Ctrl+Z",
-                0x59 => "Ctrl+Y",
-                0x41 => "Ctrl+A",
-                0x53 => "Ctrl+S",
-                0x50 => "Ctrl+P",
-                0x46 => "Ctrl+F",
-                _ => null
-            };
-        }
-
-        return null;
-    }
-
-    /// <summary>Maps a virtual key to a special-key label. Returns null for printable keys.</summary>
-    internal static string? MapSpecialKey(uint vk, uint scanCode, uint flags)
-    {
-        bool extended = (flags & LLKHF_EXTENDED) != 0;
-
-        switch (vk)
-        {
-            case 0x10: return scanCode == 0x36 ? "Right-Shift" : "Left-Shift";
-            case 0xA0: return "Left-Shift";
-            case 0xA1: return "Right-Shift";
-            case 0x11: return extended ? "Right-Ctrl" : "Left-Ctrl";
-            case 0xA2: return "Left-Ctrl";
-            case 0xA3: return "Right-Ctrl";
-            case 0x12: return extended ? "Right-Alt" : "Left-Alt";
-            case 0xA4: return "Left-Alt";
-            case 0xA5: return "Right-Alt";
-            case 0x09: return "Tab";
-            case 0x14: return "CapsLock";
-            case 0x1B: return "Esc";
-            case 0x08: return "Backspace";
-            case 0x0D: return "Enter";
-            case 0x2E: return "Delete";
-            case 0x2C: return "PrtSc";
-            case 0x91: return "ScrollLock";
-            case 0x90: return "NumLock";
-            case 0x2D: return "Insert";
-            case 0x24: return "Home";
-            case 0x23: return "End";
-            case 0x21: return "PageUp";
-            case 0x22: return "PageDown";
-            case 0x25: return "Left Arrow";
-            case 0x27: return "Right Arrow";
-            case 0x26: return "Up Arrow";
-            case 0x28: return "Down Arrow";
-            case 0x5B:
-            case 0x5C: return "Windows key";
-            case >= 0x70 and <= 0x7B: return $"F{vk - 0x6F}";
-            default: return null;
-        }
-    }
 
     // ------------------------------------------------------------------ active window metadata
 
@@ -696,6 +609,43 @@ public sealed class ActivityLogService : IDisposable
     }
 
     public Task<string?> ExportAsync(IReadOnlyList<ActivityLogEntry> entries) => _store.ExportAsync(entries);
+
+    /// <summary>
+    /// Stops the session for application shutdown (log.md section 11): releases the hook, timer and
+    /// scheduler, and writes the closing session entry synchronously so no data is lost on exit.
+    /// </summary>
+    public void Shutdown()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        var previous = Status;
+        StopSources();
+
+        if (previous == ActivityLogStatus.Stopped) return;
+
+        lock (_sync)
+        {
+            _status = ActivityLogStatus.Stopped;
+            _startedAtLocal = null;
+        }
+
+        Options.ActivityLoggingEnabled = false;
+        SafeSave();
+
+        try
+        {
+            _store.AppendSync(new ActivityLogEntry
+            {
+                TimestampUtc = DateTimeOffset.UtcNow,
+                EventType = ActivityEventType.SessionStopped
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ActivityLog] shutdown entry failed: {ex.Message}");
+        }
+    }
 
     public void Dispose()
     {
