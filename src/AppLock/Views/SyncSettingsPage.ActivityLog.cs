@@ -578,6 +578,7 @@ public sealed partial class SyncSettingsPage
         }
 
         ActivityScreenshotsList.ItemsSource = items;
+        if (ActivityDeleteSelectedScreenshotsButton is not null) ActivityDeleteSelectedScreenshotsButton.IsEnabled = false;
         ActivityScreenshotsEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -725,10 +726,53 @@ public sealed partial class SyncSettingsPage
             return;
         }
 
-        string? path = await ActivitySvc.ExportAsync(entries);
-        ActivityLogMessageText.Text = path is null
-            ? "Export failed. Check that the log folder is writable."
-            : $"Exported {entries.Count} entries to {path}";
+        string suggested = $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl";
+        string? path = NativeFileDialog.Save(
+            "Export activity logs",
+            "JSON Lines file|*.jsonl|Text file|*.txt|All files|*.*",
+            "jsonl",
+            suggested);
+
+        if (string.IsNullOrEmpty(path))
+        {
+            ActivityLogMessageText.Text = "Export cancelled.";
+            return;
+        }
+
+        string? saved = await ActivitySvc.Store.ExportToAsync(path, entries);
+        ActivityLogMessageText.Text = saved is null
+            ? "Export failed. Check that you can write to that folder."
+            : $"Exported {entries.Count} entries to {saved}";
+    }
+
+    // ------------------------------------------------------------------ multi-select delete
+
+    private void ActivityScreenshots_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ActivityDeleteSelectedScreenshotsButton is null) return;
+        ActivityDeleteSelectedScreenshotsButton.IsEnabled = ActivityScreenshotsList.SelectedItems.Count > 0;
+    }
+
+    private async void ActivityDeleteSelectedScreenshots_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = ActivityScreenshotsList.SelectedItems.OfType<ActivityLogScreenshotItem>().ToList();
+        if (selected.Count == 0) return;
+
+        string noun = selected.Count == 1 ? "screenshot" : "screenshots";
+        if (!await ConfirmActivityAsync(
+                $"Delete {selected.Count} selected {noun}?",
+                "This deletes the selected files from the log folder on this PC. Activity entries stay. Any file you already exported is not touched.",
+                "Delete"))
+            return;
+
+        int removed = 0;
+        foreach (var item in selected)
+        {
+            if (await ActivitySvc.Store.DeleteScreenshotAsync(item.FileName)) removed++;
+        }
+
+        ActivityLogMessageText.Text = $"Deleted {removed} {noun}.";
+        RefreshActivityLogUi();
     }
 
     private void ActivityOpenFolder_Click(object sender, RoutedEventArgs e)

@@ -1701,8 +1701,14 @@
                                        FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
 
                             <!-- Screenshot gallery -->
-                            <TextBlock Text="Screenshots" FontSize="13" FontWeight="SemiBold"/>
-                            <GridView x:Name="ActivityScreenshotsList" SelectionMode="None" MaxHeight="360"
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="Screenshots" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <Button x:Name="ActivityDeleteSelectedScreenshotsButton" Content="Delete selected" FontSize="11" Padding="8,2"
+                                        IsEnabled="False" Click="ActivityDeleteSelectedScreenshots_Click"
+                                        AutomationProperties.Name="Delete selected screenshots"/>
+                            </StackPanel>
+                            <GridView x:Name="ActivityScreenshotsList" SelectionMode="Multiple" MaxHeight="360"
+                                      SelectionChanged="ActivityScreenshots_SelectionChanged"
                                       BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                       CornerRadius="8" Padding="8">
                                 <GridView.ItemTemplate>

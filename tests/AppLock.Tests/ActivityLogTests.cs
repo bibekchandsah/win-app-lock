@@ -325,6 +325,27 @@ public class ActivityLogTests : IDisposable
     }
 
     [Fact]
+    public async Task Store_ExportTo_ChosenPath_WritesJsonl()
+    {
+        var store = NewStore();
+        string chosen = Path.Combine(_root, "chosen", "my-activity.jsonl");
+        var entries = new List<ActivityLogEntry>
+        {
+            new() { TimestampUtc = DateTimeOffset.UtcNow, EventType = ActivityEventType.SpecialKey, Key = "Enter" },
+            new() { TimestampUtc = DateTimeOffset.UtcNow, EventType = ActivityEventType.ScreenshotSaved, FileName = "2026-01-21_06-32-00-125.png" }
+        };
+
+        string? saved = await store.ExportToAsync(chosen, entries);
+
+        Assert.Equal(chosen, saved);
+        string[] lines = await File.ReadAllLinesAsync(chosen);
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("\"key\":\"Enter\"", lines[0]);
+        Assert.Contains("\"fileName\":\"2026-01-21_06-32-00-125.png\"", lines[1]);
+        Assert.Null(await store.ExportToAsync("", entries));
+    }
+
+    [Fact]
     public void Store_CustomRoot_IsUsedForNewFilesAndRejectsUnsafeFolders()
     {
         string? windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);

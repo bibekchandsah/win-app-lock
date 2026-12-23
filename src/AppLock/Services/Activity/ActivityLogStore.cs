@@ -490,14 +490,20 @@ public sealed class ActivityLogStore
 
     // ------------------------------------------------------------------ export
 
-    public async Task<string?> ExportAsync(IReadOnlyList<ActivityLogEntry> entries)
+    public Task<string?> ExportAsync(IReadOnlyList<ActivityLogEntry> entries)
+        => ExportToAsync(Path.Combine(ExportDirectory, $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl"), entries);
+
+    /// <summary>Writes the entries as JSON Lines to the path the user chose in the save dialog.</summary>
+    public async Task<string?> ExportToAsync(string path, IReadOnlyList<ActivityLogEntry> entries)
     {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+
         try
         {
-            Directory.CreateDirectory(ExportDirectory);
-            string path = Path.Combine(ExportDirectory, $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl");
-            var builder = new StringBuilder();
+            string? folder = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
 
+            var builder = new StringBuilder();
             foreach (var entry in entries)
             {
                 builder.AppendLine(Serialize(entry));
