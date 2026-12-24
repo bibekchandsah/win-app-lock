@@ -1565,7 +1565,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="Automatic screenshots" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                        <TextBlock Text="Saves a screenshot of the monitor under the cursor at the chosen interval while logging is on. Screenshots may contain personal information and stay on this PC."
+                                        <TextBlock Text="Saves a screenshot of all connected displays in one image at the chosen interval while logging is on. Screenshots may contain personal information and stay on this PC."
                                                    FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                     </StackPanel>
                                     <ToggleSwitch x:Name="AutoScreenshotToggle" Grid.Column="1" MinWidth="0" OnContent="" OffContent=""

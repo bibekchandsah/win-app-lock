@@ -97,6 +97,56 @@ public static class ScreenCapture
         return bounds;
     }
 
+    /// <summary>
+    /// The bounding rectangle of every connected display, in physical pixels. A single display gives
+    /// the same rectangle as <see cref="MonitorUnderCursor"/>.
+    /// </summary>
+    public static Rectangle AllDisplaysBounds()
+    {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        if (screens.Length == 0) return MonitorUnderCursor();
+
+        Rectangle union = screens[0].Bounds;
+        for (int i = 1; i < screens.Length; i++) union = Rectangle.Union(union, screens[i].Bounds);
+        return union;
+    }
+
+    /// <summary>
+    /// Captures every connected display in one image, like the Windows Snipping Tool full-screen snip.
+    /// Each display is read on its own and drawn at its place in the combined rectangle. Empty spots
+    /// in the rectangle (when displays are not lined up) stay black.
+    /// </summary>
+    public static Bitmap CaptureAllDisplays()
+    {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        if (screens.Length <= 1) return Capture(screens.Length == 1 ? screens[0].Bounds : MonitorUnderCursor());
+
+        Rectangle bounds = AllDisplaysBounds();
+        var result = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(result))
+        {
+            graphics.Clear(Color.Black);
+
+            foreach (var screen in screens)
+            {
+                Bitmap shot;
+                try { shot = Capture(screen.Bounds); }
+                catch { continue; } // one display failed: keep the others
+
+                using (shot)
+                {
+                    // Pixel-for-pixel copy; do not blend or scale.
+                    graphics.DrawImage(
+                        shot,
+                        new Rectangle(screen.Bounds.X - bounds.X, screen.Bounds.Y - bounds.Y, shot.Width, shot.Height),
+                        0, 0, shot.Width, shot.Height, GraphicsUnit.Pixel);
+                }
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>Captures the given screen rectangle. The result owns its pixels (safe to save).</summary>
     public static Bitmap Capture(Rectangle bounds)
     {

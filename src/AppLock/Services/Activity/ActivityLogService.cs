@@ -451,7 +451,7 @@ public sealed class ActivityLogService : IDisposable
     }
 
     /// <summary>
-    /// Takes one screenshot of the monitor under the cursor and saves it locally.
+    /// Takes one screenshot of all connected displays in one image and saves it locally.
     /// Manual capture works while the session is stopped; automatic capture only while recording.
     /// </summary>
     public async Task<ActivityScreenshotResult> CaptureScreenshotAsync(bool manual)
@@ -472,8 +472,7 @@ public sealed class ActivityLogService : IDisposable
                         return new ActivityScreenshotResult(false, null, "Not captured: the sign-in or lock screen is active.");
                     }
 
-                    var bounds = ScreenCapture.MonitorUnderCursor();
-                    using Bitmap bitmap = ScreenCapture.Capture(bounds);
+                    using Bitmap bitmap = ScreenCapture.CaptureAllDisplays();
 
                     var capturedLocal = DateTimeOffset.Now;
                     string fileName = _store.SaveScreenshotImage(bitmap, capturedLocal);
