@@ -443,7 +443,7 @@ public sealed partial class SyncSettingsPage
 
         if (ActivityReadablePathText is not null)
         {
-            ActivityReadablePathText.Text = "Readable log file (active windows, special keys, shortcuts and typed text): "
+            ActivityReadablePathText.Text = "Readable log file (active windows, special keys, shortcuts and typed text). New rows go at the top: "
                                             + ActivitySvc.Store.ReadableLogFilePath(DateTimeOffset.Now);
         }
     }

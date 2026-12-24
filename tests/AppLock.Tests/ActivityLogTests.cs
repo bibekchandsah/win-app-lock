@@ -226,6 +226,79 @@ public class ActivityLogTests : IDisposable
         Assert.Contains("2026-01-21 06:17:16: hi", text);
         Assert.Equal(1, text.Split("Active Window: Search").Length - 1);
         Assert.Equal(2, text.Split("----------------").Length - 1);
+
+        // Newest first: the newest window block is at the top and so is the newest row.
+        Assert.StartsWith("[2026-01-21 06:17:16] - Active Window: WhatsApp", text);
+        Assert.True(text.IndexOf("06:16:23: second[Backspace]d", StringComparison.Ordinal) <
+                    text.IndexOf("06:16:18: note", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Store_Append_ReadableLog_KeepsNewestActivityAtTop()
+    {
+        var store = NewStore();
+        var first = new DateTimeOffset(new DateTime(2026, 1, 21, 6, 16, 16, DateTimeKind.Local));
+
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first,
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Search",
+            Text = "early"
+        });
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(5),
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Search",
+            Text = "late"
+        });
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(6),
+            EventType = ActivityEventType.SpecialKey,
+            Key = "Enter"
+        });
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddMinutes(1),
+            EventType = ActivityEventType.TypedText,
+            Application = "chrome",
+            WindowTitle = "WhatsApp",
+            Text = "newest"
+        });
+
+        string path = store.ReadableLogFilePath(first);
+        string[] lines = File.ReadAllLines(path);
+
+        Assert.Equal("[2026-01-21 06:17:16] - Active Window: WhatsApp", lines[0]);
+        Assert.Equal("----------------", lines[1]);
+        Assert.Equal("2026-01-21 06:17:16: newest", lines[2]);
+
+        int search = Array.IndexOf(lines, "[2026-01-21 06:16:16] - Active Window: Search");
+        Assert.True(search > 0);
+        Assert.Equal("----------------", lines[search + 1]);
+        Assert.Equal("2026-01-21 06:16:22: [Enter]", lines[search + 2]);
+        Assert.Equal("2026-01-21 06:16:21: late", lines[search + 3]);
+        Assert.Equal("2026-01-21 06:16:16: early", lines[search + 4]);
+
+        // After an app restart the next block goes on top of the old text.
+        var restarted = NewStore();
+        restarted.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddMinutes(2),
+            EventType = ActivityEventType.TypedText,
+            Application = "chrome",
+            WindowTitle = "WhatsApp",
+            Text = "after restart"
+        });
+
+        lines = File.ReadAllLines(path);
+        Assert.Equal("[2026-01-21 06:18:16] - Active Window: WhatsApp", lines[0]);
+        Assert.Equal("2026-01-21 06:18:16: after restart", lines[2]);
+        Assert.Contains("2026-01-21 06:17:16: newest", lines);
     }
 
     [Fact]

@@ -35,6 +35,8 @@ public sealed class ActivityLogStore
 
     private string _readableHeaderPath = string.Empty;
     private string _readableHeaderSignature = string.Empty;
+    // Char index just after the header of the top window block in the readable file.
+    private int _readableTopHeaderLength;
 
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly object _recentLock = new();
@@ -278,6 +280,9 @@ public sealed class ActivityLogStore
     }
 
     // Caller holds _writeGate. Adds one row to the readable day file for the user.
+    // The file is newest first: a new window block goes on top, and rows for the
+    // top block go directly under its header. The user sees recent activity at the
+    // top of the file without a scroll.
     private void AppendReadableLocked(ActivityLogEntry entry, DateTimeOffset timestampUtc)
     {
         string local = timestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
@@ -291,28 +296,48 @@ public sealed class ActivityLogStore
             string path = ReadableLogFilePath(timestampUtc);
             if (!IsInsideRoot(path)) return;
 
-            var builder = new StringBuilder();
-            bool newDay = !string.Equals(path, _readableHeaderPath, StringComparison.OrdinalIgnoreCase);
-            if (newDay)
+            if (!string.Equals(path, _readableHeaderPath, StringComparison.OrdinalIgnoreCase))
             {
-                // After an app restart the file may already have text; start a new block then.
-                bool hasText = File.Exists(path) && new FileInfo(path).Length > 0;
-                if (hasText) builder.AppendLine();
+                // First write for this day file, or the first write after an app restart.
+                // Start a new block at the top, above any old text in the file.
                 _readableHeaderPath = path;
                 _readableHeaderSignature = string.Empty;
+                _readableTopHeaderLength = 0;
             }
 
-            if (hasHeader && (newDay || !string.Equals(signature, _readableHeaderSignature, StringComparison.Ordinal)))
+            bool newBlock = hasHeader && !string.Equals(signature, _readableHeaderSignature, StringComparison.Ordinal);
+
+            var block = new StringBuilder();
+            if (newBlock)
             {
-                if (!newDay && _readableHeaderSignature.Length > 0) builder.AppendLine();
-                builder.Append('[').Append(local).Append("] - Active Window: ").AppendLine(title);
-                builder.AppendLine("----------------");
-                _readableHeaderSignature = signature;
+                block.Append('[').Append(local).Append("] - Active Window: ").Append(title).Append('\n');
+                block.Append("----------------\n");
+            }
+            if (line is not null) block.Append(line).Append('\n');
+            if (block.Length == 0) return;
+
+            string existing = File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : string.Empty;
+            string updated;
+
+            if (newBlock || _readableHeaderSignature.Length == 0)
+            {
+                // New window block, or a lone row with no window: put it at the top.
+                if (newBlock)
+                {
+                    _readableHeaderSignature = signature;
+                    _readableTopHeaderLength = block.Length - (line is not null ? line.Length + 1 : 0);
+                }
+
+                updated = existing.Length == 0 ? block.ToString() : block + "\n" + existing;
+            }
+            else
+            {
+                // Same window: add the row directly under the header of the top block.
+                int index = Math.Min(_readableTopHeaderLength, existing.Length);
+                updated = existing.Insert(index, block.ToString());
             }
 
-            if (line is not null) builder.AppendLine(line);
-
-            if (builder.Length > 0) File.AppendAllText(path, builder.ToString(), Encoding.UTF8);
+            File.WriteAllText(path, updated, Encoding.UTF8);
         }
         catch (Exception ex)
         {
@@ -594,6 +619,7 @@ public sealed class ActivityLogStore
 
             _readableHeaderPath = string.Empty;
             _readableHeaderSignature = string.Empty;
+            _readableTopHeaderLength = 0;
 
             lock (_recentLock) _recent.Clear();
         }
