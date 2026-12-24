@@ -1919,6 +1919,35 @@ public static class ServiceContainer
     }
 
     /// <summary>
+    /// Starts a logging session when AppLock opens, if the user turned on auto-start and at least
+    /// one category is on. Silent otherwise. Call on the UI thread after the window is unlocked.
+    /// </summary>
+    public static void TryAutoStartActivityLog()
+    {
+        try
+        {
+            var options = Settings.ActivityLog;
+            options.Clamp();
+            if (!options.AutoStartLoggingEnabled) return;
+            if (!options.ActiveWindowLoggingEnabled &&
+                !options.SpecialKeyLoggingEnabled &&
+                !options.AutomaticScreenshotsEnabled)
+                return;
+
+            var log = _activityLog;
+            if (log is null || log.Status == ActivityLogStatus.Stopped)
+            {
+                log = ActivityLog;
+                if (log.Status == ActivityLogStatus.Stopped) log.Start();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] auto-start failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// Changes the folder for new activity logs and screenshots. Pass null to return to the default
     /// folder. Existing logs stay where they are. Returns false with a message when the folder is unusable.
     /// </summary>

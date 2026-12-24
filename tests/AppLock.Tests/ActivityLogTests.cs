@@ -34,6 +34,7 @@ public class ActivityLogTests : IDisposable
         Assert.False(settings.ActiveWindowLoggingEnabled);
         Assert.False(settings.SpecialKeyLoggingEnabled);
         Assert.False(settings.AutomaticScreenshotsEnabled);
+        Assert.False(settings.AutoStartLoggingEnabled);
         Assert.Equal(180, settings.ScreenshotIntervalSeconds); // 3 minutes
         Assert.Equal(10, settings.RetentionDays);
         Assert.True(settings.AutomaticCleanupEnabled);

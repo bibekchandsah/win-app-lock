@@ -734,6 +734,9 @@ public sealed partial class MainWindow : Window
                     // The system-idle monitor stops itself when it fires, so start it again now
                     // that this session is unlocked and can be locked by it.
                     StartIdleMonitoring();
+
+                    // Start the activity log session when the user turned on auto-start on the Sync page.
+                    try { ServiceContainer.TryAutoStartActivityLog(); } catch { }
                     break;
                 }
                 else

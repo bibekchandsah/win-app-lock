@@ -37,6 +37,7 @@ public sealed partial class SyncSettingsPage
             ActiveWindowToggle.IsOn = options.ActiveWindowLoggingEnabled;
             SpecialKeyToggle.IsOn = options.SpecialKeyLoggingEnabled;
             AutoScreenshotToggle.IsOn = options.AutomaticScreenshotsEnabled;
+            AutoStartToggle.IsOn = options.AutoStartLoggingEnabled;
 
             SelectInterval(options.ScreenshotIntervalSeconds);
             SelectRetention(options.RetentionDays);
@@ -189,6 +190,20 @@ public sealed partial class SyncSettingsPage
         if (_refreshingActivity) return;
         ServiceContainer.Settings.ActivityLog.AutomaticScreenshotsEnabled = AutoScreenshotToggle.IsOn;
         SaveActivitySettings();
+    }
+
+    private void AutoStart_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingActivity) return;
+        ServiceContainer.Settings.ActivityLog.AutoStartLoggingEnabled = AutoStartToggle.IsOn;
+        SaveActivitySettings();
+
+        var options = ServiceContainer.Settings.ActivityLog;
+        if (AutoStartToggle.IsOn && ActivitySvc.Status == ActivityLogStatus.Stopped &&
+            !options.ActiveWindowLoggingEnabled && !options.SpecialKeyLoggingEnabled && !options.AutomaticScreenshotsEnabled)
+        {
+            ActivityLogMessageText.Text = "Auto-start is on. Turn on at least one category below so logging can start.";
+        }
     }
 
     private void SaveActivitySettings()

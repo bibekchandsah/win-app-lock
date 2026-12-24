@@ -12,6 +12,9 @@ public sealed class ActivityLogSettings
 
     public bool AutomaticScreenshotsEnabled { get; set; }
 
+    /// <summary>Start a logging session on its own each time the user opens and unlocks AppLock.</summary>
+    public bool AutoStartLoggingEnabled { get; set; }
+
     /// <summary>Seconds between automatic screenshots. Default 3 minutes (log.md section 12); clamped to 5..86400.</summary>
     public int ScreenshotIntervalSeconds { get; set; } = 180;
 
