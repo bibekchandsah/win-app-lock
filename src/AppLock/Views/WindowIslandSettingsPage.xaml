@@ -687,12 +687,11 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
                                     <TextBlock Text="Show on monitor" Style="{StaticResource IslandSettingTitleStyle}" />
-                                    <TextBlock Text="Choose whether the island stays on your primary display or automatically moves to whichever monitor your mouse cursor is currently on."
+                                    <TextBlock Text="Choose whether the island stays on your primary display, follows the monitor your mouse cursor is on, or stays on one display you pick from the list."
                                                Style="{StaticResource IslandSettingDescStyle}" />
                                 </StackPanel>
                                 <ComboBox x:Name="TargetMonitorBox" Grid.Column="1" MinWidth="240" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged">
-                                    <ComboBoxItem Content="Primary monitor" Tag="Primary" />
-                                    <ComboBoxItem Content="Monitor with cursor" Tag="Cursor" />
+                                    <!-- Filled in code so every connected display is listed. -->
                                 </ComboBox>
                             </Grid>
                         </Border>

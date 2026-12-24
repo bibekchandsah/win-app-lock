@@ -275,6 +275,11 @@ public sealed partial class WindowIslandWindow : Window
     private string?                 _lastDownloadPath;
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? _lastDownloadThumb;
 
+    // Follows the mouse cursor across displays when TargetMonitorMode is "Cursor".
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _targetMonitorTimer;
+    private string _trackedTargetDisplayId = string.Empty;
+    private bool _isSlidOffScreen;
+
     // Milestone 5: Home tab
     private WindowIslandHomeState?  _homeState;
     private IslandTileActions?      _tileActions;
@@ -979,6 +984,7 @@ public sealed partial class WindowIslandWindow : Window
         UpdateShapeContentOffset();
 
         _isVisible = true;
+        UpdateTargetMonitorWatch();
         SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ShowWindow(_hwnd, 4 /* SW_SHOWNOACTIVATE */);
 
@@ -1156,6 +1162,70 @@ public sealed partial class WindowIslandWindow : Window
             FrameStatsRow.Visibility = settings.ShowFrameStats ? Visibility.Visible : Visibility.Collapsed;
         }
         UpdateRenderingSubscription();
+        UpdateTargetMonitorWatch();
+    }
+
+    // ── Cursor monitor tracking ────────────────────────────────────────────────
+
+    private static string CurrentCursorDisplayId()
+    {
+        try
+        {
+            var area = WindowIslandPositioner.GetDisplayAreaUnderCursor();
+            return area is null ? string.Empty : area.DisplayId.Value.ToString();
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>Starts or stops the cursor monitor watcher for the current monitor mode.</summary>
+    private void UpdateTargetMonitorWatch()
+    {
+        bool followCursor = _isVisible &&
+            string.Equals(_settings.TargetMonitorMode, "Cursor", StringComparison.OrdinalIgnoreCase);
+
+        if (!followCursor)
+        {
+            _targetMonitorTimer?.Stop();
+            _trackedTargetDisplayId = string.Empty;
+            return;
+        }
+
+        if (_targetMonitorTimer is null)
+        {
+            _targetMonitorTimer = DispatcherQueue.CreateTimer();
+            _targetMonitorTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _targetMonitorTimer.IsRepeating = true;
+            _targetMonitorTimer.Tick += (_, _) => TickTargetMonitorWatch();
+        }
+
+        _trackedTargetDisplayId = CurrentCursorDisplayId();
+        _targetMonitorTimer.Start();
+    }
+
+    private void TickTargetMonitorWatch()
+    {
+        if (!_isVisible || _appWindow is null) return;
+        if (!string.Equals(_settings.TargetMonitorMode, "Cursor", StringComparison.OrdinalIgnoreCase)) return;
+
+        string id = CurrentCursorDisplayId();
+        if (id.Length == 0 || id == _trackedTargetDisplayId) return;
+
+        _trackedTargetDisplayId = id;
+        try
+        {
+            PositionAndSize();
+            UpdateHitRegion(_compositor?.IsOpen ?? false, _compositor?.IsCard ?? false, _compositor?.IsCommand ?? false);
+            RefreshWindowPosition();
+            // If the island was hidden off-screen, keep it hidden at its new spot.
+            if (_isSlidOffScreen) SlideIslandOffScreen();
+        }
+        catch (Exception ex)
+        {
+            WindowIslandHost.Log($"cursor monitor move failed: {ex.Message}");
+        }
     }
 
     public void ToggleVisible() => SetIslandVisible(!_isVisible);
@@ -1168,11 +1238,13 @@ public sealed partial class WindowIslandWindow : Window
         {
             if (_compositor?.IsOpen == true) Collapse();
             HideAllChatViews();
+            UpdateTargetMonitorWatch();
         }
         ShowWindow(_hwnd, visible ? 4 : 0 /* SW_HIDE */);
         if (visible)
         {
             PositionAndSize();
+            UpdateTargetMonitorWatch();
             UpdateHitRegion(_compositor?.IsOpen ?? false, _compositor?.IsCard ?? false, _compositor?.IsCommand ?? false);
             SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             DispatcherQueue.TryEnqueue(() =>
@@ -16324,6 +16396,21 @@ public sealed partial class WindowIslandWindow : Window
         });
     }
 
+    /// <summary>Moves the window again when Windows has adjusted the window DPI after a monitor move.</summary>
+    private void RefreshWindowPosition()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isVisible || _appWindow is null) return;
+            if (!string.Equals(_settings.TargetMonitorMode, "Cursor", StringComparison.OrdinalIgnoreCase)) return;
+            if (CurrentCursorDisplayId() != _trackedTargetDisplayId) return;
+
+            PositionAndSize();
+            UpdateHitRegion(_compositor?.IsOpen ?? false, _compositor?.IsCard ?? false, _compositor?.IsCommand ?? false);
+            if (_isSlidOffScreen) SlideIslandOffScreen();
+        });
+    }
+
     private bool IsIslandInteracting()
         => _hoverInside || _compositor?.IsOpen == true || _compositor?.IsCommand == true || _compositor?.IsCard == true;
 
@@ -16366,6 +16453,7 @@ public sealed partial class WindowIslandWindow : Window
     private void SlideIslandOffScreen()
     {
         if (_appWindow == null) return;
+        _isSlidOffScreen = true;
         // Move window above top edge so it is off-screen but still live
         _appWindow.Move(new Windows.Graphics.PointInt32(_windowX, _windowY - _windowHeightPx - 10));
     }
@@ -16373,6 +16461,7 @@ public sealed partial class WindowIslandWindow : Window
     private void SlideIslandOnScreen()
     {
         if (_appWindow == null) return;
+        _isSlidOffScreen = false;
         _appWindow.Move(new Windows.Graphics.PointInt32(_windowX, _windowY));
         PositionAndSize();
     }

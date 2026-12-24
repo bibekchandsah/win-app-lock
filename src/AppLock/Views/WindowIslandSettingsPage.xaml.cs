@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using AppLock.Models;
 using AppLock.Services;
 using AppLock.WindowIsland.Host;
+using Microsoft.UI.Windowing;
 
 namespace AppLock.Views;
 
@@ -561,7 +562,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         WindowIslandHost.Instance.NotificationRulesChanged += OnExternalNotificationRulesChanged;
         InitSettingsWorldClocks();
         InitSettingsChatSites();
-        SelectComboItem(TargetMonitorBox,  s.TargetMonitorMode);
+        PopulateTargetMonitorBox(s);
         SelectComboItem(ChosenAppsModeBox, s.ChosenAppsMode);
         ChosenAppsBox.Text = string.Join(", ", s.ChosenApps ?? new());
 
@@ -1239,6 +1240,12 @@ public sealed partial class WindowIslandSettingsPage : Page
         s.ThroughModeHotkey          = ThroughModeHotkeyBox?.Text?.Trim() ?? string.Empty;
         s.CommandBarHotkey           = CommandBarHotkeyBox?.Text?.Trim() ?? "Alt+Space";
         s.TargetMonitorMode          = TagOf(TargetMonitorBox)  ?? s.TargetMonitorMode;
+        if (s.TargetMonitorMode == "Specific" &&
+            TargetMonitorBox.SelectedItem is ComboBoxItem monitorItem &&
+            monitorItem.DataContext is string monitorId && monitorId.Length > 0)
+        {
+            s.TargetMonitorDeviceName = monitorId;
+        }
         s.ChosenAppsMode             = TagOf(ChosenAppsModeBox) ?? s.ChosenAppsMode;
         s.ChosenApps                 = ChosenAppsBox.Text
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -1916,6 +1923,60 @@ public sealed partial class WindowIslandSettingsPage : Page
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Fills the Show on monitor list with Primary, Cursor, and one entry for each connected display.
+    /// The display entries carry Tag "Specific" and the DisplayArea id in DataContext.
+    /// </summary>
+    private void PopulateTargetMonitorBox(WindowIslandSettings s)
+    {
+        TargetMonitorBox.Items.Clear();
+        TargetMonitorBox.Items.Add(new ComboBoxItem { Content = "Primary monitor", Tag = "Primary" });
+        TargetMonitorBox.Items.Add(new ComboBoxItem { Content = "Monitor with cursor", Tag = "Cursor" });
+
+        ComboBoxItem? chosen = null;
+        int displayNumber = 0;
+
+        try
+        {
+            foreach (var area in DisplayArea.FindAll())
+            {
+                displayNumber++;
+                string id = area.DisplayId.Value.ToString();
+                var bounds = area.OuterBounds;
+                string label = $"Display {displayNumber} ({bounds.Width} × {bounds.Height})";
+                if (area.IsPrimary) label += " — primary";
+
+                var item = new ComboBoxItem { Content = label, Tag = "Specific", DataContext = id };
+                TargetMonitorBox.Items.Add(item);
+
+                if (string.Equals(s.TargetMonitorMode, "Specific", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(s.TargetMonitorDeviceName, id, StringComparison.OrdinalIgnoreCase))
+                {
+                    chosen = item;
+                }
+            }
+        }
+        catch
+        {
+            // No display list: keep the two fixed choices.
+        }
+
+        if (chosen is not null)
+        {
+            TargetMonitorBox.SelectedItem = chosen;
+            return;
+        }
+
+        if (string.Equals(s.TargetMonitorMode, "Specific", StringComparison.OrdinalIgnoreCase))
+        {
+            // The chosen display is no longer connected. Go back to Primary so the island stays visible.
+            s.TargetMonitorMode = "Primary";
+            s.TargetMonitorDeviceName = string.Empty;
+        }
+
+        SelectComboItem(TargetMonitorBox, s.TargetMonitorMode);
+    }
 
     private static void SelectComboItem(ComboBox box, string tag)
     {

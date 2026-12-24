@@ -22,14 +22,19 @@ public static class WindowIslandPositioner
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);
 
+    /// <summary>The display that holds the mouse cursor, or null when the cursor position cannot be read.</summary>
+    public static DisplayArea? GetDisplayAreaUnderCursor()
+    {
+        if (!GetCursorPos(out var pt)) return null;
+        return DisplayArea.GetFromPoint(new PointInt32(pt.x, pt.y), DisplayAreaFallback.Primary);
+    }
+
     public static DisplayArea GetTargetDisplayArea(AppWindow? appWindow, WindowIslandSettings settings)
     {
         if (string.Equals(settings.TargetMonitorMode, "Cursor", StringComparison.OrdinalIgnoreCase))
         {
-            if (GetCursorPos(out var pt))
-            {
-                return DisplayArea.GetFromPoint(new PointInt32(pt.x, pt.y), DisplayAreaFallback.Primary);
-            }
+            var cursorArea = GetDisplayAreaUnderCursor();
+            if (cursorArea is not null) return cursorArea;
         }
         else if (string.Equals(settings.TargetMonitorMode, "Specific", StringComparison.OrdinalIgnoreCase) &&
                  !string.IsNullOrEmpty(settings.TargetMonitorDeviceName))
