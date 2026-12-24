@@ -198,8 +198,8 @@ public sealed class IslandTileActions
             await _hideIsland();
             await Task.Delay(180);
 
-            var bounds = ScreenCapture.MonitorUnderCursor();
-            using Bitmap bitmap = ScreenCapture.Capture(bounds);
+            // One image with every connected display, like the activity log screenshots.
+            using Bitmap bitmap = ScreenCapture.CaptureAllDisplays();
 
             string folder = ResolveFolder(_screenshotsFolder());
             Directory.CreateDirectory(folder);
