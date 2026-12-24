@@ -29,28 +29,47 @@ public static class WindowIslandPositioner
         return DisplayArea.GetFromPoint(new PointInt32(pt.x, pt.y), DisplayAreaFallback.Primary);
     }
 
-    public static DisplayArea GetTargetDisplayArea(AppWindow? appWindow, WindowIslandSettings settings)
+    /// <summary>Finds a connected display by its DisplayArea id, or null when it is not connected.</summary>
+    public static DisplayArea? FindDisplayAreaById(string? displayId)
     {
+        if (string.IsNullOrEmpty(displayId)) return null;
+        try
+        {
+            foreach (var a in DisplayArea.FindAll())
+            {
+                if (string.Equals(a.DisplayId.Value.ToString(), displayId, StringComparison.OrdinalIgnoreCase))
+                    return a;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <param name="forcedDisplayId">
+    /// Display id for a mirror window in "All" mode. Empty for the main island window.
+    /// </param>
+    public static DisplayArea GetTargetDisplayArea(AppWindow? appWindow, WindowIslandSettings settings, string? forcedDisplayId = null)
+    {
+        if (!string.IsNullOrEmpty(forcedDisplayId))
+        {
+            var forced = FindDisplayAreaById(forcedDisplayId);
+            if (forced is not null) return forced;
+        }
+
         if (string.Equals(settings.TargetMonitorMode, "Cursor", StringComparison.OrdinalIgnoreCase))
         {
             var cursorArea = GetDisplayAreaUnderCursor();
             if (cursorArea is not null) return cursorArea;
         }
-        else if (string.Equals(settings.TargetMonitorMode, "Specific", StringComparison.OrdinalIgnoreCase) &&
-                 !string.IsNullOrEmpty(settings.TargetMonitorDeviceName))
+        else if (string.Equals(settings.TargetMonitorMode, "All", StringComparison.OrdinalIgnoreCase))
         {
-            try
-            {
-                var areas = DisplayArea.FindAll();
-                foreach (var a in areas)
-                {
-                    if (string.Equals(a.DisplayId.Value.ToString(), settings.TargetMonitorDeviceName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return a;
-                    }
-                }
-            }
-            catch { }
+            // The main window sits on the primary display; mirror windows cover the other displays.
+            try { return DisplayArea.Primary; } catch { }
+        }
+        else if (string.Equals(settings.TargetMonitorMode, "Specific", StringComparison.OrdinalIgnoreCase))
+        {
+            var specific = FindDisplayAreaById(settings.TargetMonitorDeviceName);
+            if (specific is not null) return specific;
         }
 
         if (appWindow != null)
@@ -60,12 +79,12 @@ public static class WindowIslandPositioner
         return DisplayArea.Primary;
     }
 
-    public static RectInt32 Compute(AppWindow? appWindow, WindowIslandSettings settings, float windowWidthDip, float windowHeightDip, double dpiScale)
+    public static RectInt32 Compute(AppWindow? appWindow, WindowIslandSettings settings, float windowWidthDip, float windowHeightDip, double dpiScale, string? forcedDisplayId = null)
     {
         int widthPx = (int)Math.Round(windowWidthDip * dpiScale);
         int heightPx = (int)Math.Round(windowHeightDip * dpiScale);
 
-        DisplayArea area = GetTargetDisplayArea(appWindow, settings);
+        DisplayArea area = GetTargetDisplayArea(appWindow, settings, forcedDisplayId);
 
         var outer = area.OuterBounds;
         var work = area.WorkArea;

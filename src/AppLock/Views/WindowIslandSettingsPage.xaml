@@ -687,7 +687,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
                                     <TextBlock Text="Show on monitor" Style="{StaticResource IslandSettingTitleStyle}" />
-                                    <TextBlock Text="Choose whether the island stays on your primary display, follows the monitor your mouse cursor is on, or stays on one display you pick from the list."
+                                    <TextBlock Text="Choose whether the island stays on your primary display, follows the monitor your mouse cursor is on, shows on all monitors at once, or stays on one display you pick from the list."
                                                Style="{StaticResource IslandSettingDescStyle}" />
                                 </StackPanel>
                                 <ComboBox x:Name="TargetMonitorBox" Grid.Column="1" MinWidth="240" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged">

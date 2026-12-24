@@ -653,8 +653,15 @@ public sealed partial class WindowIslandWindow : Window
 
     public bool IsIslandVisible => _isVisible;
 
-    public WindowIslandWindow()
+    /// <summary>True for an extra island window that shows the island on another display ("All" mode).</summary>
+    private readonly bool _isMirror;
+
+    /// <summary>Display id for a mirror window. Empty for the main island window.</summary>
+    public string ForcedDisplayId { get; set; } = string.Empty;
+
+    public WindowIslandWindow(bool mirror = false)
     {
+        _isMirror = mirror;
         InitializeComponent();
         this.SystemBackdrop = new AppLock.Views.TransparentBackdrop();
         _hwnd      = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -784,9 +791,9 @@ public sealed partial class WindowIslandWindow : Window
 
         // Milestone 8: Command bar & File index
         _fileIndex = new WindowIslandFileIndex();
-        _fileIndex.StartBackgroundIndexing();
+        if (!_isMirror) _fileIndex.StartBackgroundIndexing();
         _commandService = new WindowIslandCommandService(_fileIndex, _launcher!, _settings);
-        _commandService.SearchCommandAdded += _ => ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+        if (!_isMirror) _commandService.SearchCommandAdded += _ => ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
 
         // Milestone 9: Note, Timer, Reminders
         _notesStore = new WindowIslandNotesStore();
@@ -802,7 +809,8 @@ public sealed partial class WindowIslandWindow : Window
         _reminderStore.ReminderTriggered += OnReminderTriggered;
 
         // Content sync writes through these same two stores, so notes and reminders merge into the UI.
-        AppLock.Services.ServiceContainer.AttachContentStores(_notesStore, _reminderStore);
+        // Only the main window hands its stores to content sync; mirror windows must not replace them.
+        if (!_isMirror) AppLock.Services.ServiceContainer.AttachContentStores(_notesStore, _reminderStore);
         AppLock.Services.ServiceContainer.MicrophoneVolumeLockChanged -= OnMicrophoneVolumeLockChanged;
         AppLock.Services.ServiceContainer.MicrophoneVolumeLockChanged += OnMicrophoneVolumeLockChanged;
         _timer = new WindowIslandTimer();
@@ -1040,7 +1048,7 @@ public sealed partial class WindowIslandWindow : Window
         WindowIslandNotificationService.CaptureSessionFallback = IsCaptureAudioSessionActive; // fallback if WASAPI monitor misses something
         WindowIslandNotificationService.CameraFallback = () => (_cameraMonitorInUse, _cameraMonitorApp ?? string.Empty);
         WindowIslandNotificationService.Instance.SetLowBatteryThresholds(settings.GetEffectiveLowBatteryThresholds());
-        if (_cameraMonitor == null)
+        if (!_isMirror && _cameraMonitor == null)
         {
             _cameraMonitor = new AppLock.Services.RingLight.CameraUsageMonitor(
                 inactiveDebounceSeconds: 4,
@@ -1292,7 +1300,7 @@ public sealed partial class WindowIslandWindow : Window
         _fileIndex?.Dispose();
         _fileIndex = null;
         _commandService = null;
-        AppLock.Services.ServiceContainer.AttachContentStores(null, null, startNow: false);
+        if (!_isMirror) AppLock.Services.ServiceContainer.AttachContentStores(null, null, startNow: false);
 
         _reminderStore?.Dispose();
         _reminderStore = null;
@@ -3784,7 +3792,7 @@ public sealed partial class WindowIslandWindow : Window
 
         _compositor?.UpdateWindowWidth(winW, _settings);
 
-        var rect = WindowIslandPositioner.Compute(_appWindow, _settings, winW, winH, _scale);
+        var rect = WindowIslandPositioner.Compute(_appWindow, _settings, winW, winH, _scale, ForcedDisplayId);
         _windowX        = rect.X;
         _windowY        = rect.Y;
         _windowWidthPx  = rect.Width;
@@ -16424,7 +16432,7 @@ public sealed partial class WindowIslandWindow : Window
 
     private (AppLock.WindowIsland.Services.RECT IslandRect, AppLock.WindowIsland.Services.RECT MonitorRect) GetVisibilityBounds()
     {
-        var area = WindowIslandPositioner.GetTargetDisplayArea(_appWindow, _settings);
+        var area = WindowIslandPositioner.GetTargetDisplayArea(_appWindow, _settings, ForcedDisplayId);
         var mon = area.OuterBounds;
         double scale = _scale > 0 ? _scale : 1.0;
         float factor = (float)(_settings.SizePercent / 100.0);

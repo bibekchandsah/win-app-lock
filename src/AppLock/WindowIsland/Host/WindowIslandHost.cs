@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using AppLock.Models;
 using AppLock.Services;
 
@@ -24,6 +27,8 @@ public sealed class WindowIslandHost
     public static WindowIslandHost Instance => _instance.Value;
 
     private WindowIslandWindow? _window;
+    private readonly Dictionary<string, WindowIslandWindow> _mirrors = new(StringComparer.OrdinalIgnoreCase);
+    private DispatcherQueueTimer? _mirrorTimer;
     private DispatcherQueue? _uiQueue;
     private readonly object _lock = new();
     private bool _started;
@@ -87,6 +92,7 @@ public sealed class WindowIslandHost
                     _uiQueue = _window.DispatcherQueue;
                     _window.SetIslandVisible(true);
                     _window.ApplySettings(settings);
+                    UpdateMirrorWindows(settings);
                     Log("Existing window re-shown and settings applied");
                     return;
                 }
@@ -94,6 +100,7 @@ public sealed class WindowIslandHost
                 _window = new WindowIslandWindow();
                 _uiQueue = _window.DispatcherQueue;
                 _window.Show(settings);
+                UpdateMirrorWindows(settings);
                 Log($"Window created and shown successfully on thread {Environment.CurrentManagedThreadId}");
             }
             catch (Exception ex)
@@ -127,6 +134,7 @@ public sealed class WindowIslandHost
         void DoHide()
         {
             try { existingWindow.SetIslandVisible(false); } catch { }
+            CloseMirrorWindows();
             Log("Window hidden and paused");
         }
 
@@ -144,6 +152,7 @@ public sealed class WindowIslandHost
 
         void DoClose()
         {
+            CloseMirrorWindows();
             try { closingWindow?.Close(); } catch { }
             try { AppLock.WindowIsland.Modules.Notifications.WindowIslandNotificationService.Instance.Dispose(); } catch { }
             Log("Window closed and stopped");
@@ -155,7 +164,11 @@ public sealed class WindowIslandHost
 
     public void ApplySettings(WindowIslandSettings settings)
     {
-        void Do() => _window?.ApplySettings(settings);
+        void Do()
+        {
+            _window?.ApplySettings(settings);
+            UpdateMirrorWindows(settings);
+        }
 
         if (_uiQueue != null)
         {
@@ -169,6 +182,116 @@ public sealed class WindowIslandHost
         RegisterHotkey(settings.Hotkey, settings.ThroughModeHotkey, settings.CommandBarHotkey);
     }
 
+    // ── All monitors mode ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Keeps one island window open on every non-primary display while TargetMonitorMode is "All".
+    /// The main window covers the primary display. Other modes close the extra windows.
+    /// Must run on the island UI thread.
+    /// </summary>
+    private void UpdateMirrorWindows(WindowIslandSettings settings)
+    {
+        bool all = string.Equals(settings.TargetMonitorMode, "All", StringComparison.OrdinalIgnoreCase);
+        if (!all || _window is null || !_started)
+        {
+            CloseMirrorWindows();
+            return;
+        }
+
+        var wanted = new List<string>();
+        try
+        {
+            var primary = DisplayArea.Primary;
+            string primaryId = primary is null ? string.Empty : primary.DisplayId.Value.ToString();
+            foreach (var area in DisplayArea.FindAll())
+            {
+                string id = area.DisplayId.Value.ToString();
+                if (string.Equals(id, primaryId, StringComparison.OrdinalIgnoreCase)) continue;
+                wanted.Add(id);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"All monitors: display list failed: {ex.Message}");
+        }
+
+        // Close windows for displays that are gone or no longer wanted.
+        foreach (var id in _mirrors.Keys.Where(k => !wanted.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList())
+        {
+            if (_mirrors.Remove(id, out var gone))
+            {
+                try { gone.Close(); } catch { }
+            }
+        }
+
+        // Open a window for each new display.
+        foreach (var id in wanted)
+        {
+            if (_mirrors.ContainsKey(id)) continue;
+
+            try
+            {
+                var mirror = new WindowIslandWindow(mirror: true) { ForcedDisplayId = id };
+                mirror.Show(settings);
+                if (!_window.IsIslandVisible) mirror.SetIslandVisible(false);
+                _mirrors[id] = mirror;
+                Log($"All monitors: island window added for display {id}");
+            }
+            catch (Exception ex)
+            {
+                Log($"All monitors: island window failed for display {id}: {ex.Message}");
+            }
+        }
+
+        foreach (var mirror in _mirrors.Values)
+        {
+            try { mirror.ApplySettings(settings); } catch { }
+        }
+
+        EnsureMirrorTimer();
+    }
+
+    private void EnsureMirrorTimer()
+    {
+        if (_uiQueue is null) return;
+
+        if (_mirrorTimer is null)
+        {
+            _mirrorTimer = _uiQueue.CreateTimer();
+            _mirrorTimer.Interval = TimeSpan.FromSeconds(2);
+            _mirrorTimer.IsRepeating = true;
+            _mirrorTimer.Tick += (_, _) =>
+            {
+                if (!_started || _window is null)
+                {
+                    CloseMirrorWindows();
+                    return;
+                }
+
+                var current = ServiceContainer.Settings.WindowIsland;
+                if (!current.Enabled || !string.Equals(current.TargetMonitorMode, "All", StringComparison.OrdinalIgnoreCase))
+                {
+                    CloseMirrorWindows();
+                    return;
+                }
+
+                UpdateMirrorWindows(current);
+            };
+        }
+
+        _mirrorTimer.Start();
+    }
+
+    private void CloseMirrorWindows()
+    {
+        _mirrorTimer?.Stop();
+        foreach (var mirror in _mirrors.Values)
+        {
+            try { mirror.Close(); } catch { }
+        }
+        _mirrors.Clear();
+    }
+
     public void ToggleThroughMode()
     {
         var settings = ServiceContainer.Settings.WindowIsland;
@@ -176,7 +299,14 @@ public sealed class WindowIslandHost
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
         Log($"Through mode toggled -> {settings.ThroughMode}");
 
-        void Do() => _window?.ApplySettings(settings);
+        void Do()
+        {
+            _window?.ApplySettings(settings);
+            foreach (var mirror in _mirrors.Values)
+            {
+                try { mirror.ApplySettings(settings); } catch { }
+            }
+        }
         if (_uiQueue != null)
         {
             _uiQueue.TryEnqueue(Do);
@@ -197,7 +327,14 @@ public sealed class WindowIslandHost
             return;
         }
 
-        void Do() => _window?.ToggleVisible();
+        void Do()
+        {
+            _window?.ToggleVisible();
+            foreach (var mirror in _mirrors.Values)
+            {
+                try { mirror.ToggleVisible(); } catch { }
+            }
+        }
 
         if (_uiQueue != null)
         {

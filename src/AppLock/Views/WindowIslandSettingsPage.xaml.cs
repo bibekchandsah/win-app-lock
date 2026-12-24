@@ -1933,6 +1933,7 @@ public sealed partial class WindowIslandSettingsPage : Page
         TargetMonitorBox.Items.Clear();
         TargetMonitorBox.Items.Add(new ComboBoxItem { Content = "Primary monitor", Tag = "Primary" });
         TargetMonitorBox.Items.Add(new ComboBoxItem { Content = "Monitor with cursor", Tag = "Cursor" });
+        TargetMonitorBox.Items.Add(new ComboBoxItem { Content = "All monitors", Tag = "All" });
 
         ComboBoxItem? chosen = null;
         int displayNumber = 0;
