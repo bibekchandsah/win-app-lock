@@ -11,6 +11,7 @@ public enum ActivityEventType
     ActiveWindowChanged,
     SpecialKey,
     Shortcut,
+    TypedText,
     ScreenshotSaved,
     SessionStarted,
     SessionPaused,
@@ -20,8 +21,8 @@ public enum ActivityEventType
 }
 
 /// <summary>
-/// One activity entry. Only permitted metadata is stored: the type has no field for typed text,
-/// passwords or clipboard contents, so such data can never be written.
+/// One activity entry. Typed text is stored only in the Text field and only when the user turns
+/// on typed-text logging. Passwords, sign-in content and clipboard contents are never stored.
 /// </summary>
 public sealed class ActivityLogEntry
 {
@@ -48,6 +49,10 @@ public sealed class ActivityLogEntry
 
     [JsonPropertyName("fileName")]
     public string? FileName { get; set; }
+
+    /// <summary>Typed line for a TypedText entry. Null for every other event type.</summary>
+    [JsonPropertyName("text")]
+    public string? Text { get; set; }
 }
 
 /// <summary>The allow-lists from log.md sections 3 and 4. Nothing outside these lists is recorded.</summary>
@@ -85,6 +90,11 @@ public static class ActivityKeyAllowList
                 entry.WindowTitle is not null && entry.WindowTitle.Length <= 300,
             ActivityEventType.SpecialKey => IsAllowedSpecialKey(entry.Key),
             ActivityEventType.Shortcut => IsAllowedShortcut(entry.Shortcut),
+            ActivityEventType.TypedText =>
+                !string.IsNullOrWhiteSpace(entry.Application) &&
+                !string.IsNullOrEmpty(entry.Text) &&
+                entry.Text!.Length <= 2000 &&
+                entry.WindowTitle is not null && entry.WindowTitle.Length <= 300,
             ActivityEventType.ScreenshotSaved => !string.IsNullOrWhiteSpace(entry.FileName),
             _ => true
         };

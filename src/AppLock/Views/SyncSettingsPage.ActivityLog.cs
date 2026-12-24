@@ -36,6 +36,7 @@ public sealed partial class SyncSettingsPage
 
             ActiveWindowToggle.IsOn = options.ActiveWindowLoggingEnabled;
             SpecialKeyToggle.IsOn = options.SpecialKeyLoggingEnabled;
+            TypedTextToggle.IsOn = options.TypedTextLoggingEnabled;
             AutoScreenshotToggle.IsOn = options.AutomaticScreenshotsEnabled;
             AutoStartToggle.IsOn = options.AutoStartLoggingEnabled;
 
@@ -185,6 +186,18 @@ public sealed partial class SyncSettingsPage
         SaveActivitySettings();
     }
 
+    private void TypedText_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingActivity) return;
+        ServiceContainer.Settings.ActivityLog.TypedTextLoggingEnabled = TypedTextToggle.IsOn;
+        SaveActivitySettings();
+
+        if (TypedTextToggle.IsOn)
+        {
+            ActivityLogMessageText.Text = "Typed-text logging is on. Characters you type are saved on this PC, grouped by app window.";
+        }
+    }
+
     private void AutoScreenshot_Toggled(object sender, RoutedEventArgs e)
     {
         if (_refreshingActivity) return;
@@ -200,7 +213,8 @@ public sealed partial class SyncSettingsPage
 
         var options = ServiceContainer.Settings.ActivityLog;
         if (AutoStartToggle.IsOn && ActivitySvc.Status == ActivityLogStatus.Stopped &&
-            !options.ActiveWindowLoggingEnabled && !options.SpecialKeyLoggingEnabled && !options.AutomaticScreenshotsEnabled)
+            !options.ActiveWindowLoggingEnabled && !options.SpecialKeyLoggingEnabled &&
+            !options.TypedTextLoggingEnabled && !options.AutomaticScreenshotsEnabled)
         {
             ActivityLogMessageText.Text = "Auto-start is on. Turn on at least one category below so logging can start.";
         }
@@ -472,6 +486,7 @@ public sealed partial class SyncSettingsPage
             "window" => entry.EventType == ActivityEventType.ActiveWindowChanged,
             "key" => entry.EventType == ActivityEventType.SpecialKey,
             "shortcut" => entry.EventType == ActivityEventType.Shortcut,
+            "typed" => entry.EventType == ActivityEventType.TypedText,
             "screenshot" => entry.EventType == ActivityEventType.ScreenshotSaved,
             _ => true
         };
@@ -504,6 +519,7 @@ public sealed partial class SyncSettingsPage
         ActivityEventType.ActiveWindowChanged => "Active window",
         ActivityEventType.SpecialKey => "Special key",
         ActivityEventType.Shortcut => "Shortcut",
+        ActivityEventType.TypedText => "Typed text",
         ActivityEventType.ScreenshotSaved => "Screenshot",
         ActivityEventType.SessionStarted => "Session started",
         ActivityEventType.SessionPaused => "Session paused",
@@ -527,6 +543,11 @@ public sealed partial class SyncSettingsPage
                 return title.Length > 0 ? title : entry.Application ?? string.Empty;
             case ActivityEventType.SpecialKey: return entry.Key ?? string.Empty;
             case ActivityEventType.Shortcut: return entry.Shortcut ?? string.Empty;
+            case ActivityEventType.TypedText:
+                string typedWindow = entry.WindowTitle ?? entry.Application ?? string.Empty;
+                return typedWindow.Length > 0
+                    ? $"{typedWindow}: {entry.Text}"
+                    : entry.Text ?? string.Empty;
             case ActivityEventType.ScreenshotSaved: return entry.FileName ?? string.Empty;
             default: return string.Empty;
         }
@@ -741,11 +762,11 @@ public sealed partial class SyncSettingsPage
             return;
         }
 
-        string suggested = $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl";
+        string suggested = $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.txt";
         string? path = NativeFileDialog.Save(
             "Export activity logs",
-            "JSON Lines file|*.jsonl|Text file|*.txt|All files|*.*",
-            "jsonl",
+            "Readable text (grouped by app window)|*.txt|JSON Lines file|*.jsonl|All files|*.*",
+            "txt",
             suggested);
 
         if (string.IsNullOrEmpty(path))
@@ -754,7 +775,12 @@ public sealed partial class SyncSettingsPage
             return;
         }
 
-        string? saved = await ActivitySvc.Store.ExportToAsync(path, entries);
+        // .txt or .md gives the readable format (Active Window blocks); .jsonl keeps raw entries.
+        bool jsonl = path.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
+                     path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        string? saved = jsonl
+            ? await ActivitySvc.Store.ExportToAsync(path, entries)
+            : await ActivitySvc.Store.ExportReadableToAsync(path, entries);
         ActivityLogMessageText.Text = saved is null
             ? "Export failed. Check that you can write to that folder."
             : $"Exported {entries.Count} entries to {saved}";

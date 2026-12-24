@@ -40,6 +40,16 @@ public sealed class ActivityLogService : IDisposable
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint hWnd, out uint processId);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int ToUnicodeEx(uint wVirtKey, uint wScanCode, byte[] lpKeyState,
+        [Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pwszBuff, int cchBuff, uint wFlags, IntPtr dwhkl);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint idThread);
+
     private readonly AppSettings _settings;
     private readonly Action _save;
     private readonly ActivityLogStore _store;
@@ -51,6 +61,15 @@ public sealed class ActivityLogService : IDisposable
     private bool _keyboardSubscribed;
     private readonly HashSet<uint> _keysDown = new();
 
+    // Typed-text logging buffer: typed characters build one line, then the line is saved.
+    private readonly object _typedLock = new();
+    private readonly StringBuilder _typedLine = new();
+    private DateTimeOffset _typedLineStartedUtc;
+    private DateTimeOffset _typedLastKeyUtc;
+    private string _typedWindowSignature = string.Empty;
+    private string _typedApp = string.Empty;
+    private string _typedTitle = string.Empty;
+
     private Timer? _windowTimer;
     private string _lastWindowSignature = string.Empty;
     private string _pendingWindowSignature = string.Empty;
@@ -59,11 +78,14 @@ public sealed class ActivityLogService : IDisposable
     private int _screenshotBusy;
     private bool _disposed;
 
-    /// <summary>Apps whose windows are never recorded: password managers and the sign-in desktop.</summary>
+    /// <summary>
+    /// Apps whose windows are never recorded: password managers, the sign-in desktop, UAC prompts
+    /// and AppLock itself (its login and lock screens).
+    /// </summary>
     private static readonly HashSet<string> SensitiveApps = new(StringComparer.OrdinalIgnoreCase)
     {
         "KeePass", "KeePassXC", "1Password", "Bitwarden", "LastPass", "Dashlane",
-        "LockApp", "LogonUI", "Winlogon"
+        "LockApp", "LogonUI", "Winlogon", "ConsentUI", "CredentialUIBroker", "AppLock"
     };
 
     public event EventHandler? StateChanged;
@@ -103,6 +125,7 @@ public sealed class ActivityLogService : IDisposable
             var names = new List<string>();
             if (Options.ActiveWindowLoggingEnabled) names.Add("Active window");
             if (Options.SpecialKeyLoggingEnabled) names.Add("Special keys");
+            if (Options.TypedTextLoggingEnabled) names.Add("Typed text");
             if (Options.AutomaticScreenshotsEnabled) names.Add("Automatic screenshots");
             return names.Count == 0 ? "No category is enabled" : string.Join(", ", names);
         }
@@ -119,9 +142,10 @@ public sealed class ActivityLogService : IDisposable
 
         if (!Options.ActiveWindowLoggingEnabled &&
             !Options.SpecialKeyLoggingEnabled &&
+            !Options.TypedTextLoggingEnabled &&
             !Options.AutomaticScreenshotsEnabled)
         {
-            return (false, "Turn on at least one category first: active window, special keys or automatic screenshots.");
+            return (false, "Turn on at least one category first: active window, special keys, typed text or automatic screenshots.");
         }
 
         lock (_sync)
@@ -222,13 +246,15 @@ public sealed class ActivityLogService : IDisposable
 
     private void StartSources()
     {
-        if (Options.SpecialKeyLoggingEnabled) InstallKeyboardHook();
+        if (Options.SpecialKeyLoggingEnabled || Options.TypedTextLoggingEnabled) InstallKeyboardHook();
         if (Options.ActiveWindowLoggingEnabled) StartWindowTimer();
         if (Options.AutomaticScreenshotsEnabled) StartScreenshotScheduler();
     }
 
     private void StopSources()
     {
+        // Save any typed line that is still open before the hook is removed.
+        FlushTypedLine();
         RemoveKeyboardHook();
         StopWindowTimer();
         StopScreenshotScheduler();
@@ -238,6 +264,13 @@ public sealed class ActivityLogService : IDisposable
             _keysDown.Clear();
             _lastWindowSignature = string.Empty;
             _pendingWindowSignature = string.Empty;
+        }
+
+        lock (_typedLock)
+        {
+            _typedWindowSignature = string.Empty;
+            _typedApp = string.Empty;
+            _typedTitle = string.Empty;
         }
     }
 
@@ -272,14 +305,22 @@ public sealed class ActivityLogService : IDisposable
         try { LowLevelKeyboardHook.Instance.Unsubscribe(OnLowLevelKeyDown, OnLowLevelKeyUp); } catch { }
     }
 
-    // Runs for every keystroke, so keep it tiny and never throw. Only allow-listed key names
-    // leave this function; printable characters are dropped here and never stored.
+    // Runs for every keystroke, so keep it tiny and never throw. Special-key names leave this
+    // function only for allow-listed keys. Printed characters are stored only when the user
+    // turns on typed-text logging, and never for sensitive windows.
     private void OnLowLevelKeyDown(uint vk, uint scanCode, bool extended, bool injected)
     {
-        if (injected || Status != ActivityLogStatus.Recording || !Options.SpecialKeyLoggingEnabled) return;
+        if (injected || Status != ActivityLogStatus.Recording) return;
 
         try
         {
+            bool specialOn = Options.SpecialKeyLoggingEnabled;
+            bool typedOn = Options.TypedTextLoggingEnabled;
+            if (!specialOn && !typedOn) return;
+
+            if (typedOn) OnTypedTextKey(vk, scanCode);
+            if (!specialOn) return;
+
             bool repeat;
             lock (_sync)
             {
@@ -333,6 +374,178 @@ public sealed class ActivityLogService : IDisposable
 
     private void QueueRecord(ActivityLogEntry entry)
         => ThreadPool.QueueUserWorkItem(_ => _ = RecordAsync(entry));
+
+    // ------------------------------------------------------------------ typed text (opt-in)
+
+    /// <summary>Handles one key for typed-text logging. Only text for non-sensitive windows is kept.</summary>
+    private void OnTypedTextKey(uint vk, uint scanCode)
+    {
+        bool ctrl = IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3);
+        bool alt = IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5);
+        bool win = IsKeyDown(0x5B) || IsKeyDown(0x5C);
+
+        if (vk == 0x08) // Backspace is kept as a visible marker; it does not delete logged text.
+        {
+            if (!ctrl && !alt && !win) AppendTyped("[Backspace]");
+            return;
+        }
+
+        if (vk == 0x0D) // Enter closes the current line.
+        {
+            if (!ctrl && !alt && !win) FlushTypedLine();
+            return;
+        }
+
+        if (vk == 0x09 || vk == 0x1B) return; // Tab and Esc do not add text.
+        if (win) return;
+
+        string? text = TranslateKeyToText(vk, scanCode);
+        if (!string.IsNullOrEmpty(text)) AppendTyped(text!);
+    }
+
+    /// <summary>Turns a virtual key into the character the foreground window would receive.</summary>
+    private string? TranslateKeyToText(uint vk, uint scanCode)
+    {
+        try
+        {
+            uint scan = scanCode != 0 ? scanCode : MapVirtualKeyW(vk, 0);
+            byte[] state = new byte[256];
+
+            bool shift = IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1);
+            if (shift) { state[0x10] = 0x80; state[0xA0] = 0x80; state[0xA1] = 0x80; }
+
+            bool ctrl = IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3);
+            if (ctrl) { state[0x11] = 0x80; state[0xA2] = 0x80; state[0xA3] = 0x80; }
+
+            bool alt = IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5);
+            if (alt) { state[0x12] = 0x80; state[0xA4] = 0x80; state[0xA5] = 0x80; }
+
+            if ((GetAsyncKeyState(0x14) & 1) != 0) state[0x14] = 1; // CapsLock toggled on.
+
+            nint hwnd = GetForegroundWindow();
+            uint fgThread = hwnd != nint.Zero ? GetWindowThreadProcessId(hwnd, out _) : 0;
+            IntPtr layout = GetKeyboardLayout(fgThread);
+
+            var buffer = new StringBuilder(8);
+            // 0x4 = do not change the keyboard state (safe for dead keys and other apps).
+            int count = ToUnicodeEx(vk, scan, state, buffer, buffer.Capacity, 0x4, layout);
+            if (count <= 0) return null;
+
+            string text = buffer.ToString(0, Math.Min(count, buffer.Length));
+            foreach (char ch in text)
+            {
+                // Shortcuts arrive as control characters; they are not text.
+                if (char.IsControl(ch)) return null;
+            }
+            return text;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void AppendTyped(string token)
+    {
+        if (string.IsNullOrEmpty(token)) return;
+        if (!EnsureTypedWindow()) return;
+
+        var now = DateTimeOffset.UtcNow;
+        lock (_typedLock)
+        {
+            // A pause of 5 seconds starts a new line, so old text is not mixed with new text.
+            if (_typedLine.Length > 0 && now - _typedLastKeyUtc > TimeSpan.FromSeconds(5))
+            {
+                FlushTypedLineLocked();
+            }
+
+            if (_typedLine.Length == 0) _typedLineStartedUtc = now;
+            _typedLine.Append(token);
+            _typedLastKeyUtc = now;
+
+            if (_typedLine.Length >= 500) FlushTypedLineLocked();
+        }
+    }
+
+    /// <summary>
+    /// Finds the app and window title for typed text. Returns false for sensitive windows
+    /// (password managers, sign-in, UAC, AppLock itself); nothing is saved for those.
+    /// </summary>
+    private bool EnsureTypedWindow()
+    {
+        nint hwnd = GetForegroundWindow();
+        if (hwnd == nint.Zero) { FlushTypedLine(); return false; }
+
+        uint pid;
+        GetWindowThreadProcessId(hwnd, out pid);
+        if (pid == 0) { FlushTypedLine(); return false; }
+
+        string app;
+        try { app = Process.GetProcessById((int)pid).ProcessName; }
+        catch { FlushTypedLine(); return false; }
+
+        if (string.IsNullOrWhiteSpace(app) || SensitiveApps.Contains(app))
+        {
+            FlushTypedLine();
+            return false;
+        }
+
+        var buffer = new StringBuilder(512);
+        int length = GetWindowTextW(hwnd, buffer, buffer.Capacity);
+        string title = length > 0 ? buffer.ToString(0, length).Trim() : string.Empty;
+        if (title.Length > 200) title = title[..200];
+        if (title.Length == 0) title = app;
+
+        string signature = app + "\u001F" + title;
+        lock (_typedLock)
+        {
+            if (!string.Equals(signature, _typedWindowSignature, StringComparison.Ordinal))
+            {
+                // The window changed: close the old line and start a new one for this window.
+                FlushTypedLineLocked();
+                _typedWindowSignature = signature;
+                _typedApp = app;
+                _typedTitle = title;
+            }
+        }
+
+        return true;
+    }
+
+    private void FlushTypedLine()
+    {
+        lock (_typedLock) FlushTypedLineLocked();
+    }
+
+    // Caller holds _typedLock. Writes the finished line synchronously so a stop never loses text.
+    private void FlushTypedLineLocked()
+    {
+        if (_typedLine.Length == 0) return;
+
+        string text = _typedLine.ToString().TrimEnd();
+        _typedLine.Clear();
+        if (text.Length == 0 || string.IsNullOrEmpty(_typedApp)) return;
+
+        var entry = new ActivityLogEntry
+        {
+            TimestampUtc = _typedLineStartedUtc,
+            EventType = ActivityEventType.TypedText,
+            Application = _typedApp,
+            WindowTitle = _typedTitle,
+            Text = text.Length > 2000 ? text[..2000] : text
+        };
+
+        try
+        {
+            if (!ActivityKeyAllowList.IsValid(entry)) return;
+            _store.AppendSync(entry);
+            EntryAdded?.Invoke(this, entry);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[ActivityLog] typed text write failed: {ex.Message}");
+        }
+    }
 
     // ------------------------------------------------------------------ active window metadata
 

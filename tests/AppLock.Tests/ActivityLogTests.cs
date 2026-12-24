@@ -33,6 +33,7 @@ public class ActivityLogTests : IDisposable
         Assert.False(settings.ActivityLoggingEnabled);
         Assert.False(settings.ActiveWindowLoggingEnabled);
         Assert.False(settings.SpecialKeyLoggingEnabled);
+        Assert.False(settings.TypedTextLoggingEnabled);
         Assert.False(settings.AutomaticScreenshotsEnabled);
         Assert.False(settings.AutoStartLoggingEnabled);
         Assert.Equal(180, settings.ScreenshotIntervalSeconds); // 3 minutes
@@ -98,6 +99,54 @@ public class ActivityLogTests : IDisposable
     public void Validation_EnforcesShortcutAllowList(string shortcut, bool allowed)
     {
         Assert.Equal(allowed, ActivityKeyAllowList.IsAllowedShortcut(shortcut));
+    }
+
+    [Fact]
+    public void Validation_AcceptsTypedTextOnlyWithWindowInfo()
+    {
+        Assert.True(ActivityKeyAllowList.IsValid(new ActivityLogEntry
+        {
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Untitled - Notepad",
+            Text = "note[Backspace]s"
+        }));
+        Assert.False(ActivityKeyAllowList.IsValid(new ActivityLogEntry
+        {
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Untitled - Notepad"
+        }));
+        Assert.False(ActivityKeyAllowList.IsValid(new ActivityLogEntry
+        {
+            EventType = ActivityEventType.TypedText,
+            WindowTitle = "Untitled - Notepad",
+            Text = "secret"
+        }));
+    }
+
+    [Fact]
+    public async Task Store_ExportReadable_GroupsTypedTextByWindow()
+    {
+        var store = NewStore();
+        var first = new DateTimeOffset(new DateTime(2026, 1, 21, 6, 16, 16, DateTimeKind.Local));
+        var entries = new List<ActivityLogEntry>
+        {
+            new() { TimestampUtc = first, EventType = ActivityEventType.TypedText, Application = "notepad", WindowTitle = "Search", Text = "note" },
+            new() { TimestampUtc = first.AddMinutes(1), EventType = ActivityEventType.TypedText, Application = "notepad", WindowTitle = "Search", Text = "second[Backspace]d" }
+        };
+
+        string chosen = Path.Combine(_root, "chosen", "typed.txt");
+        string? saved = await store.ExportReadableToAsync(chosen, entries);
+
+        Assert.Equal(chosen, saved);
+        string text = await File.ReadAllTextAsync(chosen);
+        Assert.Contains("[2026-01-21 06:16:16] - Active Window: Search", text);
+        Assert.Contains("----------------", text);
+        Assert.Contains("06:16:16: note", text);
+        Assert.Contains("06:17:16: second[Backspace]d", text);
+        Assert.Equal(1, text.Split("Active Window: Search").Length - 1);
+        Assert.Null(await store.ExportReadableToAsync("", entries));
     }
 
     [Fact]

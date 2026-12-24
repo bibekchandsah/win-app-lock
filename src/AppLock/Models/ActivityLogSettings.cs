@@ -10,6 +10,9 @@ public sealed class ActivityLogSettings
     public bool ActiveWindowLoggingEnabled { get; set; }
     public bool SpecialKeyLoggingEnabled { get; set; }
 
+    /// <summary>Opt-in typed-text logging: saves typed characters per app window, like a key log. Off by default.</summary>
+    public bool TypedTextLoggingEnabled { get; set; }
+
     public bool AutomaticScreenshotsEnabled { get; set; }
 
     /// <summary>Start a logging session on its own each time the user opens and unlocks AppLock.</summary>

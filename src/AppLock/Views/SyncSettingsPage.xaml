@@ -1456,7 +1456,7 @@
                                     <FontIcon Glyph="&#xE81C;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
                                     <TextBlock Text="Activity log" FontSize="14" FontWeight="SemiBold"/>
                                 </StackPanel>
-                                <TextBlock Text="Local activity history and screenshots. Only special-key names, window metadata and your own screenshots are saved. Typed text is never recorded, and nothing is uploaded."
+                                <TextBlock Text="Local activity history and screenshots. It saves only the categories you turn on and nothing is uploaded. Typed text is saved only when you turn on typed-text logging."
                                            FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                             </StackPanel>
                             <Border x:Name="ActivityCaptureBadge" Grid.Column="1" Visibility="Collapsed"
@@ -1565,12 +1565,31 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="Special-key metadata" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                        <TextBlock Text="Saved key names such as Enter, Tab, Esc, Backspace, arrows, F1-F12 and a short allow-list of shortcuts. Typed characters are never recorded."
+                                        <TextBlock Text="Saved key names such as Enter, Tab, Esc, Backspace, arrows, F1-F12 and a short allow-list of shortcuts. Typed characters are not saved by this option."
                                                    FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                     </StackPanel>
                                     <ToggleSwitch x:Name="SpecialKeyToggle" Grid.Column="1" MinWidth="0" OnContent="" OffContent=""
                                                   Toggled="SpecialKey_Toggled" VerticalAlignment="Center"
                                                   AutomationProperties.Name="Record special-key metadata"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,3">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Typed text (every key)" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Saves the characters you type, grouped by the app window, so you can see what you typed and where. Backspace is written as [Backspace]. Password managers, the sign-in screen, UAC prompts and AppLock windows are skipped. Text stays on this PC."
+                                                   FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="TypedTextToggle" Grid.Column="1" MinWidth="0" OnContent="" OffContent=""
+                                                  Toggled="TypedText_Toggled" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="Record typed text (every key)"/>
                                 </Grid>
                             </Border>
 
@@ -1663,6 +1682,7 @@
                                     <ComboBoxItem Content="Active windows" Tag="window"/>
                                     <ComboBoxItem Content="Special keys" Tag="key"/>
                                     <ComboBoxItem Content="Shortcuts" Tag="shortcut"/>
+                                    <ComboBoxItem Content="Typed text" Tag="typed"/>
                                     <ComboBoxItem Content="Screenshots" Tag="screenshot"/>
                                 </ComboBox>
                                 <ComboBox x:Name="ActivityDateFilterBox" MinWidth="150" SelectionChanged="ActivityFilter_Changed"

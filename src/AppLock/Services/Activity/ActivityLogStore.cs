@@ -289,7 +289,8 @@ public sealed class ActivityLogStore
            a.WindowTitle == b.WindowTitle &&
            a.Key == b.Key &&
            a.Shortcut == b.Shortcut &&
-           a.FileName == b.FileName;
+           a.FileName == b.FileName &&
+           a.Text == b.Text;
 
     // ------------------------------------------------------------------ screenshots
 
@@ -492,6 +493,56 @@ public sealed class ActivityLogStore
 
     public Task<string?> ExportAsync(IReadOnlyList<ActivityLogEntry> entries)
         => ExportToAsync(Path.Combine(ExportDirectory, $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl"), entries);
+
+    /// <summary>
+    /// Writes typed-text entries as readable text grouped by app window (log.md sample format):
+    /// [time] - Active Window: title, a dashed line, then "time: typed line" rows.
+    /// </summary>
+    public async Task<string?> ExportReadableToAsync(string path, IReadOnlyList<ActivityLogEntry> entries)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+
+        try
+        {
+            string? folder = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+
+            var builder = new StringBuilder();
+            string lastWindow = string.Empty;
+
+            var typed = entries
+                .Where(e => e.EventType == ActivityEventType.TypedText && !string.IsNullOrWhiteSpace(e.Text))
+                .OrderBy(e => e.TimestampUtc)
+                .ToList();
+
+            foreach (var entry in typed)
+            {
+                string title = !string.IsNullOrWhiteSpace(entry.WindowTitle) ? entry.WindowTitle! : entry.Application ?? string.Empty;
+                string local = entry.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+                string window = (entry.Application ?? string.Empty) + "\u001F" + title;
+
+                if (!string.Equals(window, lastWindow, StringComparison.Ordinal))
+                {
+                    if (builder.Length > 0) builder.AppendLine();
+                    builder.Append('[').Append(local).Append("] - Active Window: ").AppendLine(title);
+                    builder.AppendLine("----------------");
+                    lastWindow = window;
+                }
+
+                builder.Append(local).Append(": ").AppendLine(entry.Text);
+            }
+
+            if (builder.Length == 0) builder.AppendLine("No typed text entries in this selection.");
+
+            await File.WriteAllTextAsync(path, builder.ToString(), Encoding.UTF8).ConfigureAwait(false);
+            return path;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] export failed: {ex.Message}");
+            return null;
+        }
+    }
 
     /// <summary>Writes the entries as JSON Lines to the path the user chose in the save dialog.</summary>
     public async Task<string?> ExportToAsync(string path, IReadOnlyList<ActivityLogEntry> entries)
