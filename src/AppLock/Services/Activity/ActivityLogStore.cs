@@ -16,9 +16,10 @@ public sealed record ActivityScreenshot(string FileName, string FullPath, DateTi
 
 /// <summary>
 /// All file access for the activity log (log.md section 7). Files live under
-/// %LOCALAPPDATA%\AppLock\Logs: activity\yyyy-MM-dd.jsonl and screenshots\yyyy-MM-dd\name.png.
-/// A single writer gate keeps concurrent appends safe, and every delete checks that the target
-/// stays inside the log folder.
+/// %LOCALAPPDATA%\AppLock\Logs: activity\yyyy-MM-dd.jsonl (raw entries),
+/// activity\yyyy-MM-dd.txt (one readable log for all categories) and
+/// screenshots\yyyy-MM-dd\name.png. A single writer gate keeps concurrent appends safe,
+/// and every delete checks that the target stays inside the log folder.
 /// </summary>
 public sealed class ActivityLogStore
 {
@@ -26,13 +27,14 @@ public sealed class ActivityLogStore
 
     public string RootDirectory { get; }
     public string ActivityDirectory => Path.Combine(RootDirectory, "activity");
-    public string TypedTextDirectory => Path.Combine(RootDirectory, "typed-text");
     public string ScreenshotsDirectory => Path.Combine(RootDirectory, "screenshots");
     public string ExportDirectory => Path.Combine(RootDirectory, "export");
 
-    private readonly object _typedTextLock = new();
-    private string _typedHeaderPath = string.Empty;
-    private string _typedHeaderSignature = string.Empty;
+    // Old folder from earlier builds that kept typed text apart. It is only cleaned up now.
+    private string LegacyTypedTextDirectory => Path.Combine(RootDirectory, "typed-text");
+
+    private string _readableHeaderPath = string.Empty;
+    private string _readableHeaderSignature = string.Empty;
 
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly object _recentLock = new();
@@ -194,6 +196,7 @@ public sealed class ActivityLogStore
             string path = DayFilePath(entry.TimestampUtc);
             string line = Serialize(entry) + "\n";
             await File.AppendAllTextAsync(path, line, Encoding.UTF8).ConfigureAwait(false);
+            AppendReadableLocked(entry, entry.TimestampUtc);
             AddRecent(entry);
         }
         catch (Exception ex)
@@ -217,6 +220,7 @@ public sealed class ActivityLogStore
             Directory.CreateDirectory(ActivityDirectory);
             string path = DayFilePath(entry.TimestampUtc);
             File.AppendAllText(path, Serialize(entry) + "\n", Encoding.UTF8);
+            AppendReadableLocked(entry, entry.TimestampUtc);
             AddRecent(entry);
         }
         catch (Exception ex)
@@ -229,63 +233,90 @@ public sealed class ActivityLogStore
         }
     }
 
-    /// <summary>The readable typed-text file for one day: typed-text\yyyy-MM-dd.txt.</summary>
-    public string TypedTextFilePath(DateTimeOffset timestampUtc)
-        => Path.Combine(TypedTextDirectory, DayKey(timestampUtc) + ".txt");
-
     /// <summary>
-    /// Appends one typed line as readable text for the user, in the sample format:
-    /// [time] - Active Window: title, a dashed line, then "time: typed line" rows.
-    /// The header is written again when the app window changes or a new day starts.
+    /// The readable log for one day: activity\yyyy-MM-dd.txt. Active window changes, special
+    /// keys, shortcuts, typed text, screenshots and session rows all go in this one file.
     /// </summary>
-    public void AppendTypedTextSync(ActivityLogEntry entry)
+    public string ReadableLogFilePath(DateTimeOffset timestampUtc)
+        => Path.Combine(ActivityDirectory, DayKey(timestampUtc) + ".txt");
+
+    private static bool TryGetWindowHeader(ActivityLogEntry entry, out string signature, out string title)
     {
-        if (!ActivityKeyAllowList.IsValid(entry) || entry.EventType != ActivityEventType.TypedText) return;
-        if (string.IsNullOrWhiteSpace(entry.Text)) return;
+        signature = string.Empty;
+        title = string.Empty;
 
-        string title = !string.IsNullOrWhiteSpace(entry.WindowTitle) ? entry.WindowTitle! : entry.Application ?? string.Empty;
-        string local = entry.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-        string signature = (entry.Application ?? string.Empty) + "\u001F" + title;
-
-        lock (_typedTextLock)
+        if (entry.EventType != ActivityEventType.ActiveWindowChanged &&
+            entry.EventType != ActivityEventType.TypedText)
         {
-            _writeGate.Wait();
-            try
-            {
-                Directory.CreateDirectory(TypedTextDirectory);
-                string path = TypedTextFilePath(entry.TimestampUtc);
-                if (!IsInsideRoot(path)) return;
+            return false;
+        }
 
-                var builder = new StringBuilder();
-                bool newDay = !string.Equals(path, _typedHeaderPath, StringComparison.OrdinalIgnoreCase);
-                if (newDay)
-                {
-                    // After an app restart the file may already end with a block; start a new header then.
-                    bool hasText = File.Exists(path) && new FileInfo(path).Length > 0;
-                    if (hasText) builder.AppendLine();
-                    _typedHeaderPath = path;
-                    _typedHeaderSignature = string.Empty;
-                }
+        title = !string.IsNullOrWhiteSpace(entry.WindowTitle) ? entry.WindowTitle! : entry.Application ?? string.Empty;
+        if (title.Length == 0) return false;
+        signature = (entry.Application ?? string.Empty) + "\u001F" + title;
+        return true;
+    }
 
-                if (newDay || !string.Equals(signature, _typedHeaderSignature, StringComparison.Ordinal))
-                {
-                    if (!newDay) builder.AppendLine();
-                    builder.Append('[').Append(local).Append("] - Active Window: ").AppendLine(title);
-                    builder.AppendLine("----------------");
-                    _typedHeaderSignature = signature;
-                }
+    private static string? FormatReadableLine(ActivityLogEntry entry, string local)
+    {
+        return entry.EventType switch
+        {
+            ActivityEventType.TypedText =>
+                string.IsNullOrWhiteSpace(entry.Text) ? null : $"{local}: {entry.Text}",
+            ActivityEventType.SpecialKey =>
+                string.IsNullOrWhiteSpace(entry.Key) ? null : $"{local}: [{entry.Key}]",
+            ActivityEventType.Shortcut =>
+                string.IsNullOrWhiteSpace(entry.Shortcut) ? null : $"{local}: [{entry.Shortcut}]",
+            ActivityEventType.ScreenshotSaved =>
+                string.IsNullOrWhiteSpace(entry.FileName) ? null : $"{local}: Screenshot saved: {entry.FileName}",
+            ActivityEventType.SessionStarted => $"{local}: Session started",
+            ActivityEventType.SessionPaused => $"{local}: Session paused",
+            ActivityEventType.SessionResumed => $"{local}: Session resumed",
+            ActivityEventType.SessionStopped => $"{local}: Session stopped",
+            _ => null
+        };
+    }
 
-                builder.Append(local).Append(": ").AppendLine(entry.Text);
-                File.AppendAllText(path, builder.ToString(), Encoding.UTF8);
-            }
-            catch (Exception ex)
+    // Caller holds _writeGate. Adds one row to the readable day file for the user.
+    private void AppendReadableLocked(ActivityLogEntry entry, DateTimeOffset timestampUtc)
+    {
+        string local = timestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+        bool hasHeader = TryGetWindowHeader(entry, out string signature, out string title);
+        string? line = FormatReadableLine(entry, local);
+        if (!hasHeader && line is null) return;
+
+        try
+        {
+            Directory.CreateDirectory(ActivityDirectory);
+            string path = ReadableLogFilePath(timestampUtc);
+            if (!IsInsideRoot(path)) return;
+
+            var builder = new StringBuilder();
+            bool newDay = !string.Equals(path, _readableHeaderPath, StringComparison.OrdinalIgnoreCase);
+            if (newDay)
             {
-                System.Diagnostics.Debug.WriteLine($"[ActivityLog] typed text file write failed: {ex.Message}");
+                // After an app restart the file may already have text; start a new block then.
+                bool hasText = File.Exists(path) && new FileInfo(path).Length > 0;
+                if (hasText) builder.AppendLine();
+                _readableHeaderPath = path;
+                _readableHeaderSignature = string.Empty;
             }
-            finally
+
+            if (hasHeader && (newDay || !string.Equals(signature, _readableHeaderSignature, StringComparison.Ordinal)))
             {
-                _writeGate.Release();
+                if (!newDay && _readableHeaderSignature.Length > 0) builder.AppendLine();
+                builder.Append('[').Append(local).Append("] - Active Window: ").AppendLine(title);
+                builder.AppendLine("----------------");
+                _readableHeaderSignature = signature;
             }
+
+            if (line is not null) builder.AppendLine(line);
+
+            if (builder.Length > 0) File.AppendAllText(path, builder.ToString(), Encoding.UTF8);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] readable log write failed: {ex.Message}");
         }
     }
 
@@ -449,8 +480,12 @@ public sealed class ActivityLogStore
             {
                 if (Directory.Exists(ActivityDirectory))
                 {
-                    foreach (string file in Directory.EnumerateFiles(ActivityDirectory, "*.jsonl"))
+                    foreach (string file in Directory.EnumerateFiles(ActivityDirectory))
                     {
+                        string ext = Path.GetExtension(file);
+                        if (!ext.Equals(".jsonl", StringComparison.OrdinalIgnoreCase) &&
+                            !ext.Equals(".txt", StringComparison.OrdinalIgnoreCase)) continue;
+
                         string name = Path.GetFileNameWithoutExtension(file);
                         if (DateTime.TryParseExact(name, "yyyy-MM-dd", null,
                                 System.Globalization.DateTimeStyles.None, out DateTime day) &&
@@ -461,18 +496,28 @@ public sealed class ActivityLogStore
                     }
                 }
 
-                if (Directory.Exists(TypedTextDirectory))
+                if (Directory.Exists(LegacyTypedTextDirectory))
                 {
-                    foreach (string file in Directory.EnumerateFiles(TypedTextDirectory, "*.txt"))
+                    foreach (string file in Directory.EnumerateFiles(LegacyTypedTextDirectory, "*.txt"))
                     {
                         string name = Path.GetFileNameWithoutExtension(file);
                         if (DateTime.TryParseExact(name, "yyyy-MM-dd", null,
-                                System.Globalization.DateTimeStyles.None, out DateTime textDay) &&
-                            textDay < cutoff && IsInsideRoot(file))
+                                System.Globalization.DateTimeStyles.None, out DateTime oldDay) &&
+                            oldDay < cutoff && IsInsideRoot(file))
                         {
                             try { File.Delete(file); removed++; } catch { }
                         }
                     }
+
+                    try
+                    {
+                        if (IsInsideRoot(LegacyTypedTextDirectory) &&
+                            !Directory.EnumerateFileSystemEntries(LegacyTypedTextDirectory).Any())
+                        {
+                            Directory.Delete(LegacyTypedTextDirectory);
+                        }
+                    }
+                    catch { }
                 }
 
                 if (Directory.Exists(ScreenshotsDirectory))
@@ -520,25 +565,35 @@ public sealed class ActivityLogStore
         {
             if (Directory.Exists(ActivityDirectory))
             {
-                foreach (string file in Directory.EnumerateFiles(ActivityDirectory, "*.jsonl"))
+                foreach (string file in Directory.EnumerateFiles(ActivityDirectory))
                 {
+                    string ext = Path.GetExtension(file);
+                    if (!ext.Equals(".jsonl", StringComparison.OrdinalIgnoreCase) &&
+                        !ext.Equals(".txt", StringComparison.OrdinalIgnoreCase)) continue;
                     if (IsInsideRoot(file)) { try { File.Delete(file); } catch { } }
                 }
             }
 
-            if (Directory.Exists(TypedTextDirectory))
+            if (Directory.Exists(LegacyTypedTextDirectory))
             {
-                foreach (string file in Directory.EnumerateFiles(TypedTextDirectory, "*.txt"))
+                foreach (string file in Directory.EnumerateFiles(LegacyTypedTextDirectory, "*.txt"))
                 {
                     if (IsInsideRoot(file)) { try { File.Delete(file); } catch { } }
                 }
+
+                try
+                {
+                    if (IsInsideRoot(LegacyTypedTextDirectory) &&
+                        !Directory.EnumerateFileSystemEntries(LegacyTypedTextDirectory).Any())
+                    {
+                        Directory.Delete(LegacyTypedTextDirectory);
+                    }
+                }
+                catch { }
             }
 
-            lock (_typedTextLock)
-            {
-                _typedHeaderPath = string.Empty;
-                _typedHeaderSignature = string.Empty;
-            }
+            _readableHeaderPath = string.Empty;
+            _readableHeaderSignature = string.Empty;
 
             lock (_recentLock) _recent.Clear();
         }
@@ -588,8 +643,9 @@ public sealed class ActivityLogStore
         => ExportToAsync(Path.Combine(ExportDirectory, $"activity-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl"), entries);
 
     /// <summary>
-    /// Writes typed-text entries as readable text grouped by app window (log.md sample format):
-    /// [time] - Active Window: title, a dashed line, then "time: typed line" rows.
+    /// Writes the selected entries as readable text grouped by app window (log.md sample format):
+    /// [time] - Active Window: title, a dashed line, then "time: row" lines for typed text,
+    /// special keys, shortcuts, screenshots and session events.
     /// </summary>
     public async Task<string?> ExportReadableToAsync(string path, IReadOnlyList<ActivityLogEntry> entries)
     {
@@ -603,29 +659,24 @@ public sealed class ActivityLogStore
             var builder = new StringBuilder();
             string lastWindow = string.Empty;
 
-            var typed = entries
-                .Where(e => e.EventType == ActivityEventType.TypedText && !string.IsNullOrWhiteSpace(e.Text))
-                .OrderBy(e => e.TimestampUtc)
-                .ToList();
-
-            foreach (var entry in typed)
+            foreach (var entry in entries.OrderBy(e => e.TimestampUtc))
             {
-                string title = !string.IsNullOrWhiteSpace(entry.WindowTitle) ? entry.WindowTitle! : entry.Application ?? string.Empty;
                 string local = entry.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-                string window = (entry.Application ?? string.Empty) + "\u001F" + title;
+                bool hasHeader = TryGetWindowHeader(entry, out string signature, out string title);
 
-                if (!string.Equals(window, lastWindow, StringComparison.Ordinal))
+                if (hasHeader && !string.Equals(signature, lastWindow, StringComparison.Ordinal))
                 {
                     if (builder.Length > 0) builder.AppendLine();
                     builder.Append('[').Append(local).Append("] - Active Window: ").AppendLine(title);
                     builder.AppendLine("----------------");
-                    lastWindow = window;
+                    lastWindow = signature;
                 }
 
-                builder.Append(local).Append(": ").AppendLine(entry.Text);
+                string? line = FormatReadableLine(entry, local);
+                if (line is not null) builder.AppendLine(line);
             }
 
-            if (builder.Length == 0) builder.AppendLine("No typed text entries in this selection.");
+            if (builder.Length == 0) builder.AppendLine("No activity entries in this selection.");
 
             await File.WriteAllTextAsync(path, builder.ToString(), Encoding.UTF8).ConfigureAwait(false);
             return path;

@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 using AppLock.Services;
+using AppLock.Services.Activity;
 using AppLock.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -67,10 +68,23 @@ public sealed partial class AuthDialog : ContentDialog
             ApplyTheme();
             PasswordBox.Focus(FocusState.Programmatic);
         };
+        bool sensitiveHeld = false;
+        Opened += (s, e) =>
+        {
+            if (sensitiveHeld) return;
+            sensitiveHeld = true;
+            ActivityLogService.EnterSensitivePrompt();
+        };
         Closing += (s, e) =>
         {
             _helloCts?.Cancel();
             HelloService.DismissHelloPrompt();
+        };
+        Closed += (s, e) =>
+        {
+            if (!sensitiveHeld) return;
+            sensitiveHeld = false;
+            ActivityLogService.ExitSensitivePrompt();
         };
 
         HelloCancelButton.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((s, e) =>

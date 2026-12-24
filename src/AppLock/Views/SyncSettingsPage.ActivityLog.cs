@@ -194,7 +194,7 @@ public sealed partial class SyncSettingsPage
 
         if (TypedTextToggle.IsOn)
         {
-            ActivityLogMessageText.Text = $"Typed-text logging is on. Your text is saved as a readable text file: {ActivitySvc.Store.TypedTextFilePath(DateTimeOffset.Now)}";
+            ActivityLogMessageText.Text = $"Typed-text logging is on. All logs are saved in one readable text file: {ActivitySvc.Store.ReadableLogFilePath(DateTimeOffset.Now)}";
         }
     }
 
@@ -212,12 +212,18 @@ public sealed partial class SyncSettingsPage
         SaveActivitySettings();
 
         var options = ServiceContainer.Settings.ActivityLog;
-        if (AutoStartToggle.IsOn && ActivitySvc.Status == ActivityLogStatus.Stopped &&
-            !options.ActiveWindowLoggingEnabled && !options.SpecialKeyLoggingEnabled &&
+        if (!AutoStartToggle.IsOn) return;
+
+        if (!options.ActiveWindowLoggingEnabled && !options.SpecialKeyLoggingEnabled &&
             !options.TypedTextLoggingEnabled && !options.AutomaticScreenshotsEnabled)
         {
             ActivityLogMessageText.Text = "Auto-start is on. Turn on at least one category below so logging can start.";
+            return;
         }
+
+        // Start the session now too; the next app start will start it on its own.
+        ServiceContainer.TryAutoStartActivityLog();
+        RefreshActivityLogUi();
     }
 
     private void SaveActivitySettings()
@@ -435,9 +441,10 @@ public sealed partial class SyncSettingsPage
         ActivityUseDefaultFolderButton.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         ActivityUseDefaultFolderButton.IsEnabled = stopped;
 
-        if (TypedTextPathText is not null)
+        if (ActivityReadablePathText is not null)
         {
-            TypedTextPathText.Text = "Readable text file: " + ActivitySvc.Store.TypedTextFilePath(DateTimeOffset.Now);
+            ActivityReadablePathText.Text = "Readable log file (active windows, special keys, shortcuts and typed text): "
+                                            + ActivitySvc.Store.ReadableLogFilePath(DateTimeOffset.Now);
         }
     }
 
@@ -732,7 +739,7 @@ public sealed partial class SyncSettingsPage
     {
         if (!await ConfirmActivityAsync(
                 "Clear local logs?",
-                "This deletes the activity timeline files and the typed-text file on this PC. Screenshots stay. Any file you already exported is not touched.",
+                "This deletes the activity timeline files and the readable log files on this PC. Screenshots stay. Any file you already exported is not touched.",
                 "Clear logs"))
             return;
 
@@ -838,12 +845,12 @@ public sealed partial class SyncSettingsPage
         }
     }
 
-    private void TypedTextOpenFile_Click(object sender, RoutedEventArgs e)
+    private void ActivityOpenReadableLog_Click(object sender, RoutedEventArgs e)
     {
         try
         {
             var store = ActivitySvc.Store;
-            string today = store.TypedTextFilePath(DateTimeOffset.Now);
+            string today = store.ReadableLogFilePath(DateTimeOffset.Now);
 
             if (File.Exists(today))
             {
@@ -854,16 +861,16 @@ public sealed partial class SyncSettingsPage
                 return;
             }
 
-            Directory.CreateDirectory(store.TypedTextDirectory);
-            ActivityLogMessageText.Text = $"No typed-text file for today yet. Turn on logs when you type: {today}";
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{store.TypedTextDirectory}\"")
+            Directory.CreateDirectory(store.ActivityDirectory);
+            ActivityLogMessageText.Text = $"No log file for today yet. Start logging and type something: {today}";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{store.ActivityDirectory}\"")
             {
                 UseShellExecute = true
             });
         }
         catch (Exception ex)
         {
-            ActivityLogMessageText.Text = "Could not open the typed-text file: " + ex.Message;
+            ActivityLogMessageText.Text = "Could not open the log file: " + ex.Message;
         }
     }
 

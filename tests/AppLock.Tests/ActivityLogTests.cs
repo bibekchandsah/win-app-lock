@@ -147,23 +147,54 @@ public class ActivityLogTests : IDisposable
         Assert.Contains("06:17:16: second[Backspace]d", text);
         Assert.Equal(1, text.Split("Active Window: Search").Length - 1);
         Assert.Null(await store.ExportReadableToAsync("", entries));
+
+        // Special keys and shortcuts go into the same readable export shape.
+        var mixed = new List<ActivityLogEntry>
+        {
+            new() { TimestampUtc = first.AddSeconds(1), EventType = ActivityEventType.SpecialKey, Key = "Enter" },
+            new() { TimestampUtc = first.AddSeconds(2), EventType = ActivityEventType.Shortcut, Shortcut = "Ctrl+C" }
+        };
+        string mixedPath = Path.Combine(_root, "chosen", "mixed.txt");
+        Assert.NotNull(await store.ExportReadableToAsync(mixedPath, mixed));
+        string mixedText = await File.ReadAllTextAsync(mixedPath);
+        Assert.Contains("06:16:17: [Enter]", mixedText);
+        Assert.Contains("06:16:18: [Ctrl+C]", mixedText);
     }
 
     [Fact]
-    public void Store_AppendTypedText_WritesReadableTxtFile()
+    public void Store_Append_WritesOneReadableFileForAllCategories()
     {
         var store = NewStore();
         var first = new DateTimeOffset(new DateTime(2026, 1, 21, 6, 16, 16, DateTimeKind.Local));
 
-        store.AppendTypedTextSync(new ActivityLogEntry
+        store.AppendSync(new ActivityLogEntry
         {
             TimestampUtc = first,
+            EventType = ActivityEventType.ActiveWindowChanged,
+            Application = "notepad",
+            WindowTitle = "Search"
+        });
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(2),
             EventType = ActivityEventType.TypedText,
             Application = "notepad",
             WindowTitle = "Search",
             Text = "note"
         });
-        store.AppendTypedTextSync(new ActivityLogEntry
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(3),
+            EventType = ActivityEventType.SpecialKey,
+            Key = "Enter"
+        });
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(4),
+            EventType = ActivityEventType.Shortcut,
+            Shortcut = "Ctrl+C"
+        });
+        store.AppendSync(new ActivityLogEntry
         {
             TimestampUtc = first.AddSeconds(7),
             EventType = ActivityEventType.TypedText,
@@ -171,7 +202,7 @@ public class ActivityLogTests : IDisposable
             WindowTitle = "Search",
             Text = "second[Backspace]d"
         });
-        store.AppendTypedTextSync(new ActivityLogEntry
+        store.AppendSync(new ActivityLogEntry
         {
             TimestampUtc = first.AddMinutes(1),
             EventType = ActivityEventType.TypedText,
@@ -180,13 +211,16 @@ public class ActivityLogTests : IDisposable
             Text = "hi"
         });
 
-        string path = Path.Combine(_root, "typed-text", "2026-01-21.txt");
-        Assert.Equal(path, store.TypedTextFilePath(first));
+        string path = Path.Combine(_root, "activity", "2026-01-21.txt");
+        Assert.Equal(path, store.ReadableLogFilePath(first));
         Assert.True(File.Exists(path));
+        Assert.True(File.Exists(Path.Combine(_root, "activity", "2026-01-21.jsonl")));
 
         string text = File.ReadAllText(path);
         Assert.Contains("[2026-01-21 06:16:16] - Active Window: Search", text);
-        Assert.Contains("2026-01-21 06:16:16: note", text);
+        Assert.Contains("2026-01-21 06:16:18: note", text);
+        Assert.Contains("2026-01-21 06:16:19: [Enter]", text);
+        Assert.Contains("2026-01-21 06:16:20: [Ctrl+C]", text);
         Assert.Contains("2026-01-21 06:16:23: second[Backspace]d", text);
         Assert.Contains("[2026-01-21 06:17:16] - Active Window: WhatsApp", text);
         Assert.Contains("2026-01-21 06:17:16: hi", text);
@@ -195,10 +229,10 @@ public class ActivityLogTests : IDisposable
     }
 
     [Fact]
-    public async Task Store_ClearActivity_DeletesTypedTextFile()
+    public async Task Store_ClearActivity_DeletesReadableLogFile()
     {
         var store = NewStore();
-        store.AppendTypedTextSync(new ActivityLogEntry
+        store.AppendSync(new ActivityLogEntry
         {
             TimestampUtc = DateTimeOffset.Now,
             EventType = ActivityEventType.TypedText,
@@ -207,7 +241,7 @@ public class ActivityLogTests : IDisposable
             Text = "hello"
         });
 
-        string path = store.TypedTextFilePath(DateTimeOffset.Now);
+        string path = store.ReadableLogFilePath(DateTimeOffset.Now);
         Assert.True(File.Exists(path));
 
         await store.ClearActivityAsync();
@@ -358,11 +392,15 @@ public class ActivityLogTests : IDisposable
 
         string expiredLog = Path.Combine(store.ActivityDirectory, "2020-01-01.jsonl");
         string freshLog = Path.Combine(store.ActivityDirectory, DateTime.Today.ToString("yyyy-MM-dd") + ".jsonl");
+        string expiredReadable = Path.Combine(store.ActivityDirectory, "2020-01-01.txt");
+        string freshReadable = Path.Combine(store.ActivityDirectory, DateTime.Today.ToString("yyyy-MM-dd") + ".txt");
         string expiredShot = Path.Combine(store.ScreenshotsDirectory, "2020-01-01", "2020-01-01_10-00-00-000.png");
         string freshShot = Path.Combine(store.ScreenshotsDirectory, "2099-01-01", "2099-01-01_10-00-00-000.png");
 
         File.WriteAllText(expiredLog, "");
         File.WriteAllText(freshLog, "");
+        File.WriteAllText(expiredReadable, "");
+        File.WriteAllText(freshReadable, "");
         File.WriteAllText(expiredShot, "x");
         File.WriteAllText(freshShot, "x");
         File.SetLastWriteTime(expiredShot, DateTime.Now.AddDays(-60));
@@ -377,9 +415,11 @@ public class ActivityLogTests : IDisposable
         {
             int removed = await store.RunRetentionCleanupAsync(10);
 
-            Assert.Equal(2, removed);
+            Assert.Equal(3, removed);
             Assert.False(File.Exists(expiredLog));
             Assert.True(File.Exists(freshLog));
+            Assert.False(File.Exists(expiredReadable));
+            Assert.True(File.Exists(freshReadable));
             Assert.False(File.Exists(expiredShot));
             Assert.True(File.Exists(freshShot));
             Assert.True(File.Exists(outside));

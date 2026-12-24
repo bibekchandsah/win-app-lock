@@ -1,5 +1,6 @@
 using AppLock.Models;
 using AppLock.Services;
+using AppLock.Services.Activity;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -111,12 +112,31 @@ public sealed partial class LockOverlayWindow : Window
             PasswordBox.Focus(FocusState.Programmatic);
         };
 
+        bool sensitiveHeld = false;
         this.Activated += (s, e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated && HelloActivePanel.Visibility != Visibility.Visible)
+            bool active = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (active && !sensitiveHeld)
+            {
+                sensitiveHeld = true;
+                ActivityLogService.EnterSensitivePrompt();
+            }
+            else if (!active && sensitiveHeld)
+            {
+                sensitiveHeld = false;
+                ActivityLogService.ExitSensitivePrompt();
+            }
+
+            if (active && HelloActivePanel.Visibility != Visibility.Visible)
             {
                 PasswordBox.Focus(FocusState.Programmatic);
             }
+        };
+        this.Closed += (s, e) =>
+        {
+            if (!sensitiveHeld) return;
+            sensitiveHeld = false;
+            ActivityLogService.ExitSensitivePrompt();
         };
 
         // Re-apply theme once the window's visual tree is fully loaded

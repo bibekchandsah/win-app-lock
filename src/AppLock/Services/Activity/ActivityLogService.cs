@@ -71,21 +71,40 @@ public sealed class ActivityLogService : IDisposable
     private string _typedTitle = string.Empty;
 
     private Timer? _windowTimer;
+    private Timer? _typedFlushTimer;
     private string _lastWindowSignature = string.Empty;
     private string _pendingWindowSignature = string.Empty;
+
+    private static int _sensitivePromptCount;
+
+    /// <summary>
+    /// Marks an AppLock password or lock prompt as open. Typed text and window changes are
+    /// never saved while one is open, including the AppLock unlock dialog and lock overlay.
+    /// </summary>
+    public static void EnterSensitivePrompt() => Interlocked.Increment(ref _sensitivePromptCount);
+
+    public static void ExitSensitivePrompt()
+    {
+        int value;
+        do { value = Volatile.Read(ref _sensitivePromptCount); }
+        while (value > 0 && Interlocked.CompareExchange(ref _sensitivePromptCount, value - 1, value) != value);
+    }
+
+    public static bool IsSensitivePromptActive => Volatile.Read(ref _sensitivePromptCount) > 0;
 
     private CancellationTokenSource? _screenshotCts;
     private int _screenshotBusy;
     private bool _disposed;
 
     /// <summary>
-    /// Apps whose windows are never recorded: password managers, the sign-in desktop, UAC prompts
-    /// and AppLock itself (its login and lock screens).
+    /// Apps whose windows are never recorded: password managers, the sign-in desktop and UAC
+    /// prompts. AppLock's own normal windows (the island and the app window) are recorded; its
+    /// lock and password prompts are skipped through <see cref="EnterSensitivePrompt"/>.
     /// </summary>
     private static readonly HashSet<string> SensitiveApps = new(StringComparer.OrdinalIgnoreCase)
     {
         "KeePass", "KeePassXC", "1Password", "Bitwarden", "LastPass", "Dashlane",
-        "LockApp", "LogonUI", "Winlogon", "ConsentUI", "CredentialUIBroker", "AppLock"
+        "LockApp", "LogonUI", "Winlogon", "ConsentUI", "CredentialUIBroker"
     };
 
     public event EventHandler? StateChanged;
@@ -247,6 +266,7 @@ public sealed class ActivityLogService : IDisposable
     private void StartSources()
     {
         if (Options.SpecialKeyLoggingEnabled || Options.TypedTextLoggingEnabled) InstallKeyboardHook();
+        if (Options.TypedTextLoggingEnabled) StartTypedFlushTimer();
         if (Options.ActiveWindowLoggingEnabled) StartWindowTimer();
         if (Options.AutomaticScreenshotsEnabled) StartScreenshotScheduler();
     }
@@ -255,6 +275,7 @@ public sealed class ActivityLogService : IDisposable
     {
         // Save any typed line that is still open before the hook is removed.
         FlushTypedLine();
+        StopTypedFlushTimer();
         RemoveKeyboardHook();
         StopWindowTimer();
         StopScreenshotScheduler();
@@ -445,6 +466,39 @@ public sealed class ActivityLogService : IDisposable
         }
     }
 
+    private void StartTypedFlushTimer()
+    {
+        _typedFlushTimer ??= new Timer(OnTypedFlushTick, null, 1000, 1000);
+    }
+
+    private void StopTypedFlushTimer()
+    {
+        _typedFlushTimer?.Dispose();
+        _typedFlushTimer = null;
+    }
+
+    // Saves a line after 5 seconds of no typing, so text is not held in memory until the
+    // next key, window change or stop.
+    private void OnTypedFlushTick(object? state)
+    {
+        if (_disposed || Status != ActivityLogStatus.Recording) return;
+
+        try
+        {
+            lock (_typedLock)
+            {
+                if (_typedLine.Length > 0 && DateTimeOffset.UtcNow - _typedLastKeyUtc >= TimeSpan.FromSeconds(5))
+                {
+                    FlushTypedLineLocked();
+                }
+            }
+        }
+        catch
+        {
+            // The timer must never crash the app.
+        }
+    }
+
     private void AppendTyped(string token)
     {
         if (string.IsNullOrEmpty(token)) return;
@@ -473,6 +527,8 @@ public sealed class ActivityLogService : IDisposable
     /// </summary>
     private bool EnsureTypedWindow()
     {
+        if (IsSensitivePromptActive) { FlushTypedLine(); return false; }
+
         nint hwnd = GetForegroundWindow();
         if (hwnd == nint.Zero) { FlushTypedLine(); return false; }
 
@@ -538,8 +594,8 @@ public sealed class ActivityLogService : IDisposable
         try
         {
             if (!ActivityKeyAllowList.IsValid(entry)) return;
+            // AppendSync writes the JSONL entry and the readable day file in one place.
             _store.AppendSync(entry);
-            _store.AppendTypedTextSync(entry);
             EntryAdded?.Invoke(this, entry);
         }
         catch (Exception ex)
@@ -564,6 +620,7 @@ public sealed class ActivityLogService : IDisposable
     private void OnWindowTick(object? state)
     {
         if (_disposed || Status != ActivityLogStatus.Recording || !Options.ActiveWindowLoggingEnabled) return;
+        if (IsSensitivePromptActive) return;
 
         try
         {

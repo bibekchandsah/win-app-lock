@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using AppLock.Services;
+using AppLock.Services.Activity;
 using AppLock.Services.Vault;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -31,6 +32,20 @@ public sealed partial class ChangePasswordDialog : ContentDialog
         {
             ApplyTheme();
             CurrentPasswordBox.Focus(FocusState.Programmatic);
+        };
+
+        bool sensitiveHeld = false;
+        Opened += (s, e) =>
+        {
+            if (sensitiveHeld) return;
+            sensitiveHeld = true;
+            ActivityLogService.EnterSensitivePrompt();
+        };
+        Closed += (s, e) =>
+        {
+            if (!sensitiveHeld) return;
+            sensitiveHeld = false;
+            ActivityLogService.ExitSensitivePrompt();
         };
     }
 

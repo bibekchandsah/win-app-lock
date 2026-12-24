@@ -1919,8 +1919,9 @@ public static class ServiceContainer
     }
 
     /// <summary>
-    /// Starts a logging session when AppLock opens, if the user turned on auto-start and at least
-    /// one category is on. Silent otherwise. Call on the UI thread after the window is unlocked.
+    /// Starts a logging session when AppLock starts, if the user turned on auto-start and at least
+    /// one category is on. Silent otherwise. Call on the UI thread at app startup, even when the
+    /// app starts minimized in the tray, and again after the window is unlocked.
     /// </summary>
     public static void TryAutoStartActivityLog()
     {
@@ -1931,6 +1932,7 @@ public static class ServiceContainer
             if (!options.AutoStartLoggingEnabled) return;
             if (!options.ActiveWindowLoggingEnabled &&
                 !options.SpecialKeyLoggingEnabled &&
+                !options.TypedTextLoggingEnabled &&
                 !options.AutomaticScreenshotsEnabled)
                 return;
 

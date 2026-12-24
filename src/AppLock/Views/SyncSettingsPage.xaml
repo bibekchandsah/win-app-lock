@@ -1524,7 +1524,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="Auto-start logging" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                        <TextBlock Text="Starts a logging session each time you open and unlock AppLock, so you do not need to press Start. Needs at least one category turned on below."
+                                        <TextBlock Text="Starts a logging session each time AppLock starts, even when it starts minimized in the tray. Needs at least one category turned on below."
                                                    FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                     </StackPanel>
                                     <ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" MinWidth="0" OnContent="" OffContent=""
@@ -1584,10 +1584,8 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="Typed text (every key)" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                        <TextBlock Text="Saves the characters you type, grouped by the app window, so you can see what you typed and where. Backspace is written as [Backspace]. Password managers, the sign-in screen, UAC prompts and AppLock windows are skipped. Text stays on this PC."
+                                        <TextBlock Text="Saves the characters you type, grouped by the app window, so you can see what you typed and where. Backspace is written as [Backspace]. All apps are included, also AppLock and the island. Password managers, the sign-in screen, UAC prompts and AppLock password prompts are skipped. Text stays on this PC."
                                                    FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
-                                        <TextBlock x:Name="TypedTextPathText" FontSize="11" TextWrapping="Wrap"
-                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                                     </StackPanel>
                                     <ToggleSwitch x:Name="TypedTextToggle" Grid.Column="1" MinWidth="0" OnContent="" OffContent=""
                                                   Toggled="TypedText_Toggled" VerticalAlignment="Center"
@@ -1665,7 +1663,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Clean up old files now" Click="ActivityCleanupNow_Click"/>
                                 <Button Content="Open log folder" Click="ActivityOpenFolder_Click"/>
-                                <Button Content="Open typed-text file" Click="TypedTextOpenFile_Click"/>
+                                <Button Content="Open log file" Click="ActivityOpenReadableLog_Click"/>
                                 <Button x:Name="ActivityChangeFolderButton" Content="Change log folder..." Click="ActivityChangeFolder_Click"/>
                                 <Button x:Name="ActivityUseDefaultFolderButton" Content="Use default folder" Visibility="Collapsed" Click="ActivityUseDefaultFolder_Click"/>
                                 <Button Content="Export logs" Click="ActivityExport_Click"/>
@@ -1674,6 +1672,8 @@
                             </StackPanel>
 
                             <TextBlock x:Name="ActivityStoragePathText" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            <TextBlock x:Name="ActivityReadablePathText" FontSize="11" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
 
                             <!-- Timeline -->

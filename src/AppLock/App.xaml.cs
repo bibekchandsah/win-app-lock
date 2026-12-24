@@ -61,6 +61,10 @@ public partial class App : Application
         // the first XAML frame was composed. Keep it hidden and reveal it once startup is done.
         _mainWindow.HideImmediately();
 
+        // Auto-start logging must run at launch. The app often starts minimized in the tray, so
+        // it must not wait for the unlock prompt.
+        AppLock.Services.ServiceContainer.TryAutoStartActivityLog();
+
         if (startMinimized)
         {
             System.Diagnostics.Debug.WriteLine("[App] Started minimized (startup mode)");
