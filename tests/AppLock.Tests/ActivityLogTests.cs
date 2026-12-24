@@ -150,6 +150,71 @@ public class ActivityLogTests : IDisposable
     }
 
     [Fact]
+    public void Store_AppendTypedText_WritesReadableTxtFile()
+    {
+        var store = NewStore();
+        var first = new DateTimeOffset(new DateTime(2026, 1, 21, 6, 16, 16, DateTimeKind.Local));
+
+        store.AppendTypedTextSync(new ActivityLogEntry
+        {
+            TimestampUtc = first,
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Search",
+            Text = "note"
+        });
+        store.AppendTypedTextSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(7),
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Search",
+            Text = "second[Backspace]d"
+        });
+        store.AppendTypedTextSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddMinutes(1),
+            EventType = ActivityEventType.TypedText,
+            Application = "chrome",
+            WindowTitle = "WhatsApp",
+            Text = "hi"
+        });
+
+        string path = Path.Combine(_root, "typed-text", "2026-01-21.txt");
+        Assert.Equal(path, store.TypedTextFilePath(first));
+        Assert.True(File.Exists(path));
+
+        string text = File.ReadAllText(path);
+        Assert.Contains("[2026-01-21 06:16:16] - Active Window: Search", text);
+        Assert.Contains("2026-01-21 06:16:16: note", text);
+        Assert.Contains("2026-01-21 06:16:23: second[Backspace]d", text);
+        Assert.Contains("[2026-01-21 06:17:16] - Active Window: WhatsApp", text);
+        Assert.Contains("2026-01-21 06:17:16: hi", text);
+        Assert.Equal(1, text.Split("Active Window: Search").Length - 1);
+        Assert.Equal(2, text.Split("----------------").Length - 1);
+    }
+
+    [Fact]
+    public async Task Store_ClearActivity_DeletesTypedTextFile()
+    {
+        var store = NewStore();
+        store.AppendTypedTextSync(new ActivityLogEntry
+        {
+            TimestampUtc = DateTimeOffset.Now,
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Untitled - Notepad",
+            Text = "hello"
+        });
+
+        string path = store.TypedTextFilePath(DateTimeOffset.Now);
+        Assert.True(File.Exists(path));
+
+        await store.ClearActivityAsync();
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public void Validation_RejectsUnknownEventPayloads()
     {
         Assert.False(ActivityKeyAllowList.IsValid(new ActivityLogEntry { EventType = ActivityEventType.ActiveWindowChanged }));

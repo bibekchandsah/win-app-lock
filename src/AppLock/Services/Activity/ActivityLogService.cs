@@ -539,6 +539,7 @@ public sealed class ActivityLogService : IDisposable
         {
             if (!ActivityKeyAllowList.IsValid(entry)) return;
             _store.AppendSync(entry);
+            _store.AppendTypedTextSync(entry);
             EntryAdded?.Invoke(this, entry);
         }
         catch (Exception ex)

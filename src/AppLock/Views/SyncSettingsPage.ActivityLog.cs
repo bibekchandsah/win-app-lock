@@ -194,7 +194,7 @@ public sealed partial class SyncSettingsPage
 
         if (TypedTextToggle.IsOn)
         {
-            ActivityLogMessageText.Text = "Typed-text logging is on. Characters you type are saved on this PC, grouped by app window.";
+            ActivityLogMessageText.Text = $"Typed-text logging is on. Your text is saved as a readable text file: {ActivitySvc.Store.TypedTextFilePath(DateTimeOffset.Now)}";
         }
     }
 
@@ -434,6 +434,11 @@ public sealed partial class SyncSettingsPage
         ActivityChangeFolderButton.IsEnabled = stopped;
         ActivityUseDefaultFolderButton.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         ActivityUseDefaultFolderButton.IsEnabled = stopped;
+
+        if (TypedTextPathText is not null)
+        {
+            TypedTextPathText.Text = "Readable text file: " + ActivitySvc.Store.TypedTextFilePath(DateTimeOffset.Now);
+        }
     }
 
     private void ActivityChangeFolder_Click(object sender, RoutedEventArgs e)
@@ -727,7 +732,7 @@ public sealed partial class SyncSettingsPage
     {
         if (!await ConfirmActivityAsync(
                 "Clear local logs?",
-                "This deletes the activity timeline files on this PC. Screenshots stay. Any file you already exported is not touched.",
+                "This deletes the activity timeline files and the typed-text file on this PC. Screenshots stay. Any file you already exported is not touched.",
                 "Clear logs"))
             return;
 
@@ -830,6 +835,35 @@ public sealed partial class SyncSettingsPage
         catch (Exception ex)
         {
             ActivityLogMessageText.Text = "Could not open the log folder: " + ex.Message;
+        }
+    }
+
+    private void TypedTextOpenFile_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var store = ActivitySvc.Store;
+            string today = store.TypedTextFilePath(DateTimeOffset.Now);
+
+            if (File.Exists(today))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(today)
+                {
+                    UseShellExecute = true
+                });
+                return;
+            }
+
+            Directory.CreateDirectory(store.TypedTextDirectory);
+            ActivityLogMessageText.Text = $"No typed-text file for today yet. Turn on logs when you type: {today}";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{store.TypedTextDirectory}\"")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ActivityLogMessageText.Text = "Could not open the typed-text file: " + ex.Message;
         }
     }
 

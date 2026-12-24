@@ -26,8 +26,13 @@ public sealed class ActivityLogStore
 
     public string RootDirectory { get; }
     public string ActivityDirectory => Path.Combine(RootDirectory, "activity");
+    public string TypedTextDirectory => Path.Combine(RootDirectory, "typed-text");
     public string ScreenshotsDirectory => Path.Combine(RootDirectory, "screenshots");
     public string ExportDirectory => Path.Combine(RootDirectory, "export");
+
+    private readonly object _typedTextLock = new();
+    private string _typedHeaderPath = string.Empty;
+    private string _typedHeaderSignature = string.Empty;
 
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly object _recentLock = new();
@@ -224,6 +229,66 @@ public sealed class ActivityLogStore
         }
     }
 
+    /// <summary>The readable typed-text file for one day: typed-text\yyyy-MM-dd.txt.</summary>
+    public string TypedTextFilePath(DateTimeOffset timestampUtc)
+        => Path.Combine(TypedTextDirectory, DayKey(timestampUtc) + ".txt");
+
+    /// <summary>
+    /// Appends one typed line as readable text for the user, in the sample format:
+    /// [time] - Active Window: title, a dashed line, then "time: typed line" rows.
+    /// The header is written again when the app window changes or a new day starts.
+    /// </summary>
+    public void AppendTypedTextSync(ActivityLogEntry entry)
+    {
+        if (!ActivityKeyAllowList.IsValid(entry) || entry.EventType != ActivityEventType.TypedText) return;
+        if (string.IsNullOrWhiteSpace(entry.Text)) return;
+
+        string title = !string.IsNullOrWhiteSpace(entry.WindowTitle) ? entry.WindowTitle! : entry.Application ?? string.Empty;
+        string local = entry.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+        string signature = (entry.Application ?? string.Empty) + "\u001F" + title;
+
+        lock (_typedTextLock)
+        {
+            _writeGate.Wait();
+            try
+            {
+                Directory.CreateDirectory(TypedTextDirectory);
+                string path = TypedTextFilePath(entry.TimestampUtc);
+                if (!IsInsideRoot(path)) return;
+
+                var builder = new StringBuilder();
+                bool newDay = !string.Equals(path, _typedHeaderPath, StringComparison.OrdinalIgnoreCase);
+                if (newDay)
+                {
+                    // After an app restart the file may already end with a block; start a new header then.
+                    bool hasText = File.Exists(path) && new FileInfo(path).Length > 0;
+                    if (hasText) builder.AppendLine();
+                    _typedHeaderPath = path;
+                    _typedHeaderSignature = string.Empty;
+                }
+
+                if (newDay || !string.Equals(signature, _typedHeaderSignature, StringComparison.Ordinal))
+                {
+                    if (!newDay) builder.AppendLine();
+                    builder.Append('[').Append(local).Append("] - Active Window: ").AppendLine(title);
+                    builder.AppendLine("----------------");
+                    _typedHeaderSignature = signature;
+                }
+
+                builder.Append(local).Append(": ").AppendLine(entry.Text);
+                File.AppendAllText(path, builder.ToString(), Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ActivityLog] typed text file write failed: {ex.Message}");
+            }
+            finally
+            {
+                _writeGate.Release();
+            }
+        }
+    }
+
     /// <summary>Removes one entry from its day file. Returns true when the entry was found.</summary>
     public async Task<bool> DeleteEntryAsync(ActivityLogEntry target)
     {
@@ -396,6 +461,20 @@ public sealed class ActivityLogStore
                     }
                 }
 
+                if (Directory.Exists(TypedTextDirectory))
+                {
+                    foreach (string file in Directory.EnumerateFiles(TypedTextDirectory, "*.txt"))
+                    {
+                        string name = Path.GetFileNameWithoutExtension(file);
+                        if (DateTime.TryParseExact(name, "yyyy-MM-dd", null,
+                                System.Globalization.DateTimeStyles.None, out DateTime textDay) &&
+                            textDay < cutoff && IsInsideRoot(file))
+                        {
+                            try { File.Delete(file); removed++; } catch { }
+                        }
+                    }
+                }
+
                 if (Directory.Exists(ScreenshotsDirectory))
                 {
                     foreach (string file in Directory.EnumerateFiles(ScreenshotsDirectory, "*.png", SearchOption.AllDirectories))
@@ -445,6 +524,20 @@ public sealed class ActivityLogStore
                 {
                     if (IsInsideRoot(file)) { try { File.Delete(file); } catch { } }
                 }
+            }
+
+            if (Directory.Exists(TypedTextDirectory))
+            {
+                foreach (string file in Directory.EnumerateFiles(TypedTextDirectory, "*.txt"))
+                {
+                    if (IsInsideRoot(file)) { try { File.Delete(file); } catch { } }
+                }
+            }
+
+            lock (_typedTextLock)
+            {
+                _typedHeaderPath = string.Empty;
+                _typedHeaderSignature = string.Empty;
             }
 
             lock (_recentLock) _recent.Clear();
