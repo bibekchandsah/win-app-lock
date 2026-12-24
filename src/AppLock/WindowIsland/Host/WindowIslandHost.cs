@@ -203,8 +203,11 @@ public sealed class WindowIslandHost
         {
             var primary = DisplayArea.Primary;
             string primaryId = primary is null ? string.Empty : primary.DisplayId.Value.ToString();
-            foreach (var area in DisplayArea.FindAll())
+            // Indexed access on purpose: enumerating DisplayArea.FindAll() throws InvalidCastException.
+            var areas = DisplayArea.FindAll();
+            for (int i = 0; i < areas.Count; i++)
             {
+                var area = areas[i];
                 string id = area.DisplayId.Value.ToString();
                 if (string.Equals(id, primaryId, StringComparison.OrdinalIgnoreCase)) continue;
                 wanted.Add(id);

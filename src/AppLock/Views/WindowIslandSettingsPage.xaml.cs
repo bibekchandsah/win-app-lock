@@ -1940,8 +1940,11 @@ public sealed partial class WindowIslandSettingsPage : Page
 
         try
         {
-            foreach (var area in DisplayArea.FindAll())
+            // Indexed access on purpose: enumerating DisplayArea.FindAll() throws InvalidCastException.
+            var areas = DisplayArea.FindAll();
+            for (int i = 0; i < areas.Count; i++)
             {
+                var area = areas[i];
                 displayNumber++;
                 string id = area.DisplayId.Value.ToString();
                 var bounds = area.OuterBounds;

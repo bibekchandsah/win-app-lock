@@ -35,8 +35,11 @@ public static class WindowIslandPositioner
         if (string.IsNullOrEmpty(displayId)) return null;
         try
         {
-            foreach (var a in DisplayArea.FindAll())
+            // Indexed access on purpose: enumerating DisplayArea.FindAll() throws InvalidCastException.
+            var areas = DisplayArea.FindAll();
+            for (int i = 0; i < areas.Count; i++)
             {
+                var a = areas[i];
                 if (string.Equals(a.DisplayId.Value.ToString(), displayId, StringComparison.OrdinalIgnoreCase))
                     return a;
             }
