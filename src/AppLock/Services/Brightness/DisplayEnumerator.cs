@@ -69,6 +69,36 @@ public class DisplayEnumerator
     private const uint DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x00000001;
     private const uint DISPLAY_DEVICE_PRIMARY_DEVICE = 0x00000004;
 
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    /// <summary>
+    /// Returns the desktop bounds of one display by its device name (for example \\.\DISPLAY2).
+    /// Falls back to the primary display bounds when the device is not found.
+    /// </summary>
+    public static bool TryGetDisplayBounds(string? deviceName, out int x, out int y, out int width, out int height)
+    {
+        x = 0; y = 0; width = 0; height = 0;
+
+        if (!string.IsNullOrEmpty(deviceName))
+        {
+            DEVMODE devMode = new DEVMODE();
+            devMode.dmSize = (ushort)Marshal.SizeOf(devMode);
+            if (EnumDisplaySettings(deviceName, ENUM_CURRENT_SETTINGS, ref devMode))
+            {
+                x = devMode.dmPositionX;
+                y = devMode.dmPositionY;
+                width = (int)devMode.dmPelsWidth;
+                height = (int)devMode.dmPelsHeight;
+                if (width > 0 && height > 0) return true;
+            }
+        }
+
+        width = GetSystemMetrics(0); // SM_CXSCREEN
+        height = GetSystemMetrics(1); // SM_CYSCREEN
+        return width > 0 && height > 0;
+    }
+
     public static List<DisplayInfo> EnumerateDisplays()
     {
         var displays = new List<DisplayInfo>();
