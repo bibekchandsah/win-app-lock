@@ -12375,7 +12375,7 @@ public sealed partial class WindowIslandWindow : Window
             // 6. Brightness
             if (ServiceContainer.BrightnessService.IsAvailable)
             {
-                int curBri = await ServiceContainer.BrightnessService.GetBrightnessAsync();
+                int curBri = await ServiceContainer.BrightnessService.GetBrightnessAsync(ServiceContainer.Settings.Brightness.SelectedDisplayId);
                 _controlsBrightnessChanging = true;
                 ControlsBrightnessSlider.Value = curBri;
                 ControlsBrightnessText.Text = $"{curBri}%";
@@ -14289,7 +14289,7 @@ public sealed partial class WindowIslandWindow : Window
         ControlsBrightnessText.Text = $"{val}%";
         if (ServiceContainer.BrightnessService.IsAvailable)
         {
-            await ServiceContainer.BrightnessService.SetBrightnessAsync(val);
+            await ServiceContainer.BrightnessService.SetBrightnessAsync(val, ServiceContainer.Settings.Brightness.SelectedDisplayId);
         }
     }
 

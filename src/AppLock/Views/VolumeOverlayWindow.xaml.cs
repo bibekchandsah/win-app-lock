@@ -1396,7 +1396,7 @@ public sealed partial class VolumeOverlayWindow : Window
                 // Skip repeated identical writes while the thumb is being dragged.
                 if (percent == _lastBrightnessSet) return;
                 _lastBrightnessSet = percent;
-                _ = ServiceContainer.BrightnessService.SetBrightnessAsync(percent);
+                _ = ServiceContainer.BrightnessService.SetBrightnessAsync(percent, ServiceContainer.Settings.Brightness.SelectedDisplayId);
             };
 
             slider.PointerWheelChanged += (s, e) =>
@@ -1449,7 +1449,7 @@ public sealed partial class VolumeOverlayWindow : Window
         _lastBrightnessSync = DateTime.UtcNow;
         try
         {
-            int value = await ServiceContainer.BrightnessService.GetBrightnessAsync();
+            int value = await ServiceContainer.BrightnessService.GetBrightnessAsync(ServiceContainer.Settings.Brightness.SelectedDisplayId);
             ApplyScreenBrightnessToSlider(value);
         }
         catch (Exception ex)

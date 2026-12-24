@@ -1710,7 +1710,7 @@ public static class ServiceContainer
             var service = BrightnessService;
             if (service.GetDisplays().Count == 0) return null;
 
-            return await service.GetBrightnessAsync().WaitAsync(System.TimeSpan.FromSeconds(5), ct);
+            return await service.GetBrightnessAsync(Settings.Brightness.SelectedDisplayId).WaitAsync(System.TimeSpan.FromSeconds(5), ct);
         }
         catch
         {

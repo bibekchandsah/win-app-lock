@@ -48,19 +48,33 @@ public class BrightnessViewModel : INotifyPropertyChanged, IDisposable
         get => _selectedDisplayId;
         set
         {
+            // The ComboBox writes null while its items are rebuilt. Ignore that.
+            if (string.IsNullOrEmpty(value)) return;
             if (_selectedDisplayId != value)
             {
                 _selectedDisplayId = value;
                 OnPropertyChanged();
+                SaveSelectedDisplay();
                 _ = RefreshCurrentBrightnessAsync();
             }
         }
+    }
+
+    /// <summary>Stores the selected display so the hotkeys and the OSD use the same display.</summary>
+    private void SaveSelectedDisplay()
+    {
+        var settings = ServiceContainer.Settings.Brightness;
+        settings.SelectedDisplayId = _selectedDisplayId == "All" ? null : _selectedDisplayId;
+        SaveSettings();
     }
 
     public BrightnessViewModel(BrightnessService brightnessService, DispatcherQueue dispatcher)
     {
         _brightnessService = brightnessService;
         _dispatcher = dispatcher;
+
+        var saved = ServiceContainer.Settings.Brightness.SelectedDisplayId;
+        _selectedDisplayId = string.IsNullOrWhiteSpace(saved) ? "All" : saved;
         
         _ = InitializeAsync();
     }
@@ -114,6 +128,13 @@ public class BrightnessViewModel : INotifyPropertyChanged, IDisposable
                         Name = $"{display.Name} · {display.Resolution}",
                         ControlMethod = display.ControlMethod
                     });
+                }
+
+                // The saved display may be unplugged. Fall back to all displays.
+                if (!Displays.Any(d => string.Equals(d.Id, preferredId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    preferredId = "All";
+                    SaveSelectedDisplay();
                 }
 
                 _selectedDisplayId = preferredId;

@@ -303,12 +303,17 @@ public class BrightnessService : IDisposable
                 var display = displays.FirstOrDefault(d => string.Equals(d.Id, displayId, StringComparison.OrdinalIgnoreCase));
                 var hardware = display != null ? GetHardwareProviderFor(display, displays) : null;
 
-                if (hardware != null)
+                if (display == null)
+                {
+                    // The chosen display is not connected: do not dim another display by mistake.
+                    System.Diagnostics.Debug.WriteLine($"Brightness: display {displayId} not found");
+                }
+                else if (hardware != null)
                 {
                     try { success = await hardware.SetBrightnessAsync(percent); }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Provider {hardware.DisplayId} failed: {ex.Message}"); }
                 }
-                else if (!string.IsNullOrEmpty(displayId))
+                else
                 {
                     try { success = await GetSoftwareProvider(displayId).SetBrightnessAsync(percent); }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Software dim {displayId} failed: {ex.Message}"); }
