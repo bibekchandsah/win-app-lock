@@ -8955,6 +8955,8 @@ public sealed partial class WindowIslandWindow : Window
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _stopwatchTimer;
     private readonly List<(int Index, TimeSpan Delta, TimeSpan Total)> _stopwatchLaps = new();
     private TimeSpan _stopwatchLastLapTotal = TimeSpan.Zero;
+    private string _lastFoldedStopwatchText = string.Empty;
+    private bool _lastFoldedStopwatchVisible;
 
     private void NoteTimerModeBtn_Click(object sender, RoutedEventArgs e)
         => SetNoteTimeMode(showStopwatch: false);
@@ -9009,6 +9011,58 @@ public sealed partial class WindowIslandWindow : Window
         return $"{elapsed.Minutes:00}:{elapsed.Seconds:00}.{elapsed.Milliseconds / 10:00}";
     }
 
+    private void FoldedStopwatchMini_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        e.Handled = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            SetNoteTimeMode(showStopwatch: true);
+            _activeTab = 5; // Note tab
+            Expand();
+            SwitchTab(5, animate: false);
+        });
+    }
+
+    private void UpdateFoldedStopwatchMini()
+    {
+        if (FoldedStopwatchMini == null || FoldedStopwatchText == null) return;
+        bool visible = _stopwatch.IsRunning || _stopwatch.Elapsed > TimeSpan.Zero;
+        if (!visible)
+        {
+            if (_lastFoldedStopwatchVisible)
+            {
+                _lastFoldedStopwatchVisible = false;
+                _lastFoldedStopwatchText = string.Empty;
+                FoldedStopwatchMini.Visibility = Visibility.Collapsed;
+                UpdateFoldedWeatherMini();
+            }
+            return;
+        }
+
+        var elapsed = _stopwatch.Elapsed;
+        string display = elapsed.TotalHours >= 1
+            ? $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"
+            : $"{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+
+        bool changed = !_lastFoldedStopwatchVisible || display != _lastFoldedStopwatchText;
+        if (!changed) return;
+
+        var accentBrush = new SolidColorBrush(GetSystemAccentColor());
+        if (FoldedStopwatchIcon != null)
+            FoldedStopwatchIcon.Foreground = _stopwatch.IsRunning ? accentBrush : new SolidColorBrush(AdaptiveInkColor(0xA0));
+        FoldedStopwatchText.Foreground = _stopwatch.IsRunning ? accentBrush : new SolidColorBrush(AdaptiveInkColor(0xC0));
+        FoldedStopwatchText.Text = display;
+        FoldedStopwatchMini.Visibility = Visibility.Visible;
+
+        bool widthChanged = !_lastFoldedStopwatchVisible || display.Length != _lastFoldedStopwatchText.Length;
+        _lastFoldedStopwatchVisible = true;
+        _lastFoldedStopwatchText = display;
+        if (widthChanged)
+        {
+            UpdateFoldedWeatherMini();
+        }
+    }
+
     private void UpdateStopwatchReadout()
     {
         if (StopwatchDisplay != null)
@@ -9031,6 +9085,7 @@ public sealed partial class WindowIslandWindow : Window
                 StopwatchLapSubText.Text = "Ready";
             }
         }
+        UpdateFoldedStopwatchMini();
     }
 
     private void StopwatchStartBtn_Click(object sender, RoutedEventArgs e)
@@ -9043,6 +9098,8 @@ public sealed partial class WindowIslandWindow : Window
             if (StopwatchStartIcon != null) StopwatchStartIcon.Glyph = "\uE768";
             if (StopwatchStartText != null) StopwatchStartText.Text = "Resume";
             if (StopwatchLapBtn != null) StopwatchLapBtn.IsEnabled = _stopwatch.Elapsed > TimeSpan.Zero;
+            // Force notch icon tint to switch to paused color
+            _lastFoldedStopwatchText = string.Empty;
         }
         else
         {
@@ -9051,6 +9108,7 @@ public sealed partial class WindowIslandWindow : Window
             if (StopwatchStartIcon != null) StopwatchStartIcon.Glyph = "\uE769";
             if (StopwatchStartText != null) StopwatchStartText.Text = "Pause";
             if (StopwatchLapBtn != null) StopwatchLapBtn.IsEnabled = true;
+            _lastFoldedStopwatchText = string.Empty;
         }
         UpdateStopwatchReadout();
     }

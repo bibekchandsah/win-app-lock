@@ -447,6 +447,29 @@
                                VerticalAlignment="Center" />
                 </StackPanel>
 
+                <!-- Folded stopwatch mini (shows icon + elapsed time when stopwatch is running/paused) -->
+                <StackPanel x:Name="FoldedStopwatchMini"
+                            Orientation="Horizontal"
+                            Spacing="4"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed"
+                            Background="Transparent"
+                            ToolTipService.ToolTip="Stopwatch — click to open"
+                            PointerPressed="FoldedStopwatchMini_PointerPressed">
+                    <FontIcon x:Name="FoldedStopwatchIcon"
+                              Glyph="&#xE917;"
+                              FontSize="11"
+                              Foreground="{ThemeResource IslandCyanAccent}"
+                              VerticalAlignment="Center" />
+                    <TextBlock x:Name="FoldedStopwatchText"
+                               Text="00:00"
+                               FontFamily="Segoe UI Variable Small"
+                               FontWeight="SemiBold"
+                               FontSize="11"
+                               Foreground="{ThemeResource IslandCyanAccent}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
                 <!-- Folded weather mini (shows temperature + weather icon) -->
                 <StackPanel x:Name="FoldedWeatherMini"
                             Orientation="Horizontal"
