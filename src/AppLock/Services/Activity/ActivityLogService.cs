@@ -69,6 +69,9 @@ public sealed class ActivityLogService : IDisposable
     private string _typedWindowSignature = string.Empty;
     private string _typedApp = string.Empty;
     private string _typedTitle = string.Empty;
+    // Finished typed lines wait here for the background writer. The keyboard hook only queues,
+    // so a slow disk never delays typing. Stop waits until the queue is written.
+    private Task _typedWriteChain = Task.CompletedTask;
 
     private Timer? _windowTimer;
     private Timer? _typedFlushTimer;
@@ -291,10 +294,12 @@ public sealed class ActivityLogService : IDisposable
 
     private void StopSources()
     {
-        // Save any typed line that is still open before the hook is removed.
-        FlushTypedLine();
+        // Stop new keys and timer ticks first, then save the open typed line.
         StopTypedFlushTimer();
         RemoveKeyboardHook();
+        FlushTypedLine();
+        // Wait until every queued typed line is on disk, so a stop never loses text.
+        DrainTypedWrites();
         StopWindowTimer();
         StopScreenshotScheduler();
 
@@ -675,9 +680,22 @@ public sealed class ActivityLogService : IDisposable
             Text = text.Length > 2000 ? text[..2000] : text
         };
 
+        if (!ActivityKeyAllowList.IsValid(entry)) return;
+
+        // The hook thread only queues the entry. One background write at a time keeps the
+        // same order as typing, and the disk work stays off the input thread.
+        _typedWriteChain = _typedWriteChain.ContinueWith(
+            _ => WriteTypedEntry(entry),
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+    }
+
+    // Runs on a background thread. Appends one finished typed line to the log files.
+    private void WriteTypedEntry(ActivityLogEntry entry)
+    {
         try
         {
-            if (!ActivityKeyAllowList.IsValid(entry)) return;
             // AppendSync writes the JSONL entry and the readable day file in one place.
             _store.AppendSync(entry);
             EntryAdded?.Invoke(this, entry);
@@ -685,6 +703,29 @@ public sealed class ActivityLogService : IDisposable
         catch (Exception ex)
         {
             Debug.WriteLine($"[ActivityLog] typed text write failed: {ex.Message}");
+        }
+    }
+
+    // Waits until every queued typed line is written. Caller must hold no lock.
+    private void DrainTypedWrites()
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (true)
+        {
+            Task pending;
+            lock (_typedLock) pending = _typedWriteChain;
+
+            TimeSpan left = deadline - DateTime.UtcNow;
+            if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+            try { pending.Wait(left); } catch { }
+
+            lock (_typedLock)
+            {
+                if (ReferenceEquals(pending, _typedWriteChain) && pending.IsCompleted) return;
+            }
+
+            if (DateTime.UtcNow >= deadline) return;
         }
     }
 
