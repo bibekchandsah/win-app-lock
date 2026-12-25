@@ -1951,6 +1951,17 @@ public sealed partial class MainWindow : Window
                 ServiceContainer.RingLightService.OnDisplayChanged();
             });
         }
+
+        // Scroll, gesture, and click messages delivered straight to the Win32 window (including
+        // Precision Touchpad DirectManipulation scrolling that may bypass XAML PointerWheelChanged).
+        if (uMsg is 0x020A /* WM_MOUSEWHEEL */ or 0x020E /* WM_MOUSEHWHEEL */
+                 or 0x024E /* WM_POINTERWHEEL */ or 0x024F /* WM_POINTERHWHEEL */
+                 or 0x0119 /* WM_GESTURE */ or 0x0201 /* WM_LBUTTONDOWN */
+                 or 0x0204 /* WM_RBUTTONDOWN */ or 0x0207 /* WM_MBUTTONDOWN */
+                 or 0x0100 /* WM_KEYDOWN */)
+        {
+            NoteWindowActivity();
+        }
         return DefSubclassProc(hWnd, uMsg, wParam, lParam);
     }
 
@@ -2483,6 +2494,24 @@ public sealed partial class MainWindow : Window
 
     private void NoteWindowActivity() => _lastWindowActivity = DateTime.UtcNow;
 
+    private static double GetSystemLastInputMinutes()
+    {
+        try
+        {
+            var info = new Windows.Win32.UI.Input.KeyboardAndMouse.LASTINPUTINFO
+            {
+                cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Windows.Win32.UI.Input.KeyboardAndMouse.LASTINPUTINFO>()
+            };
+            if (PInvoke.GetLastInputInfo(ref info))
+            {
+                uint elapsed = unchecked((uint)Environment.TickCount - info.dwTime);
+                return elapsed / 60000.0;
+            }
+        }
+        catch { }
+        return double.MaxValue;
+    }
+
     private void CheckIdleLock()
     {
         try
@@ -2500,13 +2529,13 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            // ContentDialog, ComboBox, CalendarDatePicker, and MenuFlyout popups live in WinUI's
-            // PopupRoot sibling layer rather than under MainWindow.Content, so their pointer/key
-            // events never reach root.AddHandler(...). When AppLock is the foreground window and
-            // the user recently interacted via mouse or keyboard, keep the window active.
+            // ContentDialog, ComboBox, CalendarDatePicker, MenuFlyout popups, and DirectManipulation
+            // touchpad scrolling can bypass root.AddHandler(...) and InputActivityMonitor's non-injected
+            // filter. When AppLock is the foreground window and Windows itself reports recent user input,
+            // keep the window active.
             if (_hwnd != HWND.Null &&
                 PInvoke.GetForegroundWindow() == _hwnd &&
-                IdleService.CurrentIdleMinutes < 0.25)
+                (IdleService.CurrentIdleMinutes < 0.25 || GetSystemLastInputMinutes() < 0.25))
             {
                 NoteWindowActivity();
                 return;
