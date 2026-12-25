@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -461,6 +462,48 @@ public sealed class ActivityLogStore
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ActivityLog] list screenshots failed: {ex.Message}");
+        }
+
+        list.Sort((a, b) => b.CapturedLocal.CompareTo(a.CapturedLocal));
+        return list;
+    }
+
+    /// <summary>
+    /// Lists the screenshots captured at or after the given local time, newest first. Only day
+    /// folders for recent days are read, so the gallery stays fast on large log folders.
+    /// </summary>
+    public IReadOnlyList<ActivityScreenshot> GetScreenshotsSince(DateTime cutoffLocal)
+    {
+        var list = new List<ActivityScreenshot>();
+        DateTime cutoffDay = cutoffLocal.Date;
+
+        try
+        {
+            if (Directory.Exists(ScreenshotsDirectory))
+            {
+                foreach (string folder in Directory.EnumerateDirectories(ScreenshotsDirectory))
+                {
+                    string dayName = Path.GetFileName(folder);
+                    if (!DateTime.TryParseExact(dayName, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                            DateTimeStyles.None, out DateTime folderDay) || folderDay < cutoffDay)
+                    {
+                        continue;
+                    }
+
+                    foreach (string file in Directory.EnumerateFiles(folder, "*.png"))
+                    {
+                        if (!IsInsideRoot(file)) continue;
+                        DateTime written = File.GetLastWriteTime(file);
+                        if (written < cutoffLocal) continue;
+
+                        list.Add(new ActivityScreenshot(Path.GetFileName(file), file, written));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActivityLog] list recent screenshots failed: {ex.Message}");
         }
 
         list.Sort((a, b) => b.CapturedLocal.CompareTo(a.CapturedLocal));

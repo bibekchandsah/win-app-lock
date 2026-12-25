@@ -1688,13 +1688,6 @@
                                     <ComboBoxItem Content="Typed text" Tag="typed"/>
                                     <ComboBoxItem Content="Screenshots" Tag="screenshot"/>
                                 </ComboBox>
-                                <ComboBox x:Name="ActivityDateFilterBox" MinWidth="150" SelectionChanged="ActivityFilter_Changed"
-                                          AutomationProperties.Name="Filter activity by date range">
-                                    <ComboBoxItem Content="All dates" Tag="all"/>
-                                    <ComboBoxItem Content="Today" Tag="today"/>
-                                    <ComboBoxItem Content="Last 7 days" Tag="7"/>
-                                    <ComboBoxItem Content="Last 30 days" Tag="30"/>
-                                </ComboBox>
                                 <TextBox x:Name="ActivitySearchBox" MinWidth="240" PlaceholderText="Search saved metadata"
                                          TextChanged="ActivitySearch_TextChanged"
                                          AutomationProperties.Name="Search activity metadata"/>
@@ -1739,8 +1732,10 @@
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
-                            <TextBlock x:Name="ActivityTimelineEmptyText" Text="No activity yet. Turn on a category and press Start."
+                            <TextBlock x:Name="ActivityTimelineEmptyText" Text="No activity in the last 24 hours. Older entries are in the log file."
                                        FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="ActivityTimelineHintText" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
 
                             <!-- Screenshot gallery -->
                             <StackPanel Orientation="Horizontal" Spacing="10">
@@ -1748,6 +1743,9 @@
                                 <Button x:Name="ActivityDeleteSelectedScreenshotsButton" Content="Delete selected" FontSize="11" Padding="8,2"
                                         IsEnabled="False" Click="ActivityDeleteSelectedScreenshots_Click"
                                         AutomationProperties.Name="Delete selected screenshots"/>
+                                <Button Content="Open screenshots folder" FontSize="11" Padding="8,2"
+                                        Click="ActivityOpenScreenshotsFolder_Click"
+                                        AutomationProperties.Name="Open screenshots folder"/>
                             </StackPanel>
                             <GridView x:Name="ActivityScreenshotsList" SelectionMode="Multiple" MaxHeight="360"
                                       SelectionChanged="ActivityScreenshots_SelectionChanged"
@@ -1773,8 +1771,10 @@
                                     </DataTemplate>
                                 </GridView.ItemTemplate>
                             </GridView>
-                            <TextBlock x:Name="ActivityScreenshotsEmptyText" Text="No screenshots yet. Use Capture screenshot or turn on automatic screenshots."
+                            <TextBlock x:Name="ActivityScreenshotsEmptyText" Text="No screenshots in the last 24 hours. Older ones are in the screenshots folder."
                                        FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="ActivityScreenshotsHintText" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
 
                             <InfoBar Severity="Warning"
                                      Title="Local only"

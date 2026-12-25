@@ -75,23 +75,37 @@ public sealed class ActivityLogService : IDisposable
     private string _lastWindowSignature = string.Empty;
     private string _pendingWindowSignature = string.Empty;
 
-    private static int _sensitivePromptCount;
+    private static readonly object _promptLock = new();
+    private static readonly List<nint> _sensitivePromptWindows = new();
 
     /// <summary>
-    /// Marks an AppLock password or lock prompt as open. Typed characters that go into
-    /// AppLock's own prompt window are never saved while one is open. Every other app still
-    /// logs typed text, keys and window changes.
+    /// Marks the current foreground window as an AppLock password or lock prompt. Typed
+    /// characters typed in that window are never saved while the prompt is open. Every other
+    /// window, also AppLock's island, Note and Text tools, still logs keys and typed text.
     /// </summary>
-    public static void EnterSensitivePrompt() => Interlocked.Increment(ref _sensitivePromptCount);
+    public static void EnterSensitivePrompt() => EnterSensitivePrompt(GetForegroundWindow());
+
+    /// <summary>Marks one AppLock window (by its window handle) as a password or lock prompt.</summary>
+    public static void EnterSensitivePrompt(nint windowHandle)
+    {
+        lock (_promptLock) _sensitivePromptWindows.Add(windowHandle);
+    }
 
     public static void ExitSensitivePrompt()
     {
-        int value;
-        do { value = Volatile.Read(ref _sensitivePromptCount); }
-        while (value > 0 && Interlocked.CompareExchange(ref _sensitivePromptCount, value - 1, value) != value);
+        lock (_promptLock)
+        {
+            if (_sensitivePromptWindows.Count > 0)
+            {
+                _sensitivePromptWindows.RemoveAt(_sensitivePromptWindows.Count - 1);
+            }
+        }
     }
 
-    public static bool IsSensitivePromptActive => Volatile.Read(ref _sensitivePromptCount) > 0;
+    public static bool IsSensitivePromptActive
+    {
+        get { lock (_promptLock) return _sensitivePromptWindows.Count > 0; }
+    }
 
     private CancellationTokenSource? _screenshotCts;
     private int _screenshotBusy;
@@ -109,7 +123,6 @@ public sealed class ActivityLogService : IDisposable
         "LockApp", "LogonUI", "Winlogon", "ConsentUI", "CredentialUIBroker"
     };
 
-    private static readonly string OwnProcessName = Process.GetCurrentProcess().ProcessName;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> ProcessNames = new();
 
     public event EventHandler? StateChanged;
@@ -415,10 +428,14 @@ public sealed class ActivityLogService : IDisposable
         });
     }
 
-    // True only for AppLock's own window while a password or lock prompt is open. Typed
-    // characters are never saved for that window; all other windows are saved normally.
-    private static bool IsOwnPromptWindow(string app)
-        => IsSensitivePromptActive && string.Equals(app, OwnProcessName, StringComparison.OrdinalIgnoreCase);
+    // True only for the window that hosts an open AppLock password or lock prompt. Typed
+    // characters are never saved for that window. Other AppLock windows, such as the island
+    // and its Note and Text tools, are saved normally.
+    private static bool IsOwnPromptWindow(nint windowHandle)
+    {
+        if (windowHandle == nint.Zero) return false;
+        lock (_promptLock) return _sensitivePromptWindows.Contains(windowHandle);
+    }
 
     // ------------------------------------------------------------------ typed text (opt-in)
 
@@ -552,13 +569,14 @@ public sealed class ActivityLogService : IDisposable
     /// </summary>
     private bool EnsureTypedWindow()
     {
-        if (!TryGetWindowInfo(GetForegroundWindow(), out string app, out string title))
+        nint hwnd = GetForegroundWindow();
+        if (!TryGetWindowInfo(hwnd, out string app, out string title))
         {
             FlushTypedLine();
             return false;
         }
 
-        if (IsOwnPromptWindow(app))
+        if (IsOwnPromptWindow(hwnd))
         {
             FlushTypedLine();
             return false;

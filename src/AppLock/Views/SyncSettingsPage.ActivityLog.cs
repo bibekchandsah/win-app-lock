@@ -22,7 +22,14 @@ public sealed partial class SyncSettingsPage
 {
     private bool _refreshingActivity;
     private bool _activityDirty;
+    private bool _screenshotsDirty;
     private DispatcherQueueTimer? _activityTimer;
+
+    // The page lists only the newest 24 hours so the timeline and gallery open fast. Older
+    // entries stay in the log files and in the screenshot folder.
+    private static readonly TimeSpan ActivityListWindow = TimeSpan.FromHours(24);
+    private const int MaxTimelineRows = 500;
+    private const int MaxScreenshotTiles = 150;
 
     private ActivityLogService ActivitySvc => ServiceContainer.ActivityLog;
 
@@ -43,7 +50,6 @@ public sealed partial class SyncSettingsPage
             SelectInterval(options.ScreenshotIntervalSeconds);
             SelectRetention(options.RetentionDays);
 
-            ActivityDateFilterBox.SelectedIndex = 0;
             ActivityFilterBox.SelectedIndex = 0;
         }
         finally
@@ -74,6 +80,7 @@ public sealed partial class SyncSettingsPage
     {
         try { await ActivitySvc.Store.LoadRecentAsync(); } catch { }
         _activityDirty = true;
+        _screenshotsDirty = true;
     }
 
     private void ShutdownActivityLogUi()
@@ -93,19 +100,27 @@ public sealed partial class SyncSettingsPage
     private void OnActivityEntryAdded(object? sender, ActivityLogEntry e)
     {
         _activityDirty = true;
+        // The gallery is rebuilt only when a screenshot arrives, not on every key press.
+        if (e.EventType == ActivityEventType.ScreenshotSaved) _screenshotsDirty = true;
     }
 
     private void OnActivityScreenshotsChanged(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(() => { _activityDirty = true; });
+        DispatcherQueue.TryEnqueue(() => { _screenshotsDirty = true; });
     }
 
     private void ActivityTimer_Tick(DispatcherQueueTimer sender, object args)
     {
-        if (_activityDirty)
+        if (_activityDirty || _screenshotsDirty)
         {
+            bool timelineDirty = _activityDirty;
+            bool screenshotsDirty = _screenshotsDirty;
             _activityDirty = false;
-            RefreshActivityLogUi();
+            _screenshotsDirty = false;
+
+            UpdateActivitySessionText();
+            if (timelineDirty) RefreshActivityTimeline();
+            if (screenshotsDirty) RefreshActivityScreenshots();
         }
         else
         {
@@ -381,6 +396,8 @@ public sealed partial class SyncSettingsPage
     {
         if (ActivityLogStatusText is null) return;
 
+        _activityDirty = false;
+        _screenshotsDirty = false;
         UpdateActivitySessionText();
         RefreshActivityTimeline();
         RefreshActivityScreenshots();
@@ -504,18 +521,6 @@ public sealed partial class SyncSettingsPage
         };
         if (!typeOk) return false;
 
-        var local = entry.TimestampUtc.ToLocalTime();
-        string dateFilter = (ActivityDateFilterBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
-
-        bool dateOk = dateFilter switch
-        {
-            "today" => local.Date == DateTime.Today,
-            "7" => local.Date >= DateTime.Today.AddDays(-6),
-            "30" => local.Date >= DateTime.Today.AddDays(-29),
-            _ => true
-        };
-        if (!dateOk) return false;
-
         string search = ActivitySearchBox.Text?.Trim() ?? string.Empty;
         if (search.Length > 0)
         {
@@ -569,14 +574,18 @@ public sealed partial class SyncSettingsPage
     {
         if (ActivityTimelineList is null) return;
 
+        DateTimeOffset cutoff = DateTimeOffset.UtcNow - ActivityListWindow;
         IReadOnlyList<ActivityLogEntry> recent = ActivitySvc.GetRecentEntries();
         var rows = new List<ActivityLogRow>();
         DateTime lastDate = DateTime.MinValue;
 
-        foreach (var entry in recent
-                     .OrderByDescending(x => x.TimestampUtc)
-                     .Where(EntryMatchesFilter)
-                     .Take(500))
+        var inWindow = recent
+            .Where(x => x.TimestampUtc >= cutoff)
+            .OrderByDescending(x => x.TimestampUtc)
+            .Where(EntryMatchesFilter)
+            .ToList();
+
+        foreach (var entry in inWindow.Take(MaxTimelineRows))
         {
             var local = entry.TimestampUtc.ToLocalTime();
             string header = local.ToString("d MMMM yyyy", CultureInfo.CurrentCulture);
@@ -596,15 +605,25 @@ public sealed partial class SyncSettingsPage
 
         ActivityTimelineList.ItemsSource = rows;
         ActivityTimelineEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (ActivityTimelineHintText is not null)
+        {
+            string path = ActivitySvc.Store.ReadableLogFilePath(DateTimeOffset.Now);
+            ActivityTimelineHintText.Text = inWindow.Count > MaxTimelineRows
+                ? $"Showing the newest {MaxTimelineRows} entries from the last 24 hours. All entries are in the log file: {path}"
+                : $"Showing the last 24 hours only, so the list stays fast. Older entries are in the log file: {path}";
+        }
     }
 
     private void RefreshActivityScreenshots()
     {
         if (ActivityScreenshotsList is null) return;
 
+        DateTime cutoff = DateTime.Now - ActivityListWindow;
+        var shots = ActivitySvc.Store.GetScreenshotsSince(cutoff);
         var items = new List<ActivityLogScreenshotItem>();
 
-        foreach (var shot in ActivitySvc.Store.GetScreenshots().Take(200))
+        foreach (var shot in shots.Take(MaxScreenshotTiles))
         {
             BitmapImage? thumb = null;
             try
@@ -628,6 +647,14 @@ public sealed partial class SyncSettingsPage
         ActivityScreenshotsList.ItemsSource = items;
         if (ActivityDeleteSelectedScreenshotsButton is not null) ActivityDeleteSelectedScreenshotsButton.IsEnabled = false;
         ActivityScreenshotsEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (ActivityScreenshotsHintText is not null)
+        {
+            string folder = ActivitySvc.Store.ScreenshotsDirectory;
+            ActivityScreenshotsHintText.Text = shots.Count > MaxScreenshotTiles
+                ? $"Showing the newest {MaxScreenshotTiles} screenshots from the last 24 hours. {shots.Count - MaxScreenshotTiles} more are in the screenshots folder: {folder}"
+                : $"Showing screenshots from the last 24 hours only. Older screenshots are in the screenshots folder: {folder}";
+        }
     }
 
     private void ActivityFilter_Changed(object sender, SelectionChangedEventArgs e)
@@ -842,6 +869,23 @@ public sealed partial class SyncSettingsPage
         catch (Exception ex)
         {
             ActivityLogMessageText.Text = "Could not open the log folder: " + ex.Message;
+        }
+    }
+
+    private void ActivityOpenScreenshotsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string folder = ActivitySvc.Store.ScreenshotsDirectory;
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ActivityLogMessageText.Text = "Could not open the screenshots folder: " + ex.Message;
         }
     }
 

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using AppLock.Views;
 using AppLock.Services;
+using AppLock.Services.Activity;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
@@ -651,6 +652,10 @@ public sealed partial class MainWindow : Window
         if (_isAuthDialogOpen) return;
         _isAuthDialogOpen = true;
 
+        // Treat the window as a password prompt before the dialog shows. ContentDialog raises
+        // Opened a moment after ShowAsync, so keys typed in that gap are skipped too.
+        ActivityLogService.EnterSensitivePrompt(_hwnd.Value);
+
         try
         {
             // The window may have only just been restored from the tray, so give the XAML tree a
@@ -753,6 +758,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            ActivityLogService.ExitSensitivePrompt();
             _isAuthDialogOpen = false;
         }
     }
@@ -2012,6 +2018,7 @@ public sealed partial class MainWindow : Window
     {
         if (_isAuthDialogOpen) return;
         _isAuthDialogOpen = true;
+        ActivityLogService.EnterSensitivePrompt(_hwnd.Value);
 
         try
         {
@@ -2054,6 +2061,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            ActivityLogService.ExitSensitivePrompt();
             _isAuthDialogOpen = false;
         }
     }
@@ -2119,6 +2127,7 @@ public sealed partial class MainWindow : Window
 
         if (_isAuthDialogOpen) return;
         _isAuthDialogOpen = true;
+        ActivityLogService.EnterSensitivePrompt(_hwnd.Value);
 
         try
         {
@@ -2151,6 +2160,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            ActivityLogService.ExitSensitivePrompt();
             _isAuthDialogOpen = false;
         }
     }

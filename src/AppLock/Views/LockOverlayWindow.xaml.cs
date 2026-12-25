@@ -119,7 +119,7 @@ public sealed partial class LockOverlayWindow : Window
             if (active && !sensitiveHeld)
             {
                 sensitiveHeld = true;
-                ActivityLogService.EnterSensitivePrompt();
+                ActivityLogService.EnterSensitivePrompt(WindowHandle);
             }
             else if (!active && sensitiveHeld)
             {

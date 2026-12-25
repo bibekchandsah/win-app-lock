@@ -598,6 +598,23 @@ public class ActivityLogTests : IDisposable
     }
 
     [Fact]
+    public void Store_GetScreenshotsSince_SkipsOldScreenshots()
+    {
+        var store = NewStore();
+        using var bitmap = new Bitmap(4, 4);
+        DateTimeOffset oldWhen = DateTimeOffset.Now.AddHours(-30);
+        string oldShot = store.SaveScreenshotImage(bitmap, oldWhen);
+        string newShot = store.SaveScreenshotImage(bitmap, DateTimeOffset.Now.AddHours(-1));
+
+        // SaveScreenshotImage writes the file now, so give the old image its old time back.
+        File.SetLastWriteTime(Path.Combine(store.ScreenshotsDirectory, oldWhen.ToString("yyyy-MM-dd"), oldShot), oldWhen.LocalDateTime);
+
+        var recent = store.GetScreenshotsSince(DateTime.Now.AddHours(-24));
+        Assert.Single(recent);
+        Assert.Equal(newShot, recent[0].FileName);
+    }
+
+    [Fact]
     public async Task Store_Export_WritesReadableJsonl()
     {
         var store = NewStore();
