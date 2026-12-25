@@ -239,6 +239,14 @@ public sealed partial class WindowIslandWindow : Window
     private string _activeNotifFilter = "All";
     private bool _notifFilterChipsRevealed;
     private readonly HashSet<Guid> _expandedNotificationIds = new();
+    private const int NotificationPageSize = 25;
+    private List<NotificationHistoryItem> _notifUnpinnedFiltered = new();
+    private int _notifRenderedUnpinnedCount;
+    private DateTime? _notifLastRenderedDate;
+    private Button? _notifLoadMoreBtn;
+    private bool _notifLoadingMore;
+    private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> _notifFallbackIconCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _notifFallbackIconInFlight = new(StringComparer.OrdinalIgnoreCase);
     private bool _notifPullTracking;
     private double _notifPullStartY;
     private int _unreadNotifications;
@@ -715,6 +723,7 @@ public sealed partial class WindowIslandWindow : Window
         NotificationsScrollViewer.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerMoved), true);
         NotificationsScrollViewer.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(NotificationsScrollViewer_PointerReleased), true);
         NotificationsScrollViewer.ViewChanging += NotificationsScrollViewer_ViewChanging;
+        NotificationsScrollViewer.ViewChanged += NotificationsScrollViewer_ViewChanged;
 
         // Grab composition visuals for layer fading
         _foldedVisual = null; // set after Show() attaches the compositor
@@ -9747,6 +9756,210 @@ public sealed partial class WindowIslandWindow : Window
         return null;
     }
 
+    private void AppendNextNotificationPage()
+    {
+        if (NotificationsListPanel == null || _notifLoadingMore) return;
+        if (_notifRenderedUnpinnedCount >= _notifUnpinnedFiltered.Count) return;
+
+        _notifLoadingMore = true;
+        try
+        {
+            if (_notifLoadMoreBtn != null)
+            {
+                NotificationsListPanel.Children.Remove(_notifLoadMoreBtn);
+                _notifLoadMoreBtn = null;
+            }
+
+            int end = Math.Min(_notifRenderedUnpinnedCount + NotificationPageSize, _notifUnpinnedFiltered.Count);
+            for (int i = _notifRenderedUnpinnedCount; i < end; i++)
+            {
+                var item = _notifUnpinnedFiltered[i];
+                var d = item.ReceivedAt.Date;
+                if (_notifLastRenderedDate != d)
+                {
+                    _notifLastRenderedDate = d;
+                    string dayLabel = d == DateTime.Today
+                        ? "Today"
+                        : d == DateTime.Today.AddDays(-1)
+                            ? "Yesterday"
+                            : d.ToString("MMM d");
+                    NotificationsListPanel.Children.Add(new TextBlock
+                    {
+                        Text = dayLabel,
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(AdaptiveInkColor(0x8A)),
+                        Margin = new Thickness(4, NotificationsListPanel.Children.Count > 0 ? 6 : 0, 0, 1)
+                    });
+                }
+                NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
+            }
+            _notifRenderedUnpinnedCount = end;
+
+            int remaining = _notifUnpinnedFiltered.Count - _notifRenderedUnpinnedCount;
+            if (remaining > 0)
+            {
+                var moreBtn = new Button
+                {
+                    Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Height = 26,
+                    Padding = new Thickness(14, 0, 14, 0),
+                    CornerRadius = new CornerRadius(13),
+                    Margin = new Thickness(0, 6, 0, 4),
+                    Content = new TextBlock
+                    {
+                        Text = $"Load more ({remaining} remaining)",
+                        FontSize = 10.5,
+                        Foreground = new SolidColorBrush(AdaptiveInkColor(0xB8))
+                    }
+                };
+                moreBtn.Click += (_, _) => AppendNextNotificationPage();
+                _notifLoadMoreBtn = moreBtn;
+                NotificationsListPanel.Children.Add(moreBtn);
+            }
+        }
+        finally
+        {
+            _notifLoadingMore = false;
+        }
+    }
+
+    private async Task LoadNotificationIconFallbackAsync(string cacheKey, string? appName, string? primaryId, Border badge)
+    {
+        if (!_notifFallbackIconInFlight.Add(cacheKey)) return;
+        try
+        {
+            byte[]? pngBytes = await Task.Run(async () =>
+            {
+                // 1. Direct exe path
+                if (!string.IsNullOrWhiteSpace(primaryId) && File.Exists(primaryId))
+                {
+                    try
+                    {
+                        using var ico = System.Drawing.Icon.ExtractAssociatedIcon(primaryId);
+                        if (ico != null)
+                        {
+                            using var bmp = ico.ToBitmap();
+                            using var ms = new MemoryStream();
+                            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                            return ms.ToArray();
+                        }
+                    }
+                    catch { }
+                }
+
+                // 2. MSIX / Store AUMID logo lookup
+                if (!string.IsNullOrWhiteSpace(primaryId) && primaryId.Contains('!'))
+                {
+                    try
+                    {
+                        var pm = new Windows.Management.Deployment.PackageManager();
+                        foreach (var pkg in pm.FindPackagesForUser(string.Empty))
+                        {
+                            try
+                            {
+                                if (pkg.IsFramework || pkg.IsResourcePackage || pkg.IsBundle) continue;
+                                var entries = await pkg.GetAppListEntriesAsync();
+                                if (entries == null) continue;
+                                foreach (var entry in entries)
+                                {
+                                    if (!string.Equals(entry.AppUserModelId, primaryId, StringComparison.OrdinalIgnoreCase)) continue;
+                                    var logoRef = entry.DisplayInfo?.GetLogo(new Windows.Foundation.Size(32, 32));
+                                    if (logoRef == null) continue;
+                                    using var stream = await logoRef.OpenReadAsync();
+                                    using var netStream = stream.AsStreamForRead();
+                                    using var ms = new MemoryStream();
+                                    await netStream.CopyToAsync(ms);
+                                    return ms.ToArray();
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                    catch { }
+                }
+
+                // 3. Running process icon matching appName or extracted primaryId tokens (e.g. com.freebuff.desktop -> freebuff)
+                var tokens = new List<string>();
+                if (!string.IsNullOrWhiteSpace(appName) && appName.Length >= 3 &&
+                    !appName.Equals("desktop", StringComparison.OrdinalIgnoreCase) &&
+                    !appName.Equals("Other", StringComparison.OrdinalIgnoreCase))
+                {
+                    tokens.Add(appName.Trim());
+                }
+                if (!string.IsNullOrWhiteSpace(primaryId))
+                {
+                    foreach (var part in primaryId.Split(new[] { '.', '!', '_', '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (part.Length < 4) continue;
+                        if (part.Equals("com", StringComparison.OrdinalIgnoreCase) ||
+                            part.Equals("org", StringComparison.OrdinalIgnoreCase) ||
+                            part.Equals("net", StringComparison.OrdinalIgnoreCase) ||
+                            part.Equals("app", StringComparison.OrdinalIgnoreCase) ||
+                            part.Equals("desktop", StringComparison.OrdinalIgnoreCase) ||
+                            part.Equals("windows", StringComparison.OrdinalIgnoreCase) ||
+                            part.Equals("microsoft", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        tokens.Add(part);
+                    }
+                }
+
+                if (tokens.Count > 0)
+                {
+                    foreach (var proc in System.Diagnostics.Process.GetProcesses())
+                    {
+                        try
+                        {
+                            string pName = proc.ProcessName;
+                            if (!tokens.Any(t => pName.Contains(t, StringComparison.OrdinalIgnoreCase))) continue;
+                            string? exe = proc.MainModule?.FileName;
+                            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe)) continue;
+                            using var ico = System.Drawing.Icon.ExtractAssociatedIcon(exe);
+                            if (ico == null) continue;
+                            using var bmp = ico.ToBitmap();
+                            using var ms = new MemoryStream();
+                            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                            return ms.ToArray();
+                        }
+                        catch { }
+                    }
+                }
+
+                return null;
+            });
+
+            Microsoft.UI.Xaml.Media.Imaging.BitmapImage? resolved = null;
+            if (pngBytes != null && pngBytes.Length > 0)
+            {
+                using var ms = new MemoryStream(pngBytes);
+                var ras = ms.AsRandomAccessStream();
+                var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 64 };
+                await bmp.SetSourceAsync(ras);
+                resolved = bmp;
+            }
+
+            _notifFallbackIconCache[cacheKey] = resolved;
+            if (resolved != null)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    badge.CornerRadius = new CornerRadius(7);
+                    badge.Background = new ImageBrush { ImageSource = resolved, Stretch = Stretch.UniformToFill };
+                    badge.Child = null;
+                });
+            }
+        }
+        catch
+        {
+            _notifFallbackIconCache[cacheKey] = null;
+        }
+        finally
+        {
+            _notifFallbackIconInFlight.Remove(cacheKey);
+        }
+    }
+
     private void CardContentGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         if (_activeCardKind != "windows-toast") return;
@@ -10129,6 +10342,17 @@ public sealed partial class WindowIslandWindow : Window
         _notifPullTracking = false;
     }
 
+    private void NotificationsScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (NotificationsScrollViewer == null || _settings.NotificationsGroupByApp) return;
+        if (_notifRenderedUnpinnedCount >= _notifUnpinnedFiltered.Count) return;
+        if (NotificationsScrollViewer.ScrollableHeight > 0 &&
+            NotificationsScrollViewer.VerticalOffset >= NotificationsScrollViewer.ScrollableHeight - 80)
+        {
+            AppendNextNotificationPage();
+        }
+    }
+
     private void NotificationsScrollViewer_ViewChanging(object? sender, ScrollViewerViewChangingEventArgs e)
     {
         if (e.NextView.VerticalOffset < -0.5 && !_notifFilterChipsRevealed)
@@ -10302,32 +10526,15 @@ public sealed partial class WindowIslandWindow : Window
             }
         }
 
-        // 2. Remaining notifications: flat list with date dividers by default, or categorized by app if enabled
+        // 2. Remaining notifications: flat list with date dividers (lazy loaded) by default, or categorized by app if enabled
+        _notifUnpinnedFiltered = filtered.Where(n => !n.IsPinned).OrderByDescending(n => n.ReceivedAt).ToList();
+        _notifRenderedUnpinnedCount = 0;
+        _notifLastRenderedDate = null;
+        _notifLoadMoreBtn = null;
+
         if (!_settings.NotificationsGroupByApp)
         {
-            DateTime? lastDate = null;
-            foreach (var item in filtered.Where(n => !n.IsPinned).OrderByDescending(n => n.ReceivedAt))
-            {
-                var d = item.ReceivedAt.Date;
-                if (lastDate != d)
-                {
-                    lastDate = d;
-                    string dayLabel = d == DateTime.Today
-                        ? "Today"
-                        : d == DateTime.Today.AddDays(-1)
-                            ? "Yesterday"
-                            : d.ToString("MMM d");
-                    NotificationsListPanel.Children.Add(new TextBlock
-                    {
-                        Text = dayLabel,
-                        FontSize = 10,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = new SolidColorBrush(AdaptiveInkColor(0x8A)),
-                        Margin = new Thickness(4, NotificationsListPanel.Children.Count > 0 ? 6 : 0, 0, 1)
-                    });
-                }
-                NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
-            }
+            AppendNextNotificationPage();
             return;
         }
 
@@ -10575,6 +10782,18 @@ public sealed partial class WindowIslandWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var appIcon = GetNotificationIcon(item.IconUri);
+        string fallbackKey = !string.IsNullOrWhiteSpace(item.PrimaryId)
+            ? item.PrimaryId.Trim()
+            : (item.AppName?.Trim() ?? string.Empty);
+        if (appIcon == null && fallbackKey.Length > 0 &&
+            _notifFallbackIconCache.TryGetValue(fallbackKey, out var cachedFallback))
+        {
+            appIcon = cachedFallback;
+        }
+
+        bool isSystemToast = !string.IsNullOrWhiteSpace(item.PrimaryId) &&
+                             item.PrimaryId.StartsWith("Windows.SystemToast.", StringComparison.OrdinalIgnoreCase);
+
         var iconWrapper = new Grid { VerticalAlignment = VerticalAlignment.Top };
         var badge = new Border
         {
@@ -10589,12 +10808,17 @@ public sealed partial class WindowIslandWindow : Window
         {
             badge.Child = new FontIcon
             {
-                Glyph = "\uEA8F",
+                Glyph = isSystemToast ? "\uE770" : "\uEA8F",
                 FontSize = 12,
                 Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x60, 0xCD, 0xFF)),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            if (!isSystemToast && fallbackKey.Length > 0 &&
+                !_notifFallbackIconCache.ContainsKey(fallbackKey))
+            {
+                _ = LoadNotificationIconFallbackAsync(fallbackKey, item.AppName, item.PrimaryId, badge);
+            }
         }
         iconWrapper.Children.Add(badge);
         if (!item.IsRead)
