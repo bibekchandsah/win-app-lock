@@ -396,6 +396,7 @@ public sealed partial class WindowIslandWindow : Window
     private bool                              _controlsMicPointerDown;
     private bool                              _controlsMicUserSelected;
     private string?                           _controlsMicLastTooltip;
+    private readonly Dictionary<string, float> _micPreMuteVolumes = new(StringComparer.OrdinalIgnoreCase);
     private string?                           _pendingDefaultMicId;
     private DateTime                          _pendingDefaultMicUntil = DateTime.MinValue;
     private bool                              _controlsMicDirty = true;
@@ -11529,12 +11530,40 @@ public sealed partial class WindowIslandWindow : Window
         try
         {
             using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
-            using var dev = enumerator.GetDefaultAudioEndpoint(
-                NAudio.CoreAudioApi.DataFlow.Capture,
-                NAudio.CoreAudioApi.Role.Communications);
-            if (dev != null)
+            var handled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool? targetMute = null;
+
+            foreach (var role in new[]
             {
-                dev.AudioEndpointVolume.Mute = !dev.AudioEndpointVolume.Mute;
+                NAudio.CoreAudioApi.Role.Communications,
+                NAudio.CoreAudioApi.Role.Console
+            })
+            {
+                try
+                {
+                    using var dev = enumerator.GetDefaultAudioEndpoint(
+                        NAudio.CoreAudioApi.DataFlow.Capture, role);
+                    if (dev == null || !handled.Add(dev.ID)) continue;
+
+                    targetMute ??= !dev.AudioEndpointVolume.Mute;
+                    dev.AudioEndpointVolume.Mute = targetMute.Value;
+
+                    // Bluetooth HFP headsets (e.g. AirPods) may ignore endpoint mute.
+                    if (targetMute.Value && !dev.AudioEndpointVolume.Mute)
+                    {
+                        float cur = dev.AudioEndpointVolume.MasterVolumeLevelScalar * 100f;
+                        if (cur > 0.5f) _micPreMuteVolumes[dev.ID] = cur;
+                        ServiceContainer.MicrophoneVolumeLockService?.SetSoftMuted(dev.ID, true);
+                        dev.AudioEndpointVolume.MasterVolumeLevelScalar = 0f;
+                    }
+                    else if (!targetMute.Value && _micPreMuteVolumes.Remove(dev.ID, out float prev))
+                    {
+                        ServiceContainer.MicrophoneVolumeLockService?.SetSoftMuted(dev.ID, false);
+                        dev.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(prev / 100f, 0f, 1f);
+                        ServiceContainer.MicrophoneVolumeLockService?.NoteUserVolume(dev.ID, prev);
+                    }
+                }
+                catch { }
             }
         }
         catch { }
@@ -14656,7 +14685,7 @@ public sealed partial class WindowIslandWindow : Window
     private void UpdateControlsMicDeviceState(AppLock.Services.Audio.MicrophoneDevice mic)
     {
         int vol = Math.Clamp((int)Math.Round(mic.GetVolume()), 0, 100);
-        bool muted = mic.IsMuted();
+        bool muted = mic.IsMuted() || (vol == 0 && _micPreMuteVolumes.ContainsKey(mic.DeviceId));
 
         if (!_controlsMicPointerDown)
         {
@@ -14758,6 +14787,11 @@ public sealed partial class WindowIslandWindow : Window
         var mic = _controlsMicService?.GetMicrophone(_selectedMicDeviceId);
         if (mic == null) return;
 
+        if (val > 0.5f)
+        {
+            _micPreMuteVolumes.Remove(mic.DeviceId);
+            ServiceContainer.MicrophoneVolumeLockService?.SetSoftMuted(mic.DeviceId, false);
+        }
         mic.SetVolume(val);
         ServiceContainer.MicrophoneVolumeLockService?.NoteUserVolume(mic.DeviceId, val);
         if (ServiceContainer.Settings.VolumeMixer.LockMicrophoneVolume)
@@ -14774,12 +14808,16 @@ public sealed partial class WindowIslandWindow : Window
 
         if (mic != null)
         {
-            bool targetMute = !mic.IsMuted();
+            bool currentlyMuted = mic.IsMuted() ||
+                                (mic.GetVolume() <= 0.5f && _micPreMuteVolumes.ContainsKey(mic.DeviceId));
+            bool targetMute = !currentlyMuted;
+
             mic.SetMute(targetMute);
 
             // If the cached MMDevice handle is stale or refused the mute toggle,
-            // fall back to a fresh enumerator handle for the same device ID.
-            if (mic.IsMuted() != targetMute)
+            // retry via a fresh enumerator handle for the exact device ID.
+            bool applied = mic.IsMuted() == targetMute;
+            if (!applied)
             {
                 try
                 {
@@ -14788,9 +14826,31 @@ public sealed partial class WindowIslandWindow : Window
                     if (fresh != null)
                     {
                         fresh.AudioEndpointVolume.Mute = targetMute;
+                        applied = fresh.AudioEndpointVolume.Mute == targetMute;
                     }
                 }
                 catch { }
+            }
+
+            // External / Bluetooth HFP mics (e.g. AirPods) can silently ignore endpoint mute.
+            // Fall back to saving the current volume and setting it to 0 (and restoring on unmute).
+            // Notify MicrophoneVolumeLockService so it does not restore the volume while muted.
+            if (targetMute && !applied)
+            {
+                float currentVol = mic.GetVolume();
+                if (currentVol > 0.5f)
+                    _micPreMuteVolumes[mic.DeviceId] = currentVol;
+                ServiceContainer.MicrophoneVolumeLockService?.SetSoftMuted(mic.DeviceId, true);
+                mic.SetVolume(0f);
+            }
+            else if (!targetMute)
+            {
+                ServiceContainer.MicrophoneVolumeLockService?.SetSoftMuted(mic.DeviceId, false);
+                if (_micPreMuteVolumes.Remove(mic.DeviceId, out float savedVol))
+                {
+                    mic.SetVolume(Math.Clamp(savedVol, 0f, 100f));
+                    ServiceContainer.MicrophoneVolumeLockService?.NoteUserVolume(mic.DeviceId, savedVol);
+                }
             }
 
             UpdateControlsMicDeviceState(mic);
@@ -14798,7 +14858,7 @@ public sealed partial class WindowIslandWindow : Window
             return;
         }
 
-        // No selected mic device cached yet — toggle the system default communications mic directly.
+        // No selected mic device cached yet — toggle the system default mics directly.
         ToggleSystemDefaultMicMute();
     }
 

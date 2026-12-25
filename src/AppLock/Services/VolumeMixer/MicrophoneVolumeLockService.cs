@@ -27,6 +27,7 @@ public sealed class MicrophoneVolumeLockService : IDisposable
     private readonly DispatcherQueue? _dispatcherQueue;
     private readonly Timer _timer;
     private readonly object _gate = new();
+    private readonly HashSet<string> _softMutedDevices = new(StringComparer.OrdinalIgnoreCase);
 
     private MicrophoneVolumeService? _microphones;
     private DateTime _lastDeviceRefresh = DateTime.MinValue;
@@ -127,6 +128,20 @@ public sealed class MicrophoneVolumeLockService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Marks a microphone as intentionally software-muted (held at 0% because its driver ignores
+    /// endpoint mute, e.g. Bluetooth HFP headsets). While muted, the watcher will not restore its volume.
+    /// </summary>
+    public void SetSoftMuted(string deviceId, bool muted)
+    {
+        if (string.IsNullOrEmpty(deviceId)) return;
+        lock (_gate)
+        {
+            if (muted) _softMutedDevices.Add(deviceId);
+            else _softMutedDevices.Remove(deviceId);
+        }
+    }
+
     private void EvaluateOnUiThread()
     {
         var queue = _dispatcherQueue;
@@ -170,6 +185,9 @@ public sealed class MicrophoneVolumeLockService : IDisposable
                         captured++;
                         continue;
                     }
+
+                    // Do not fight an intentional mute (hardware or software fallback for Bluetooth headsets).
+                    if (_softMutedDevices.Contains(id) || microphone.IsMuted()) continue;
 
                     var current = microphone.GetVolume();
                     if (Math.Abs(current - target) <= TolerancePercent) continue;
