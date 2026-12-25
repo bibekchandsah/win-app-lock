@@ -511,7 +511,7 @@ public sealed partial class ClipboardPopupWindow : Window
 
             int count = await ServiceContainer.ClipboardStore.GetItemCountAsync();
             int limit = ServiceContainer.Settings.Clipboard.MaxItems;
-            FooterStatsText.Text = $"{count} / {limit} items";
+            FooterStatsText.Text = limit <= 0 ? $"{count} items" : $"{count} / {limit} items";
 
             EmptyStatePanel.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyStateText.Text = string.IsNullOrEmpty(_currentSearch) ? "Nothing copied yet" : "No matching items";
@@ -880,7 +880,7 @@ public sealed partial class ClipboardPopupWindow : Window
             UpdateSelectionUi();
             int count = await ServiceContainer.ClipboardStore.GetItemCountAsync();
             int limit = ServiceContainer.Settings.Clipboard.MaxItems;
-            FooterStatsText.Text = $"{count} / {limit} items";
+            FooterStatsText.Text = limit <= 0 ? $"{count} items" : $"{count} / {limit} items";
             EmptyStatePanel.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally

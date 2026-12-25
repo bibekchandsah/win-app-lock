@@ -307,6 +307,7 @@ SELECT last_insert_rowid();
 
     private async Task EnforceLimitInternalAsync(SqliteConnection conn, int maxItems)
     {
+        if (maxItems <= 0) return;
         if (maxItems < 10) maxItems = 10;
 
         using var countCmd = conn.CreateCommand();
@@ -416,7 +417,13 @@ LIMIT @excess;
             }
 
             string where = whereClauses.Count > 0 ? "WHERE " + string.Join(" AND ", whereClauses) : "";
-            int fetchLimit = string.IsNullOrWhiteSpace(search) ? limit : Math.Max(limit * 5, 500);
+            string limitClause = string.Empty;
+            if (limit > 0)
+            {
+                int fetchLimit = string.IsNullOrWhiteSpace(search) ? limit : Math.Max(limit * 5, 500);
+                limitClause = "LIMIT @limit";
+                cmd.Parameters.AddWithValue("@limit", fetchLimit);
+            }
 
             cmd.CommandText = $@"
 SELECT id, type, content, preview, html, hash, image_path, thumb_path,
@@ -426,9 +433,8 @@ SELECT id, type, content, preview, html, hash, image_path, thumb_path,
 FROM items
 {where}
 ORDER BY last_used_at DESC
-LIMIT @limit;
+{limitClause};
 ";
-            cmd.Parameters.AddWithValue("@limit", fetchLimit);
 
             using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())

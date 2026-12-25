@@ -156,7 +156,9 @@ public sealed partial class ClipboardHistoryPage : Page
 
             int count = await ServiceContainer.ClipboardStore.GetItemCountAsync();
             int limit = ServiceContainer.Settings.Clipboard.MaxItems;
-            StatsSubtext.Text = $"Showing {Items.Count} items • Stored: {count} / {limit}";
+            StatsSubtext.Text = limit <= 0
+                ? $"Showing {Items.Count} items • Stored: {count}"
+                : $"Showing {Items.Count} items • Stored: {count} / {limit}";
 
             if (Items.Count == 0)
             {

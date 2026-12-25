@@ -6,7 +6,7 @@ namespace AppLock.Models;
 public sealed class ClipboardSettings
 {
     public bool Enabled { get; set; } = false;
-    public int MaxItems { get; set; } = 100;            // 10..5000
+    public int MaxItems { get; set; } = 100;            // 0 = no limit, otherwise 10..5000
     public string Hotkey { get; set; } = "Ctrl+Shift+V";
     public bool CaptureText { get; set; } = true;
     public bool CaptureImages { get; set; } = true;
@@ -32,7 +32,7 @@ public sealed class ClipboardSettings
 
     public void Clamp()
     {
-        MaxItems = Math.Clamp(MaxItems, 10, 5000);
+        MaxItems = MaxItems <= 0 ? 0 : Math.Clamp(MaxItems, 10, 5000);
         MaxTextKb = Math.Max(1, MaxTextKb);
         MaxImageMb = Math.Max(1, MaxImageMb);
         StorageCapMb = Math.Max(10, StorageCapMb);

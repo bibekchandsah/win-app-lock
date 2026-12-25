@@ -147,6 +147,7 @@
                                             <ComboBoxItem Content="250 items" Tag="250"/>
                                             <ComboBoxItem Content="500 items" Tag="500"/>
                                             <ComboBoxItem Content="1000 items" Tag="1000"/>
+                                            <ComboBoxItem Content="No limit" Tag="0"/>
                                             <ComboBoxItem Content="Custom..." Tag="custom"/>
                                         </ComboBox>
                                     </Grid>
