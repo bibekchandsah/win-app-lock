@@ -107,6 +107,9 @@ public sealed class ActivityLogService : IDisposable
         "LockApp", "LogonUI", "Winlogon", "ConsentUI", "CredentialUIBroker"
     };
 
+    private static readonly string OwnProcessName = Process.GetCurrentProcess().ProcessName;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> ProcessNames = new();
+
     public event EventHandler? StateChanged;
     public event EventHandler<ActivityLogEntry>? EntryAdded;
     public event EventHandler? ScreenshotsChanged;
@@ -340,7 +343,7 @@ public sealed class ActivityLogService : IDisposable
             if (!specialOn && !typedOn) return;
 
             if (typedOn) OnTypedTextKey(vk, scanCode);
-            if (!specialOn || IsSensitivePromptActive) return;
+            if (!specialOn) return;
 
             bool repeat;
             lock (_sync)
@@ -350,8 +353,9 @@ public sealed class ActivityLogService : IDisposable
 
             if (repeat) return;
 
-            string? shortcut = ActivityKeyMapper.MapAllowedShortcut(
+            string? shortcut = ActivityKeyMapper.MapShortcut(
                 vk,
+                extended,
                 IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3),
                 IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5),
                 IsKeyDown(0x10) || IsKeyDown(0xA0) || IsKeyDown(0xA1),
@@ -401,12 +405,18 @@ public sealed class ActivityLogService : IDisposable
         ThreadPool.QueueUserWorkItem(_ =>
         {
             if (!TryGetWindowInfo(foregroundWindow, out string app, out string title)) return;
+            if (IsOwnPromptWindow(app)) return;
 
             entry.Application = app;
             entry.WindowTitle = title;
             _ = RecordAsync(entry);
         });
     }
+
+    // While an AppLock password prompt is open, its own window is skipped. Keys and window
+    // changes in other apps are still saved, so logging does not wait for the unlock.
+    private static bool IsOwnPromptWindow(string app)
+        => IsSensitivePromptActive && string.Equals(app, OwnProcessName, StringComparison.OrdinalIgnoreCase);
 
     // ------------------------------------------------------------------ typed text (opt-in)
 
@@ -577,10 +587,7 @@ public sealed class ActivityLogService : IDisposable
         GetWindowThreadProcessId(hwnd, out pid);
         if (pid == 0) return false;
 
-        string name;
-        try { name = Process.GetProcessById((int)pid).ProcessName; }
-        catch { return false; }
-
+        if (!TryGetProcessName(pid, out string name)) return false;
         if (string.IsNullOrWhiteSpace(name) || SensitiveApps.Contains(name)) return false;
 
         var buffer = new StringBuilder(512);
@@ -591,6 +598,32 @@ public sealed class ActivityLogService : IDisposable
 
         app = name;
         title = windowTitle;
+        return true;
+    }
+
+    // Process names rarely change, so the name is cached per process id. This keeps the
+    // work off the input thread cheap when a key or window change is sampled.
+    private static bool TryGetProcessName(uint pid, out string name)
+    {
+        if (ProcessNames.TryGetValue(pid, out string? cached) && cached.Length > 0)
+        {
+            name = cached;
+            return true;
+        }
+
+        try
+        {
+            name = Process.GetProcessById((int)pid).ProcessName;
+        }
+        catch
+        {
+            name = string.Empty;
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (ProcessNames.Count > 256) ProcessNames.Clear();
+        ProcessNames[pid] = name;
         return true;
     }
 
@@ -646,11 +679,11 @@ public sealed class ActivityLogService : IDisposable
     private void OnWindowTick(object? state)
     {
         if (_disposed || Status != ActivityLogStatus.Recording || !Options.ActiveWindowLoggingEnabled) return;
-        if (IsSensitivePromptActive) return;
 
         try
         {
             if (!TryGetWindowInfo(GetForegroundWindow(), out string app, out string title)) return;
+            if (IsOwnPromptWindow(app)) return;
 
             string signature = app + "\u001F" + title;
 
@@ -790,7 +823,7 @@ public sealed class ActivityLogService : IDisposable
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0) return false;
 
-            string app = Process.GetProcessById((int)pid).ProcessName;
+            if (!TryGetProcessName(pid, out string app)) return false;
             return app.Equals("LockApp", StringComparison.OrdinalIgnoreCase) ||
                    app.Equals("LogonUI", StringComparison.OrdinalIgnoreCase) ||
                    app.Equals("Winlogon", StringComparison.OrdinalIgnoreCase);

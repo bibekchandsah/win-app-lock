@@ -68,17 +68,55 @@ public static class ActivityKeyAllowList
         "Left Arrow", "Right Arrow", "Up Arrow", "Down Arrow", "Windows key"
     };
 
-    /// <summary>Explicit shortcut identifiers. Arbitrary key combinations are not recorded.</summary>
-    public static readonly IReadOnlySet<string> Shortcuts = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>Key names that can end a shortcut, for example R in Ctrl+Shift+R or Tab in Alt+Tab.</summary>
+    private static readonly IReadOnlySet<string> ShortcutKeyNames = new HashSet<string>(StringComparer.Ordinal)
     {
-        "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A",
-        "Ctrl+S", "Ctrl+P", "Ctrl+F", "Ctrl+Shift+S", "Ctrl+Shift+V",
-        "Alt+Tab", "Win+D", "Win+E", "Win+L", "Win+V"
+        "Space", "Tab", "Enter", "NumEnter", "Backspace", "Esc", "Delete", "NumDelete",
+        "Insert", "Home", "End", "PageUp", "PageDown", "Left", "Up", "Right", "Down",
+        "PrtSc", "NumLock", "ScrollLock", "CapsLock",
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+        "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+        "Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9",
+        ";", "=", ",", "-", ".", "/", "`", "[", "\\", "]", "'", "*", "+"
     };
 
     public static bool IsAllowedSpecialKey(string? key) => key is not null && SpecialKeys.Contains(key);
 
-    public static bool IsAllowedShortcut(string? shortcut) => shortcut is not null && Shortcuts.Contains(shortcut);
+    /// <summary>
+    /// Accepts a shortcut that has at least one of Ctrl, Alt or Win and ends with a known key name,
+    /// for example Ctrl+Shift+R, Alt+Tab or Win+Shift+S. Shift alone is typing, not a shortcut.
+    /// </summary>
+    public static bool IsAllowedShortcut(string? shortcut)
+    {
+        if (string.IsNullOrWhiteSpace(shortcut) || shortcut.Length > 64) return false;
+
+        string[] parts = shortcut.Split('+');
+        if (parts.Length < 2 || parts.Length > 5) return false;
+
+        bool ctrl = false, alt = false, shift = false, win = false;
+        for (int i = 0; i < parts.Length - 1; i++)
+        {
+            switch (parts[i])
+            {
+                case "Ctrl": if (ctrl) return false; ctrl = true; break;
+                case "Alt": if (alt) return false; alt = true; break;
+                case "Shift": if (shift) return false; shift = true; break;
+                case "Win": if (win) return false; win = true; break;
+                default: return false;
+            }
+        }
+
+        if (!ctrl && !alt && !win) return false;
+
+        string key = parts[^1];
+        if (key.Length == 1)
+        {
+            char ch = key[0];
+            return ch is >= 'A' and <= 'Z' or >= '0' and <= '9';
+        }
+
+        return ShortcutKeyNames.Contains(key);
+    }
 
     /// <summary>Final check before a line is written to disk.</summary>
     public static bool IsValid(ActivityLogEntry entry)
@@ -146,51 +184,77 @@ public static class ActivityKeyMapper
         }
     }
 
-    /// <summary>Returns a shortcut identifier only for the explicit allow-list (log.md section 3).</summary>
-    public static string? MapAllowedShortcut(uint vk, bool ctrl, bool alt, bool shift, bool win)
+    /// <summary>
+    /// Returns a shortcut name for any key pressed with Ctrl, Alt or Win, for example
+    /// Ctrl+Shift+R. Returns null for plain keys, Shift-only presses and modifier keys alone.
+    /// </summary>
+    public static string? MapShortcut(uint vk, bool extended, bool ctrl, bool alt, bool shift, bool win)
     {
-        if (win && !ctrl && !alt && !shift)
+        if (!ctrl && !alt && !win) return null;
+        if (IsModifierKey(vk)) return null;
+
+        string? key = ShortcutKeyName(vk, extended);
+        if (key is null) return null;
+
+        var parts = new List<string>(5);
+        if (win) parts.Add("Win");
+        if (ctrl) parts.Add("Ctrl");
+        if (alt) parts.Add("Alt");
+        if (shift) parts.Add("Shift");
+        parts.Add(key);
+        return string.Join("+", parts);
+    }
+
+    private static bool IsModifierKey(uint vk) => vk is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C
+        or (>= 0xA0 and <= 0xA5);
+
+    /// <summary>Short readable key name that does not depend on the keyboard layout.</summary>
+    private static string? ShortcutKeyName(uint vk, bool extended)
+    {
+        if (vk is >= 0x41 and <= 0x5A) return ((char)vk).ToString();
+        if (vk is >= 0x30 and <= 0x39) return ((char)vk).ToString();
+        if (vk is >= 0x60 and <= 0x69) return "Num" + (vk - 0x60);
+        if (vk is >= 0x70 and <= 0x87) return "F" + (vk - 0x6F);
+
+        return vk switch
         {
-            return vk switch
-            {
-                0x44 => "Win+D",
-                0x45 => "Win+E",
-                0x4C => "Win+L",
-                0x56 => "Win+V",
-                _ => null
-            };
-        }
-
-        if (alt && !ctrl && !win && !shift && vk == 0x09) return "Alt+Tab";
-
-        if (ctrl && !alt && !win)
-        {
-            if (shift)
-            {
-                return vk switch
-                {
-                    0x53 => "Ctrl+Shift+S",
-                    0x56 => "Ctrl+Shift+V",
-                    _ => null
-                };
-            }
-
-            return vk switch
-            {
-                0x43 => "Ctrl+C",
-                0x56 => "Ctrl+V",
-                0x58 => "Ctrl+X",
-                0x5A => "Ctrl+Z",
-                0x59 => "Ctrl+Y",
-                0x41 => "Ctrl+A",
-                0x53 => "Ctrl+S",
-                0x50 => "Ctrl+P",
-                0x46 => "Ctrl+F",
-                _ => null
-            };
-        }
-
-        return null;
+            0x20 => "Space",
+            0x09 => "Tab",
+            0x0D => extended ? "NumEnter" : "Enter",
+            0x08 => "Backspace",
+            0x1B => "Esc",
+            0x2E => extended ? "NumDelete" : "Delete",
+            0x2D => "Insert",
+            0x24 => "Home",
+            0x23 => "End",
+            0x21 => "PageUp",
+            0x22 => "PageDown",
+            0x25 => "Left",
+            0x26 => "Up",
+            0x27 => "Right",
+            0x28 => "Down",
+            0x2C => "PrtSc",
+            0x90 => "NumLock",
+            0x91 => "ScrollLock",
+            0x14 => "CapsLock",
+            0x6A => "*",
+            0x6B => "+",
+            0x6D => "-",
+            0x6E => ".",
+            0x6F => "/",
+            0xBA => ";",
+            0xBB => "=",
+            0xBC => ",",
+            0xBD => "-",
+            0xBE => ".",
+            0xBF => "/",
+            0xC0 => "`",
+            0xDB => "[",
+            0xDC => "\\",
+            0xDD => "]",
+            0xDE => "'",
+            _ => null
+        };
     }
 }
 

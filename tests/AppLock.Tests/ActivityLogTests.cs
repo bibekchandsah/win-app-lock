@@ -93,10 +93,18 @@ public class ActivityLogTests : IDisposable
     [Theory]
     [InlineData("Ctrl+C", true)]
     [InlineData("Ctrl+Shift+S", true)]
+    [InlineData("Ctrl+Shift+R", true)]
+    [InlineData("Ctrl+Q", true)]
     [InlineData("Win+L", true)]
-    [InlineData("Ctrl+Q", false)]
+    [InlineData("Win+Shift+S", true)]
+    [InlineData("Alt+F4", true)]
+    [InlineData("Shift+A", false)]
+    [InlineData("R", false)]
     [InlineData("a", false)]
-    public void Validation_EnforcesShortcutAllowList(string shortcut, bool allowed)
+    [InlineData("Ctrl+", false)]
+    [InlineData("Ctrl+Ctrl+C", false)]
+    [InlineData("Foo+C", false)]
+    public void Validation_AcceptsAnyModifierShortcut(string shortcut, bool allowed)
     {
         Assert.Equal(allowed, ActivityKeyAllowList.IsAllowedShortcut(shortcut));
     }
@@ -407,13 +415,20 @@ public class ActivityLogTests : IDisposable
     }
 
     [Fact]
-    public void KeyMapper_MapsOnlyAllowListedShortcuts()
+    public void KeyMapper_MapsAnyModifierShortcut()
     {
-        Assert.Equal("Ctrl+C", ActivityKeyMapper.MapAllowedShortcut(0x43, ctrl: true, alt: false, shift: false, win: false));
-        Assert.Equal("Ctrl+Shift+S", ActivityKeyMapper.MapAllowedShortcut(0x53, ctrl: true, alt: false, shift: true, win: false));
-        Assert.Equal("Win+L", ActivityKeyMapper.MapAllowedShortcut(0x4C, ctrl: false, alt: false, shift: false, win: true));
-        Assert.Null(ActivityKeyMapper.MapAllowedShortcut(0x51, ctrl: true, alt: false, shift: false, win: false));
-        Assert.Null(ActivityKeyMapper.MapAllowedShortcut(0x53, ctrl: false, alt: false, shift: false, win: false));
+        Assert.Equal("Ctrl+C", ActivityKeyMapper.MapShortcut(0x43, false, ctrl: true, alt: false, shift: false, win: false));
+        Assert.Equal("Ctrl+Shift+R", ActivityKeyMapper.MapShortcut(0x52, false, ctrl: true, alt: false, shift: true, win: false));
+        Assert.Equal("Win+L", ActivityKeyMapper.MapShortcut(0x4C, false, ctrl: false, alt: false, shift: false, win: true));
+        Assert.Equal("Alt+F4", ActivityKeyMapper.MapShortcut(0x73, false, ctrl: false, alt: true, shift: false, win: false));
+
+        // Keys without Ctrl, Alt or Win are typed text, not shortcuts.
+        Assert.Null(ActivityKeyMapper.MapShortcut(0x53, false, ctrl: false, alt: false, shift: false, win: false));
+        Assert.Null(ActivityKeyMapper.MapShortcut(0x53, false, ctrl: false, alt: false, shift: true, win: false));
+
+        // A modifier key on its own is saved as a special key, not as a shortcut.
+        Assert.Null(ActivityKeyMapper.MapShortcut(0x11, false, ctrl: true, alt: false, shift: false, win: false));
+        Assert.Null(ActivityKeyMapper.MapShortcut(0xA0, false, ctrl: false, alt: false, shift: true, win: false));
     }
 
     // ------------------------------------------------------------------ JSONL format
