@@ -247,8 +247,11 @@ public sealed class ActivityLogStore
         signature = string.Empty;
         title = string.Empty;
 
+        // Rows that carry their own app and window start (or join) that window's block.
         if (entry.EventType != ActivityEventType.ActiveWindowChanged &&
-            entry.EventType != ActivityEventType.TypedText)
+            entry.EventType != ActivityEventType.TypedText &&
+            entry.EventType != ActivityEventType.SpecialKey &&
+            entry.EventType != ActivityEventType.Shortcut)
         {
             return false;
         }

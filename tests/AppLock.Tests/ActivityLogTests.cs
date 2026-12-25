@@ -302,6 +302,50 @@ public class ActivityLogTests : IDisposable
     }
 
     [Fact]
+    public void Store_Append_SpecialKeyAndShortcut_UseTheirOwnWindowBlock()
+    {
+        var store = NewStore();
+        var first = new DateTimeOffset(new DateTime(2026, 1, 21, 6, 16, 16, DateTimeKind.Local));
+
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first,
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Search",
+            Text = "note"
+        });
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(2),
+            EventType = ActivityEventType.SpecialKey,
+            Key = "Enter",
+            Application = "chrome",
+            WindowTitle = "WhatsApp"
+        });
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddSeconds(3),
+            EventType = ActivityEventType.Shortcut,
+            Shortcut = "Ctrl+C",
+            Application = "chrome",
+            WindowTitle = "WhatsApp"
+        });
+
+        string[] lines = File.ReadAllLines(store.ReadableLogFilePath(first));
+
+        // The key rows sit under the WhatsApp header, not under the older Search block.
+        Assert.Equal("[2026-01-21 06:16:18] - Active Window: WhatsApp", lines[0]);
+        Assert.Equal("----------------", lines[1]);
+        Assert.Equal("2026-01-21 06:16:19: [Ctrl+C]", lines[2]);
+        Assert.Equal("2026-01-21 06:16:18: [Enter]", lines[3]);
+
+        int search = Array.IndexOf(lines, "[2026-01-21 06:16:16] - Active Window: Search");
+        Assert.True(search > 0);
+        Assert.Equal("2026-01-21 06:16:16: note", lines[search + 2]);
+    }
+
+    [Fact]
     public async Task Store_ClearActivity_DeletesReadableLogFile()
     {
         var store = NewStore();

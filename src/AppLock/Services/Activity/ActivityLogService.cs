@@ -340,7 +340,7 @@ public sealed class ActivityLogService : IDisposable
             if (!specialOn && !typedOn) return;
 
             if (typedOn) OnTypedTextKey(vk, scanCode);
-            if (!specialOn) return;
+            if (!specialOn || IsSensitivePromptActive) return;
 
             bool repeat;
             lock (_sync)
@@ -359,25 +359,25 @@ public sealed class ActivityLogService : IDisposable
 
             if (shortcut is not null)
             {
-                // Disk work is queued off the input thread so typing never waits for it.
-                QueueRecord(new ActivityLogEntry
+                // Window lookup and disk work are queued off the input thread so typing never waits.
+                QueueKeyRecord(new ActivityLogEntry
                 {
                     TimestampUtc = DateTimeOffset.UtcNow,
                     EventType = ActivityEventType.Shortcut,
                     Shortcut = shortcut
-                });
+                }, GetForegroundWindow());
                 return;
             }
 
             string? name = ActivityKeyMapper.MapSpecialKey(vk, scanCode, extended);
             if (name is not null)
             {
-                QueueRecord(new ActivityLogEntry
+                QueueKeyRecord(new ActivityLogEntry
                 {
                     TimestampUtc = DateTimeOffset.UtcNow,
                     EventType = ActivityEventType.SpecialKey,
                     Key = name
-                });
+                }, GetForegroundWindow());
             }
         }
         catch
@@ -393,8 +393,20 @@ public sealed class ActivityLogService : IDisposable
 
     private static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    private void QueueRecord(ActivityLogEntry entry)
-        => ThreadPool.QueueUserWorkItem(_ => _ = RecordAsync(entry));
+    // Adds the app and window that is in front when the key was pressed, then saves the
+    // entry. Keys with no window (desktop, sign-in, sensitive app) are not saved, so each
+    // row in the readable log sits under its own window block.
+    private void QueueKeyRecord(ActivityLogEntry entry, nint foregroundWindow)
+    {
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            if (!TryGetWindowInfo(foregroundWindow, out string app, out string title)) return;
+
+            entry.Application = app;
+            entry.WindowTitle = title;
+            _ = RecordAsync(entry);
+        });
+    }
 
     // ------------------------------------------------------------------ typed text (opt-in)
 
@@ -529,28 +541,11 @@ public sealed class ActivityLogService : IDisposable
     {
         if (IsSensitivePromptActive) { FlushTypedLine(); return false; }
 
-        nint hwnd = GetForegroundWindow();
-        if (hwnd == nint.Zero) { FlushTypedLine(); return false; }
-
-        uint pid;
-        GetWindowThreadProcessId(hwnd, out pid);
-        if (pid == 0) { FlushTypedLine(); return false; }
-
-        string app;
-        try { app = Process.GetProcessById((int)pid).ProcessName; }
-        catch { FlushTypedLine(); return false; }
-
-        if (string.IsNullOrWhiteSpace(app) || SensitiveApps.Contains(app))
+        if (!TryGetWindowInfo(GetForegroundWindow(), out string app, out string title))
         {
             FlushTypedLine();
             return false;
         }
-
-        var buffer = new StringBuilder(512);
-        int length = GetWindowTextW(hwnd, buffer, buffer.Capacity);
-        string title = length > 0 ? buffer.ToString(0, length).Trim() : string.Empty;
-        if (title.Length > 200) title = title[..200];
-        if (title.Length == 0) title = app;
 
         string signature = app + "\u001F" + title;
         lock (_typedLock)
@@ -565,6 +560,37 @@ public sealed class ActivityLogService : IDisposable
             }
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// Returns the app name and window title for a window handle. Returns false when there is
+    /// no window, the process is gone, or the app is on the sensitive list.
+    /// </summary>
+    private static bool TryGetWindowInfo(nint hwnd, out string app, out string title)
+    {
+        app = string.Empty;
+        title = string.Empty;
+        if (hwnd == nint.Zero) return false;
+
+        uint pid;
+        GetWindowThreadProcessId(hwnd, out pid);
+        if (pid == 0) return false;
+
+        string name;
+        try { name = Process.GetProcessById((int)pid).ProcessName; }
+        catch { return false; }
+
+        if (string.IsNullOrWhiteSpace(name) || SensitiveApps.Contains(name)) return false;
+
+        var buffer = new StringBuilder(512);
+        int length = GetWindowTextW(hwnd, buffer, buffer.Capacity);
+        string windowTitle = length > 0 ? buffer.ToString(0, length).Trim() : string.Empty;
+        if (windowTitle.Length > 200) windowTitle = windowTitle[..200];
+        if (windowTitle.Length == 0) windowTitle = name;
+
+        app = name;
+        title = windowTitle;
         return true;
     }
 
@@ -624,24 +650,7 @@ public sealed class ActivityLogService : IDisposable
 
         try
         {
-            nint hwnd = GetForegroundWindow();
-            if (hwnd == nint.Zero) return;
-
-            uint pid;
-            GetWindowThreadProcessId(hwnd, out pid);
-            if (pid == 0) return;
-
-            string app;
-            try { app = Process.GetProcessById((int)pid).ProcessName; }
-            catch { return; }
-
-            if (string.IsNullOrWhiteSpace(app) || SensitiveApps.Contains(app)) return;
-
-            var buffer = new StringBuilder(512);
-            int length = GetWindowTextW(hwnd, buffer, buffer.Capacity);
-            string title = length > 0 ? buffer.ToString(0, length).Trim() : string.Empty;
-            if (title.Length > 200) title = title[..200];
-            if (string.IsNullOrEmpty(title)) title = app;
+            if (!TryGetWindowInfo(GetForegroundWindow(), out string app, out string title)) return;
 
             string signature = app + "\u001F" + title;
 
