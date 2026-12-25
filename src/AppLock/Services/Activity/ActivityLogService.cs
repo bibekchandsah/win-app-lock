@@ -78,8 +78,9 @@ public sealed class ActivityLogService : IDisposable
     private static int _sensitivePromptCount;
 
     /// <summary>
-    /// Marks an AppLock password or lock prompt as open. Typed text and window changes are
-    /// never saved while one is open, including the AppLock unlock dialog and lock overlay.
+    /// Marks an AppLock password or lock prompt as open. Typed characters that go into
+    /// AppLock's own prompt window are never saved while one is open. Every other app still
+    /// logs typed text, keys and window changes.
     /// </summary>
     public static void EnterSensitivePrompt() => Interlocked.Increment(ref _sensitivePromptCount);
 
@@ -98,8 +99,9 @@ public sealed class ActivityLogService : IDisposable
 
     /// <summary>
     /// Apps whose windows are never recorded: password managers, the sign-in desktop and UAC
-    /// prompts. AppLock's own normal windows (the island and the app window) are recorded; its
-    /// lock and password prompts are skipped through <see cref="EnterSensitivePrompt"/>.
+    /// prompts. AppLock's own windows (the island, the app window and its lock prompts) are
+    /// recorded; only typed characters in its password prompts are skipped through
+    /// <see cref="EnterSensitivePrompt"/>.
     /// </summary>
     private static readonly HashSet<string> SensitiveApps = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -399,13 +401,13 @@ public sealed class ActivityLogService : IDisposable
 
     // Adds the app and window that is in front when the key was pressed, then saves the
     // entry. Keys with no window (desktop, sign-in, sensitive app) are not saved, so each
-    // row in the readable log sits under its own window block.
+    // row in the readable log sits under its own window block. Keys pressed at an AppLock
+    // lock prompt are saved too; only typed characters there are skipped.
     private void QueueKeyRecord(ActivityLogEntry entry, nint foregroundWindow)
     {
         ThreadPool.QueueUserWorkItem(_ =>
         {
             if (!TryGetWindowInfo(foregroundWindow, out string app, out string title)) return;
-            if (IsOwnPromptWindow(app)) return;
 
             entry.Application = app;
             entry.WindowTitle = title;
@@ -413,8 +415,8 @@ public sealed class ActivityLogService : IDisposable
         });
     }
 
-    // While an AppLock password prompt is open, its own window is skipped. Keys and window
-    // changes in other apps are still saved, so logging does not wait for the unlock.
+    // True only for AppLock's own window while a password or lock prompt is open. Typed
+    // characters are never saved for that window; all other windows are saved normally.
     private static bool IsOwnPromptWindow(string app)
         => IsSensitivePromptActive && string.Equals(app, OwnProcessName, StringComparison.OrdinalIgnoreCase);
 
@@ -545,13 +547,18 @@ public sealed class ActivityLogService : IDisposable
 
     /// <summary>
     /// Finds the app and window title for typed text. Returns false for sensitive windows
-    /// (password managers, sign-in, UAC, AppLock itself); nothing is saved for those.
+    /// (password managers, sign-in, UAC) and for AppLock's own password prompt; nothing is
+    /// saved for those. Typing in other apps keeps logging while a prompt is open.
     /// </summary>
     private bool EnsureTypedWindow()
     {
-        if (IsSensitivePromptActive) { FlushTypedLine(); return false; }
-
         if (!TryGetWindowInfo(GetForegroundWindow(), out string app, out string title))
+        {
+            FlushTypedLine();
+            return false;
+        }
+
+        if (IsOwnPromptWindow(app))
         {
             FlushTypedLine();
             return false;
@@ -683,7 +690,6 @@ public sealed class ActivityLogService : IDisposable
         try
         {
             if (!TryGetWindowInfo(GetForegroundWindow(), out string app, out string title)) return;
-            if (IsOwnPromptWindow(app)) return;
 
             string signature = app + "\u001F" + title;
 
