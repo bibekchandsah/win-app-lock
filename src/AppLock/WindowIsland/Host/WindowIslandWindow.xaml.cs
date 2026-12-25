@@ -1318,6 +1318,7 @@ public sealed partial class WindowIslandWindow : Window
         _timer = null;
         FlushPendingNoteSave();
         _noteSaveTimer?.Stop();
+        _stopwatchTimer?.Stop();
         _notesStore = null;
         CancelAutoLockCountdown(clearCard: false);
 
@@ -8948,6 +8949,233 @@ public sealed partial class WindowIslandWindow : Window
         }
         FoldedTimerMini.Visibility = Visibility.Collapsed;
         UpdateFoldedWeatherMini();
+    }
+
+    private readonly System.Diagnostics.Stopwatch _stopwatch = new();
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _stopwatchTimer;
+    private readonly List<(int Index, TimeSpan Delta, TimeSpan Total)> _stopwatchLaps = new();
+    private TimeSpan _stopwatchLastLapTotal = TimeSpan.Zero;
+
+    private void NoteTimerModeBtn_Click(object sender, RoutedEventArgs e)
+        => SetNoteTimeMode(showStopwatch: false);
+
+    private void NoteStopwatchModeBtn_Click(object sender, RoutedEventArgs e)
+        => SetNoteTimeMode(showStopwatch: true);
+
+    private void SetNoteTimeMode(bool showStopwatch)
+    {
+        if (NoteTimerPanel != null)
+            NoteTimerPanel.Visibility = showStopwatch ? Visibility.Collapsed : Visibility.Visible;
+        if (NoteStopwatchPanel != null)
+            NoteStopwatchPanel.Visibility = showStopwatch ? Visibility.Visible : Visibility.Collapsed;
+
+        var accent = GetSystemAccentColor();
+        var accentBrush = new SolidColorBrush(accent);
+        var activeBg = new SolidColorBrush(Windows.UI.Color.FromArgb(0x38, accent.R, accent.G, accent.B));
+        var activeFg = new SolidColorBrush(AdaptiveInkColor(0xF0));
+        var mutedFg = new SolidColorBrush(AdaptiveInkColor(0x90));
+        var transparent = new SolidColorBrush(ColorHelper.FromArgb(0, 0, 0, 0));
+
+        if (NoteTimerModeBtn != null) NoteTimerModeBtn.Background = showStopwatch ? transparent : activeBg;
+        if (NoteTimerModeIcon != null) NoteTimerModeIcon.Foreground = showStopwatch ? mutedFg : accentBrush;
+        if (NoteTimerModeText != null)
+        {
+            NoteTimerModeText.Foreground = showStopwatch ? mutedFg : activeFg;
+            NoteTimerModeText.FontWeight = showStopwatch ? FontWeights.Normal : FontWeights.SemiBold;
+        }
+
+        if (NoteStopwatchModeBtn != null) NoteStopwatchModeBtn.Background = showStopwatch ? activeBg : transparent;
+        if (NoteStopwatchModeIcon != null) NoteStopwatchModeIcon.Foreground = showStopwatch ? accentBrush : mutedFg;
+        if (NoteStopwatchModeText != null)
+        {
+            NoteStopwatchModeText.Foreground = showStopwatch ? activeFg : mutedFg;
+            NoteStopwatchModeText.FontWeight = showStopwatch ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+    }
+
+    private void EnsureStopwatchTimer()
+    {
+        if (_stopwatchTimer != null) return;
+        _stopwatchTimer = DispatcherQueue.CreateTimer();
+        _stopwatchTimer.Interval = TimeSpan.FromMilliseconds(33);
+        _stopwatchTimer.IsRepeating = true;
+        _stopwatchTimer.Tick += (_, _) => UpdateStopwatchReadout();
+    }
+
+    private static string FormatStopwatchTime(TimeSpan elapsed)
+    {
+        if (elapsed.TotalHours >= 1)
+            return $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+        return $"{elapsed.Minutes:00}:{elapsed.Seconds:00}.{elapsed.Milliseconds / 10:00}";
+    }
+
+    private void UpdateStopwatchReadout()
+    {
+        if (StopwatchDisplay != null)
+            StopwatchDisplay.Text = FormatStopwatchTime(_stopwatch.Elapsed);
+        if (StopwatchLapSubText != null)
+        {
+            if (_stopwatch.IsRunning)
+            {
+                var currentLap = _stopwatch.Elapsed - _stopwatchLastLapTotal;
+                StopwatchLapSubText.Text = _stopwatchLaps.Count > 0
+                    ? $"Lap +{FormatStopwatchTime(currentLap)}"
+                    : "Running";
+            }
+            else if (_stopwatch.Elapsed > TimeSpan.Zero)
+            {
+                StopwatchLapSubText.Text = "Paused";
+            }
+            else
+            {
+                StopwatchLapSubText.Text = "Ready";
+            }
+        }
+    }
+
+    private void StopwatchStartBtn_Click(object sender, RoutedEventArgs e)
+    {
+        EnsureStopwatchTimer();
+        if (_stopwatch.IsRunning)
+        {
+            _stopwatch.Stop();
+            _stopwatchTimer?.Stop();
+            if (StopwatchStartIcon != null) StopwatchStartIcon.Glyph = "\uE768";
+            if (StopwatchStartText != null) StopwatchStartText.Text = "Resume";
+            if (StopwatchLapBtn != null) StopwatchLapBtn.IsEnabled = _stopwatch.Elapsed > TimeSpan.Zero;
+        }
+        else
+        {
+            _stopwatch.Start();
+            _stopwatchTimer?.Start();
+            if (StopwatchStartIcon != null) StopwatchStartIcon.Glyph = "\uE769";
+            if (StopwatchStartText != null) StopwatchStartText.Text = "Pause";
+            if (StopwatchLapBtn != null) StopwatchLapBtn.IsEnabled = true;
+        }
+        UpdateStopwatchReadout();
+    }
+
+    private void StopwatchLapBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var total = _stopwatch.Elapsed;
+        if (total <= TimeSpan.Zero) return;
+        var delta = total - _stopwatchLastLapTotal;
+        _stopwatchLastLapTotal = total;
+        _stopwatchLaps.Insert(0, (_stopwatchLaps.Count + 1, delta, total));
+        RefreshStopwatchLapsUI();
+        UpdateStopwatchReadout();
+    }
+
+    private void StopwatchResetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _stopwatch.Reset();
+        _stopwatchTimer?.Stop();
+        _stopwatchLaps.Clear();
+        _stopwatchLastLapTotal = TimeSpan.Zero;
+        if (StopwatchStartIcon != null) StopwatchStartIcon.Glyph = "\uE768";
+        if (StopwatchStartText != null) StopwatchStartText.Text = "Start";
+        if (StopwatchLapBtn != null) StopwatchLapBtn.IsEnabled = false;
+        UpdateStopwatchReadout();
+        RefreshStopwatchLapsUI();
+    }
+
+    private void StopwatchCopyLapsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_stopwatchLaps.Count == 0) return;
+        var lines = _stopwatchLaps
+            .OrderBy(l => l.Index)
+            .Select(l => $"Lap {l.Index}: +{FormatStopwatchTime(l.Delta)}  (Total {FormatStopwatchTime(l.Total)})");
+        CopyTextToClipboard(string.Join(Environment.NewLine, lines));
+
+        if (StopwatchCopyLapsIcon != null)
+        {
+            StopwatchCopyLapsIcon.Glyph = "\uE73E";
+            StopwatchCopyLapsIcon.Foreground = new SolidColorBrush(GetSystemAccentColor());
+            var t = DispatcherQueue.CreateTimer();
+            t.Interval = TimeSpan.FromSeconds(1.5);
+            t.IsRepeating = false;
+            t.Tick += (_, _) =>
+            {
+                if (StopwatchCopyLapsIcon != null)
+                {
+                    StopwatchCopyLapsIcon.Glyph = "\uE8C8";
+                    StopwatchCopyLapsIcon.Foreground = new SolidColorBrush(AdaptiveInkColor(0x99));
+                }
+            };
+            t.Start();
+        }
+    }
+
+    private void RefreshStopwatchLapsUI()
+    {
+        if (StopwatchLapsList == null || StopwatchLapsHeader == null || StopwatchLapsScroll == null) return;
+        bool hasLaps = _stopwatchLaps.Count > 0;
+        StopwatchLapsHeader.Visibility = hasLaps ? Visibility.Visible : Visibility.Collapsed;
+        StopwatchLapsScroll.Visibility = hasLaps ? Visibility.Visible : Visibility.Collapsed;
+        if (StopwatchLapsCountText != null)
+            StopwatchLapsCountText.Text = $"Laps ({_stopwatchLaps.Count})";
+
+        StopwatchLapsList.Children.Clear();
+        if (!hasLaps) return;
+
+        TimeSpan? fastest = _stopwatchLaps.Count >= 2 ? _stopwatchLaps.Min(l => l.Delta) : null;
+        TimeSpan? slowest = _stopwatchLaps.Count >= 2 ? _stopwatchLaps.Max(l => l.Delta) : null;
+
+        foreach (var lap in _stopwatchLaps)
+        {
+            bool isFastest = fastest.HasValue && lap.Delta == fastest.Value && fastest.Value != slowest!.Value;
+            bool isSlowest = slowest.HasValue && lap.Delta == slowest.Value && fastest!.Value != slowest.Value;
+
+            var deltaColor = isFastest
+                ? ColorHelper.FromArgb(0xFF, 0x3C, 0xD0, 0x70)
+                : isSlowest
+                    ? ColorHelper.FromArgb(0xFF, 0xFF, 0x70, 0x70)
+                    : AdaptiveInkColor(0xC8);
+
+            var row = new Grid { ColumnSpacing = 4 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            row.Children.Add(new TextBlock
+            {
+                Text = $"#{lap.Index}",
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var deltaTb = new TextBlock
+            {
+                Text = $"+{FormatStopwatchTime(lap.Delta)}",
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 9.5,
+                FontWeight = (isFastest || isSlowest) ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = new SolidColorBrush(deltaColor),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(deltaTb, 1);
+            row.Children.Add(deltaTb);
+
+            var totalTb = new TextBlock
+            {
+                Text = FormatStopwatchTime(lap.Total),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(AdaptiveInkColor(0xE0)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(totalTb, 2);
+            row.Children.Add(totalTb);
+
+            StopwatchLapsList.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(AdaptiveSurfaceColor(12)),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 2, 5, 2),
+                Child = row
+            });
+        }
     }
 
     // ── Reminders UI ──────────────────────────────────────────────────────────
