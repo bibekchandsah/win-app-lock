@@ -9,108 +9,338 @@
     CornerRadius="8"
     PrimaryButtonClick="SaveButton_Click">
 
-    <ScrollViewer MaxHeight="520" Padding="0,0,12,0">
-        <StackPanel Spacing="18" MinWidth="420" MaxWidth="520">
+    <ContentDialog.Resources>
+        <Style x:Key="VaultSectionHeaderStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="Margin" Value="2,6,0,2"/>
+        </Style>
+        <Style x:Key="VaultSectionCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16,2,16,2"/>
+        </Style>
+        <Style x:Key="VaultRowDividerStyle" TargetType="Border">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+        </Style>
+        <Style x:Key="VaultRowTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="VaultRowDescStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+    </ContentDialog.Resources>
+
+    <ScrollViewer MaxHeight="520"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="0,0,10,0">
+        <StackPanel Spacing="8" MinWidth="440" MaxWidth="500">
+
+            <TextBlock Text="Configure default auto-lock, privacy, file handling, and Windows integration for all vaults."
+                       FontSize="12.5"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       Margin="2,0,0,2"/>
 
             <!-- Section 1: Auto-lock & Session -->
-            <TextBlock Text="Auto-lock &amp; Session" FontWeight="SemiBold" FontSize="14"
-                       Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+            <TextBlock Text="Auto-lock &amp; Session" Style="{StaticResource VaultSectionHeaderStyle}"/>
+            <Border Style="{StaticResource VaultSectionCardStyle}">
+                <StackPanel Spacing="0">
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Default auto-lock timeout" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Lock idle vaults automatically after this period." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ComboBox x:Name="DefaultAutoLockCombo"
+                                  Grid.Column="1"
+                                  MinWidth="150"
+                                  VerticalAlignment="Center"
+                                  CornerRadius="4">
+                            <ComboBoxItem Content="1 minute"/>
+                            <ComboBoxItem Content="5 minutes"/>
+                            <ComboBoxItem Content="10 minutes"/>
+                            <ComboBoxItem Content="30 minutes"/>
+                            <ComboBoxItem Content="Never"/>
+                        </ComboBox>
+                    </Grid>
 
-            <ComboBox x:Name="DefaultAutoLockCombo"
-                      Header="Default auto-lock timeout (idle)"
-                      HorizontalAlignment="Stretch"
-                      CornerRadius="4">
-                <ComboBoxItem Content="1 minute"/>
-                <ComboBoxItem Content="5 minutes"/>
-                <ComboBoxItem Content="10 minutes (Recommended)"/>
-                <ComboBoxItem Content="30 minutes"/>
-                <ComboBoxItem Content="Never (Not recommended)"/>
-            </ComboBox>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <ToggleSwitch x:Name="LockOnPcLockSwitch"
-                          Header="Lock vaults when PC locks or sleeps"
-                          OffContent="Disabled" OnContent="Enabled"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Lock on PC lock or sleep" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Lock open vaults when Windows locks or suspends." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="LockOnPcLockSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <ComboBox x:Name="LockOnMinimizeCombo"
-                      Header="Lock when window minimized"
-                      HorizontalAlignment="Stretch"
-                      CornerRadius="4">
-                <ComboBoxItem Content="Disabled"/>
-                <ComboBoxItem Content="After 1 minute"/>
-                <ComboBoxItem Content="After 5 minutes (Default)"/>
-                <ComboBoxItem Content="After 15 minutes"/>
-            </ComboBox>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <ToggleSwitch x:Name="LockOnExitSwitch"
-                          Header="Lock all vaults on AppLock exit"
-                          OffContent="Disabled" OnContent="Enabled"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Lock when minimized" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Auto-lock vaults while AppLock stays minimized." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ComboBox x:Name="LockOnMinimizeCombo"
+                                  Grid.Column="1"
+                                  MinWidth="150"
+                                  VerticalAlignment="Center"
+                                  CornerRadius="4">
+                            <ComboBoxItem Content="Disabled"/>
+                            <ComboBoxItem Content="After 1 minute"/>
+                            <ComboBoxItem Content="After 5 minutes"/>
+                            <ComboBoxItem Content="After 15 minutes"/>
+                        </ComboBox>
+                    </Grid>
 
-            <ToggleSwitch x:Name="RequireFreshAuthSwitch"
-                          Header="Require authentication to open Vaults page"
-                          OffContent="Disabled" OnContent="Enabled"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <MenuFlyoutSeparator Margin="0,4"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Lock all vaults on exit" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Close and lock every vault when AppLock shuts down." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="LockOnExitSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <!-- Section 2: Privacy & Display -->
-            <TextBlock Text="Privacy &amp; Screen Capture" FontWeight="SemiBold" FontSize="14"
-                       Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <ToggleSwitch x:Name="ExcludeCaptureSwitch"
-                          Header="Prevent screenshot &amp; screen sharing capture"
-                          OffContent="Capture allowed" OnContent="Protected from capture"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Require authentication" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Prompt before opening the Vaults page." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="RequireFreshAuthSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
 
-            <ToggleSwitch x:Name="SecurePreviewOnlySwitch"
-                          Header="Secure preview only (disable 'Open with external app')"
-                          OffContent="Allow external apps" OnContent="In-memory preview only"/>
+            <!-- Section 2: Privacy & Screen Capture -->
+            <TextBlock Text="Privacy &amp; Screen Capture" Style="{StaticResource VaultSectionHeaderStyle}"/>
+            <Border Style="{StaticResource VaultSectionCardStyle}">
+                <StackPanel Spacing="0">
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Block screen capture" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Hide vault contents from screenshots and screen sharing." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="ExcludeCaptureSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <MenuFlyoutSeparator Margin="0,4"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
+
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Secure preview only" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Keep previews in memory and disable opening in external apps." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="SecurePreviewOnlySwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
 
             <!-- Section 3: File Handling & Trash -->
-            <TextBlock Text="File Handling &amp; Trash" FontWeight="SemiBold" FontSize="14"
-                       Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+            <TextBlock Text="File Handling &amp; Trash" Style="{StaticResource VaultSectionHeaderStyle}"/>
+            <Border Style="{StaticResource VaultSectionCardStyle}">
+                <StackPanel Spacing="0">
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Delete originals after adding" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Remove source files once verified inside the vault." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="DeleteOriginalsSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <ToggleSwitch x:Name="DeleteOriginalsSwitch"
-                          Header="Delete original files after verified add to vault"
-                          OffContent="Keep originals" OnContent="Delete originals after verify"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <ToggleSwitch x:Name="OverwriteOriginalsSwitch"
-                          Header="Overwrite originals with zeros before deleting"
-                          OffContent="Standard delete" OnContent="Overwrite before delete"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Overwrite originals with zeros" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Zero-fill original files before deleting them." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="OverwriteOriginalsSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <ToggleSwitch x:Name="TempGenericNamesSwitch"
-                          Header="Use random names for temporary files in other apps"
-                          OffContent="Original names" OnContent="Random generic names"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <ToggleSwitch x:Name="TempOverwriteSwitch"
-                          Header="Securely overwrite temporary files on exit/lock"
-                          OffContent="Standard delete" OnContent="Zero-overwrite before delete"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Random temp filenames" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Hide real filenames when opening in external apps." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="TempGenericNamesSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <NumberBox x:Name="TrashRetentionBox"
-                       Header="Trash retention (days before permanent deletion, 0 = immediate)"
-                       SpinButtonPlacementMode="Inline"
-                       SmallChange="1"
-                       LargeChange="7"
-                       Minimum="0"
-                       Maximum="365"
-                       CornerRadius="4"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <MenuFlyoutSeparator Margin="0,4"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Securely wipe temp files" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Overwrite temporary files with zeros on lock or exit." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="TempOverwriteSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
+
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Trash retention (days)" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Days before permanent deletion (0 = immediate)." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <NumberBox x:Name="TrashRetentionBox"
+                                   Grid.Column="1"
+                                   MinWidth="120"
+                                   VerticalAlignment="Center"
+                                   SpinButtonPlacementMode="Inline"
+                                   SmallChange="1"
+                                   LargeChange="7"
+                                   Minimum="0"
+                                   Maximum="365"
+                                   CornerRadius="4"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
 
             <!-- Section 4: System Integration & Advanced Security -->
-            <TextBlock Text="System Integration &amp; Advanced Security" FontWeight="SemiBold" FontSize="14"
-                       Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+            <TextBlock Text="System Integration &amp; Security" Style="{StaticResource VaultSectionHeaderStyle}"/>
+            <Border Style="{StaticResource VaultSectionCardStyle}">
+                <StackPanel Spacing="0">
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Explorer context menu" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Show 'Add to AppLock Vault' on right-click." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="ContextMenuSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <ToggleSwitch x:Name="ContextMenuSwitch"
-                          Header="Windows Explorer context menu ('Add to AppLock Vault')"
-                          OffContent="Disabled" OnContent="Enabled"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
 
-            <ToggleSwitch x:Name="SendToSwitch"
-                          Header="'Add to AppLock Vault' in Windows Send To menu"
-                          OffContent="Disabled" OnContent="Enabled"/>
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Send To menu shortcut" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Add AppLock Vault to the Windows Send To menu." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="SendToSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
 
-            <ToggleSwitch x:Name="SizePaddingSwitch"
-                          Header="Obfuscate file sizes (pad encrypted objects to prevent traffic/storage analysis)"
-                          OffContent="Exact sizes" OnContent="Bucket size padding"/>
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
+
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Obfuscate file sizes" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Pad encrypted files into buckets to resist size analysis." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="SizePaddingSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
 
         </StackPanel>
     </ScrollViewer>
