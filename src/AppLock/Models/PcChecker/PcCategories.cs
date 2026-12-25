@@ -55,7 +55,7 @@ public static class PcCategories
         new() { Id = "reports", Title = "Reports & history", Glyph = "\uE9F9" }, // ReportDocument
 
         // Not a data category: selecting it opens the hardware tests page. Kept last in the rail.
-        new() { Id = HardwareTestsId, Title = "Performance Test", Glyph = "\uE9D9" } // Diagnostic
+        new() { Id = HardwareTestsId, Title = "Hardware Test", Glyph = "\uE9D9" } // Diagnostic
     };
 
     public static PcCategory? ById(string id)

@@ -216,6 +216,7 @@ public sealed partial class OthersPage : Page
             if (access.ManagedByPolicy && !access.Enabled)
             {
                 card.Status = "Blocked by policy";
+                card.StatusVisibility = Visibility.Visible;
                 SetCameraCardToggle(card, isOn: false, toggleEnabled: false, statusText: "Blocked by policy");
                 return;
             }
@@ -223,17 +224,22 @@ public sealed partial class OthersPage : Page
             if (!access.Enabled)
             {
                 card.Status = "Blocked";
+                card.StatusVisibility = Visibility.Visible;
                 SetCameraCardToggle(card, isOn: false, toggleEnabled: true, statusText: "Blocked in Windows privacy settings");
                 return;
             }
 
             var cameras = await service.GetCamerasAsync();
-            card.Status = cameras.Count switch
+            if (cameras.Count == 0)
             {
-                0 => "No camera found",
-                1 => cameras[0].Name,
-                _ => $"{cameras.Count} cameras"
-            };
+                card.Status = "No camera found";
+                card.StatusVisibility = Visibility.Visible;
+            }
+            else
+            {
+                card.Status = string.Empty;
+                card.StatusVisibility = Visibility.Collapsed;
+            }
 
             // The switch matches the Camera page: on only when a physical camera is enabled.
             var physical = cameras.Where(IsPhysicalCamera).ToList();
@@ -633,9 +639,9 @@ public sealed partial class OthersPage : Page
                 Order = 55,
                 Icon = "\uE714", // Camera glyph
                 Title = "Camera",
-                Description = "Control your webcam: image, focus, zoom, flip",
-                Status = "Available",
-                StatusVisibility = Visibility.Visible
+                Description = "Control your webcam: image, focus, zoom, flip. Add multiple Virtual Cameras",
+                Status = string.Empty,
+                StatusVisibility = Visibility.Collapsed
             },
             new UtilityCard
             {
@@ -644,8 +650,8 @@ public sealed partial class OthersPage : Page
                 Icon = "\uE8D4", // Face recognition / ContactInfo glyph
                 Title = "Face Unlock",
                 Description = "Sign in at the Windows lock screen with your face",
-                Status = "Not set up",
-                StatusVisibility = Visibility.Visible
+                Status = string.Empty,
+                StatusVisibility = Visibility.Collapsed
             },
             new UtilityCard
             {
@@ -958,6 +964,10 @@ public sealed partial class OthersPage : Page
         }
     }
 
+    private static string ShortFaceLockStatusText(bool on) => on
+        ? "Shows on the Windows lock screen."
+        : "Hidden on the Windows lock screen.";
+
     /// <summary>The card switch and the Face Lock page switch share one installed tile.</summary>
     private async void FaceLockScreenUnlockToggle_Toggled(object sender, RoutedEventArgs e)
     {
@@ -967,7 +977,7 @@ public sealed partial class OthersPage : Page
         var result = await FaceLockTile.SetAsync(toggle.IsOn, XamlRoot);
 
         card.FaceLockScreenUnlockEnabled = result.IsOn;
-        card.FaceLockStatusText = result.Message;
+        card.FaceLockStatusText = result.Ok ? ShortFaceLockStatusText(result.IsOn) : result.Message;
 
         _syncingFaceLockToggle = true;
         try { toggle.IsOn = result.IsOn; } finally { _syncingFaceLockToggle = false; }
@@ -983,7 +993,7 @@ public sealed partial class OthersPage : Page
 
         bool on = FaceLockTile.IsTileOn();
         card.FaceLockScreenUnlockEnabled = on;
-        card.FaceLockStatusText = FaceLockTile.StatusText(on);
+        card.FaceLockStatusText = ShortFaceLockStatusText(on);
         UpdateFaceLockCardStatus();
     }
 
@@ -992,10 +1002,16 @@ public sealed partial class OthersPage : Page
         var card = Cards.FirstOrDefault(c => c.Id == "facelock");
         if (card is null) return;
 
-        card.Status = FaceLockTile.FaceCount() == 0
-            ? "Not set up"
-            : (FaceLockTile.IsTileOn() ? "On" : "Off");
-        card.StatusVisibility = Visibility.Visible;
+        if (FaceLockTile.FaceCount() == 0)
+        {
+            card.Status = "Not set up";
+            card.StatusVisibility = Visibility.Visible;
+        }
+        else
+        {
+            card.Status = string.Empty;
+            card.StatusVisibility = Visibility.Collapsed;
+        }
     }
 
     private void OpenFaceLockSettings_Click(object sender, RoutedEventArgs e)
