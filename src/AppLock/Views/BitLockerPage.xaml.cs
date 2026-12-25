@@ -1887,96 +1887,181 @@ public sealed partial class BitLockerPage : Page
 
     private async Task ShowBitLockerSettingsDialogAsync()
     {
-        var panel = new StackPanel { Spacing = 14, MinWidth = 380 };
+        static Border MakeSectionCard(params UIElement[] rows)
+        {
+            var inner = new StackPanel { Spacing = 0 };
+            for (int i = 0; i < rows.Length; i++)
+            {
+                if (i > 0)
+                {
+                    inner.Children.Add(new Border
+                    {
+                        Height = 1,
+                        Opacity = 0.12,
+                        Background = new SolidColorBrush(Microsoft.UI.Colors.Gray),
+                        Margin = new Thickness(0, 0, 0, 0)
+                    });
+                }
+                inner.Children.Add(rows[i]);
+            }
+
+            return new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = Application.Current.Resources.TryGetValue("CardStrokeColorDefaultBrush", out var bb) && bb is Brush borderBrush ? borderBrush : null,
+                Background = Application.Current.Resources.TryGetValue("CardBackgroundFillColorDefaultBrush", out var bg) && bg is Brush bgBrush ? bgBrush : null,
+                Padding = new Thickness(16, 2, 16, 2),
+                Child = inner
+            };
+        }
+
+        static TextBlock MakeSectionHeader(string text) => new()
+        {
+            Text = text,
+            FontSize = 12,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Opacity = 0.7,
+            Margin = new Thickness(2, 4, 0, 2)
+        };
+
+        static (Grid Row, ToggleSwitch Toggle) MakeToggleRow(string title, string description, bool isOn)
+        {
+            var grid = new Grid
+            {
+                ColumnSpacing = 16,
+                Padding = new Thickness(0, 12, 0, 12)
+            };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var textStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = description,
+                FontSize = 11.5,
+                Opacity = 0.65,
+                TextWrapping = TextWrapping.Wrap
+            });
+            Grid.SetColumn(textStack, 0);
+
+            var toggle = new ToggleSwitch
+            {
+                IsOn = isOn,
+                OnContent = "",
+                OffContent = "",
+                MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            AutomationProperties.SetName(toggle, title);
+            Grid.SetColumn(toggle, 1);
+
+            grid.Children.Add(textStack);
+            grid.Children.Add(toggle);
+            return (grid, toggle);
+        }
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 440, MaxWidth = 480 };
 
         panel.Children.Add(new TextBlock
         {
-            Text = "Configure preferences for BitLocker drive management, auto-unlock, and security:",
-            FontSize = 13,
+            Text = "Manage drive behavior, auto-unlock security, and alerts.",
+            FontSize = 12.5,
             TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.75
+            Opacity = 0.7,
+            Margin = new Thickness(2, 0, 0, 2)
         });
 
-        var card = new Border
-        {
-            Background = GetCardBackgroundBrush(),
-            BorderBrush = GetCardBorderBrush(),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(14, 12, 14, 12)
-        };
+        var (openExplorerRow, openExplorerToggle) = MakeToggleRow(
+            "Open drive after unlock",
+            "Automatically launch File Explorer when a drive is unlocked.",
+            ViewModel.OpenDriveAfterUnlock);
 
-        var stack = new StackPanel { Spacing = 12 };
+        var (autoUnlockRow, autoUnlockToggle) = MakeToggleRow(
+            "Auto-unlock on app start",
+            "Unlock saved drives automatically when AppLock opens.",
+            ViewModel.AutoUnlockOnAppOpen);
 
-        var openExplorerToggle = new ToggleSwitch
-        {
-            Header = "Open drive in File Explorer after unlock",
-            IsOn = ViewModel.OpenDriveAfterUnlock
-        };
-        AutomationProperties.SetName(openExplorerToggle, "Open drive in File Explorer after unlock");
+        var (requireHelloRow, requireHelloToggle) = MakeToggleRow(
+            "Require Windows Hello",
+            "Ask for verification before auto-unlocking drives on startup.",
+            ViewModel.RequireHelloOnAppStart);
 
-        var autoUnlockToggle = new ToggleSwitch
-        {
-            Header = "Auto-unlock saved drives when AppLock opens",
-            IsOn = ViewModel.AutoUnlockOnAppOpen
-        };
-        AutomationProperties.SetName(autoUnlockToggle, "Auto-unlock saved drives when AppLock opens");
+        var (autoClearRow, autoClearToggle) = MakeToggleRow(
+            "Auto-clear recovery key",
+            "Clear the clipboard 60 seconds after copying a recovery key.",
+            ViewModel.AutoClearClipboard);
 
-        var requireHelloToggle = new ToggleSwitch
-        {
-            Header = "Require Windows Hello prompt before auto-unlocking on app start",
-            IsOn = ViewModel.RequireHelloOnAppStart
-        };
-        AutomationProperties.SetName(requireHelloToggle, "Require Windows Hello prompt before auto-unlocking on app start");
+        var (toastRow, toastToggle) = MakeToggleRow(
+            "Event notifications",
+            "Show toast notifications for BitLocker lock and unlock events.",
+            ViewModel.ToastNotifications);
 
-        var toastToggle = new ToggleSwitch
+        var intervalGrid = new Grid
         {
-            Header = "Show toast notifications for BitLocker events",
-            IsOn = ViewModel.ToastNotifications
+            ColumnSpacing = 16,
+            Padding = new Thickness(0, 12, 0, 12)
         };
-        AutomationProperties.SetName(toastToggle, "Show toast notifications for BitLocker events");
+        intervalGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        intervalGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var autoClearToggle = new ToggleSwitch
+        var intervalText = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        intervalText.Children.Add(new TextBlock
         {
-            Header = "Auto-clear clipboard 60s after copying a recovery key",
-            IsOn = ViewModel.AutoClearClipboard
-        };
-        AutomationProperties.SetName(autoClearToggle, "Auto-clear clipboard 60s after copying a recovery key");
+            Text = "Refresh interval",
+            FontSize = 13,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        });
+        intervalText.Children.Add(new TextBlock
+        {
+            Text = "How often the drive list checks status.",
+            FontSize = 11.5,
+            Opacity = 0.65
+        });
+        Grid.SetColumn(intervalText, 0);
 
-        var intervalStack = new StackPanel { Spacing = 4 };
-        intervalStack.Children.Add(new TextBlock { Text = "Drive list refresh interval:", FontSize = 12 });
-        var intervalCombo = new ComboBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+        var intervalCombo = new ComboBox { MinWidth = 140, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(intervalCombo, "Drive list refresh interval");
-        intervalCombo.Items.Add(new ComboBoxItem { Content = "5 seconds (Default)", Tag = 5 });
+        intervalCombo.Items.Add(new ComboBoxItem { Content = "5 seconds", Tag = 5 });
         intervalCombo.Items.Add(new ComboBoxItem { Content = "10 seconds", Tag = 10 });
         intervalCombo.Items.Add(new ComboBoxItem { Content = "30 seconds", Tag = 30 });
-
         intervalCombo.SelectedIndex = ViewModel.RefreshIntervalSeconds switch
         {
             10 => 1,
             30 => 2,
             _ => 0
         };
+        Grid.SetColumn(intervalCombo, 1);
 
-        intervalStack.Children.Add(intervalCombo);
+        intervalGrid.Children.Add(intervalText);
+        intervalGrid.Children.Add(intervalCombo);
 
-        stack.Children.Add(openExplorerToggle);
-        stack.Children.Add(autoUnlockToggle);
-        stack.Children.Add(requireHelloToggle);
-        stack.Children.Add(toastToggle);
-        stack.Children.Add(autoClearToggle);
-        stack.Children.Add(intervalStack);
+        panel.Children.Add(MakeSectionHeader("Behavior"));
+        panel.Children.Add(MakeSectionCard(openExplorerRow, autoUnlockRow));
 
-        card.Child = stack;
-        panel.Children.Add(card);
+        panel.Children.Add(MakeSectionHeader("Security"));
+        panel.Children.Add(MakeSectionCard(requireHelloRow, autoClearRow));
+
+        panel.Children.Add(MakeSectionHeader("Notifications & Polling"));
+        panel.Children.Add(MakeSectionCard(toastRow, intervalGrid));
 
         var dialog = new ContentDialog
         {
             Title = "BitLocker Settings",
-            Content = panel,
+            Content = new ScrollViewer
+            {
+                Content = panel,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                MaxHeight = 520
+            },
             PrimaryButtonText = "Save",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary
