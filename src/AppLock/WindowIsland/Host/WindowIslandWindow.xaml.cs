@@ -14768,13 +14768,38 @@ public sealed partial class WindowIslandWindow : Window
 
     private void ControlsMicMuteBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrEmpty(_selectedMicDeviceId)) return;
-        var mic = _controlsMicService?.GetMicrophone(_selectedMicDeviceId);
-        if (mic == null) return;
+        var mic = !string.IsNullOrEmpty(_selectedMicDeviceId)
+            ? _controlsMicService?.GetMicrophone(_selectedMicDeviceId)
+            : null;
 
-        mic.SetMute(!mic.IsMuted());
-        UpdateControlsMicDeviceState(mic);
-        UpdateMicCamDots();
+        if (mic != null)
+        {
+            bool targetMute = !mic.IsMuted();
+            mic.SetMute(targetMute);
+
+            // If the cached MMDevice handle is stale or refused the mute toggle,
+            // fall back to a fresh enumerator handle for the same device ID.
+            if (mic.IsMuted() != targetMute)
+            {
+                try
+                {
+                    using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+                    using var fresh = enumerator.GetDevice(mic.DeviceId);
+                    if (fresh != null)
+                    {
+                        fresh.AudioEndpointVolume.Mute = targetMute;
+                    }
+                }
+                catch { }
+            }
+
+            UpdateControlsMicDeviceState(mic);
+            SyncMicMuteState(forceNotifyCard: false);
+            return;
+        }
+
+        // No selected mic device cached yet — toggle the system default communications mic directly.
+        ToggleSystemDefaultMicMute();
     }
 
     private void OnMicrophoneVolumeLockChanged(object? sender, bool locked)
