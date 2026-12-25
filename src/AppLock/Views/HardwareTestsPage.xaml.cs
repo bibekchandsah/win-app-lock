@@ -1187,7 +1187,8 @@ namespace AppLock.Views
             }
 
             var device = _cameras[CameraBox.SelectedIndex];
-            bool isVirtual = device.Id.Contains("VCAMDEVAPI", StringComparison.OrdinalIgnoreCase);
+            bool isVirtual = device.Id.Contains("VCAMDEVAPI", StringComparison.OrdinalIgnoreCase) ||
+                             AppLock.Camera.Virtual.VirtualCameraHostService.Instance.IsOwnCameraName(device.Name);
             StartCameraButton.IsEnabled = false;
             CameraStatusText.Text = $"Starting {device.Name}…";
 
@@ -1200,7 +1201,8 @@ namespace AppLock.Views
                     StreamingCaptureMode = StreamingCaptureMode.Video,
                     SharingMode = isVirtual
                         ? MediaCaptureSharingMode.SharedReadOnly
-                        : MediaCaptureSharingMode.ExclusiveControl
+                        : MediaCaptureSharingMode.ExclusiveControl,
+                    MemoryPreference = MediaCaptureMemoryPreference.Cpu
                 };
 
                 if (isVirtual)
@@ -1215,7 +1217,7 @@ namespace AppLock.Views
                     }
                     catch
                     {
-                        // A camera already in use only opens shared.
+                        // A camera already in use or restricted without elevation opens shared.
                         try { _camera.Dispose(); } catch { }
                         _camera = new MediaCapture();
                         settings.SharingMode = MediaCaptureSharingMode.SharedReadOnly;
@@ -1230,16 +1232,44 @@ namespace AppLock.Views
                 if (frameSource == null)
                     throw new InvalidOperationException("No camera video source was found.");
 
-                if (isVirtual)
+                // Use the same CPU-backed MediaFrameReader -> WriteableBitmap path as CameraPage for
+                // both integrated and virtual cameras. This works reliably with or without admin
+                // elevation and avoids MediaPlayerElement blank/crash issues.
+                CameraPreview.SetMediaPlayer(null);
+                CameraPreview.Visibility = Visibility.Collapsed;
+                CameraFrameImage.Visibility = Visibility.Visible;
+                CameraFrameImage.Source = null;
+                _cameraBitmap = null;
+                _cameraStopping = false;
+
+                try
                 {
-                    // MediaPlayer closed the app on the AppLock virtual camera, so read frames the
-                    // same way the Camera page does and draw them into an Image.
-                    CameraPreview.SetMediaPlayer(null);
-                    CameraPreview.Visibility = Visibility.Collapsed;
-                    CameraFrameImage.Visibility = Visibility.Visible;
-                    CameraFrameImage.Source = null;
-                    _cameraBitmap = null;
-                    _cameraStopping = false;
+                    _cameraReader = await _camera.CreateFrameReaderAsync(
+                        frameSource, Windows.Media.MediaProperties.MediaEncodingSubtypes.Bgra8);
+                }
+                catch
+                {
+                    _cameraReader = await _camera.CreateFrameReaderAsync(frameSource);
+                }
+
+                _cameraReader.FrameArrived += CameraReader_FrameArrived;
+                var startStatus = await _cameraReader.StartAsync();
+                if (startStatus != MediaFrameReaderStartStatus.Success && !isVirtual)
+                {
+                    // Retry with SharedReadOnly if exclusive start failed.
+                    _cameraReader.FrameArrived -= CameraReader_FrameArrived;
+                    _cameraReader.Dispose();
+                    _cameraReader = null;
+                    try { _camera.Dispose(); } catch { }
+
+                    _camera = new MediaCapture();
+                    settings.SharingMode = MediaCaptureSharingMode.SharedReadOnly;
+                    await _camera.InitializeAsync(settings);
+                    frameSource = _camera.FrameSources.Values
+                        .FirstOrDefault(source => source.Info.SourceKind == MediaFrameSourceKind.Color)
+                        ?? _camera.FrameSources.Values.FirstOrDefault();
+                    if (frameSource == null)
+                        throw new InvalidOperationException("No camera video source was found.");
 
                     try
                     {
@@ -1252,23 +1282,11 @@ namespace AppLock.Views
                     }
 
                     _cameraReader.FrameArrived += CameraReader_FrameArrived;
-                    var startStatus = await _cameraReader.StartAsync();
-                    if (startStatus != MediaFrameReaderStartStatus.Success)
-                        throw new InvalidOperationException($"The preview reader did not start ({startStatus}).");
+                    startStatus = await _cameraReader.StartAsync();
                 }
-                else
-                {
-                    CameraFrameImage.Visibility = Visibility.Collapsed;
-                    CameraPreview.Visibility = Visibility.Visible;
 
-                    // MediaPlayer renders camera frames itself. Pulling single frames into a SoftwareBitmap and
-                    // pushing them into an Image only produced a blank surface, because the frames arrive in a
-                    // pixel format the XAML image source rejects.
-                    _cameraPlayer = new MediaPlayer { RealTimePlayback = true };
-                    _cameraPlayer.Source = MediaSource.CreateFromMediaFrameSource(frameSource);
-                    CameraPreview.SetMediaPlayer(_cameraPlayer);
-                    _cameraPlayer.Play();
-                }
+                if (startStatus != MediaFrameReaderStartStatus.Success)
+                    throw new InvalidOperationException($"The preview reader did not start ({startStatus}).");
 
                 StopCameraButton.IsEnabled = true;
                 CameraStatusText.Text = $"{device.Name}: preview running. Nothing is recorded or saved.";

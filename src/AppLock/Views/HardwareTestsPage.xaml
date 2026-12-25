@@ -113,6 +113,11 @@
         </StackPanel>
 
         <TabView x:Name="TestsTabs" Grid.Row="1" IsAddTabButtonVisible="False" TabWidthMode="SizeToContent">
+            <TabView.Resources>
+                <Thickness x:Key="TabViewItemHeaderPadding">16,8,16,8</Thickness>
+                <Thickness x:Key="TabViewItemHeaderMargin">0,0,6,0</Thickness>
+                <Thickness x:Key="TabViewItemHeaderIconMargin">0,0,10,0</Thickness>
+            </TabView.Resources>
             <!-- ══ CPU & RAM ══ -->
             <TabViewItem IsClosable="False" Header="CPU &amp; RAM">
                 <TabViewItem.IconSource>
@@ -390,7 +395,12 @@
                                         <Image x:Name="CameraFrameImage"
                                                Stretch="Uniform"
                                                Visibility="Collapsed"
-                                               AutomationProperties.Name="Camera preview"/>
+                                               RenderTransformOrigin="0.5,0.5"
+                                               AutomationProperties.Name="Camera preview">
+                                            <Image.RenderTransform>
+                                                <ScaleTransform ScaleX="-1"/>
+                                            </Image.RenderTransform>
+                                        </Image>
                                     </Grid>
                                 </Border>
                                 <TextBlock x:Name="CameraStatusText"
