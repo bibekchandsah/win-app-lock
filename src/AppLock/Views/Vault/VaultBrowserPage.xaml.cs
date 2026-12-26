@@ -903,7 +903,18 @@ public sealed partial class VaultBrowserPage : Page
             flyout.Items.Add(deletePermItem);
         }
 
-        flyout.ShowAt(elem);
+        if (args.TryGetPosition(elem, out var point))
+        {
+            flyout.ShowAt(elem, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+            {
+                Position = point
+            });
+        }
+        else
+        {
+            flyout.ShowAt(elem);
+        }
+        args.Handled = true;
     }
 
     // ---- Windows Hello enrollment -------------------------------------
