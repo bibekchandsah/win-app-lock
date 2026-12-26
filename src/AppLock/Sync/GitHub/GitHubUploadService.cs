@@ -1,0 +1,632 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using AppLock.Models;
+
+namespace AppLock.Sync.GitHub;
+
+/// <summary>The GitHub part of sync.config.json, in the form the uploader uses.</summary>
+public sealed class GitHubUploadOptions
+{
+    public string Token { get; init; } = string.Empty;
+    public string RepoName { get; init; } = string.Empty;
+    public bool IsPrivate { get; init; } = true;
+    public string UploadRoot { get; init; } = string.Empty;
+
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(Token) &&
+        !string.IsNullOrWhiteSpace(RepoName) &&
+        !string.IsNullOrWhiteSpace(UploadRoot);
+
+    public static GitHubUploadOptions FromConfig(SyncConfig? config)
+    {
+        if (config is null) return new GitHubUploadOptions();
+
+        return new GitHubUploadOptions
+        {
+            Token = (config.GitHubToken ?? string.Empty).Trim(),
+            RepoName = (config.GitHubRepoName ?? string.Empty).Trim(),
+            IsPrivate = !string.Equals((config.GitHubRepoVisibility ?? string.Empty).Trim(), "public",
+                StringComparison.OrdinalIgnoreCase),
+            UploadRoot = GitHubUploadPaths.NormalizeRoot(config.GitHubRepoUpload),
+        };
+    }
+}
+
+/// <summary>
+/// Builds the path of one uploaded file inside the repository:
+/// uploads/activity/{uid}/{deviceId}/{file} and
+/// uploads/screenshots/{uid}/{deviceId}/{week folder}/{file}.
+/// </summary>
+public static class GitHubUploadPaths
+{
+    public static string NormalizeRoot(string? root)
+        => (root ?? string.Empty).Trim().Replace('\\', '/').Trim('/');
+
+    public static string ActivityRemotePath(string uploadRoot, string uid, string deviceId, string fileName)
+        => $"{NormalizeRoot(uploadRoot)}/activity/{uid}/{deviceId}/{fileName}";
+
+    public static string ScreenshotRemotePath(string uploadRoot, string uid, string deviceId, string relativePath)
+        => $"{NormalizeRoot(uploadRoot)}/screenshots/{uid}/{deviceId}/{relativePath.Replace('\\', '/').Trim('/')}";
+}
+
+/// <summary>
+/// Uploads the readable activity logs and the screenshots to the GitHub repository named in
+/// sync.config.json. Each change is one commit, built with the Git Data API, so a file larger
+/// than 1 MB (a full 10 MB readable log) works too. A small local ledger remembers the content
+/// hash of every uploaded file, so a file goes up again only after it changes.
+/// </summary>
+public sealed class GitHubUploadService : IAsyncDisposable
+{
+    public static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(2);
+
+    /// <summary>The active readable log changes with almost every key press, so it is sent less often.</summary>
+    public static readonly TimeSpan ActiveReadableMinGap = TimeSpan.FromMinutes(5);
+
+    private const string ApiRoot = "https://api.github.com";
+    private const long MaxBlobBytes = 50L * 1024 * 1024;
+
+    private sealed class LedgerEntry
+    {
+        public string Hash { get; set; } = string.Empty;
+        public DateTimeOffset UploadedAtUtc { get; set; }
+    }
+
+    private sealed record PendingFile(string LocalPath, string RemotePath, string Hash, bool IsActiveReadable);
+
+    private readonly Func<SyncConfig> _configProvider;
+    private readonly Func<string> _activityRootProvider;
+    private readonly HttpClient _http;
+    private readonly string _ledgerPath;
+    private readonly TimeSpan _interval;
+    private readonly Func<DateTimeOffset> _clock;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<string, LedgerEntry> _ledger = new(StringComparer.Ordinal);
+
+    private CancellationTokenSource? _cts;
+    private Task? _loop;
+    private string _uid = string.Empty;
+    private string _deviceId = string.Empty;
+    private string _owner = string.Empty;
+
+    public string LastError { get; private set; } = string.Empty;
+
+    public DateTimeOffset? LastSuccessUtc { get; private set; }
+
+    public bool IsRunning => _loop is { IsCompleted: false };
+
+    public GitHubUploadService(
+        Func<SyncConfig> configProvider,
+        Func<string> activityRootProvider,
+        HttpClient? http = null,
+        string? ledgerPath = null,
+        TimeSpan? interval = null,
+        Func<DateTimeOffset>? clock = null)
+    {
+        _configProvider = configProvider ?? throw new ArgumentNullException(nameof(configProvider));
+        _activityRootProvider = activityRootProvider ?? throw new ArgumentNullException(nameof(activityRootProvider));
+        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(100) };
+        _ledgerPath = ledgerPath ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AppLock", "sync", "github-upload-ledger.json");
+        _interval = interval ?? DefaultInterval;
+        _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        LoadLedger();
+    }
+
+    /// <summary>Starts the upload loop for one linked PC. It does nothing until the config is complete.</summary>
+    public void Start(string uid, string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(deviceId)) return;
+        if (IsRunning && uid == _uid && deviceId == _deviceId) return;
+
+        Stop();
+        _uid = uid;
+        _deviceId = deviceId;
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        var loopUid = uid;
+        var loopDevice = deviceId;
+
+        _loop = Task.Run(async () =>
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await RunOnceAsync(loopUid, loopDevice, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                    Debug.WriteLine($"[GitHub] upload failed: {ex.Message}");
+                }
+
+                try
+                {
+                    await Task.Delay(_interval, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }, token);
+    }
+
+    public void Stop()
+    {
+        try { _cts?.Cancel(); } catch { }
+        _cts?.Dispose();
+        _cts = null;
+        _loop = null;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Stop();
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// One upload pass: finds the changed logs and screenshots, makes sure the repository and the
+    /// branch exist, and writes all changed files in one commit. Returns true when nothing failed.
+    /// </summary>
+    public async Task<bool> RunOnceAsync(string uid, string deviceId, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var options = GitHubUploadOptions.FromConfig(_configProvider());
+            if (!options.IsConfigured) { LastError = string.Empty; return false; }
+            if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(deviceId)) return false;
+
+            var pending = CollectPending(options, uid, deviceId, ct);
+
+            // Skip the active readable log when it went up less than the gap ago. New screenshots
+            // and rolled logs in the same pass still go up.
+            var now = _clock();
+            pending.RemoveAll(file => file.IsActiveReadable &&
+                _ledger.TryGetValue(file.RemotePath, out var entry) &&
+                now - entry.UploadedAtUtc < ActiveReadableMinGap);
+
+            if (pending.Count == 0)
+            {
+                LastError = string.Empty;
+                return true;
+            }
+
+            var owner = await EnsureOwnerAsync(options, ct).ConfigureAwait(false);
+            var branch = await EnsureRepoAsync(options, owner, ct).ConfigureAwait(false);
+
+            var entries = new List<(string Path, string Sha)>();
+            var uploaded = new List<PendingFile>();
+            foreach (var file in pending)
+            {
+                byte[] bytes;
+                try
+                {
+                    bytes = await File.ReadAllBytesAsync(file.LocalPath, ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The file vanished or is locked right now; the next pass tries again.
+                    continue;
+                }
+
+                if (bytes.LongLength == 0 || bytes.LongLength > MaxBlobBytes) continue;
+
+                var sha = await UploadBlobAsync(options, owner, bytes, ct).ConfigureAwait(false);
+                entries.Add((file.RemotePath, sha));
+                uploaded.Add(file);
+            }
+
+            if (entries.Count == 0)
+            {
+                LastError = string.Empty;
+                return true;
+            }
+
+            await CreateCommitAsync(options, owner, branch, entries, ct).ConfigureAwait(false);
+
+            now = _clock();
+            foreach (var file in uploaded)
+            {
+                _ledger[file.RemotePath] = new LedgerEntry { Hash = file.Hash, UploadedAtUtc = now };
+            }
+
+            SaveLedger();
+            LastSuccessUtc = now;
+            LastError = string.Empty;
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            Debug.WriteLine($"[GitHub] upload failed: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // ------------------------------------------------------------------ local files
+
+    private List<PendingFile> CollectPending(GitHubUploadOptions options, string uid, string deviceId, CancellationToken ct)
+    {
+        var pending = new List<PendingFile>();
+        string root;
+        try
+        {
+            root = _activityRootProvider();
+        }
+        catch
+        {
+            return pending;
+        }
+
+        if (string.IsNullOrWhiteSpace(root)) return pending;
+
+        var activityDir = Path.Combine(root, "activity");
+        if (Directory.Exists(activityDir))
+        {
+            foreach (var path in SafeEnumerateFiles(activityDir, "*.txt", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileName(path);
+                var remote = GitHubUploadPaths.ActivityRemotePath(options.UploadRoot, uid, deviceId, name);
+                Consider(path, remote, IsActiveReadableName(name), pending, ct);
+            }
+        }
+
+        var shotsDir = Path.Combine(root, "screenshots");
+        if (Directory.Exists(shotsDir))
+        {
+            foreach (var path in SafeEnumerateFiles(shotsDir, "*.png", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(shotsDir, path);
+                var remote = GitHubUploadPaths.ScreenshotRemotePath(options.UploadRoot, uid, deviceId, relative);
+                Consider(path, remote, isActiveReadable: false, pending, ct);
+            }
+        }
+
+        pending.Sort((a, b) => string.CompareOrdinal(a.RemotePath, b.RemotePath));
+        return pending;
+    }
+
+    /// <summary>True for the active readable log (yyyy_MM_dd.txt), false for a rolled one (start-end.txt).</summary>
+    public static bool IsActiveReadableName(string fileName)
+    {
+        if (fileName.Length != 14 || !fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) return false;
+
+        return fileName[4] == '_' && fileName[7] == '_' &&
+               fileName.Take(4).All(char.IsAsciiDigit) &&
+               fileName.Skip(5).Take(2).All(char.IsAsciiDigit) &&
+               fileName.Skip(8).Take(2).All(char.IsAsciiDigit);
+    }
+
+    private void Consider(string localPath, string remotePath, bool isActiveReadable,
+        List<PendingFile> pending, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        try
+        {
+            var info = new FileInfo(localPath);
+            if (!info.Exists || info.Length == 0 || info.Length > MaxBlobBytes) return;
+
+            var hash = HashFile(localPath);
+            if (hash.Length == 0) return;
+
+            if (_ledger.TryGetValue(remotePath, out var entry) &&
+                string.Equals(entry.Hash, hash, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            pending.Add(new PendingFile(localPath, remotePath, hash, isActiveReadable));
+        }
+        catch
+        {
+            // Busy or locked file: the next pass tries again.
+        }
+    }
+
+    private static IEnumerable<string> SafeEnumerateFiles(string folder, string pattern, SearchOption option)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder, pattern, option).ToArray();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static string HashFile(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sha = SHA256.Create();
+            return Convert.ToHexString(sha.ComputeHash(stream));
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    // ------------------------------------------------------------------ ledger
+
+    private void LoadLedger()
+    {
+        try
+        {
+            if (!File.Exists(_ledgerPath)) return;
+            var json = File.ReadAllText(_ledgerPath);
+            var stored = JsonSerializer.Deserialize<Dictionary<string, LedgerEntry>>(json);
+            if (stored is null) return;
+
+            foreach (var pair in stored) _ledger[pair.Key] = pair.Value;
+        }
+        catch
+        {
+            // A broken ledger only means files are sent again.
+        }
+    }
+
+    private void SaveLedger()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(_ledgerPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            var temp = _ledgerPath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(_ledger));
+            File.Move(temp, _ledgerPath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[GitHub] ledger save failed: {ex.Message}");
+        }
+    }
+
+    // ------------------------------------------------------------------ GitHub API
+
+    private async Task<(HttpStatusCode Status, string Body)> SendAsync(
+        HttpMethod method, string url, string token, object? payload, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        request.Headers.UserAgent.ParseAdd("AppLock");
+        request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+
+        if (payload is not null)
+        {
+            var json = JsonSerializer.Serialize(payload);
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        return (response.StatusCode, body);
+    }
+
+    private static InvalidOperationException Error(string what, HttpStatusCode status, string body)
+    {
+        var message = string.Empty;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("message", out var value)) message = value.GetString() ?? string.Empty;
+        }
+        catch
+        {
+            if (body.Length > 0) message = body.Length > 200 ? body[..200] : body;
+        }
+
+        return new InvalidOperationException(
+            string.IsNullOrWhiteSpace(message) ? $"{what} (HTTP {(int)status})." : $"{what}: {message}");
+    }
+
+    private async Task<string> EnsureOwnerAsync(GitHubUploadOptions options, CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(_owner)) return _owner;
+
+        var (status, body) = await SendAsync(HttpMethod.Get, $"{ApiRoot}/user", options.Token, null, ct).ConfigureAwait(false);
+        if (status != HttpStatusCode.OK) throw Error("The GitHub token was refused", status, body);
+
+        using var doc = JsonDocument.Parse(body);
+        _owner = doc.RootElement.TryGetProperty("login", out var login) ? login.GetString() ?? string.Empty : string.Empty;
+        if (_owner.Length == 0) throw new InvalidOperationException("GitHub returned no user name for the token.");
+        return _owner;
+    }
+
+    private async Task<string> EnsureRepoAsync(GitHubUploadOptions options, string owner, CancellationToken ct)
+    {
+        var repo = Uri.EscapeDataString(options.RepoName);
+        var (status, body) = await SendAsync(HttpMethod.Get, $"{ApiRoot}/repos/{owner}/{repo}", options.Token, null, ct)
+            .ConfigureAwait(false);
+
+        if (status == HttpStatusCode.NotFound)
+        {
+            var payload = new Dictionary<string, object>
+            {
+                ["name"] = options.RepoName,
+                ["private"] = options.IsPrivate,
+                ["auto_init"] = true,
+                ["description"] = "AppLock activity logs and screenshots",
+            };
+
+            (status, body) = await SendAsync(HttpMethod.Post, $"{ApiRoot}/user/repos", options.Token, payload, ct)
+                .ConfigureAwait(false);
+
+            if (status == HttpStatusCode.UnprocessableEntity)
+            {
+                // The repository name is already taken for this user: read it instead.
+                (status, body) = await SendAsync(HttpMethod.Get, $"{ApiRoot}/repos/{owner}/{repo}", options.Token, null, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        if (status != HttpStatusCode.OK && status != HttpStatusCode.Created)
+        {
+            throw Error("The GitHub repository is not available", status, body);
+        }
+
+        using var doc = JsonDocument.Parse(body);
+        var branch = doc.RootElement.TryGetProperty("default_branch", out var value) ? value.GetString() : null;
+        return string.IsNullOrWhiteSpace(branch) ? "main" : branch!;
+    }
+
+    private async Task<string> UploadBlobAsync(GitHubUploadOptions options, string owner, byte[] bytes, CancellationToken ct)
+    {
+        var repo = Uri.EscapeDataString(options.RepoName);
+        var payload = new Dictionary<string, object>
+        {
+            ["content"] = Convert.ToBase64String(bytes),
+            ["encoding"] = "base64",
+        };
+
+        var (status, body) = await SendAsync(HttpMethod.Post, $"{ApiRoot}/repos/{owner}/{repo}/git/blobs",
+            options.Token, payload, ct).ConfigureAwait(false);
+        if (status != HttpStatusCode.Created) throw Error("A file could not be uploaded", status, body);
+
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("sha").GetString()
+               ?? throw new InvalidOperationException("GitHub returned no file SHA.");
+    }
+
+    private async Task CreateCommitAsync(GitHubUploadOptions options, string owner, string branch,
+        IReadOnlyList<(string Path, string Sha)> entries, CancellationToken ct)
+    {
+        var repoUrl = $"{ApiRoot}/repos/{owner}/{Uri.EscapeDataString(options.RepoName)}";
+        var escapedBranch = string.Join("/", branch.Split('/').Select(Uri.EscapeDataString));
+
+        string? parentSha = null;
+        string? baseTreeSha = null;
+
+        var (refStatus, refBody) = await SendAsync(HttpMethod.Get, $"{repoUrl}/git/ref/heads/{escapedBranch}",
+            options.Token, null, ct).ConfigureAwait(false);
+
+        if (refStatus == HttpStatusCode.OK)
+        {
+            using var doc = JsonDocument.Parse(refBody);
+            if (doc.RootElement.TryGetProperty("object", out var target))
+            {
+                parentSha = target.GetProperty("sha").GetString();
+            }
+
+            if (!string.IsNullOrEmpty(parentSha))
+            {
+                var (commitStatus, commitBody) = await SendAsync(HttpMethod.Get, $"{repoUrl}/git/commits/{parentSha}",
+                    options.Token, null, ct).ConfigureAwait(false);
+                if (commitStatus == HttpStatusCode.OK)
+                {
+                    using var commitDoc = JsonDocument.Parse(commitBody);
+                    baseTreeSha = commitDoc.RootElement.GetProperty("tree").GetProperty("sha").GetString();
+                }
+            }
+        }
+        else if (refStatus != HttpStatusCode.Conflict && refStatus != HttpStatusCode.NotFound)
+        {
+            throw Error("The GitHub branch could not be read", refStatus, refBody);
+        }
+        // 409 / 404 on the ref means the repository is still empty: the commit below starts the branch.
+
+        var treePayload = new Dictionary<string, object?>
+        {
+            ["tree"] = entries.Select(entry => new Dictionary<string, string>
+            {
+                ["path"] = entry.Path,
+                ["mode"] = "100644",
+                ["type"] = "blob",
+                ["sha"] = entry.Sha,
+            }).ToArray(),
+        };
+        if (!string.IsNullOrEmpty(baseTreeSha)) treePayload["base_tree"] = baseTreeSha;
+
+        var (treeStatus, treeBody) = await SendAsync(HttpMethod.Post, $"{repoUrl}/git/trees",
+            options.Token, treePayload, ct).ConfigureAwait(false);
+        if (treeStatus != HttpStatusCode.Created) throw Error("The GitHub tree could not be created", treeStatus, treeBody);
+
+        string treeSha;
+        using (var doc = JsonDocument.Parse(treeBody)) treeSha = doc.RootElement.GetProperty("sha").GetString()!;
+
+        var message = entries.Count == 1
+            ? $"Upload {entries[0].Path}"
+            : $"Upload {entries.Count} files from AppLock";
+
+        var commitPayload = new Dictionary<string, object?>
+        {
+            ["message"] = message,
+            ["tree"] = treeSha,
+            ["parents"] = string.IsNullOrEmpty(parentSha) ? Array.Empty<string>() : new[] { parentSha },
+        };
+
+        var (commitResult, commitResultBody) = await SendAsync(HttpMethod.Post, $"{repoUrl}/git/commits",
+            options.Token, commitPayload, ct).ConfigureAwait(false);
+        if (commitResult != HttpStatusCode.Created)
+        {
+            throw Error("The GitHub commit could not be created", commitResult, commitResultBody);
+        }
+
+        string commitSha;
+        using (var doc = JsonDocument.Parse(commitResultBody))
+        {
+            commitSha = doc.RootElement.GetProperty("sha").GetString()!;
+        }
+
+        if (string.IsNullOrEmpty(parentSha))
+        {
+            var createRef = new Dictionary<string, object>
+            {
+                ["ref"] = $"refs/heads/{branch}",
+                ["sha"] = commitSha,
+            };
+            var (createStatus, createBody) = await SendAsync(HttpMethod.Post, $"{repoUrl}/git/refs",
+                options.Token, createRef, ct).ConfigureAwait(false);
+            if (createStatus != HttpStatusCode.Created)
+            {
+                throw Error("The GitHub branch could not be created", createStatus, createBody);
+            }
+        }
+        else
+        {
+            var updateRef = new Dictionary<string, object>
+            {
+                ["sha"] = commitSha,
+                ["force"] = false,
+            };
+            var (updateStatus, updateBody) = await SendAsync(HttpMethod.Patch, $"{repoUrl}/git/refs/heads/{escapedBranch}",
+                options.Token, updateRef, ct).ConfigureAwait(false);
+            if (updateStatus != HttpStatusCode.OK)
+            {
+                throw Error("The GitHub branch could not be updated", updateStatus, updateBody);
+            }
+        }
+    }
+}

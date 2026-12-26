@@ -12,6 +12,7 @@ using AppLock.Sync.Commands;
 using AppLock.Sync.Crypto;
 using AppLock.Sync.Devices;
 using AppLock.Sync.Engine;
+using AppLock.Sync.GitHub;
 using AppLock.Sync.Modules;
 using AppLock.Sync.Power;
 using AppLock.Sync.Rtdb;
@@ -808,13 +809,36 @@ public static class ServiceContainer
             SyncEngine.Start(account.Uid, SyncDevice.DeviceId);
             SyncCommands.Start(account.Uid, SyncDevice.DeviceId);
             StartContentSync(account.Uid);
+            GitHubUploads.Start(account.Uid, SyncDevice.DeviceId);
         }
         else
         {
             SyncEngine.Stop();
             SyncCommands.Stop();
             _contentSync?.StopAsync();
+            _gitHubUploads?.Stop();
         }
+    }
+
+    private static GitHubUploadService? _gitHubUploads;
+
+    /// <summary>
+    /// Uploads the readable activity logs and screenshots to the GitHub repository named in
+    /// sync.config.json. It runs only while this PC is signed in and linked, and keeps a local
+    /// ledger so a file is uploaded again only after it changes.
+    /// </summary>
+    public static GitHubUploadService GitHubUploads => _gitHubUploads ??= new GitHubUploadService(
+        SyncConfigStore.Load,
+        ActivityLogRootDirectory);
+
+    /// <summary>The log folder this PC writes to now, without creating the activity service.</summary>
+    private static string ActivityLogRootDirectory()
+    {
+        if (_activityLog is not null) return _activityLog.Store.RootDirectory;
+
+        return ActivityLogStore.TryNormalizeRoot(Settings.ActivityLog.CustomStoragePath, out string custom)
+            ? custom
+            : ActivityLogStore.DefaultRootDirectory;
     }
 
     private static AppLock.Sync.Content.ContentSyncService? _contentSync;

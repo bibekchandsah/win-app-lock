@@ -17,6 +17,18 @@ public sealed class SyncConfig
     public string GoogleClientId { get; set; } = string.Empty;
     public string GoogleClientSecret { get; set; } = string.Empty;
 
+    /// <summary>GitHub token used to upload the activity logs and screenshots. Keep it private.</summary>
+    public string GitHubToken { get; set; } = string.Empty;
+
+    /// <summary>Repository that holds the uploads. It is created under the token's user when missing.</summary>
+    public string GitHubRepoName { get; set; } = string.Empty;
+
+    /// <summary>"private" creates a private repository; "public" creates a public one.</summary>
+    public string GitHubRepoVisibility { get; set; } = "private";
+
+    /// <summary>Folder inside the repository that receives the uploads, for example applockSync/uploads.</summary>
+    public string GitHubRepoUpload { get; set; } = string.Empty;
+
     /// <summary>Local development against the Firebase Emulator Suite instead of the cloud.</summary>
     public bool UseEmulator { get; set; }
     public string EmulatorHost { get; set; } = "127.0.0.1";
@@ -27,6 +39,12 @@ public sealed class SyncConfig
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ApiKey) &&
         (UseEmulator || !string.IsNullOrWhiteSpace(ProjectId));
+
+    [JsonIgnore]
+    public bool GitHubUploadAvailable =>
+        !string.IsNullOrWhiteSpace(GitHubToken) &&
+        !string.IsNullOrWhiteSpace(GitHubRepoName) &&
+        !string.IsNullOrWhiteSpace(GitHubRepoUpload);
 
     [JsonIgnore]
     public bool GoogleSignInAvailable =>

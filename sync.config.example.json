@@ -6,5 +6,9 @@
   "googleClientSecret": "GOCSPX-desktop-client-secret",
   "useEmulator": false,
   "emulatorHost": "127.0.0.1",
-  "authEmulatorPort": 9099
+  "authEmulatorPort": 9099,
+  "githubToken": "ghp_your-github-token",
+  "githubRepoName": "applockSync",
+  "githubRepoVisibility": "private",
+  "githubRepoUpload": "applockSync/uploads"
 }
