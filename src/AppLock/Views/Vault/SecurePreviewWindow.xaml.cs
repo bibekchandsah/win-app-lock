@@ -46,8 +46,11 @@ public sealed partial class SecurePreviewWindow : Window
         Title = $"{item.Name} — Secure Preview";
         FileNameText.Text = item.Name;
 
-        // Apply screen capture protection
-        if (ServiceContainer.Settings.Vault.ExcludeFromCapture)
+        // Apply screen capture protection (per-vault override takes precedence over global setting)
+        var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == _session.VaultId);
+        bool blockCapture = reg?.ExcludeFromCapture
+                            ?? ServiceContainer.Settings.Vault.ExcludeFromCapture;
+        if (blockCapture)
         {
             SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE);
         }

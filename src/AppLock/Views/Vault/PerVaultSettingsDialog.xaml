@@ -39,6 +39,16 @@
                 <ComboBoxItem Content="In-memory preview only (Block external apps)"/>
             </ComboBox>
 
+            <!-- Screen capture protection override -->
+            <ComboBox x:Name="CaptureProtectionOverrideCombo"
+                      Header="Screen capture protection"
+                      HorizontalAlignment="Stretch"
+                      CornerRadius="4">
+                <ComboBoxItem Content="Use global setting"/>
+                <ComboBoxItem Content="Allow screenshots &amp; screen sharing"/>
+                <ComboBoxItem Content="Block screenshots &amp; screen sharing"/>
+            </ComboBox>
+
             <MenuFlyoutSeparator Margin="0,4"/>
 
             <!-- Windows Hello section -->
@@ -100,12 +110,23 @@
             </StackPanel>
 
             <!-- Inline Delete Confirmation -->
-            <StackPanel x:Name="DeleteConfirmPanel" Visibility="Collapsed" Spacing="8"
-                        Background="{ThemeResource SubtleFillColorSecondaryBrush}" Padding="12" CornerRadius="4">
-                <TextBlock Text="Are you sure you want to permanently delete this vault and all its files from disk? This cannot be undone."
+            <StackPanel x:Name="DeleteConfirmPanel" Visibility="Collapsed" Spacing="10"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}" Padding="12" CornerRadius="6">
+                <TextBlock Text="Before deleting, make sure you back up or export any important files using 'Back up vault…' above. This will permanently delete the vault and ALL encrypted files from disk and cannot be undone."
                            TextWrapping="Wrap" Foreground="{ThemeResource SystemErrorTextColor}" FontSize="12"/>
+                <PasswordBox x:Name="DeletePasswordBox"
+                             Header="Enter vault password to confirm deletion"
+                             PlaceholderText="Vault password"
+                             CornerRadius="4"/>
+                <TextBlock x:Name="DeleteErrorText"
+                           Visibility="Collapsed"
+                           TextWrapping="Wrap"
+                           Foreground="{ThemeResource SystemErrorTextColor}"
+                           FontSize="12"/>
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="Yes, delete permanently" Foreground="{ThemeResource SystemErrorTextColor}"
+                    <Button x:Name="ConfirmDeleteBtn"
+                            Content="Verify &amp; delete permanently"
+                            Foreground="{ThemeResource SystemErrorTextColor}"
                             Click="ConfirmDeleteButton_Click" CornerRadius="4"/>
                     <Button Content="Cancel" Click="CancelDeleteButton_Click" CornerRadius="4"/>
                 </StackPanel>

@@ -396,15 +396,41 @@ public sealed partial class VaultPage : Page
     private async void CardDelete_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem item || item.Tag is not VaultCardViewModel card) return;
+        var reg = ServiceContainer.Settings.Vault.Vaults.FirstOrDefault(v => v.Id == card.Id);
+        if (reg == null) return;
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 360 };
+        panel.Children.Add(new InfoBar
+        {
+            IsOpen = true,
+            IsClosable = false,
+            Severity = InfoBarSeverity.Warning,
+            Title = "Back up important files first",
+            Message = "Deleting this vault permanently removes all encrypted files from disk and cannot be undone. Back up or export any useful content before continuing."
+        });
+
+        var pwdBox = new PasswordBox
+        {
+            Header = "Enter vault password to confirm deletion",
+            PlaceholderText = "Vault password",
+            CornerRadius = new CornerRadius(4)
+        };
+        var errText = new TextBlock
+        {
+            Visibility = Visibility.Collapsed,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Foreground = Application.Current.Resources.TryGetValue("SystemErrorTextColor", out var ec) && ec is Windows.UI.Color c
+                ? new Microsoft.UI.Xaml.Media.SolidColorBrush(c)
+                : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.OrangeRed)
+        };
+        panel.Children.Add(pwdBox);
+        panel.Children.Add(errText);
 
         var confirmDlg = new ContentDialog
         {
             Title = $"Permanently Delete '{card.Name}'?",
-            Content = new TextBlock
-            {
-                Text = "WARNING: This will permanently delete the vault and ALL encrypted files within it from your disk.\n\nThis action cannot be undone.",
-                TextWrapping = TextWrapping.Wrap
-            },
+            Content = panel,
             PrimaryButtonText = "Delete permanently",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -412,34 +438,66 @@ public sealed partial class VaultPage : Page
             RequestedTheme = CurrentActualTheme
         };
 
-        var res = await confirmDlg.ShowAsync();
-        if (res == ContentDialogResult.Primary)
+        confirmDlg.PrimaryButtonClick += async (s, args) =>
         {
+            var deferral = args.GetDeferral();
             try
             {
-                if (ServiceContainer.VaultSessionManager.IsUnlocked(card.Id))
-                    ServiceContainer.VaultSessionManager.Lock(card.Id);
+                errText.Visibility = Visibility.Collapsed;
+                string pw = pwdBox.Password;
+                if (string.IsNullOrEmpty(pw))
+                {
+                    errText.Text = "Please enter the vault password to confirm deletion.";
+                    errText.Visibility = Visibility.Visible;
+                    args.Cancel = true;
+                    return;
+                }
 
-                if (Directory.Exists(card.Path))
-                    Directory.Delete(card.Path, recursive: true);
+                if (ServiceContainer.VaultSessionManager.IsUnlocked(reg.Id))
+                    ServiceContainer.VaultSessionManager.Lock(reg.Id);
 
-                ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == card.Id);
+                try
+                {
+                    await ServiceContainer.VaultSessionManager.UnlockWithPasswordAsync(
+                        reg, pw, forceTakeOver: true, System.Threading.CancellationToken.None);
+                }
+                catch (System.Security.Cryptography.CryptographicException)
+                {
+                    pwdBox.Password = string.Empty;
+                    errText.Text = "Incorrect vault password. Deletion cancelled.";
+                    errText.Visibility = Visibility.Visible;
+                    args.Cancel = true;
+                    return;
+                }
+                finally
+                {
+                    pwdBox.Password = string.Empty;
+                }
+
+                if (ServiceContainer.VaultSessionManager.IsUnlocked(reg.Id))
+                    ServiceContainer.VaultSessionManager.Lock(reg.Id);
+
+                if (Directory.Exists(reg.Path))
+                    Directory.Delete(reg.Path, recursive: true);
+
+                ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == reg.Id);
                 ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
 
+                LogService.LogAction("Vault", $"Vault '{reg.Name}' deleted after password verification.");
                 ViewModel.LoadVaults();
             }
             catch (Exception ex)
             {
-                var errDlg = new ContentDialog
-                {
-                    Title = "Delete Failed",
-                    Content = $"Failed to delete vault files: {ex.Message}",
-                    CloseButtonText = "OK",
-                    XamlRoot = this.XamlRoot,
-                    RequestedTheme = CurrentActualTheme
-                };
-                await errDlg.ShowAsync();
+                errText.Text = $"Failed to delete vault files: {ex.Message}";
+                errText.Visibility = Visibility.Visible;
+                args.Cancel = true;
             }
-        }
+            finally
+            {
+                deferral.Complete();
+            }
+        };
+
+        await confirmDlg.ShowAsync();
     }
 }

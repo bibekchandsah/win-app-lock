@@ -32,6 +32,7 @@ public class VaultRegistration
     public DateTime LastOpened { get; set; }
     public int? AutoLockMinutes { get; set; }    // per-vault override
     public bool? SecurePreviewOnly { get; set; }
+    public bool? ExcludeFromCapture { get; set; }   // per-vault screen capture protection override
     public bool UsesAdminPassword { get; set; }
     public bool PendingRewrap { get; set; }
     public long HighestIndexRevision { get; set; }

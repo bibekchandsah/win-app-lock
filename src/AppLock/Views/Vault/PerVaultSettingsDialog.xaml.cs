@@ -65,6 +65,14 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             false => 1,
             true => 2
         };
+
+        // Screen capture protection override
+        CaptureProtectionOverrideCombo.SelectedIndex = _registration.ExcludeFromCapture switch
+        {
+            null => 0,
+            false => 1,
+            true => 2
+        };
     }
 
     private async Task RefreshHelloStatusAsync()
@@ -278,19 +286,55 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
 
     private void DeleteVaultButton_Click(object sender, RoutedEventArgs e)
     {
+        DeletePasswordBox.Password = string.Empty;
+        DeleteErrorText.Visibility = Visibility.Collapsed;
         DeleteConfirmPanel.Visibility = Visibility.Visible;
     }
 
     private void CancelDeleteButton_Click(object sender, RoutedEventArgs e)
     {
+        DeletePasswordBox.Password = string.Empty;
+        DeleteErrorText.Visibility = Visibility.Collapsed;
         DeleteConfirmPanel.Visibility = Visibility.Collapsed;
     }
 
-    private void ConfirmDeleteButton_Click(object sender, RoutedEventArgs e)
+    private async void ConfirmDeleteButton_Click(object sender, RoutedEventArgs e)
     {
+        DeleteErrorText.Visibility = Visibility.Collapsed;
+        string password = DeletePasswordBox.Password;
+        if (string.IsNullOrEmpty(password))
+        {
+            DeleteErrorText.Text = "Please enter the vault password to confirm deletion.";
+            DeleteErrorText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        ConfirmDeleteBtn.IsEnabled = false;
         try
         {
-            // Lock if active
+            // Verify password authentically before deleting.
+            bool wasUnlocked = ServiceContainer.VaultSessionManager.IsUnlocked(_registration.Id);
+            if (wasUnlocked)
+                ServiceContainer.VaultSessionManager.Lock(_registration.Id);
+
+            try
+            {
+                await ServiceContainer.VaultSessionManager.UnlockWithPasswordAsync(
+                    _registration, password, forceTakeOver: true, CancellationToken.None);
+            }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                DeletePasswordBox.Password = string.Empty;
+                DeleteErrorText.Text = "Incorrect vault password. Deletion cancelled.";
+                DeleteErrorText.Visibility = Visibility.Visible;
+                return;
+            }
+            finally
+            {
+                DeletePasswordBox.Password = string.Empty;
+            }
+
+            // Lock before removing files from disk.
             if (ServiceContainer.VaultSessionManager.IsUnlocked(_registration.Id))
                 ServiceContainer.VaultSessionManager.Lock(_registration.Id);
 
@@ -302,12 +346,16 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == _registration.Id);
             ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
 
-            LogService.LogAction("Vault", $"Vault '{_registration.Name}' deleted.");
+            LogService.LogAction("Vault", $"Vault '{_registration.Name}' deleted after password verification.");
             Hide();
         }
         catch (Exception ex)
         {
             ShowStatus($"Failed to delete vault files: {ex.Message}", InfoBarSeverity.Error);
+        }
+        finally
+        {
+            ConfirmDeleteBtn.IsEnabled = true;
         }
     }
 
@@ -333,6 +381,14 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             0 => null,  // Use global
             1 => false, // Allow external
             2 => true,  // Secure preview only
+            _ => null
+        };
+
+        _registration.ExcludeFromCapture = CaptureProtectionOverrideCombo.SelectedIndex switch
+        {
+            0 => null,  // Use global
+            1 => false, // Allow screenshots & sharing
+            2 => true,  // Block screenshots & sharing
             _ => null
         };
 
