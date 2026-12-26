@@ -436,6 +436,7 @@ public sealed partial class VaultPage : Page
                 var session = await mgr.TryUnlockPasswordlessAsync(reg);
                 if (session != null)
                 {
+                    _ = ServiceContainer.VaultAutoLockService; // ensure auto-lock service is started
                     reg.LastOpened = DateTime.UtcNow;
                     if (session.Index.Revision > reg.HighestIndexRevision)
                         reg.HighestIndexRevision = session.Index.Revision;

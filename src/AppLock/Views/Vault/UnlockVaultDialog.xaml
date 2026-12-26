@@ -76,6 +76,7 @@
                   HorizontalAlignment="Stretch"
                   CornerRadius="4"
                   SelectedIndex="0">
+            <ComboBoxItem Content="Use global setting"/>
             <ComboBoxItem Content="Until I lock it"/>
             <ComboBoxItem Content="5 minutes"/>
             <ComboBoxItem Content="15 minutes"/>

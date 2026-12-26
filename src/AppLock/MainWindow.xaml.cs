@@ -2060,12 +2060,22 @@ public sealed partial class MainWindow : Window
             // Auto-lock when device is locked: locking Windows behaves like the emergency
             // hotkey, so every protected app returns to its lock screen and any unlock
             // session or unlock timer is discarded. Disabled protection stays disabled.
-            if ((reason == WTS_SESSION_LOCK || reason == WTS_CONSOLE_DISCONNECT || reason == WTS_REMOTE_DISCONNECT)
-                && ServiceContainer.Settings.AutoLockOnDeviceLock
-                && ServiceContainer.LockManager.IsProtectionEnabled)
+            if (reason == WTS_SESSION_LOCK || reason == WTS_CONSOLE_DISCONNECT || reason == WTS_REMOTE_DISCONNECT)
             {
-                RelockAllProtectedApps();
+                ServiceContainer.VaultAutoLockService.NotifySessionLock($"WTS {reason}");
+
+                if (ServiceContainer.Settings.AutoLockOnDeviceLock
+                    && ServiceContainer.LockManager.IsProtectionEnabled)
+                {
+                    RelockAllProtectedApps();
+                }
             }
+        }
+        const uint WM_POWERBROADCAST = 0x0218;
+        const nint PBT_APMSUSPEND = 0x0004;
+        if (uMsg == WM_POWERBROADCAST && wParam == PBT_APMSUSPEND)
+        {
+            ServiceContainer.VaultAutoLockService.NotifySystemSuspend();
         }
         const uint WM_SIZE = 0x0005;
         if (uMsg == WM_SIZE)

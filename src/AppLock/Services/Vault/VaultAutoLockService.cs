@@ -78,6 +78,33 @@ public sealed class VaultAutoLockService : IDisposable
         _minimizedStartTime = null;
     }
 
+    /// <summary>
+    /// Called directly from MainWindow's Win32 message loop (WM_WTSSESSION_CHANGE) because
+    /// SystemEvents.SessionSwitch does not always fire reliably in WinUI 3 apps.
+    /// </summary>
+    public void NotifySessionLock(string reason = "session lock")
+    {
+        if (!ServiceContainer.Settings.Vault.LockOnPcLock) return;
+        if (_sessionManager.GetAllSessions().Count == 0) return;
+
+        LogService.LogAction("Vault", $"PC lock/disconnect detected ({reason}). Locking all vaults.");
+        try { _ = TempOpenService.CloseAllSessionsAsync(); } catch { }
+        _sessionManager.LockAll();
+    }
+
+    /// <summary>
+    /// Called directly from MainWindow's Win32 message loop (WM_POWERBROADCAST / PBT_APMSUSPEND).
+    /// </summary>
+    public void NotifySystemSuspend()
+    {
+        if (!ServiceContainer.Settings.Vault.LockOnPcLock) return;
+        if (_sessionManager.GetAllSessions().Count == 0) return;
+
+        LogService.LogAction("Vault", "System entering suspend/sleep. Locking all vaults.");
+        try { _ = TempOpenService.CloseAllSessionsAsync(); } catch { }
+        _sessionManager.LockAll();
+    }
+
     public async Task EmergencyLockAllAsync()
     {
         LogService.LogAction("Vault", "Emergency lock triggered: wiping temp files and locking all vaults immediately.");

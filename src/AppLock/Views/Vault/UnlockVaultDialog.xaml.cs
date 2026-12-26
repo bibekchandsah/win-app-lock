@@ -25,14 +25,15 @@ public sealed partial class UnlockVaultDialog : ContentDialog
         InitializeComponent();
         VaultNameText.Text = registration.Name;
 
-        if (registration.AutoLockMinutes == 0)
-            KeepUnlockedBox.SelectedIndex = 0;
-        else if (registration.AutoLockMinutes == 5)
-            KeepUnlockedBox.SelectedIndex = 1;
-        else if (registration.AutoLockMinutes == 15)
-            KeepUnlockedBox.SelectedIndex = 2;
-        else if (registration.AutoLockMinutes == 30)
-            KeepUnlockedBox.SelectedIndex = 3;
+        KeepUnlockedBox.SelectedIndex = registration.AutoLockMinutes switch
+        {
+            null => 0,
+            0 => 1,
+            5 => 2,
+            15 => 3,
+            30 => 4,
+            _ => 0
+        };
 
         ApplyTheme();
         Loaded += (s, e) => ApplyTheme();
@@ -53,21 +54,15 @@ public sealed partial class UnlockVaultDialog : ContentDialog
 
     private void ApplyKeepUnlockedSetting()
     {
-        switch (KeepUnlockedBox.SelectedIndex)
+        _registration.AutoLockMinutes = KeepUnlockedBox.SelectedIndex switch
         {
-            case 0:
-                _registration.AutoLockMinutes = 0;
-                break;
-            case 1:
-                _registration.AutoLockMinutes = 5;
-                break;
-            case 2:
-                _registration.AutoLockMinutes = 15;
-                break;
-            case 3:
-                _registration.AutoLockMinutes = 30;
-                break;
-        }
+            0 => null, // Use global setting
+            1 => 0,    // Until I lock it
+            2 => 5,
+            3 => 15,
+            4 => 30,
+            _ => null
+        };
     }
 
     private async Task InitHelloButtonAsync()
