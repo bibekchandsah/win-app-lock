@@ -82,7 +82,12 @@ public sealed class GitHubUploadService : IAsyncDisposable
         public DateTimeOffset UploadedAtUtc { get; set; }
     }
 
-    private sealed record PendingFile(string LocalPath, string RemotePath, string Hash, bool IsActiveReadable);
+    private sealed record PendingFile(string LocalPath, string RemotePath, string Hash, bool IsActiveReadable, long Length);
+
+    // One commit holds at most this many files and bytes. Small commits keep each GitHub call
+    // quick, and a failed batch never loses the files that went up before it.
+    private const int MaxBatchFiles = 40;
+    private const long MaxBatchBytes = 20L * 1024 * 1024;
 
     private readonly Func<SyncConfig> _configProvider;
     private readonly Func<string> _activityRootProvider;
@@ -102,6 +107,9 @@ public sealed class GitHubUploadService : IAsyncDisposable
     public string LastError { get; private set; } = string.Empty;
 
     public DateTimeOffset? LastSuccessUtc { get; private set; }
+
+    /// <summary>A small text log next to the ledger, so a failed upload can be read from disk.</summary>
+    public string LogPath => Path.ChangeExtension(_ledgerPath, ".log");
 
     public bool IsRunning => _loop is { IsCompleted: false };
 
@@ -133,6 +141,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
         Stop();
         _uid = uid;
         _deviceId = deviceId;
+        Log("started");
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         var loopUid = uid;
@@ -153,6 +162,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
                 catch (Exception ex)
                 {
                     LastError = ex.Message;
+                    Log("loop error: " + ex.Message);
                     Debug.WriteLine($"[GitHub] upload failed: {ex.Message}");
                 }
 
@@ -196,6 +206,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(deviceId)) return false;
 
             var pending = CollectPending(options, uid, deviceId, ct);
+            Log($"pass: {pending.Count} changed file(s)");
 
             // Skip the active readable log when it went up less than the gap ago. New screenshots
             // and rolled logs in the same pass still go up.
@@ -213,45 +224,48 @@ public sealed class GitHubUploadService : IAsyncDisposable
             var owner = await EnsureOwnerAsync(options, ct).ConfigureAwait(false);
             var branch = await EnsureRepoAsync(options, owner, ct).ConfigureAwait(false);
 
-            var entries = new List<(string Path, string Sha)>();
-            var uploaded = new List<PendingFile>();
-            foreach (var file in pending)
+            var uploadedTotal = 0;
+            foreach (var batch in Batches(pending))
             {
-                byte[] bytes;
-                try
+                var entries = new List<(string Path, string Sha)>();
+                var uploaded = new List<PendingFile>();
+                foreach (var file in batch)
                 {
-                    bytes = await File.ReadAllBytesAsync(file.LocalPath, ct).ConfigureAwait(false);
+                    byte[] bytes;
+                    try
+                    {
+                        bytes = await File.ReadAllBytesAsync(file.LocalPath, ct).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // The file vanished or is locked right now; the next pass tries again.
+                        continue;
+                    }
+
+                    if (bytes.LongLength == 0 || bytes.LongLength > MaxBlobBytes) continue;
+
+                    var sha = await UploadBlobAsync(options, owner, bytes, ct).ConfigureAwait(false);
+                    entries.Add((file.RemotePath, sha));
+                    uploaded.Add(file);
                 }
-                catch
+
+                if (entries.Count == 0) continue;
+
+                await CreateCommitAsync(options, owner, branch, entries, ct).ConfigureAwait(false);
+
+                now = _clock();
+                foreach (var file in uploaded)
                 {
-                    // The file vanished or is locked right now; the next pass tries again.
-                    continue;
+                    _ledger[file.RemotePath] = new LedgerEntry { Hash = file.Hash, UploadedAtUtc = now };
                 }
 
-                if (bytes.LongLength == 0 || bytes.LongLength > MaxBlobBytes) continue;
-
-                var sha = await UploadBlobAsync(options, owner, bytes, ct).ConfigureAwait(false);
-                entries.Add((file.RemotePath, sha));
-                uploaded.Add(file);
+                SaveLedger();
+                uploadedTotal += uploaded.Count;
             }
 
-            if (entries.Count == 0)
-            {
-                LastError = string.Empty;
-                return true;
-            }
-
-            await CreateCommitAsync(options, owner, branch, entries, ct).ConfigureAwait(false);
-
-            now = _clock();
-            foreach (var file in uploaded)
-            {
-                _ledger[file.RemotePath] = new LedgerEntry { Hash = file.Hash, UploadedAtUtc = now };
-            }
-
-            SaveLedger();
             LastSuccessUtc = now;
             LastError = string.Empty;
+            Log($"uploaded {uploadedTotal} file(s)");
             return true;
         }
         catch (OperationCanceledException)
@@ -261,6 +275,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
         catch (Exception ex)
         {
             LastError = ex.Message;
+            Log("failed: " + ex.Message);
             Debug.WriteLine($"[GitHub] upload failed: {ex.Message}");
             return false;
         }
@@ -343,7 +358,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
                 return;
             }
 
-            pending.Add(new PendingFile(localPath, remotePath, hash, isActiveReadable));
+            pending.Add(new PendingFile(localPath, remotePath, hash, isActiveReadable, info.Length));
         }
         catch
         {
@@ -375,6 +390,40 @@ public sealed class GitHubUploadService : IAsyncDisposable
         {
             return string.Empty;
         }
+    }
+
+    private void Log(string message)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(LogPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.AppendAllText(LogPath, $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
+    }
+
+    private static IEnumerable<List<PendingFile>> Batches(List<PendingFile> files)
+    {
+        var batch = new List<PendingFile>();
+        long bytes = 0;
+
+        foreach (var file in files)
+        {
+            if (batch.Count > 0 && (batch.Count >= MaxBatchFiles || bytes + file.Length > MaxBatchBytes))
+            {
+                yield return batch;
+                batch = new List<PendingFile>();
+                bytes = 0;
+            }
+
+            batch.Add(file);
+            bytes += file.Length;
+        }
+
+        if (batch.Count > 0) yield return batch;
     }
 
     // ------------------------------------------------------------------ ledger
