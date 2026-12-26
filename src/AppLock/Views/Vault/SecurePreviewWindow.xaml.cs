@@ -12,7 +12,6 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Data.Pdf;
-using Windows.Media.Core;
 using Windows.Storage.Streams;
 using Windows.System;
 using AppLock.Models.Vault;
@@ -37,6 +36,9 @@ public sealed partial class SecurePreviewWindow : Window
     private readonly IndexItem _item;
     private readonly nint _hwnd;
     private System.Drawing.Icon? _windowIcon;
+
+    private static readonly object OpenWindowsLock = new();
+    private static readonly List<SecurePreviewWindow> OpenWindows = new();
 
     private InMemoryRandomAccessStream? _memoryStream;
     private PdfDocument? _pdfDoc;
@@ -93,7 +95,27 @@ public sealed partial class SecurePreviewWindow : Window
         ServiceContainer.VaultSessionManager.VaultLocked += OnVaultLocked;
         this.Closed += OnWindowClosed;
 
+        lock (OpenWindowsLock)
+        {
+            OpenWindows.Add(this);
+        }
+
         _ = LoadContentAsync();
+    }
+
+    public static void CloseAllOpenWindows()
+    {
+        List<SecurePreviewWindow> snapshot;
+        lock (OpenWindowsLock)
+        {
+            snapshot = new List<SecurePreviewWindow>(OpenWindows);
+            OpenWindows.Clear();
+        }
+
+        foreach (var win in snapshot)
+        {
+            try { win.Close(); } catch { }
+        }
     }
 
     private void SetAppIcon()
@@ -130,9 +152,11 @@ public sealed partial class SecurePreviewWindow : Window
     private void OnWindowClosed(object sender, Microsoft.UI.Xaml.WindowEventArgs args)
     {
         ServiceContainer.VaultSessionManager.VaultLocked -= OnVaultLocked;
+        lock (OpenWindowsLock)
+        {
+            OpenWindows.Remove(this);
+        }
 
-        // Clean up in-memory streams and players
-        PreviewMediaPlayer.MediaPlayer?.Dispose();
         _memoryStream?.Dispose();
         _memoryStream = null;
         _pdfDoc = null;
@@ -729,38 +753,21 @@ public sealed partial class SecurePreviewWindow : Window
 
     // ---- Media Preview ------------------------------------------------
 
-    private async Task LoadMediaPreviewAsync()
+    private Task LoadMediaPreviewAsync()
     {
-        PreviewMediaPlayer.Visibility = Visibility.Visible;
-
-        _memoryStream = await PreviewService.LoadToMemoryStreamAsync(_session, _item);
-
         var ext = Path.GetExtension(_item.Name).ToLowerInvariant();
-        var mime = ext switch
-        {
-            ".mp3" or ".mp2" => "audio/mpeg",
-            ".wav" => "audio/wav",
-            ".m4a" => "audio/mp4",
-            ".flac" => "audio/flac",
-            ".aac" => "audio/aac",
-            ".wma" => "audio/x-ms-wma",
-            ".ogg" or ".oga" => "audio/ogg",
-            ".opus" => "audio/opus",
-            ".aiff" or ".aif" => "audio/aiff",
-            ".mp4" or ".m4v" => "video/mp4",
-            ".mkv" => "video/x-matroska",
-            ".webm" => "video/webm",
-            ".avi" => "video/x-msvideo",
-            ".mov" => "video/quicktime",
-            ".wmv" => "video/x-ms-wmv",
-            ".ogv" => "video/ogg",
-            ".3gp" => "video/3gpp",
-            ".asf" => "video/x-ms-asf",
-            _ => "video/mp4"
-        };
+        bool isAudio = ext is ".mp3" or ".wav" or ".m4a" or ".flac" or ".aac" or ".wma" or ".ogg" or ".opus" or ".oga" or ".mp2" or ".aiff" or ".aif";
 
-        var source = MediaSource.CreateFromStream(_memoryStream, mime);
-        PreviewMediaPlayer.Source = source;
+        MediaGlyphIcon.Glyph = isAudio ? "\uEC4F" : "\uE714";
+        MediaFileNameText.Text = _item.Name;
+        MediaMetaText.Text = $"{(isAudio ? "Audio" : "Video")} · {ext.TrimStart('.').ToUpperInvariant()} · {FormatBytes(_item.Size)}";
+
+        var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == _session.VaultId);
+        bool securePreviewOnly = reg?.SecurePreviewOnly ?? ServiceContainer.Settings.Vault.SecurePreviewOnly;
+        MediaOpenExternalButton.Visibility = securePreviewOnly ? Visibility.Collapsed : Visibility.Visible;
+
+        MediaPreviewPanel.Visibility = Visibility.Visible;
+        return Task.CompletedTask;
     }
 
     // ---- File Details (unsupported preview types) ---------------------

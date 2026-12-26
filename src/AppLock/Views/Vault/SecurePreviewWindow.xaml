@@ -334,11 +334,55 @@
                             Padding="20"/>
             </ScrollViewer>
 
-            <!-- 4. Media Preview (Audio/Video) -->
-            <MediaPlayerElement x:Name="PreviewMediaPlayer"
-                                AreTransportControlsEnabled="True"
-                                AutoPlay="True"
-                                Visibility="Collapsed"/>
+            <!-- 4. Media Preview (Audio/Video — safe external player launch) -->
+            <Border x:Name="MediaPreviewPanel"
+                    Visibility="Collapsed"
+                    MaxWidth="520"
+                    MinWidth="380"
+                    Margin="24"
+                    Padding="28"
+                    CornerRadius="10"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <StackPanel Spacing="16" HorizontalAlignment="Stretch">
+                    <StackPanel Orientation="Horizontal" Spacing="14">
+                        <Border Width="52" Height="52" CornerRadius="10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1">
+                            <FontIcon x:Name="MediaGlyphIcon"
+                                      Glyph="&#xE714;" FontFamily="Segoe Fluent Icons"
+                                      FontSize="24"
+                                      Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                            <TextBlock x:Name="MediaFileNameText"
+                                       FontSize="16" FontWeight="SemiBold"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock x:Name="MediaMetaText"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock Text="To prevent media decoder crashes, this file plays in your default Windows media player. A temporary copy is created while it is open and securely wiped when you lock the vault or close AppLock."
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button x:Name="MediaOpenExternalButton"
+                                Content="Play in default player"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                CornerRadius="4"
+                                Click="DetailOpenWithAppButton_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
         </Grid>
     </Grid>

@@ -96,12 +96,17 @@ public sealed class VaultAutoLockService : IDisposable
         {
             try
             {
-                TempOpenService.CloseAllSessionsAsync().GetAwaiter().GetResult();
+                // Run on a threadpool thread with a bounded timeout to avoid deadlocking
+                // the UI SynchronizationContext during MainWindow_ActualClose.
+                Task.Run(async () =>
+                {
+                    try { await TempOpenService.CloseAllSessionsAsync().ConfigureAwait(false); } catch { }
+                }).Wait(TimeSpan.FromSeconds(2));
             }
             catch { }
 
-            _sessionManager.LockAll();
-            LogService.LogAction("Vault", "All vaults locked on application exit.");
+            try { _sessionManager.LockAll(); } catch { }
+            try { LogService.LogAction("Vault", "All vaults locked on application exit."); } catch { }
         }
     }
 

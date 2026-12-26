@@ -2925,9 +2925,10 @@ public sealed partial class MainWindow : Window
         try { ServiceContainer.ShutdownActivityLog(); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ActivityLog] Shutdown error: {ex.Message}"); }
 
-        // Lock all open vaults and wipe temp files on exit
+        // Close any open vault preview windows and lock vaults on exit
         try
         {
+            AppLock.Views.Vault.SecurePreviewWindow.CloseAllOpenWindows();
             ServiceContainer.VaultAutoLockService.OnAppExit();
             ServiceContainer.VaultAutoLockService.Dispose();
         }
