@@ -66,9 +66,13 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                <Button Content="&#xE72E;  Lock vault"
-                        Click="LockNowButton_Click"
-                        CornerRadius="4"/>
+                <Button Click="LockNowButton_Click"
+                        CornerRadius="4">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE72E;" FontFamily="Segoe Fluent Icons" FontSize="14"/>
+                        <TextBlock Text="Lock vault"/>
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
@@ -141,6 +145,25 @@
                                 Label="Trash view"
                                 IsChecked="{x:Bind ViewModel.IsTrashMode, Mode=OneWay}"
                                 Click="TrashToggle_Click"/>
+            <AppBarSeparator/>
+            <AppBarToggleButton x:Name="ListViewToggle"
+                                Label="List"
+                                IsChecked="{x:Bind IsListView(ViewModel.IsGridView), Mode=OneWay}"
+                                Click="ListViewToggle_Click"
+                                ToolTipService.ToolTip="List view">
+                <AppBarToggleButton.Icon>
+                    <FontIcon Glyph="&#xE8FD;" FontFamily="Segoe Fluent Icons"/>
+                </AppBarToggleButton.Icon>
+            </AppBarToggleButton>
+            <AppBarToggleButton x:Name="GridViewToggle"
+                                Label="Grid"
+                                IsChecked="{x:Bind ViewModel.IsGridView, Mode=OneWay}"
+                                Click="GridViewToggle_Click"
+                                ToolTipService.ToolTip="Grid view">
+                <AppBarToggleButton.Icon>
+                    <FontIcon Glyph="&#xF0E2;" FontFamily="Segoe Fluent Icons"/>
+                </AppBarToggleButton.Icon>
+            </AppBarToggleButton>
             <AppBarButton Icon="Clear" Label="Empty trash"
                           Click="EmptyTrashButton_Click"
                           Visibility="{x:Bind GetTrashVisibility(ViewModel.IsTrashMode), Mode=OneWay}"/>
@@ -210,83 +233,240 @@
                            HorizontalAlignment="Center"/>
             </StackPanel>
 
-            <!-- Files ListView -->
-            <ListView x:Name="FileListView"
-                      ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
-                      SelectionMode="Extended"
-                      IsItemClickEnabled="True"
-                      ItemClick="FileListView_ItemClick"
-                      CornerRadius="8"
-                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                      BorderThickness="1"
-                      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                <ListView.Resources>
-                    <ResourceDictionary>
-                        <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
-                        <CornerRadius x:Key="ListViewItemCornerRadius">6</CornerRadius>
-                        <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="{ThemeResource SystemAccentColor}" Opacity="0.15"/>
-                        <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="{ThemeResource SystemAccentColor}" Opacity="0.25"/>
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="{ThemeResource SystemAccentColor}" Opacity="0.20"/>
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="{ThemeResource SystemAccentColor}" Opacity="0.25"/>
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="{ThemeResource SystemAccentColor}" Opacity="0.30"/>
-                    </ResourceDictionary>
-                </ListView.Resources>
-                <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="vm:VaultItemViewModel">
-                        <Grid ColumnSpacing="12" Padding="8,4"
-                              ContextRequested="Item_ContextRequested">
+            <!-- Files Table (Header + ListView) -->
+            <Border CornerRadius="8"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Visibility="{x:Bind GetListVisibility(ViewModel.Items.Count), Mode=OneWay}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Column Header Row -->
+                    <Border Grid.Row="0"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="16,6,16,6">
+                        <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="32"/>
                                 <ColumnDefinition Width="32"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="140"/>
                                 <ColumnDefinition Width="100"/>
                                 <ColumnDefinition Width="140"/>
                             </Grid.ColumnDefinitions>
-
-                            <!-- Glyph -->
-                            <FontIcon Grid.Column="0"
-                                      Glyph="{x:Bind Glyph}"
-                                      FontFamily="Segoe Fluent Icons"
-                                      FontSize="18"
-                                      Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
-
-                            <!-- Name & Match Snippet -->
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                <TextBlock Text="{x:Bind Name}"
-                                           FontWeight="Medium"
-                                           TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{x:Bind SearchSnippet}"
-                                           FontSize="11"
-                                           Foreground="{ThemeResource AccentFillColorDefaultBrush}"
-                                           TextTrimming="CharacterEllipsis"
-                                           Visibility="{x:Bind HasSearchSnippet, Mode=OneWay}"/>
-                            </StackPanel>
-
-                            <!-- Type -->
+                            <CheckBox x:Name="SelectAllCheckBox"
+                                      Grid.Column="0"
+                                      MinWidth="24"
+                                      Margin="0"
+                                      Padding="0"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      ToolTipService.ToolTip="Select all"
+                                      Click="SelectAllCheckBox_Click"/>
                             <TextBlock Grid.Column="2"
-                                       Text="{x:Bind TypeDescription}"
-                                       VerticalAlignment="Center"
+                                       Text="Name"
+                                       Visibility="{x:Bind GetListModeVisibility(ViewModel.IsGridView), Mode=OneWay}"
                                        FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-
-                            <!-- Size -->
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="3"
-                                       Text="{x:Bind DisplaySize}"
-                                       VerticalAlignment="Center"
+                                       Text="Type"
+                                       Visibility="{x:Bind GetListModeVisibility(ViewModel.IsGridView), Mode=OneWay}"
                                        FontSize="12"
-                                       TextAlignment="Right"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-
-                            <!-- Modified -->
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="4"
-                                       Text="{x:Bind DisplayModified}"
-                                       VerticalAlignment="Center"
+                                       Text="Size"
+                                       Visibility="{x:Bind GetListModeVisibility(ViewModel.IsGridView), Mode=OneWay}"
                                        FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                       FontWeight="SemiBold"
+                                       TextAlignment="Right"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="5"
+                                       Text="Modified"
+                                       Visibility="{x:Bind GetListModeVisibility(ViewModel.IsGridView), Mode=OneWay}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center"/>
                         </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                    </Border>
+
+                    <!-- Files ListView -->
+                    <ListView Grid.Row="1"
+                              x:Name="FileListView"
+                              Visibility="{x:Bind GetListModeVisibility(ViewModel.IsGridView), Mode=OneWay}"
+                              ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                              SelectionMode="Extended"
+                              IsItemClickEnabled="True"
+                              ItemClick="FileListView_ItemClick">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.Resources>
+                            <ResourceDictionary>
+                                <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+                                <CornerRadius x:Key="ListViewItemCornerRadius">6</CornerRadius>
+                                <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="{ThemeResource SystemAccentColor}" Opacity="0.15"/>
+                                <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="{ThemeResource SystemAccentColor}" Opacity="0.25"/>
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="{ThemeResource SystemAccentColor}" Opacity="0.20"/>
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="{ThemeResource SystemAccentColor}" Opacity="0.25"/>
+                                <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="{ThemeResource SystemAccentColor}" Opacity="0.30"/>
+                            </ResourceDictionary>
+                        </ListView.Resources>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:VaultItemViewModel">
+                                <Grid ColumnSpacing="12" Padding="16,4,16,4"
+                                      ContextRequested="Item_ContextRequested">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="32"/>
+                                        <ColumnDefinition Width="32"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="140"/>
+                                        <ColumnDefinition Width="100"/>
+                                        <ColumnDefinition Width="140"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Selection Checkbox -->
+                                    <CheckBox Grid.Column="0"
+                                              IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
+                                              MinWidth="24"
+                                              Margin="0"
+                                              Padding="0"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Click="ItemCheckBox_Click"/>
+
+                                    <!-- Glyph -->
+                                    <FontIcon Grid.Column="1"
+                                              Glyph="{x:Bind Glyph}"
+                                              FontFamily="Segoe Fluent Icons"
+                                              FontSize="18"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+
+                                    <!-- Name & Match Snippet -->
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock Text="{x:Bind Name}"
+                                                   FontWeight="Medium"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{x:Bind SearchSnippet}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{x:Bind HasSearchSnippet, Mode=OneWay}"/>
+                                    </StackPanel>
+
+                                    <!-- Type -->
+                                    <TextBlock Grid.Column="3"
+                                               Text="{x:Bind TypeDescription}"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                                    <!-- Size -->
+                                    <TextBlock Grid.Column="4"
+                                               Text="{x:Bind DisplaySize}"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               TextAlignment="Right"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                                    <!-- Modified -->
+                                    <TextBlock Grid.Column="5"
+                                               Text="{x:Bind DisplayModified}"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <!-- Files GridView -->
+                    <GridView Grid.Row="1"
+                              x:Name="FileGridView"
+                              Visibility="{x:Bind GetGridModeVisibility(ViewModel.IsGridView), Mode=OneWay}"
+                              ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                              SelectionMode="Extended"
+                              IsItemClickEnabled="True"
+                              ItemClick="FileListView_ItemClick"
+                              Padding="12">
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem">
+                                <Setter Property="Margin" Value="6"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="CornerRadius" Value="8"/>
+                            </Style>
+                        </GridView.ItemContainerStyle>
+                        <GridView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:VaultItemViewModel">
+                                <Border Width="148"
+                                        Height="142"
+                                        Padding="10"
+                                        CornerRadius="8"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        ContextRequested="Item_ContextRequested">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+
+                                        <CheckBox Grid.Row="0"
+                                                  IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
+                                                  MinWidth="20"
+                                                  MinHeight="20"
+                                                  Margin="0"
+                                                  Padding="0"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Top"
+                                                  Click="ItemCheckBox_Click"/>
+
+                                        <FontIcon Grid.Row="1"
+                                                  Glyph="{x:Bind Glyph}"
+                                                  FontFamily="Segoe Fluent Icons"
+                                                  FontSize="36"
+                                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"/>
+
+                                        <TextBlock Grid.Row="2"
+                                                   Text="{x:Bind Name}"
+                                                   FontSize="12.5"
+                                                   FontWeight="Medium"
+                                                   TextAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTipService.ToolTip="{x:Bind Name}"
+                                                   Margin="0,4,0,0"/>
+
+                                        <TextBlock Grid.Row="3"
+                                                   Text="{x:Bind DisplaySize}"
+                                                   FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   TextAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                    </GridView>
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- =================== 5. Docked Progress Panel =================== -->

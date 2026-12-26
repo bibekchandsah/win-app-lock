@@ -153,35 +153,63 @@ public sealed partial class SecurePreviewWindow : Window
         var bitmap = new BitmapImage();
         await bitmap.SetSourceAsync(_memoryStream);
         PreviewImage.Source = bitmap;
+        UpdateImageLayoutBounds();
+    }
+
+    private void UpdateImageLayoutBounds()
+    {
+        if (PreviewImage.Source is not BitmapImage bmp || bmp.PixelWidth <= 0 || bmp.PixelHeight <= 0)
+            return;
+
+        double viewportW = Math.Max(300, ImageScrollViewer.ActualWidth - 48);
+        double viewportH = Math.Max(200, ImageScrollViewer.ActualHeight - 48);
+        bool swapped = Math.Abs((_currentAngle % 180) - 90) < 0.01;
+
+        double baseW = bmp.PixelWidth;
+        double baseH = bmp.PixelHeight;
+        double fitScale = Math.Min(1.0, Math.Min(
+            viewportW / (swapped ? baseH : baseW),
+            viewportH / (swapped ? baseW : baseH)));
+
+        double displayW = baseW * fitScale;
+        double displayH = baseH * fitScale;
+
+        PreviewImage.Width = displayW;
+        PreviewImage.Height = displayH;
+
+        ImageRotate.Angle = _currentAngle;
+        ImageScale.ScaleX = _currentZoom;
+        ImageScale.ScaleY = _currentZoom;
+
+        double scaledW = (swapped ? displayH : displayW) * _currentZoom;
+        double scaledH = (swapped ? displayW : displayH) * _currentZoom;
+        ImageHostGrid.MinWidth = scaledW + 48;
+        ImageHostGrid.MinHeight = scaledH + 48;
     }
 
     private void ZoomInButton_Click(object sender, RoutedEventArgs e)
     {
         _currentZoom = Math.Min(_currentZoom * 1.25, 5.0);
-        ImageScale.ScaleX = _currentZoom;
-        ImageScale.ScaleY = _currentZoom;
+        UpdateImageLayoutBounds();
     }
 
     private void ZoomOutButton_Click(object sender, RoutedEventArgs e)
     {
         _currentZoom = Math.Max(_currentZoom / 1.25, 0.2);
-        ImageScale.ScaleX = _currentZoom;
-        ImageScale.ScaleY = _currentZoom;
+        UpdateImageLayoutBounds();
     }
 
     private void RotateButton_Click(object sender, RoutedEventArgs e)
     {
         _currentAngle = (_currentAngle + 90) % 360;
-        ImageRotate.Angle = _currentAngle;
+        UpdateImageLayoutBounds();
     }
 
     private void ResetZoomButton_Click(object sender, RoutedEventArgs e)
     {
         _currentZoom = 1.0;
         _currentAngle = 0.0;
-        ImageScale.ScaleX = 1.0;
-        ImageScale.ScaleY = 1.0;
-        ImageRotate.Angle = 0;
+        UpdateImageLayoutBounds();
     }
 
     // ---- Text Preview -------------------------------------------------

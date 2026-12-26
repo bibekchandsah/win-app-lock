@@ -63,6 +63,36 @@
                 <ComboBoxItem Content="365 days"/>
             </ComboBox>
 
+            <!-- Delete original after adding -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,12">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Delete original after adding"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock Text="Remove the source file once its encrypted copy in the vault is verified."
+                                   FontSize="11.5"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <ToggleSwitch x:Name="DeleteOriginalsToggle"
+                                  Grid.Column="1"
+                                  MinWidth="0"
+                                  OffContent=""
+                                  OnContent=""
+                                  VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
             <MenuFlyoutSeparator Margin="0,4"/>
 
             <!-- Windows Hello section -->

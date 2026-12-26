@@ -31,6 +31,9 @@ public partial class VaultBrowserViewModel : ObservableObject
     private bool _isTrashMode = false;
 
     [ObservableProperty]
+    private bool _isGridView = false;
+
+    [ObservableProperty]
     private string _searchQuery = string.Empty;
 
     [ObservableProperty]
@@ -83,15 +86,22 @@ public partial class VaultBrowserViewModel : ObservableObject
         Items.Clear();
 
         List<IndexItem> sourceItems;
+        Dictionary<Guid, List<IndexItem>> childrenByParent;
         lock (Session)
         {
+            var allItems = Session.Index.Items;
+            childrenByParent = allItems
+                .Where(i => i.ParentId.HasValue && i.IsTrash == IsTrashMode)
+                .GroupBy(i => i.ParentId!.Value)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
             if (IsTrashMode)
             {
-                sourceItems = Session.Index.Items.Where(i => i.IsTrash).ToList();
+                sourceItems = allItems.Where(i => i.IsTrash).ToList();
             }
             else
             {
-                sourceItems = Session.Index.Items
+                sourceItems = allItems
                     .Where(i => !i.IsTrash && i.ParentId == CurrentFolderId)
                     .ToList();
             }
@@ -111,9 +121,26 @@ public partial class VaultBrowserViewModel : ObservableObject
             .OrderByDescending(i => i.IsDirectory)
             .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase);
 
+        var folderSizeCache = new Dictionary<Guid, long>();
+        long ComputeFolderSize(Guid folderId)
+        {
+            if (folderSizeCache.TryGetValue(folderId, out var cached))
+                return cached;
+            if (!childrenByParent.TryGetValue(folderId, out var children))
+                return folderSizeCache[folderId] = 0;
+
+            long total = 0;
+            foreach (var child in children)
+            {
+                total += child.IsDirectory ? ComputeFolderSize(child.Id) : child.Size;
+            }
+            return folderSizeCache[folderId] = total;
+        }
+
         foreach (var item in sorted)
         {
-            Items.Add(new VaultItemViewModel(item));
+            long? folderSize = item.IsDirectory ? ComputeFolderSize(item.Id) : null;
+            Items.Add(new VaultItemViewModel(item, folderSize));
         }
 
         UpdateBreadcrumbs();
@@ -220,10 +247,10 @@ public partial class VaultBrowserViewModel : ObservableObject
     private void UpdateStatusSummary()
     {
         int count = Items.Count;
-        long totalSize = Items.Where(i => !i.IsDirectory).Sum(i => i.Size);
+        long totalSize = Items.Sum(i => i.EffectiveSize);
 
         StatusSummary = IsTrashMode
-            ? $"{count} items in trash"
+            ? $"{count} items in trash  •  {FormatFileSize(totalSize)}"
             : $"{count} items  •  {FormatFileSize(totalSize)}";
     }
 

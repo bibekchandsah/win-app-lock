@@ -109,8 +109,75 @@ public sealed partial class VaultBrowserPage : Page
     public Visibility GetEmptyVisibility(int count) =>
         count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    public Visibility GetListVisibility(int count) =>
+        count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility GetListModeVisibility(bool isGrid) =>
+        isGrid ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility GetGridModeVisibility(bool isGrid) =>
+        isGrid ? Visibility.Visible : Visibility.Collapsed;
+
+    public bool IsListView(bool isGrid) => !isGrid;
+
     public Visibility GetProgressVisibility(bool running) =>
         running ? Visibility.Visible : Visibility.Collapsed;
+
+    private void ListViewToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel == null) return;
+        ViewModel.IsGridView = false;
+    }
+
+    private void GridViewToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel == null) return;
+        ViewModel.IsGridView = true;
+    }
+
+    // ---- Selection Helpers --------------------------------------------
+
+    private List<VaultItemViewModel> GetSelectedItems()
+    {
+        if (ViewModel == null) return new List<VaultItemViewModel>();
+        var checkedItems = ViewModel.Items.Where(i => i.IsSelected).ToList();
+        if (checkedItems.Count > 0) return checkedItems;
+        var activeView = ViewModel.IsGridView ? (ListViewBase)FileGridView : FileListView;
+        return activeView.SelectedItems.Cast<VaultItemViewModel>().ToList();
+    }
+
+    private void SelectAllCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel == null) return;
+        bool checkAll = SelectAllCheckBox.IsChecked == true;
+        foreach (var item in ViewModel.Items)
+        {
+            item.IsSelected = checkAll;
+        }
+    }
+
+    private void ItemCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateSelectAllState();
+    }
+
+    private void UpdateSelectAllState()
+    {
+        if (ViewModel == null || SelectAllCheckBox == null) return;
+        if (ViewModel.Items.Count == 0)
+        {
+            SelectAllCheckBox.IsChecked = false;
+            return;
+        }
+
+        int checkedCount = ViewModel.Items.Count(i => i.IsSelected);
+        if (checkedCount == 0)
+            SelectAllCheckBox.IsChecked = false;
+        else if (checkedCount == ViewModel.Items.Count)
+            SelectAllCheckBox.IsChecked = true;
+        else
+            SelectAllCheckBox.IsChecked = null;
+    }
 
     // ---- Navigation Handlers ------------------------------------------
 
@@ -160,7 +227,7 @@ public sealed partial class VaultBrowserPage : Page
     private async void OpenWithAppButton_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel == null) return;
-        var selected = FileListView.SelectedItems.Cast<VaultItemViewModel>().FirstOrDefault(i => !i.IsDirectory);
+        var selected = GetSelectedItems().FirstOrDefault(i => !i.IsDirectory);
         if (selected != null)
         {
             await OpenWithAppAsync(selected);
@@ -355,7 +422,8 @@ public sealed partial class VaultBrowserPage : Page
         ViewModel.OperationProgress = 0;
         ViewModel.OperationStatusText = "Preparing to encrypt…";
 
-        bool deleteOriginal = ServiceContainer.Settings.Vault.DeleteOriginalsAfterVerify;
+        var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == ViewModel.Session.VaultId);
+        bool deleteOriginal = reg?.DeleteOriginalsAfterVerify ?? ServiceContainer.Settings.Vault.DeleteOriginalsAfterVerify;
 
         try
         {
@@ -407,7 +475,8 @@ public sealed partial class VaultBrowserPage : Page
         ViewModel.OperationProgress = 0;
         ViewModel.OperationStatusText = "Adding folder…";
 
-        bool deleteOriginal = ServiceContainer.Settings.Vault.DeleteOriginalsAfterVerify;
+        var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == ViewModel.Session.VaultId);
+        bool deleteOriginal = reg?.DeleteOriginalsAfterVerify ?? ServiceContainer.Settings.Vault.DeleteOriginalsAfterVerify;
 
         try
         {
@@ -488,7 +557,7 @@ public sealed partial class VaultBrowserPage : Page
     {
         if (ViewModel == null) return;
 
-        var selected = FileListView.SelectedItems.Cast<VaultItemViewModel>().ToList();
+        var selected = GetSelectedItems();
         if (selected.Count == 0)
         {
             var dialog = new ContentDialog
@@ -568,7 +637,7 @@ public sealed partial class VaultBrowserPage : Page
     {
         if (ViewModel == null) return;
 
-        var selected = FileListView.SelectedItems.Cast<VaultItemViewModel>().ToList();
+        var selected = GetSelectedItems();
         if (selected.Count == 0) return;
 
         if (ViewModel.IsTrashMode)
@@ -612,7 +681,7 @@ public sealed partial class VaultBrowserPage : Page
     private void RestoreButton_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel == null) return;
-        var selected = FileListView.SelectedItems.Cast<VaultItemViewModel>().ToList();
+        var selected = GetSelectedItems();
         foreach (var item in selected)
         {
             VaultOperations.RestoreFromTrash(ViewModel.Session, item.Id);

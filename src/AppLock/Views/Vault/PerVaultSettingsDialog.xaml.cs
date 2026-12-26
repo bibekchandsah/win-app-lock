@@ -86,6 +86,10 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             365 => 6,
             _ => 0
         };
+
+        // Delete original after adding (per-vault override, falls back to global setting)
+        DeleteOriginalsToggle.IsOn = _registration.DeleteOriginalsAfterVerify
+                                     ?? ServiceContainer.Settings.Vault.DeleteOriginalsAfterVerify;
     }
 
     private async Task RefreshHelloStatusAsync()
@@ -452,6 +456,8 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             6 => 365,
             _ => null
         };
+
+        _registration.DeleteOriginalsAfterVerify = DeleteOriginalsToggle.IsOn;
 
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
         LogService.LogAction("Vault", $"Per-vault settings saved for '{_registration.Name}'.");

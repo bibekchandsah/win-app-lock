@@ -13,6 +13,7 @@ public partial class VaultItemViewModel : ObservableObject
     public Guid? ParentId => Model.ParentId;
     public bool IsDirectory => Model.IsDirectory;
     public long Size => Model.Size;
+    public long EffectiveSize { get; }
     public DateTime CreatedTimeUtc => Model.CreatedTimeUtc;
     public DateTime ModifiedTimeUtc => Model.ModifiedTimeUtc;
     public string? ObjectId => Model.ObjectId;
@@ -32,7 +33,7 @@ public partial class VaultItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasSearchSnippet;
 
-    public string DisplaySize => IsDirectory ? "--" : FormatFileSize(Size);
+    public string DisplaySize => FormatFileSize(EffectiveSize);
 
     public string DisplayModified => ModifiedTimeUtc.ToLocalTime().ToString("g");
 
@@ -44,10 +45,11 @@ public partial class VaultItemViewModel : ObservableObject
 
     public string TypeDescription => IsDirectory ? "File folder" : GetTypeDescription(Path.GetExtension(Name));
 
-    public VaultItemViewModel(IndexItem model)
+    public VaultItemViewModel(IndexItem model, long? calculatedFolderSize = null)
     {
         Model = model;
         Name = model.Name;
+        EffectiveSize = model.IsDirectory ? (calculatedFolderSize ?? 0) : model.Size;
     }
 
     private static string FormatFileSize(long bytes)

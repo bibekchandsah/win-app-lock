@@ -118,10 +118,28 @@ public static class PreviewService
         using var cryptoStream = OpenStream(session, item);
         var inMemory = new InMemoryRandomAccessStream();
 
-        using (var outNetStream = inMemory.AsStreamForWrite())
+        // Do not dispose AsStreamForWrite() — disposing that WinRT stream wrapper
+        // also disposes the underlying InMemoryRandomAccessStream.
+        using (var writer = new DataWriter(inMemory.GetOutputStreamAt(0)))
         {
-            await cryptoStream.CopyToAsync(outNetStream, 65536, ct);
-            await outNetStream.FlushAsync(ct);
+            var buffer = new byte[65536];
+            int read;
+            while ((read = await cryptoStream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
+            {
+                if (read == buffer.Length)
+                {
+                    writer.WriteBytes(buffer);
+                }
+                else
+                {
+                    var tail = new byte[read];
+                    System.Buffer.BlockCopy(buffer, 0, tail, 0, read);
+                    writer.WriteBytes(tail);
+                }
+            }
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
         }
 
         inMemory.Seek(0);
