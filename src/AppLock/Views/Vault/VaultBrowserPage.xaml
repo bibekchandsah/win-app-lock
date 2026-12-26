@@ -146,24 +146,15 @@
                                 IsChecked="{x:Bind ViewModel.IsTrashMode, Mode=OneWay}"
                                 Click="TrashToggle_Click"/>
             <AppBarSeparator/>
-            <AppBarToggleButton x:Name="ListViewToggle"
-                                Label="List"
-                                IsChecked="{x:Bind IsListView(ViewModel.IsGridView), Mode=OneWay}"
-                                Click="ListViewToggle_Click"
-                                ToolTipService.ToolTip="List view">
-                <AppBarToggleButton.Icon>
-                    <FontIcon Glyph="&#xE8FD;" FontFamily="Segoe Fluent Icons"/>
-                </AppBarToggleButton.Icon>
-            </AppBarToggleButton>
-            <AppBarToggleButton x:Name="GridViewToggle"
-                                Label="Grid"
-                                IsChecked="{x:Bind ViewModel.IsGridView, Mode=OneWay}"
-                                Click="GridViewToggle_Click"
-                                ToolTipService.ToolTip="Grid view">
-                <AppBarToggleButton.Icon>
-                    <FontIcon Glyph="&#xF0E2;" FontFamily="Segoe Fluent Icons"/>
-                </AppBarToggleButton.Icon>
-            </AppBarToggleButton>
+            <AppBarButton x:Name="ViewModeToggleButton"
+                          Label="{x:Bind GetViewModeLabel(ViewModel.IsGridView), Mode=OneWay}"
+                          Click="ViewModeToggleButton_Click"
+                          ToolTipService.ToolTip="{x:Bind GetViewModeTooltip(ViewModel.IsGridView), Mode=OneWay}">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="{x:Bind GetViewModeGlyph(ViewModel.IsGridView), Mode=OneWay}"
+                              FontFamily="Segoe Fluent Icons"/>
+                </AppBarButton.Icon>
+            </AppBarButton>
             <AppBarButton Icon="Clear" Label="Empty trash"
                           Click="EmptyTrashButton_Click"
                           Visibility="{x:Bind GetTrashVisibility(ViewModel.IsTrashMode), Mode=OneWay}"/>

@@ -118,21 +118,22 @@ public sealed partial class VaultBrowserPage : Page
     public Visibility GetGridModeVisibility(bool isGrid) =>
         isGrid ? Visibility.Visible : Visibility.Collapsed;
 
-    public bool IsListView(bool isGrid) => !isGrid;
+    public string GetViewModeLabel(bool isGrid) =>
+        isGrid ? "List view" : "Grid view";
+
+    public string GetViewModeTooltip(bool isGrid) =>
+        isGrid ? "Switch to list view" : "Switch to grid view";
+
+    public string GetViewModeGlyph(bool isGrid) =>
+        isGrid ? "\uE8FD" : "\uF0E2";
 
     public Visibility GetProgressVisibility(bool running) =>
         running ? Visibility.Visible : Visibility.Collapsed;
 
-    private void ListViewToggle_Click(object sender, RoutedEventArgs e)
+    private void ViewModeToggleButton_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel == null) return;
-        ViewModel.IsGridView = false;
-    }
-
-    private void GridViewToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel == null) return;
-        ViewModel.IsGridView = true;
+        ViewModel.IsGridView = !ViewModel.IsGridView;
     }
 
     // ---- Selection Helpers --------------------------------------------
@@ -238,7 +239,9 @@ public sealed partial class VaultBrowserPage : Page
     {
         if (ViewModel == null) return;
 
-        if (ServiceContainer.Settings.Vault.SecurePreviewOnly)
+        var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == ViewModel.Session.VaultId);
+        bool securePreviewOnly = reg?.SecurePreviewOnly ?? ServiceContainer.Settings.Vault.SecurePreviewOnly;
+        if (securePreviewOnly)
         {
             var denied = new ContentDialog
             {
