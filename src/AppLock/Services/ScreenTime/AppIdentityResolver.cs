@@ -84,6 +84,23 @@ public sealed class AppIdentityResolver
         return GetClassName(hwnd, buffer, buffer.Capacity) > 0 ? buffer.ToString() : string.Empty;
     }
 
+    public static string GetWindowTitle(nint hwnd)
+    {
+        if (hwnd == 0) return string.Empty;
+        try
+        {
+            int length = GetWindowTextLengthW(hwnd);
+            if (length <= 0) return string.Empty;
+            var buffer = new StringBuilder(Math.Min(length + 1, 512));
+            int read = GetWindowTextW(hwnd, buffer, buffer.Capacity);
+            return read > 0 ? buffer.ToString().Trim() : string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
     /// <summary>Default exclusions from spec 5.4, plus AppLock itself and the bare shell.</summary>
     public static bool IsDefaultExcluded(string processName, string? exePath, string? windowClass)
     {
@@ -309,6 +326,12 @@ public sealed class AppIdentityResolver
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(nint hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(nint hWnd, StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLengthW(nint hWnd);
 
     [DllImport("user32.dll")]
     private static extern bool EnumChildWindows(nint hWndParent, EnumChildProc callback, nint lParam);

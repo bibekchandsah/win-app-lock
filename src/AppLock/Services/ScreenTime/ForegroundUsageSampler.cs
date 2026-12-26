@@ -46,6 +46,7 @@ public sealed class ForegroundUsageSampler : IDisposable
     private readonly object _tickLock = new();
 
     private readonly Dictionary<(string Day, int Hour), int> _coverage = new();
+    private readonly Dictionary<(string Day, string AppKey, string Title), int> _titles = new();
     private readonly HashSet<string> _iconsQueued = new(StringComparer.OrdinalIgnoreCase);
 
     private System.Threading.Timer? _timer;
@@ -199,6 +200,16 @@ public sealed class ForegroundUsageSampler : IDisposable
         if (settings.TrackingEnabled && _sessionAvailable && !_suspended)
             AccumulateCoverage(localNow);
 
+        if (active && identity != null && settings.TrackingEnabled && settings.RememberWindowTitles)
+        {
+            string title = AppIdentityResolver.GetWindowTitle(hwnd);
+            if (title.Length > 0)
+            {
+                var titleKey = (localNow.ToString("yyyy-MM-dd"), identity.Key, title);
+                _titles[titleKey] = _titles.TryGetValue(titleKey, out int sec) ? sec + 1 : 1;
+            }
+        }
+
         if (DateTime.UtcNow - _lastCoverageFlush >= TimeSpan.FromSeconds(60))
             FlushCoverage();
     }
@@ -237,7 +248,7 @@ public sealed class ForegroundUsageSampler : IDisposable
 
     private void FlushCoverage()
     {
-        if (_coverage.Count == 0) return;
+        if (_coverage.Count == 0 && _titles.Count == 0) return;
 
         try
         {
@@ -245,6 +256,15 @@ public sealed class ForegroundUsageSampler : IDisposable
             {
                 if (DateOnly.TryParse(pair.Key.Day, out var day))
                     _store?.RecordCoverage(day, pair.Key.Hour, pair.Value);
+            }
+
+            if (_titles.Count > 0 && CurrentSettings.RememberWindowTitles)
+            {
+                foreach (var pair in _titles.ToList())
+                {
+                    if (DateOnly.TryParse(pair.Key.Day, out var day))
+                        _store?.RecordTitle(day, pair.Key.AppKey, pair.Key.Title, pair.Value);
+                }
             }
         }
         catch (Exception ex)
@@ -254,6 +274,7 @@ public sealed class ForegroundUsageSampler : IDisposable
         finally
         {
             _coverage.Clear();
+            _titles.Clear();
             _lastCoverageFlush = DateTime.UtcNow;
         }
     }

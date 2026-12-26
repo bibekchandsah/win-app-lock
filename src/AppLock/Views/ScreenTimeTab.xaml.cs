@@ -450,47 +450,298 @@ public sealed partial class ScreenTimeTab : UserControl
         flyout.ShowAt(button);
     }
 
+    private static string CleanWindowTitleForDisplay(string rawTitle)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle)) return "Untitled";
+        string t = rawTitle.Trim();
+
+        // Strip common trailing browser suffixes for cleaner scanning (full title remains in tooltip).
+        foreach (var suffix in new[]
+        {
+            " - Microsoft​ Edge",
+            " - Microsoft Edge",
+            " - Google Chrome",
+            " - Mozilla Firefox",
+            " - Brave",
+            " - Opera",
+            " - Vivaldi"
+        })
+        {
+            if (t.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                t = t[..^suffix.Length].TrimEnd();
+                break;
+            }
+        }
+
+        // Remove profile suffix like " - Personal" or " - Work"
+        foreach (var profile in new[] { " - Personal", " - Work" })
+        {
+            if (t.EndsWith(profile, StringComparison.OrdinalIgnoreCase))
+            {
+                t = t[..^profile.Length].TrimEnd();
+                break;
+            }
+        }
+
+        // Remove " and N more pages" suffix added by Edge
+        t = System.Text.RegularExpressions.Regex.Replace(
+            t,
+            @"\s+and\s+\d+\s+more\s+pages?$",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase).TrimEnd();
+
+        return string.IsNullOrWhiteSpace(t) ? rawTitle.Trim() : t;
+    }
+
     private async Task ShowDetailAsync(AppUsageRowViewModel row)
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         var week = ServiceContainer.ScreenTimeService.Store.GetDayTotals(today.AddDays(-6), today);
+        var range = new UsageRange(ViewModel.RangeKind, ViewModel.AnchorDate);
+        bool rememberTitles = ViewModel.Settings.RememberWindowTitles;
+        var titles = rememberTitles
+            ? ServiceContainer.ScreenTimeService.Store.GetWindowTitles(range.From, range.To, row.AppKey, limit: 8)
+            : Array.Empty<ScreenTimeStore.WindowTitleRow>();
 
-        var lines = new StackPanel { Spacing = 6 };
-        lines.Children.Add(new TextBlock
+        static Microsoft.UI.Xaml.Media.Brush? ResBrush(string key) =>
+            Application.Current.Resources.TryGetValue(key, out var val) && val is Microsoft.UI.Xaml.Media.Brush b ? b : null;
+
+        var cardBg = ResBrush("CardBackgroundFillColorDefaultBrush");
+        var cardBorder = ResBrush("CardStrokeColorDefaultBrush");
+        var subtleBg = ResBrush("SubtleFillColorSecondaryBrush") ?? cardBg;
+        var dividerBrush = ResBrush("DividerStrokeColorDefaultBrush");
+        var primaryTextBrush = ResBrush("TextFillColorPrimaryBrush");
+        var accentBrush = ResBrush("AccentFillColorDefaultBrush") ?? primaryTextBrush;
+
+        static TextBlock MakeSectionLabel(string text) => new()
         {
-            Text = $"{UsageFormat.Duration(row.Seconds)} in the selected range · {row.OpensText}",
-            FontSize = 14
-        });
+            Text = text,
+            FontSize = 11,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = UsagePalette.SecondaryText,
+            Margin = new Thickness(2, 6, 0, 0)
+        };
+
+        var root = new StackPanel { Spacing = 10, MinWidth = 440, MaxWidth = 480 };
+
+        // ── Summary stat cards ──
+        var statsGrid = new Grid { ColumnSpacing = 8 };
+        statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (row.HasLimit)
+            statsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        Border MakeStatCard(string label, string value, Microsoft.UI.Xaml.Media.Brush? valueBrush = null)
+        {
+            var stack = new StackPanel { Spacing = 2 };
+            stack.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 11,
+                Foreground = UsagePalette.SecondaryText
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = value,
+                FontSize = 16,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = valueBrush ?? primaryTextBrush,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            return new Border
+            {
+                Background = subtleBg,
+                BorderBrush = cardBorder,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(12, 10, 12, 10),
+                Child = stack
+            };
+        }
+
+        var timeCard = MakeStatCard("Time used", UsageFormat.Duration(row.Seconds));
+        Grid.SetColumn(timeCard, 0);
+        statsGrid.Children.Add(timeCard);
+
+        string opensValue = row.OpensText
+            .Replace(" opens", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace(" open", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Trim();
+        var opensCard = MakeStatCard("Opens", string.IsNullOrEmpty(opensValue) ? row.OpensText : opensValue);
+        Grid.SetColumn(opensCard, 1);
+        statsGrid.Children.Add(opensCard);
+
         if (row.HasLimit)
         {
-            lines.Children.Add(new TextBlock
+            var limitCard = MakeStatCard("Daily limit", row.LimitText, row.LimitBrush);
+            Grid.SetColumn(limitCard, 2);
+            statsGrid.Children.Add(limitCard);
+        }
+
+        root.Children.Add(statsGrid);
+
+        // ── Top window titles card ──
+        if (rememberTitles)
+        {
+            root.Children.Add(MakeSectionLabel("TOP WINDOW TITLES"));
+
+            var titlesInner = new StackPanel { Spacing = 0 };
+            if (titles.Count == 0)
             {
-                Text = $"Daily limit {row.LimitText} · {row.LimitStateText}",
-                Foreground = row.LimitBrush
+                titlesInner.Children.Add(new TextBlock
+                {
+                    Text = "No window titles recorded for this range yet.",
+                    FontSize = 12,
+                    Foreground = UsagePalette.SecondaryText,
+                    Margin = new Thickness(0, 10, 0, 10)
+                });
+            }
+            else
+            {
+                long maxTitleSec = Math.Max(1, titles.Max(t => t.Seconds));
+                for (int i = 0; i < titles.Count; i++)
+                {
+                    if (i > 0)
+                    {
+                        titlesInner.Children.Add(new Border
+                        {
+                            Height = 1,
+                            Background = dividerBrush,
+                            Opacity = 0.7
+                        });
+                    }
+
+                    var entry = titles[i];
+                    var itemStack = new StackPanel { Spacing = 4, Padding = new Thickness(0, 8, 0, 8) };
+
+                    var topRow = new Grid { ColumnSpacing = 12 };
+                    topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var titleTb = new TextBlock
+                    {
+                        Text = CleanWindowTitleForDisplay(entry.Title),
+                        FontSize = 12.5,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    ToolTipService.SetToolTip(titleTb, entry.Title);
+                    Grid.SetColumn(titleTb, 0);
+
+                    var durTb = new TextBlock
+                    {
+                        Text = UsageFormat.Duration(entry.Seconds),
+                        FontSize = 11.5,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        Foreground = UsagePalette.SecondaryText,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(durTb, 1);
+
+                    topRow.Children.Add(titleTb);
+                    topRow.Children.Add(durTb);
+                    itemStack.Children.Add(topRow);
+
+                    var bar = new ProgressBar
+                    {
+                        Minimum = 0,
+                        Maximum = maxTitleSec,
+                        Value = entry.Seconds,
+                        Height = 3,
+                        CornerRadius = new CornerRadius(1.5),
+                        Foreground = accentBrush
+                    };
+                    itemStack.Children.Add(bar);
+
+                    titlesInner.Children.Add(itemStack);
+                }
+            }
+
+            root.Children.Add(new Border
+            {
+                Background = cardBg,
+                BorderBrush = cardBorder,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 2, 14, 2),
+                Child = titlesInner
             });
         }
 
-        lines.Children.Add(new TextBlock
-        {
-            Text = "Last 7 days",
-            FontSize = 12,
-            Margin = new Thickness(0, 8, 0, 0),
-            Foreground = UsagePalette.SecondaryText
-        });
+        // ── Last 7 days card ──
+        root.Children.Add(MakeSectionLabel("LAST 7 DAYS"));
 
+        var weekInner = new StackPanel { Spacing = 8, Padding = new Thickness(14, 12, 14, 12) };
+        long maxDaySec = Math.Max(1, week.Count > 0 ? week.Max(d => d.Seconds) : 1);
         foreach (var day in week)
         {
-            lines.Children.Add(new TextBlock
+            bool isToday = day.Day == today;
+            var dayRow = new Grid { ColumnSpacing = 12 };
+            dayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+            dayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            dayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+
+            var dayTb = new TextBlock
             {
-                Text = $"{day.Day:ddd d MMM} · {(day.Seconds > 0 ? UsageFormat.Duration(day.Seconds) : "No data")}",
-                FontSize = 12
-            });
+                Text = isToday ? "Today" : day.Day.ToString("ddd d MMM"),
+                FontSize = 12,
+                FontWeight = isToday ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                Foreground = isToday ? primaryTextBrush : UsagePalette.SecondaryText,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(dayTb, 0);
+
+            var dayBar = new ProgressBar
+            {
+                Minimum = 0,
+                Maximum = maxDaySec,
+                Value = day.Seconds,
+                Height = 6,
+                CornerRadius = new CornerRadius(3),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = isToday ? accentBrush : UsagePalette.SecondaryText,
+                Opacity = day.Seconds > 0 ? (isToday ? 1.0 : 0.65) : 0.2
+            };
+            Grid.SetColumn(dayBar, 1);
+
+            var valTb = new TextBlock
+            {
+                Text = day.Seconds > 0 ? UsageFormat.Duration(day.Seconds) : "—",
+                FontSize = 12,
+                FontWeight = isToday ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                Foreground = day.Seconds > 0 ? primaryTextBrush : UsagePalette.SecondaryText,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(valTb, 2);
+
+            dayRow.Children.Add(dayTb);
+            dayRow.Children.Add(dayBar);
+            dayRow.Children.Add(valTb);
+            weekInner.Children.Add(dayRow);
         }
+
+        root.Children.Add(new Border
+        {
+            Background = cardBg,
+            BorderBrush = cardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Child = weekInner
+        });
 
         var dialog = new ContentDialog
         {
             Title = row.DisplayName,
-            Content = lines,
+            Content = new ScrollViewer
+            {
+                Content = root,
+                MaxHeight = 500,
+                Padding = new Thickness(0, 0, 8, 0),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            },
             PrimaryButtonText = row.HasLimit ? "Edit limit" : "Set limit…",
             CloseButtonText = "Close",
             DefaultButton = ContentDialogButton.Close,

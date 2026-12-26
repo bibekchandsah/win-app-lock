@@ -488,6 +488,73 @@ public sealed class ScreenTimeStore : IAsyncDisposable
         return removed;
     }
 
+    public sealed record WindowTitleRow(string Title, long Seconds);
+
+    /// <summary>Records foreground seconds spent on one window title for an app.</summary>
+    public void RecordTitle(DateOnly day, string appKey, string title, int seconds)
+    {
+        if (seconds <= 0 || string.IsNullOrWhiteSpace(appKey) || string.IsNullOrWhiteSpace(title)) return;
+        EnsureInitialized();
+
+        string cleanTitle = title.Trim();
+        if (cleanTitle.Length > 260) cleanTitle = cleanTitle[..260];
+
+        using var connection = OpenConnection();
+        using var lookup = connection.CreateCommand();
+        lookup.CommandText = "SELECT id FROM app WHERE app_key = $key;";
+        lookup.Parameters.AddWithValue("$key", appKey);
+        var rawId = lookup.ExecuteScalar();
+        if (rawId == null || rawId == DBNull.Value) return;
+        long appId = Convert.ToInt64(rawId, CultureInfo.InvariantCulture);
+
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO window_title (day, app_id, title, seconds)
+            VALUES ($day, $appId, $title, $seconds)
+            ON CONFLICT(day, app_id, title) DO UPDATE SET
+                seconds = seconds + excluded.seconds;
+            """;
+        command.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$appId", appId);
+        command.Parameters.AddWithValue("$title", cleanTitle);
+        command.Parameters.AddWithValue("$seconds", seconds);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Returns the top recorded window titles for an app inside the given date range.</summary>
+    public IReadOnlyList<WindowTitleRow> GetWindowTitles(DateOnly from, DateOnly to, string appKey, int limit = 10)
+    {
+        var rows = new List<WindowTitleRow>();
+        if (string.IsNullOrWhiteSpace(appKey)) return rows;
+        EnsureInitialized();
+        Flush();
+
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT w.title, SUM(w.seconds) AS total
+            FROM window_title w
+            JOIN app a ON a.id = w.app_id
+            WHERE a.app_key = $key AND w.day BETWEEN $from AND $to
+            GROUP BY w.title
+            HAVING total > 0
+            ORDER BY total DESC
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$key", appKey);
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 50));
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new WindowTitleRow(reader.GetString(0), reader.GetInt64(1)));
+        }
+
+        return rows;
+    }
+
     /// <summary>Deletes stored window titles when the user turns title recording off.</summary>
     public void ClearTitles()
     {
