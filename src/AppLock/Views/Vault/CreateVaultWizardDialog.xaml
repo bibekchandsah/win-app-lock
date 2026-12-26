@@ -11,65 +11,94 @@
     PrimaryButtonClick="PrimaryButton_Click"
     SecondaryButtonClick="SecondaryButton_Click">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="560">
-        <StackPanel Spacing="16" MinWidth="400" MaxWidth="480" Padding="0,4,0,0">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="560" Padding="0,0,6,0">
+        <StackPanel Spacing="14" MinWidth="430" MaxWidth="490" Padding="0,4,0,0">
 
-            <!-- Step indicator -->
-            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-                <Ellipse x:Name="Dot1" Width="8" Height="8"
-                         Fill="{ThemeResource AccentFillColorDefaultBrush}"/>
-                <Ellipse x:Name="Dot2" Width="8" Height="8"
-                         Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
-                <Ellipse x:Name="Dot3" Width="8" Height="8"
-                         Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
-                <Ellipse x:Name="Dot4" Width="8" Height="8"
-                         Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
-                <Ellipse x:Name="Dot5" Width="8" Height="8"
-                         Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
-            </StackPanel>
+            <!-- Step indicator pill -->
+            <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="12,6"
+                    HorizontalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                    <Ellipse x:Name="Dot1" Width="8" Height="8"
+                             Fill="{ThemeResource AccentFillColorDefaultBrush}"/>
+                    <Ellipse x:Name="Dot2" Width="8" Height="8"
+                             Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+                    <Ellipse x:Name="Dot3" Width="8" Height="8"
+                             Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+                    <Ellipse x:Name="Dot4" Width="8" Height="8"
+                             Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+                    <Ellipse x:Name="Dot5" Width="8" Height="8"
+                             Fill="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+                </StackPanel>
+            </Border>
 
             <!-- ===================== STEP 1: Name & Location ===================== -->
-            <StackPanel x:Name="Step1Panel" Spacing="14" Visibility="Visible">
-                <TextBlock Text="Name and location"
-                           FontSize="15" FontWeight="SemiBold"/>
-                <TextBlock Text="Choose a name and where to store your vault's encrypted files."
-                           TextWrapping="Wrap"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-
-                <TextBox x:Name="VaultNameBox"
-                         Header="Vault name"
-                         PlaceholderText="e.g. My Private Files"
-                         CornerRadius="4"
-                         TextChanged="VaultNameBox_TextChanged"/>
-
-                <StackPanel Spacing="6">
-                    <TextBlock Text="Location" FontSize="13" FontWeight="SemiBold"/>
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="VaultPathBox"
-                                 Grid.Column="0"
-                                 PlaceholderText="Choose or type a folder path…"
-                                 CornerRadius="4"
-                                 TextChanged="VaultPathBox_TextChanged"/>
-                        <Button Grid.Column="1" Content="Browse…"
-                                Click="BrowseFolderButton_Click"
-                                CornerRadius="4"/>
-                    </Grid>
-                    <TextBlock x:Name="PathErrorText"
-                               FontSize="12"
-                               Foreground="{ThemeResource SystemErrorTextColor}"
-                               Visibility="Collapsed"
-                               TextWrapping="Wrap"/>
-                    <InfoBar x:Name="NetworkPathWarning"
-                             Severity="Warning"
-                             IsOpen="False"
-                             IsClosable="False"
-                             Message="Network and removable paths may cause data loss if the drive disconnects while the vault is open."
-                             CornerRadius="4"/>
+            <StackPanel x:Name="Step1Panel" Spacing="10" Visibility="Visible">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Name and location"
+                               FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Text="Choose a name and where to store your vault's encrypted files."
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
+
+                <TextBlock Text="DETAILS"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Margin="2,4,0,0"/>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16,14">
+                    <StackPanel Spacing="14">
+                        <TextBox x:Name="VaultNameBox"
+                                 Header="Vault name"
+                                 PlaceholderText="e.g. My Private Files"
+                                 CornerRadius="4"
+                                 TextChanged="VaultNameBox_TextChanged"/>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Location" FontSize="13" FontWeight="SemiBold"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="VaultPathBox"
+                                         Grid.Column="0"
+                                         PlaceholderText="Choose or type a folder path…"
+                                         CornerRadius="4"
+                                         TextChanged="VaultPathBox_TextChanged"/>
+                                <Button Grid.Column="1"
+                                        Click="BrowseFolderButton_Click"
+                                        CornerRadius="4">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon Glyph="&#xE838;" FontFamily="Segoe Fluent Icons" FontSize="13"/>
+                                        <TextBlock Text="Browse…"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <TextBlock x:Name="PathErrorText"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource SystemErrorTextColor}"
+                                       Visibility="Collapsed"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <InfoBar x:Name="NetworkPathWarning"
+                         Severity="Warning"
+                         IsOpen="False"
+                         IsClosable="False"
+                         Message="Network and removable paths may cause data loss if the drive disconnects while the vault is open."
+                         CornerRadius="6"/>
 
                 <TextBlock x:Name="Step1ErrorText"
                            Foreground="{ThemeResource SystemErrorTextColor}"
@@ -79,14 +108,15 @@
             </StackPanel>
 
             <!-- ===================== STEP 2: Password ===================== -->
-            <StackPanel x:Name="Step2Panel" Spacing="14" Visibility="Collapsed">
-                <TextBlock Text="Set a password"
-                           FontSize="15" FontWeight="SemiBold"/>
-                <TextBlock TextWrapping="Wrap"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                    <Run Text="Your vault is protected by this password. "/>
-                    <Run Text="Anyone who copies the vault folder can try passwords offline — a strong passphrase is your best defence." FontWeight="SemiBold"/>
-                </TextBlock>
+            <StackPanel x:Name="Step2Panel" Spacing="10" Visibility="Collapsed">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Security &amp; unlock"
+                               FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Text="Choose how you want to protect and unlock this vault."
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
 
                 <InfoBar x:Name="WeakPasswordWarning"
                          Severity="Warning"
@@ -94,51 +124,95 @@
                          IsClosable="False"
                          Title="Weak password detected"
                          Message="Consider using a longer passphrase or choose a separate vault password for sensitive data."
-                         CornerRadius="4"/>
+                         CornerRadius="6"/>
 
-                <CheckBox x:Name="PasswordlessCheckBox"
-                          Content="Passwordless vault (no password required)"
-                          Checked="PasswordlessCheckBox_CheckChanged"
-                          Unchecked="PasswordlessCheckBox_CheckChanged"/>
+                <TextBlock Text="MODE"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Margin="2,4,0,0"/>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16,10">
+                    <StackPanel Spacing="4">
+                        <CheckBox x:Name="PasswordlessCheckBox"
+                                  Content="Passwordless vault (no password required)"
+                                  Checked="PasswordlessCheckBox_CheckChanged"
+                                  Unchecked="PasswordlessCheckBox_CheckChanged"/>
+                        <TextBlock Text="Files stay encrypted on disk using a key tied to your Windows account."
+                                   FontSize="11.5"
+                                   TextWrapping="Wrap"
+                                   Margin="28,-4,0,2"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                    </StackPanel>
+                </Border>
 
                 <InfoBar x:Name="PasswordlessInfoBar"
                          Severity="Informational"
                          IsOpen="False"
                          IsClosable="False"
                          Title="Protected by your Windows account"
-                         Message="Files remain encrypted on disk, but anyone signed into this Windows profile can open this vault without typing a password. Keep your recovery key safe in case you move the vault to another PC."
-                         CornerRadius="4"/>
+                         Message="Anyone signed into this Windows profile can open this vault without typing a password. Keep your recovery key safe in case you move the vault to another PC."
+                         CornerRadius="6"/>
 
-                <StackPanel x:Name="PasswordInputsPanel" Spacing="14">
-                    <CheckBox x:Name="UseAdminPasswordCheckBox"
-                              Content="Use my AppLock admin password"
-                              Checked="UseAdminPasswordCheckBox_CheckChanged"
-                              Unchecked="UseAdminPasswordCheckBox_CheckChanged"/>
+                <StackPanel x:Name="PasswordInputsPanel" Spacing="10">
+                    <TextBlock Text="VAULT PASSWORD"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Margin="2,4,0,0"/>
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="16,14">
+                        <StackPanel Spacing="12">
+                            <CheckBox x:Name="UseAdminPasswordCheckBox"
+                                      Content="Use my AppLock admin password"
+                                      Checked="UseAdminPasswordCheckBox_CheckChanged"
+                                      Unchecked="UseAdminPasswordCheckBox_CheckChanged"/>
 
-                    <PasswordBox x:Name="PasswordBox"
-                                 Header="Vault password (minimum 10 characters)"
-                                 PlaceholderText="Enter a strong password or passphrase"
-                                 PasswordRevealMode="Peek"
-                                 CornerRadius="4"
-                                 PasswordChanged="PasswordBox_PasswordChanged"/>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
 
-                    <PasswordBox x:Name="ConfirmPasswordBox"
-                                 Header="Confirm password"
-                                 PlaceholderText="Re-enter password"
-                                 PasswordRevealMode="Peek"
-                                 CornerRadius="4"
-                                 PasswordChanged="PasswordBox_PasswordChanged"/>
+                            <PasswordBox x:Name="PasswordBox"
+                                         Header="Vault password (minimum 10 characters)"
+                                         PlaceholderText="Enter a strong password or passphrase"
+                                         PasswordRevealMode="Peek"
+                                         CornerRadius="4"
+                                         PasswordChanged="PasswordBox_PasswordChanged"/>
 
-                    <!-- Strength bar -->
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Password strength:" FontSize="12"/>
-                        <ProgressBar x:Name="StrengthBar"
-                                     Minimum="0" Maximum="100" Value="0"
-                                     Height="6" CornerRadius="3"/>
-                        <TextBlock x:Name="StrengthText"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    </StackPanel>
+                            <PasswordBox x:Name="ConfirmPasswordBox"
+                                         Header="Confirm password"
+                                         PlaceholderText="Re-enter password"
+                                         PasswordRevealMode="Peek"
+                                         CornerRadius="4"
+                                         PasswordChanged="PasswordBox_PasswordChanged"/>
+
+                            <!-- Strength bar -->
+                            <StackPanel Spacing="6" Margin="0,2,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Password strength"
+                                               FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <TextBlock x:Name="StrengthText"
+                                               Grid.Column="1"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Grid>
+                                <ProgressBar x:Name="StrengthBar"
+                                             Minimum="0" Maximum="100" Value="0"
+                                             Height="6" CornerRadius="3"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <TextBlock x:Name="Step2ErrorText"
@@ -149,102 +223,132 @@
             </StackPanel>
 
             <!-- ===================== STEP 3: Recovery Key ===================== -->
-            <StackPanel x:Name="Step3Panel" Spacing="14" Visibility="Collapsed">
-                <TextBlock Text="Save your recovery key"
-                           FontSize="15" FontWeight="SemiBold"/>
+            <StackPanel x:Name="Step3Panel" Spacing="10" Visibility="Collapsed">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Save your recovery key"
+                               FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Text="Store this key somewhere safe outside this vault."
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
 
                 <InfoBar Severity="Warning"
                          IsOpen="True"
                          IsClosable="False"
                          Title="No recovery without this key"
                          Message="If you forget your password and lose this key, your files are permanently unreadable. AppLock cannot reset it."
-                         CornerRadius="4"/>
+                         CornerRadius="6"/>
 
-                <!-- Recovery key display -->
+                <!-- Recovery key display & actions -->
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="16,12">
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="Your recovery key:" FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock x:Name="RecoveryKeyText"
-                                   FontFamily="Cascadia Code, Consolas, Courier New"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   TextWrapping="Wrap"
-                                   IsTextSelectionEnabled="True"
-                                   CharacterSpacing="80"/>
+                        CornerRadius="8"
+                        Padding="16,14">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="YOUR RECOVERY KEY"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="12,10">
+                                <TextBlock x:Name="RecoveryKeyText"
+                                           FontFamily="Cascadia Code, Consolas, Courier New"
+                                           FontSize="14.5"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap"
+                                           IsTextSelectionEnabled="True"
+                                           CharacterSpacing="70"/>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="CopyKeyButton"
+                                    Click="CopyKeyButton_Click"
+                                    CornerRadius="4">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE8C8;" FontFamily="Segoe Fluent Icons" FontSize="13"/>
+                                    <TextBlock Text="Copy to clipboard" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Click="SaveKeyToFileButton_Click"
+                                    CornerRadius="4">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE74E;" FontFamily="Segoe Fluent Icons" FontSize="13"/>
+                                    <TextBlock Text="Save to file…" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <TextBlock x:Name="CopyFeedbackText"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
 
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="CopyKeyButton"
-                            Click="CopyKeyButton_Click"
-                            CornerRadius="4">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE8C8;" FontSize="13"/>
-                            <TextBlock Text="Copy to clipboard" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Click="SaveKeyToFileButton_Click"
-                            CornerRadius="4">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE74E;" FontSize="13"/>
-                            <TextBlock Text="Save to file…" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-
-                <TextBlock x:Name="CopyFeedbackText"
-                           FontSize="12"
+                <!-- Verification proof card -->
+                <TextBlock Text="CONFIRM BACKUP"
+                           FontSize="11"
+                           FontWeight="SemiBold"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Visibility="Collapsed"/>
+                           Margin="2,4,0,0"/>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16,14">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Type back the two requested groups from your recovery key:"
+                                   TextWrapping="Wrap"
+                                   FontSize="12.5"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <Grid ColumnSpacing="12" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                            </Grid.RowDefinitions>
 
-                <TextBlock Text="Prove you've saved it — type back any two of the 8 groups:"
-                           TextWrapping="Wrap"
-                           FontSize="13"/>
+                            <StackPanel Grid.Column="0" Grid.Row="0" Spacing="4">
+                                <TextBlock x:Name="ProofLabel1" FontSize="12" FontWeight="SemiBold"/>
+                                <TextBox x:Name="ProofBox1"
+                                         PlaceholderText="XXXXX"
+                                         MaxLength="5"
+                                         CharacterSpacing="80"
+                                         FontFamily="Cascadia Code, Consolas, Courier New"
+                                         TextChanged="ProofBox_TextChanged"
+                                         CornerRadius="4"/>
+                            </StackPanel>
 
-                <Grid ColumnSpacing="12" RowSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition/>
-                        <RowDefinition/>
-                    </Grid.RowDefinitions>
+                            <StackPanel Grid.Column="1" Grid.Row="0" Spacing="4">
+                                <TextBlock x:Name="ProofLabel2" FontSize="12" FontWeight="SemiBold"/>
+                                <TextBox x:Name="ProofBox2"
+                                         PlaceholderText="XXXXX"
+                                         MaxLength="5"
+                                         CharacterSpacing="80"
+                                         FontFamily="Cascadia Code, Consolas, Courier New"
+                                         TextChanged="ProofBox_TextChanged"
+                                         CornerRadius="4"/>
+                            </StackPanel>
 
-                    <StackPanel Grid.Column="0" Grid.Row="0" Spacing="4">
-                        <TextBlock x:Name="ProofLabel1" FontSize="12" FontWeight="SemiBold"/>
-                        <TextBox x:Name="ProofBox1"
-                                 PlaceholderText="XXXXX"
-                                 MaxLength="5"
-                                 CharacterSpacing="80"
-                                 FontFamily="Cascadia Code, Consolas, Courier New"
-                                 TextChanged="ProofBox_TextChanged"
-                                 CornerRadius="4"/>
+                            <TextBlock x:Name="ProofErrorText"
+                                       Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="1"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource SystemErrorTextColor}"
+                                       Visibility="Collapsed"
+                                       TextWrapping="Wrap"/>
+                        </Grid>
                     </StackPanel>
-
-                    <StackPanel Grid.Column="1" Grid.Row="0" Spacing="4">
-                        <TextBlock x:Name="ProofLabel2" FontSize="12" FontWeight="SemiBold"/>
-                        <TextBox x:Name="ProofBox2"
-                                 PlaceholderText="XXXXX"
-                                 MaxLength="5"
-                                 CharacterSpacing="80"
-                                 FontFamily="Cascadia Code, Consolas, Courier New"
-                                 TextChanged="ProofBox_TextChanged"
-                                 CornerRadius="4"/>
-                    </StackPanel>
-
-                    <TextBlock x:Name="ProofErrorText"
-                               Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="1"
-                               FontSize="12"
-                               Foreground="{ThemeResource SystemErrorTextColor}"
-                               Visibility="Collapsed"
-                               TextWrapping="Wrap"/>
-                </Grid>
+                </Border>
             </StackPanel>
 
             <!-- ===================== STEP 4: Options ===================== -->
@@ -380,25 +484,34 @@
             </StackPanel>
 
             <!-- ===================== STEP 5: Creating ===================== -->
-            <StackPanel x:Name="Step5Panel" Spacing="16" Visibility="Collapsed"
-                        HorizontalAlignment="Center">
-                <ProgressRing x:Name="CreatingRing"
-                              IsActive="False"
-                              Width="48" Height="48"
-                              HorizontalAlignment="Center"/>
-                <TextBlock x:Name="CreatingStatusText"
-                           Text="Creating your vault…"
-                           HorizontalAlignment="Center"
-                           TextWrapping="Wrap"
-                           TextAlignment="Center"/>
-                <TextBlock x:Name="CreatingErrorText"
-                           Foreground="{ThemeResource SystemErrorTextColor}"
-                           Visibility="Collapsed"
-                           TextWrapping="Wrap"
-                           HorizontalAlignment="Center"
-                           TextAlignment="Center"
-                           FontSize="12"/>
-            </StackPanel>
+            <Border x:Name="Step5Panel"
+                    Visibility="Collapsed"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="28,32">
+                <StackPanel Spacing="14" HorizontalAlignment="Center">
+                    <ProgressRing x:Name="CreatingRing"
+                                  IsActive="False"
+                                  Width="48" Height="48"
+                                  HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="CreatingStatusText"
+                               Text="Creating your vault…"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"/>
+                    <TextBlock x:Name="CreatingErrorText"
+                               Foreground="{ThemeResource SystemErrorTextColor}"
+                               Visibility="Collapsed"
+                               TextWrapping="Wrap"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               FontSize="12"/>
+                </StackPanel>
+            </Border>
 
         </StackPanel>
     </ScrollViewer>
