@@ -108,11 +108,22 @@ public sealed partial class PasswordManagerPage : Page
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern nint GetModuleHandleW(string? lpModuleName);
 
+    private sealed class CachedManagerView
+    {
+        public string Url { get; init; } = string.Empty;
+        public nint HostHwnd { get; set; }
+        public CoreWebView2Controller Controller { get; set; } = null!;
+        public CoreWebView2 Core { get; set; } = null!;
+        public bool IsLoaded { get; set; }
+    }
+
     private static bool _classRegistered;
     private static readonly WndProcDelegate HostWndProcDelegate = DefWindowProcW;
     private static Task<CoreWebView2Environment>? _sharedEnvTask;
     private static readonly object EnvLock = new();
+    private static readonly Dictionary<string, CachedManagerView> CachedViews = new(StringComparer.OrdinalIgnoreCase);
 
+    private CachedManagerView? _activeView;
     private nint _hostHwnd;
     private CoreWebView2Controller? _controller;
     private CoreWebView2? _core;
@@ -148,7 +159,7 @@ public sealed partial class PasswordManagerPage : Page
     {
         _isUnloaded = true;
         StopSyncTimer();
-        DetachWebView();
+        HideActiveWebView();
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -156,7 +167,73 @@ public sealed partial class PasswordManagerPage : Page
         base.OnNavigatedFrom(e);
         _isUnloaded = true;
         StopSyncTimer();
-        DetachWebView();
+        HideActiveWebView();
+    }
+
+    public static void ShutdownAll()
+    {
+        List<CachedManagerView> views;
+        lock (CachedViews)
+        {
+            views = CachedViews.Values.ToList();
+            CachedViews.Clear();
+        }
+
+        foreach (var v in views)
+        {
+            DisposeCachedView(v);
+        }
+    }
+
+    private static string NormalizeKey(string url) => url.Trim().TrimEnd('/');
+
+    private static void DisposeCachedView(CachedManagerView? view)
+    {
+        if (view == null) return;
+        try { view.Controller.Close(); } catch { }
+        if (view.HostHwnd != 0)
+        {
+            try { DestroyWindow(view.HostHwnd); } catch { }
+        }
+        view.HostHwnd = 0;
+    }
+
+    private void HideActiveWebView()
+    {
+        // Keep the CoreWebView2Controller alive (just hidden) so logins, cookies,
+        // localStorage, sessionStorage, and in-memory state persist across navigation —
+        // matching how Window Island's Chat tab works.
+        if (_activeView != null)
+        {
+            try { _activeView.Controller.IsVisible = false; } catch { }
+            if (_activeView.HostHwnd != 0)
+            {
+                try { ShowWindow(_activeView.HostHwnd, SW_HIDE); } catch { }
+            }
+        }
+        _lastX = int.MinValue;
+        _lastY = int.MinValue;
+        _lastW = -1;
+        _lastH = -1;
+    }
+
+    private static void HideAllCachedViewsExcept(CachedManagerView? keep)
+    {
+        List<CachedManagerView> snapshot;
+        lock (CachedViews)
+        {
+            snapshot = CachedViews.Values.ToList();
+        }
+
+        foreach (var v in snapshot)
+        {
+            if (ReferenceEquals(v, keep)) continue;
+            try { v.Controller.IsVisible = false; } catch { }
+            if (v.HostHwnd != 0)
+            {
+                try { ShowWindow(v.HostHwnd, SW_HIDE); } catch { }
+            }
+        }
     }
 
     private void StartSyncTimer()
@@ -379,132 +456,177 @@ public sealed partial class PasswordManagerPage : Page
         }
     }
 
-    private void DetachWebView()
-    {
-        var controller = _controller;
-        var core = _core;
-        var hwnd = _hostHwnd;
-        _controller = null;
-        _core = null;
-        _hostHwnd = 0;
-        _lastX = int.MinValue;
-        _lastY = int.MinValue;
-        _lastW = -1;
-        _lastH = -1;
-
-        if (core != null)
-        {
-            try
-            {
-                core.NavigationStarting -= Core_NavigationStarting;
-                core.NavigationCompleted -= Core_NavigationCompleted;
-            }
-            catch { }
-        }
-
-        if (controller != null)
-        {
-            try { controller.Close(); } catch { }
-        }
-
-        if (hwnd != 0)
-        {
-            try { DestroyWindow(hwnd); } catch { }
-        }
-    }
-
     private async Task AttachAndNavigateWebViewAsync(string url)
     {
         if (_isUnloaded) return;
 
         ErrorPanel.Visibility = Visibility.Collapsed;
-        LoadingRing.IsActive = true;
-        LoadingRing.Visibility = Visibility.Visible;
         UpdateHostLabel(url);
 
+        string key = NormalizeKey(url);
+        CachedManagerView? existing;
+        lock (CachedViews)
+        {
+            CachedViews.TryGetValue(key, out existing);
+        }
+
+        if (existing != null && existing.HostHwnd != 0)
+        {
+            HideAllCachedViewsExcept(existing);
+            _activeView = existing;
+            _hostHwnd = existing.HostHwnd;
+            _controller = existing.Controller;
+            _core = existing.Core;
+
+            LoadingRing.IsActive = !existing.IsLoaded;
+            LoadingRing.Visibility = existing.IsLoaded ? Visibility.Collapsed : Visibility.Visible;
+            SyncControllerBounds(forceResize: true);
+            return;
+        }
+
+        HideActiveWebView();
+        LoadingRing.IsActive = true;
+        LoadingRing.Visibility = Visibility.Visible;
+
+        nint newHwnd = 0;
+        CoreWebView2Controller? newController = null;
         try
         {
-            if (_controller == null || _core == null || _hostHwnd == 0)
+            var parentWin = App.MainWindowInstance;
+            if (parentWin == null)
+                throw new InvalidOperationException("Main window is not available.");
+
+            nint parentHwnd = WindowNative.GetWindowHandle(parentWin);
+            if (parentHwnd == 0)
+                throw new InvalidOperationException("Main window handle is invalid.");
+
+            EnsureHostClassRegistered();
+
+            newHwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                HostClassName,
+                string.Empty,
+                WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                0, 0, 1, 1,
+                parentHwnd,
+                0,
+                GetModuleHandleW(null),
+                0);
+
+            if (newHwnd == 0)
+                throw new InvalidOperationException("Failed to create embedded browser host window.");
+
+            uint cornerPref = DWMWCP_DONOTROUND;
+            DwmSetWindowAttribute(newHwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(uint));
+            uint borderColor = DWMWA_COLOR_NONE;
+            DwmSetWindowAttribute(newHwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(uint));
+
+            var env = await GetSharedEnvironmentAsync();
+            if (_isUnloaded)
             {
-                DetachWebView();
-
-                var parentWin = App.MainWindowInstance;
-                if (parentWin == null)
-                    throw new InvalidOperationException("Main window is not available.");
-
-                nint parentHwnd = WindowNative.GetWindowHandle(parentWin);
-                if (parentHwnd == 0)
-                    throw new InvalidOperationException("Main window handle is invalid.");
-
-                EnsureHostClassRegistered();
-
-                _hostHwnd = CreateWindowExW(
-                    WS_EX_TOOLWINDOW,
-                    HostClassName,
-                    string.Empty,
-                    WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                    0, 0, 1, 1,
-                    parentHwnd,
-                    0,
-                    GetModuleHandleW(null),
-                    0);
-
-                if (_hostHwnd == 0)
-                    throw new InvalidOperationException("Failed to create embedded browser host window.");
-
-                uint cornerPref = DWMWCP_DONOTROUND;
-                DwmSetWindowAttribute(_hostHwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(uint));
-                uint borderColor = DWMWA_COLOR_NONE;
-                DwmSetWindowAttribute(_hostHwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(uint));
-
-                var env = await GetSharedEnvironmentAsync();
-                if (_isUnloaded || _hostHwnd == 0)
-                {
-                    DetachWebView();
-                    return;
-                }
-
-                var windowRef = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)_hostHwnd);
-                var controller = await env.CreateCoreWebView2ControllerAsync(windowRef);
-                if (_isUnloaded)
-                {
-                    try { controller.Close(); } catch { }
-                    DetachWebView();
-                    return;
-                }
-
-                _controller = controller;
-                _core = controller.CoreWebView2;
-
-                controller.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 24, 24, 24);
-                controller.ShouldDetectMonitorScaleChanges = false;
-                _core.Settings.AreDefaultContextMenusEnabled = true;
-                _core.Settings.IsStatusBarEnabled = false;
-                _core.Settings.IsZoomControlEnabled = true;
-
-                _core.NavigationStarting += Core_NavigationStarting;
-                _core.NavigationCompleted += Core_NavigationCompleted;
-
-                _core.NewWindowRequested += (_, args) =>
-                {
-                    args.Handled = true;
-                    try { _core?.Navigate(args.Uri); } catch { }
-                };
-
-                _core.ProcessFailed += (_, args) =>
-                {
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        ShowError($"The embedded browser stopped unexpectedly ({args.ProcessFailedKind}). Click Retry to reload.");
-                    });
-                };
-
-                SyncControllerBounds(forceResize: true);
+                try { DestroyWindow(newHwnd); } catch { }
+                return;
             }
+
+            var windowRef = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)newHwnd);
+            newController = await env.CreateCoreWebView2ControllerAsync(windowRef);
+            if (_isUnloaded)
+            {
+                try { newController.Close(); } catch { }
+                try { DestroyWindow(newHwnd); } catch { }
+                return;
+            }
+
+            var newCore = newController.CoreWebView2;
+            newController.DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 24, 24, 24);
+            newController.ShouldDetectMonitorScaleChanges = false;
+            newCore.Settings.AreDefaultContextMenusEnabled = true;
+            newCore.Settings.IsStatusBarEnabled = false;
+            newCore.Settings.IsZoomControlEnabled = true;
+
+            var cached = new CachedManagerView
+            {
+                Url = url,
+                HostHwnd = newHwnd,
+                Controller = newController,
+                Core = newCore,
+                IsLoaded = false
+            };
+
+            lock (CachedViews)
+            {
+                if (CachedViews.TryGetValue(key, out var old))
+                    DisposeCachedView(old);
+                CachedViews[key] = cached;
+            }
+
+            newCore.NavigationStarting += (_, args) =>
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_activeView != cached) return;
+                    ErrorPanel.Visibility = Visibility.Collapsed;
+                    LoadingRing.IsActive = true;
+                    LoadingRing.Visibility = Visibility.Visible;
+                    UpdateHostLabel(args.Uri);
+                });
+            };
+
+            newCore.NavigationCompleted += (_, args) =>
+            {
+                cached.IsLoaded = true;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_activeView != cached) return;
+                    LoadingRing.IsActive = false;
+                    LoadingRing.Visibility = Visibility.Collapsed;
+
+                    if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                    {
+                        ShowError($"Navigation failed ({args.WebErrorStatus}). Check your internet connection and try again.");
+                    }
+                    else
+                    {
+                        SyncControllerBounds(forceResize: true);
+                    }
+                });
+            };
+
+            newCore.NewWindowRequested += (_, args) =>
+            {
+                args.Handled = true;
+                try { newCore.Navigate(args.Uri); } catch { }
+            };
+
+            newCore.ProcessFailed += (_, args) =>
+            {
+                lock (CachedViews)
+                {
+                    CachedViews.Remove(key);
+                }
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    DisposeCachedView(cached);
+                    if (_activeView == cached)
+                    {
+                        _activeView = null;
+                        _hostHwnd = 0;
+                        _controller = null;
+                        _core = null;
+                        ShowError($"The embedded browser stopped unexpectedly ({args.ProcessFailedKind}). Click Retry to reload.");
+                    }
+                });
+            };
+
+            HideAllCachedViewsExcept(cached);
+            _activeView = cached;
+            _hostHwnd = newHwnd;
+            _controller = newController;
+            _core = newCore;
 
             if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                _core.Navigate(uri.ToString());
+                newCore.Navigate(uri.ToString());
                 SyncControllerBounds(forceResize: true);
             }
             else
@@ -514,38 +636,17 @@ public sealed partial class PasswordManagerPage : Page
         }
         catch (Exception ex)
         {
+            if (newController != null)
+            {
+                try { newController.Close(); } catch { }
+            }
+            if (newHwnd != 0)
+            {
+                try { DestroyWindow(newHwnd); } catch { }
+            }
             LogService.LogAction("Vault", $"PasswordManager WebView2 init failed: {ex.Message}");
             ShowError($"WebView2 could not be initialized: {ex.Message}");
         }
-    }
-
-    private void Core_NavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            ErrorPanel.Visibility = Visibility.Collapsed;
-            LoadingRing.IsActive = true;
-            LoadingRing.Visibility = Visibility.Visible;
-            UpdateHostLabel(args.Uri);
-        });
-    }
-
-    private void Core_NavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            LoadingRing.IsActive = false;
-            LoadingRing.Visibility = Visibility.Collapsed;
-
-            if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-            {
-                ShowError($"Navigation failed ({args.WebErrorStatus}). Check your internet connection and try again.");
-            }
-            else
-            {
-                SyncControllerBounds(forceResize: true);
-            }
-        });
     }
 
     private void ShowError(string message)
@@ -707,6 +808,22 @@ public sealed partial class PasswordManagerPage : Page
                     delBtn.Click += (_, _) =>
                     {
                         vaultSettings.PasswordManagers.Remove(entry);
+                        string removedKey = NormalizeKey(entry.Url);
+                        lock (CachedViews)
+                        {
+                            if (CachedViews.TryGetValue(removedKey, out var cachedView))
+                            {
+                                CachedViews.Remove(removedKey);
+                                DisposeCachedView(cachedView);
+                                if (_activeView == cachedView)
+                                {
+                                    _activeView = null;
+                                    _hostHwnd = 0;
+                                    _controller = null;
+                                    _core = null;
+                                }
+                            }
+                        }
                         if (string.Equals(vaultSettings.ActivePasswordManagerUrl.TrimEnd('/'), entry.Url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
                         {
                             vaultSettings.ActivePasswordManagerUrl = DefaultManagerUrl;

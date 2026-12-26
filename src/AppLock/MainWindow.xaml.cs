@@ -3071,10 +3071,11 @@ public sealed partial class MainWindow : Window
         try { ServiceContainer.ShutdownActivityLog(); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[ActivityLog] Shutdown error: {ex.Message}"); }
 
-        // Close any open vault preview windows and lock vaults on exit
+        // Close any open vault preview windows, password manager WebView2 hosts, and lock vaults on exit
         try
         {
             AppLock.Views.Vault.SecurePreviewWindow.CloseAllOpenWindows();
+            AppLock.Views.Vault.PasswordManagerPage.ShutdownAll();
             ServiceContainer.VaultAutoLockService.OnAppExit();
             ServiceContainer.VaultAutoLockService.Dispose();
         }
