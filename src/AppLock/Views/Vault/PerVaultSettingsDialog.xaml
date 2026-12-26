@@ -49,6 +49,20 @@
                 <ComboBoxItem Content="Block screenshots &amp; screen sharing"/>
             </ComboBox>
 
+            <!-- Trash retention override -->
+            <ComboBox x:Name="TrashRetentionOverrideCombo"
+                      Header="Trash retention"
+                      HorizontalAlignment="Stretch"
+                      CornerRadius="4">
+                <ComboBoxItem Content="Use global setting"/>
+                <ComboBoxItem Content="Delete immediately (0 days)"/>
+                <ComboBoxItem Content="7 days"/>
+                <ComboBoxItem Content="14 days"/>
+                <ComboBoxItem Content="30 days"/>
+                <ComboBoxItem Content="90 days"/>
+                <ComboBoxItem Content="365 days"/>
+            </ComboBox>
+
             <MenuFlyoutSeparator Margin="0,4"/>
 
             <!-- Windows Hello section -->

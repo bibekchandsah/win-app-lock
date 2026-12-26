@@ -73,6 +73,19 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             false => 1,
             true => 2
         };
+
+        // Trash retention override
+        TrashRetentionOverrideCombo.SelectedIndex = _registration.TrashDays switch
+        {
+            null => 0,
+            0 => 1,
+            7 => 2,
+            14 => 3,
+            30 => 4,
+            90 => 5,
+            365 => 6,
+            _ => 0
+        };
     }
 
     private async Task RefreshHelloStatusAsync()
@@ -113,14 +126,32 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
         {
             if (_helloEnrolled)
             {
+                var session = ServiceContainer.VaultSessionManager.GetSession(_registration.Id);
+                if (session == null)
+                {
+                    Hide();
+                    await Task.Delay(150);
+
+                    var unlockDlg = new UnlockVaultDialog(_registration) { XamlRoot = this.XamlRoot };
+                    await unlockDlg.ShowAsync();
+                    session = unlockDlg.UnlockedSession;
+
+                    if (session == null) return;
+
+                    var unlockedConfig = VaultStorage.LoadConfig(_registration.Path);
+                    HelloKeyService.Revoke(_registration.Id, unlockedConfig);
+                    VaultStorage.SaveConfig(_registration.Path, unlockedConfig, session.ConfigMacKey);
+                    LogService.LogAction("Vault", $"Windows Hello removed for vault '{_registration.Name}'.");
+
+                    var newSettingsDlg = new PerVaultSettingsDialog(_registration) { XamlRoot = this.XamlRoot };
+                    await newSettingsDlg.ShowAsync();
+                    return;
+                }
+
                 var config = VaultStorage.LoadConfig(_registration.Path);
                 HelloKeyService.Revoke(_registration.Id, config);
-
-                var session = ServiceContainer.VaultSessionManager.GetSession(_registration.Id);
-                if (session != null)
-                {
-                    VaultStorage.SaveConfig(_registration.Path, config, session.ConfigMacKey);
-                }
+                VaultStorage.SaveConfig(_registration.Path, config, session.ConfigMacKey);
+                LogService.LogAction("Vault", $"Windows Hello removed for vault '{_registration.Name}'.");
 
                 await RefreshHelloStatusAsync();
                 ShowStatus("Windows Hello removed for this vault.", InfoBarSeverity.Informational);
@@ -233,6 +264,24 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
     {
         try
         {
+            // Require authenticated vault unlock before creating a backup copy.
+            var session = ServiceContainer.VaultSessionManager.GetSession(_registration.Id);
+            if (session == null)
+            {
+                Hide();
+                await Task.Delay(150);
+
+                var unlockDlg = new UnlockVaultDialog(_registration) { XamlRoot = this.XamlRoot };
+                await unlockDlg.ShowAsync();
+                session = unlockDlg.UnlockedSession;
+
+                if (session == null) return;
+
+                var reopenedDlg = new PerVaultSettingsDialog(_registration) { XamlRoot = this.XamlRoot };
+                await reopenedDlg.ShowAsync();
+                return;
+            }
+
             var picker = new FolderPicker();
             picker.FileTypeFilter.Add("*");
             picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
@@ -389,6 +438,18 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             0 => null,  // Use global
             1 => false, // Allow screenshots & sharing
             2 => true,  // Block screenshots & sharing
+            _ => null
+        };
+
+        _registration.TrashDays = TrashRetentionOverrideCombo.SelectedIndex switch
+        {
+            0 => null, // Use global
+            1 => 0,
+            2 => 7,
+            3 => 14,
+            4 => 30,
+            5 => 90,
+            6 => 365,
             _ => null
         };
 

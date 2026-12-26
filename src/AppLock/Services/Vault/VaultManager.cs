@@ -269,7 +269,7 @@ public static class VaultManager
                     try
                     {
                         using var fs = new FileStream(objPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        long bytes = FileObjectReader.DecryptAll(fs, Stream.Null, session.FekWrapKey);
+                        long bytes = FileObjectReader.DecryptAll(fs, Stream.Null, session.FekWrapKey, item.Size);
                         if (bytes != item.Size)
                         {
                             report.CorruptedFiles.Add(item.Name);

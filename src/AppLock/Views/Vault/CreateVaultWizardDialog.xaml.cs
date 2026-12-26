@@ -499,6 +499,7 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
             reg.UsesAdminPassword = UseAdminPasswordCheckBox.IsChecked == true;
             reg.SecurePreviewOnly = SecurePreviewOnlySwitch.IsOn;
             reg.ExcludeFromCapture = ExcludeFromCaptureSwitch.IsOn;
+            reg.TrashDays = double.IsNaN(TrashDaysBox.Value) ? null : Math.Max(0, (int)TrashDaysBox.Value);
             ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
 
             // Clear the password from memory ASAP
