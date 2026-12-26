@@ -78,8 +78,9 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
         PrimaryButtonText = _step == TotalSteps - 1 ? "Create vault" :
                             isCreating               ? ""             :
                             "Next";
+        SecondaryButtonText = (_step > 1 && !isCreating) ? "Back" : "";
         IsPrimaryButtonEnabled   = !isCreating;
-        IsSecondaryButtonEnabled = !isCreating;
+        IsSecondaryButtonEnabled = _step > 1 && !isCreating;
 
         // Title
         Title = _step switch
@@ -136,9 +137,21 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
         }
     }
 
+    private void SecondaryButton_Click(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    {
+        // Always cancel closing when going back a step.
+        args.Cancel = true;
+        if (_step > 1 && _step < TotalSteps)
+        {
+            _step--;
+            UpdateStep();
+        }
+    }
+
     private void OnStepShown()
     {
-        if (_step == 3)
+        // Keep the existing recovery key & proof inputs if the user goes back from Step 4.
+        if (_step == 3 && _rawRecoveryKey == null)
             GenerateRecoveryKey();
     }
 

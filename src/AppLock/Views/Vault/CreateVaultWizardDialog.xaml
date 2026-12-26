@@ -4,10 +4,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Create Vault"
     PrimaryButtonText="Next"
+    SecondaryButtonText=""
     CloseButtonText="Cancel"
     DefaultButton="Primary"
     CornerRadius="8"
-    PrimaryButtonClick="PrimaryButton_Click">
+    PrimaryButtonClick="PrimaryButton_Click"
+    SecondaryButtonClick="SecondaryButton_Click">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="560">
         <StackPanel Spacing="16" MinWidth="400" MaxWidth="480" Padding="0,4,0,0">
