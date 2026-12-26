@@ -497,7 +497,10 @@ public sealed partial class ScreenTimeTab : UserControl
     private async Task ShowDetailAsync(AppUsageRowViewModel row)
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
-        var week = ServiceContainer.ScreenTimeService.Store.GetDayTotals(today.AddDays(-6), today);
+        var week = ServiceContainer.ScreenTimeService.Store
+            .GetAppDayStats(today.AddDays(-6), today, row.AppKey)
+            .OrderByDescending(d => d.Day)
+            .ToList();
         var range = new UsageRange(ViewModel.RangeKind, ViewModel.AnchorDate);
         bool rememberTitles = ViewModel.Settings.RememberWindowTitles;
         var titles = rememberTitles
@@ -613,7 +616,17 @@ public sealed partial class ScreenTimeTab : UserControl
                     }
 
                     var entry = titles[i];
-                    var itemStack = new StackPanel { Spacing = 4, Padding = new Thickness(0, 8, 0, 8) };
+                    var itemStack = new StackPanel
+                    {
+                        Spacing = 4,
+                        Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                        Padding = new Thickness(0, 8, 0, 8)
+                    };
+                    string titleOpenLabel = entry.Opens == 1 ? "1 open" : $"{entry.Opens} opens";
+                    string titleTip = entry.Opens > 0
+                        ? $"{entry.Title}\n{UsageFormat.Duration(entry.Seconds)} · {titleOpenLabel}"
+                        : $"{entry.Title}\n{UsageFormat.Duration(entry.Seconds)}";
+                    ToolTipService.SetToolTip(itemStack, titleTip);
 
                     var topRow = new Grid { ColumnSpacing = 12 };
                     topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -626,7 +639,6 @@ public sealed partial class ScreenTimeTab : UserControl
                         TextTrimming = TextTrimming.CharacterEllipsis,
                         VerticalAlignment = VerticalAlignment.Center
                     };
-                    ToolTipService.SetToolTip(titleTb, entry.Title);
                     Grid.SetColumn(titleTb, 0);
 
                     var durTb = new TextBlock
@@ -677,10 +689,21 @@ public sealed partial class ScreenTimeTab : UserControl
         foreach (var day in week)
         {
             bool isToday = day.Day == today;
-            var dayRow = new Grid { ColumnSpacing = 12 };
+            var dayRow = new Grid
+            {
+                ColumnSpacing = 12,
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                Padding = new Thickness(4, 2, 4, 2)
+            };
             dayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
             dayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             dayRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+
+            string openLabel = day.Opens == 1 ? "1 open" : $"{day.Opens} opens";
+            string dayTip = day.Seconds > 0 || day.Opens > 0
+                ? $"{(isToday ? "Today" : day.Day.ToString("ddd, d MMM"))} · {UsageFormat.Duration(day.Seconds)} · {openLabel}"
+                : $"{(isToday ? "Today" : day.Day.ToString("ddd, d MMM"))} · No activity";
+            ToolTipService.SetToolTip(dayRow, dayTip);
 
             var dayTb = new TextBlock
             {

@@ -46,7 +46,9 @@ public sealed class ForegroundUsageSampler : IDisposable
     private readonly object _tickLock = new();
 
     private readonly Dictionary<(string Day, int Hour), int> _coverage = new();
-    private readonly Dictionary<(string Day, string AppKey, string Title), int> _titles = new();
+    private readonly Dictionary<(string Day, string AppKey, string Title), (int Seconds, int Opens)> _titles = new();
+    private string? _lastTitleAppKey;
+    private string? _lastTitleText;
     private readonly HashSet<string> _iconsQueued = new(StringComparer.OrdinalIgnoreCase);
 
     private System.Threading.Timer? _timer;
@@ -205,9 +207,20 @@ public sealed class ForegroundUsageSampler : IDisposable
             string title = AppIdentityResolver.GetWindowTitle(hwnd);
             if (title.Length > 0)
             {
+                bool isNewOpen = !string.Equals(_lastTitleAppKey, identity.Key, StringComparison.OrdinalIgnoreCase) ||
+                                 !string.Equals(_lastTitleText, title, StringComparison.Ordinal);
+                _lastTitleAppKey = identity.Key;
+                _lastTitleText = title;
+
                 var titleKey = (localNow.ToString("yyyy-MM-dd"), identity.Key, title);
-                _titles[titleKey] = _titles.TryGetValue(titleKey, out int sec) ? sec + 1 : 1;
+                var prev = _titles.TryGetValue(titleKey, out var cur) ? cur : (Seconds: 0, Opens: 0);
+                _titles[titleKey] = (prev.Seconds + 1, prev.Opens + (isNewOpen ? 1 : 0));
             }
+        }
+        else if (!active)
+        {
+            _lastTitleAppKey = null;
+            _lastTitleText = null;
         }
 
         if (DateTime.UtcNow - _lastCoverageFlush >= TimeSpan.FromSeconds(60))
@@ -263,7 +276,7 @@ public sealed class ForegroundUsageSampler : IDisposable
                 foreach (var pair in _titles.ToList())
                 {
                     if (DateOnly.TryParse(pair.Key.Day, out var day))
-                        _store?.RecordTitle(day, pair.Key.AppKey, pair.Key.Title, pair.Value);
+                        _store?.RecordTitle(day, pair.Key.AppKey, pair.Key.Title, pair.Value.Seconds, pair.Value.Opens);
                 }
             }
         }

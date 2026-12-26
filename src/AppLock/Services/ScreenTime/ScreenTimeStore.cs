@@ -283,6 +283,50 @@ public sealed class ScreenTimeStore : IAsyncDisposable
         return Enumerable.Range(0, 24).Select(h => new HourUsage(h, hours[h])).ToList();
     }
 
+    public sealed record AppDayStat(DateOnly Day, int Seconds, int Opens);
+
+    /// <summary>Returns per-day seconds and open counts for one app in the given date range.</summary>
+    public IReadOnlyList<AppDayStat> GetAppDayStats(DateOnly from, DateOnly to, string appKey)
+    {
+        EnsureInitialized();
+        Flush();
+
+        var stats = new Dictionary<string, (int Seconds, int Opens)>(StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(appKey))
+        {
+            using var connection = OpenConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT u.day, SUM(u.seconds), SUM(u.opens)
+                FROM usage_hour u
+                JOIN app a ON a.id = u.app_id
+                WHERE a.app_key = $key AND u.day BETWEEN $from AND $to
+                GROUP BY u.day;
+                """;
+            command.Parameters.AddWithValue("$key", appKey);
+            command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                stats[reader.GetString(0)] = (reader.GetInt32(1), reader.GetInt32(2));
+            }
+        }
+
+        var days = new List<AppDayStat>();
+        for (var day = from; day <= to; day = day.AddDays(1))
+        {
+            string key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (stats.TryGetValue(key, out var val))
+                days.Add(new AppDayStat(day, val.Seconds, val.Opens));
+            else
+                days.Add(new AppDayStat(day, 0, 0));
+        }
+
+        return days;
+    }
+
     public IReadOnlyList<DayUsage> GetDayTotals(DateOnly from, DateOnly to)
     {
         EnsureInitialized();
@@ -488,12 +532,12 @@ public sealed class ScreenTimeStore : IAsyncDisposable
         return removed;
     }
 
-    public sealed record WindowTitleRow(string Title, long Seconds);
+    public sealed record WindowTitleRow(string Title, long Seconds, int Opens = 0);
 
-    /// <summary>Records foreground seconds spent on one window title for an app.</summary>
-    public void RecordTitle(DateOnly day, string appKey, string title, int seconds)
+    /// <summary>Records foreground seconds and open count spent on one window title for an app.</summary>
+    public void RecordTitle(DateOnly day, string appKey, string title, int seconds, int opens = 0)
     {
-        if (seconds <= 0 || string.IsNullOrWhiteSpace(appKey) || string.IsNullOrWhiteSpace(title)) return;
+        if ((seconds <= 0 && opens <= 0) || string.IsNullOrWhiteSpace(appKey) || string.IsNullOrWhiteSpace(title)) return;
         EnsureInitialized();
 
         string cleanTitle = title.Trim();
@@ -509,15 +553,17 @@ public sealed class ScreenTimeStore : IAsyncDisposable
 
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO window_title (day, app_id, title, seconds)
-            VALUES ($day, $appId, $title, $seconds)
+            INSERT INTO window_title (day, app_id, title, seconds, opens)
+            VALUES ($day, $appId, $title, $seconds, $opens)
             ON CONFLICT(day, app_id, title) DO UPDATE SET
-                seconds = seconds + excluded.seconds;
+                seconds = seconds + excluded.seconds,
+                opens   = opens + excluded.opens;
             """;
         command.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$appId", appId);
         command.Parameters.AddWithValue("$title", cleanTitle);
-        command.Parameters.AddWithValue("$seconds", seconds);
+        command.Parameters.AddWithValue("$seconds", Math.Max(0, seconds));
+        command.Parameters.AddWithValue("$opens", Math.Max(0, opens));
         command.ExecuteNonQuery();
     }
 
@@ -532,7 +578,7 @@ public sealed class ScreenTimeStore : IAsyncDisposable
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT w.title, SUM(w.seconds) AS total
+            SELECT w.title, SUM(w.seconds) AS total, SUM(w.opens) AS opens
             FROM window_title w
             JOIN app a ON a.id = w.app_id
             WHERE a.app_key = $key AND w.day BETWEEN $from AND $to
@@ -549,7 +595,7 @@ public sealed class ScreenTimeStore : IAsyncDisposable
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            rows.Add(new WindowTitleRow(reader.GetString(0), reader.GetInt64(1)));
+            rows.Add(new WindowTitleRow(reader.GetString(0), reader.GetInt64(1), reader.GetInt32(2)));
         }
 
         return rows;
@@ -662,6 +708,18 @@ public sealed class ScreenTimeStore : IAsyncDisposable
                 if (current < SchemaVersion) CreateSchema(connection);
             }
 
+            // Safely add the opens column to existing window_title tables without deleting history.
+            try
+            {
+                using var alter = connection.CreateCommand();
+                alter.CommandText = "ALTER TABLE window_title ADD COLUMN opens INTEGER NOT NULL DEFAULT 0;";
+                alter.ExecuteNonQuery();
+            }
+            catch
+            {
+                // Column already exists.
+            }
+
             _initialized = true;
         }
     }
@@ -701,6 +759,7 @@ public sealed class ScreenTimeStore : IAsyncDisposable
               app_id INTEGER NOT NULL,
               title TEXT NOT NULL,
               seconds INTEGER NOT NULL,
+              opens INTEGER NOT NULL DEFAULT 0,
               PRIMARY KEY (day, app_id, title)
             );
 
