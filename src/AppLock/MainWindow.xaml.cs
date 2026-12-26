@@ -1079,19 +1079,150 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void VaultNavButton_Click(object sender, RoutedEventArgs e)
+    private async void VaultNavButton_Click(object sender, RoutedEventArgs e)
     {
         if (!_isMainAuthenticated) return;
-        if (ContentFrame.CurrentSourcePageType != typeof(VaultPage))
+        bool alreadyInVault = ContentFrame.CurrentSourcePageType == typeof(VaultPage) ||
+                              ContentFrame.CurrentSourcePageType?.FullName?.StartsWith("AppLock.Views.Vault") == true;
+        if (alreadyInVault) return;
+
+        if (ServiceContainer.Settings.Vault.RequireFreshAuth)
         {
-            try
+            bool ok = await PromptVaultFreshAuthAsync();
+            if (!ok) return;
+        }
+
+        try
+        {
+            ContentFrame.Navigate(typeof(VaultPage));
+        }
+        catch (Exception ex)
+        {
+            LogService.LogAction("nav", $"Error navigating to VaultPage: {ex.Message}");
+        }
+    }
+
+    private async Task<bool> PromptVaultFreshAuthAsync()
+    {
+        if (_isAuthDialogOpen) return false;
+        if (ServiceContainer.AuthService.IsFirstRun) return true;
+
+        _isAuthDialogOpen = true;
+        try
+        {
+            var panel = new StackPanel { Spacing = 10, MinWidth = 320 };
+            panel.Children.Add(new TextBlock
             {
-                ContentFrame.Navigate(typeof(VaultPage));
-            }
-            catch (Exception ex)
+                Text = "Enter your AppLock password to open the Vaults page.",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13,
+                Foreground = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var sb) && sb is Microsoft.UI.Xaml.Media.Brush b ? b : null
+            });
+
+            var pwdBox = new PasswordBox
             {
-                LogService.LogAction("nav", $"Error navigating to VaultPage: {ex.Message}");
+                Header = "AppLock password",
+                PlaceholderText = "Enter password",
+                CornerRadius = new CornerRadius(4)
+            };
+            var errText = new TextBlock
+            {
+                Visibility = Visibility.Collapsed,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Foreground = Application.Current.Resources.TryGetValue("SystemErrorTextColor", out var ec) && ec is Windows.UI.Color c
+                    ? new Microsoft.UI.Xaml.Media.SolidColorBrush(c)
+                    : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.OrangeRed)
+            };
+            panel.Children.Add(pwdBox);
+            panel.Children.Add(errText);
+
+            bool verified = false;
+            var dlg = new ContentDialog
+            {
+                Title = "Verify it's you",
+                Content = panel,
+                PrimaryButtonText = "Continue",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = this.Content.XamlRoot,
+                RequestedTheme = (this.Content as FrameworkElement)?.ActualTheme ?? ServiceContainer.CurrentTheme
+            };
+
+            if (ServiceContainer.Settings.WindowsHelloEnabled)
+            {
+                var helloBtn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    CornerRadius = new CornerRadius(4),
+                    Content = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children =
+                        {
+                            new FontIcon
+                            {
+                                Glyph = "\uE928",
+                                FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe Fluent Icons"),
+                                FontSize = 15
+                            },
+                            new TextBlock { Text = "Use Windows Hello" }
+                        }
+                    }
+                };
+                helloBtn.Click += async (_, _) =>
+                {
+                    helloBtn.IsEnabled = false;
+                    errText.Visibility = Visibility.Collapsed;
+                    try
+                    {
+                        var hello = new HelloService();
+                        if (await hello.RequestVerificationAsync("Verify your identity to open Vaults"))
+                        {
+                            verified = true;
+                            dlg.Hide();
+                        }
+                        else
+                        {
+                            errText.Text = "Windows Hello verification was cancelled or failed.";
+                            errText.Visibility = Visibility.Visible;
+                        }
+                    }
+                    catch
+                    {
+                        errText.Text = "Windows Hello is unavailable. Please use your password.";
+                        errText.Visibility = Visibility.Visible;
+                    }
+                    finally
+                    {
+                        helloBtn.IsEnabled = true;
+                    }
+                };
+                panel.Children.Add(helloBtn);
             }
+
+            dlg.PrimaryButtonClick += (_, args) =>
+            {
+                errText.Visibility = Visibility.Collapsed;
+                if (!ServiceContainer.AuthService.VerifyPassword(pwdBox.Password))
+                {
+                    pwdBox.Password = string.Empty;
+                    errText.Text = "Incorrect password. Please try again.";
+                    errText.Visibility = Visibility.Visible;
+                    args.Cancel = true;
+                    return;
+                }
+                verified = true;
+            };
+
+            await dlg.ShowAsync();
+            return verified;
+        }
+        finally
+        {
+            _isAuthDialogOpen = false;
         }
     }
 
@@ -1833,7 +1964,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void HandleExternalVaultAdd(List<string> paths)
+    private async void HandleExternalVaultAdd(List<string> paths)
     {
         try
         {
@@ -1842,9 +1973,14 @@ public sealed partial class MainWindow : Window
             _appWindow?.Show();
 
             // Navigate to Vault page if authenticated
-            if (_isMainAuthenticated && ContentFrame.CurrentSourcePageType != typeof(VaultPage))
+            bool alreadyInVault = ContentFrame.CurrentSourcePageType == typeof(VaultPage) ||
+                                  ContentFrame.CurrentSourcePageType?.FullName?.StartsWith("AppLock.Views.Vault") == true;
+            if (_isMainAuthenticated && !alreadyInVault)
             {
-                ContentFrame.Navigate(typeof(VaultPage));
+                if (!ServiceContainer.Settings.Vault.RequireFreshAuth || await PromptVaultFreshAuthAsync())
+                {
+                    ContentFrame.Navigate(typeof(VaultPage));
+                }
             }
 
             ShowToastNotification(new AppNotification
