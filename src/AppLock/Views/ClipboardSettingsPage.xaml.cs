@@ -133,16 +133,32 @@ public sealed partial class ClipboardSettingsPage : Page
             EnableClipboardToggle.IsOn = settings.Enabled;
 
             // History limit combo
-            string maxStr = settings.MaxItems.ToString();
             bool matchedPreset = false;
-            foreach (ComboBoxItem item in HistoryLimitCombo.Items)
+            if (settings.UnlimitedHistory || settings.MaxItems <= 0)
             {
-                if (item.Tag?.ToString() == maxStr)
+                foreach (ComboBoxItem item in HistoryLimitCombo.Items)
                 {
-                    HistoryLimitCombo.SelectedItem = item;
-                    CustomLimitRow.Visibility = Visibility.Collapsed;
-                    matchedPreset = true;
-                    break;
+                    if (item.Tag?.ToString() == "0")
+                    {
+                        HistoryLimitCombo.SelectedItem = item;
+                        CustomLimitRow.Visibility = Visibility.Collapsed;
+                        matchedPreset = true;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                string maxStr = settings.MaxItems.ToString();
+                foreach (ComboBoxItem item in HistoryLimitCombo.Items)
+                {
+                    if (item.Tag?.ToString() == maxStr)
+                    {
+                        HistoryLimitCombo.SelectedItem = item;
+                        CustomLimitRow.Visibility = Visibility.Collapsed;
+                        matchedPreset = true;
+                        break;
+                    }
                 }
             }
 
@@ -255,16 +271,28 @@ public sealed partial class ClipboardSettingsPage : Page
                 int val = (int)CustomLimitNumberBox.Value;
                 if (val < 10) val = 100;
                 CustomLimitNumberBox.Value = val;
+                ServiceContainer.Settings.Clipboard.UnlimitedHistory = false;
                 ServiceContainer.Settings.Clipboard.MaxItems = val;
+            }
+            else if (tag == "0")
+            {
+                CustomLimitRow.Visibility = Visibility.Collapsed;
+                ServiceContainer.Settings.Clipboard.UnlimitedHistory = true;
+                // Keep MaxItems at 5000 so older binaries never clamp 0 -> 10 and prune history.
+                ServiceContainer.Settings.Clipboard.MaxItems = 5000;
             }
             else if (int.TryParse(tag, out int limit))
             {
                 CustomLimitRow.Visibility = Visibility.Collapsed;
+                ServiceContainer.Settings.Clipboard.UnlimitedHistory = false;
                 ServiceContainer.Settings.Clipboard.MaxItems = limit;
             }
 
             SaveSettings();
-            await ServiceContainer.ClipboardStore.EnforceLimitAsync(ServiceContainer.Settings.Clipboard.MaxItems);
+            if (!ServiceContainer.Settings.Clipboard.UnlimitedHistory)
+            {
+                await ServiceContainer.ClipboardStore.EnforceLimitAsync(ServiceContainer.Settings.Clipboard.MaxItems);
+            }
         }
     }
 
@@ -274,6 +302,7 @@ public sealed partial class ClipboardSettingsPage : Page
         if (!double.IsNaN(sender.Value))
         {
             int val = Math.Clamp((int)sender.Value, 10, 5000);
+            ServiceContainer.Settings.Clipboard.UnlimitedHistory = false;
             ServiceContainer.Settings.Clipboard.MaxItems = val;
             SaveSettings();
             await ServiceContainer.ClipboardStore.EnforceLimitAsync(val);

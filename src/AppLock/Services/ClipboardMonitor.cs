@@ -650,7 +650,7 @@ public sealed class ClipboardMonitor : IDisposable
         {
             try
             {
-                await ServiceContainer.ClipboardStore.InsertOrUpdateAsync(fileItem, settings.MaxItems);
+                await ServiceContainer.ClipboardStore.InsertOrUpdateAsync(fileItem, settings.UnlimitedHistory ? 0 : settings.MaxItems);
                 ItemCaptured?.Invoke(this, fileItem);
             }
             catch (Exception ex)
@@ -724,7 +724,7 @@ public sealed class ClipboardMonitor : IDisposable
             {
                 try
                 {
-                    await ServiceContainer.ClipboardStore.InsertOrUpdateAsync(imgItem, settings.MaxItems);
+                    await ServiceContainer.ClipboardStore.InsertOrUpdateAsync(imgItem, settings.UnlimitedHistory ? 0 : settings.MaxItems);
                     ItemCaptured?.Invoke(this, imgItem);
                 }
                 catch (Exception ex)
@@ -837,7 +837,7 @@ public sealed class ClipboardMonitor : IDisposable
         {
             try
             {
-                await ServiceContainer.ClipboardStore.InsertOrUpdateAsync(item, settings.MaxItems);
+                await ServiceContainer.ClipboardStore.InsertOrUpdateAsync(item, settings.UnlimitedHistory ? 0 : settings.MaxItems);
                 ItemCaptured?.Invoke(this, item);
             }
             catch (Exception ex)

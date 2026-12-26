@@ -487,7 +487,8 @@ public sealed partial class ClipboardPopupWindow : Window
             UpdateStatusBadges();
 
             // Show the whole history the user chose to keep instead of a fixed 100-row page.
-            int historyLimit = ServiceContainer.Settings.Clipboard.MaxItems;
+            bool unlimited = ServiceContainer.Settings.Clipboard.UnlimitedHistory || ServiceContainer.Settings.Clipboard.MaxItems <= 0;
+            int historyLimit = unlimited ? 0 : ServiceContainer.Settings.Clipboard.MaxItems;
             var rawItems = await ServiceContainer.ClipboardStore.GetItemsAsync(
                 limit: historyLimit,
                 filter: _currentFilter,
@@ -510,8 +511,9 @@ public sealed partial class ClipboardPopupWindow : Window
             }
 
             int count = await ServiceContainer.ClipboardStore.GetItemCountAsync();
+            bool isUnlimited = ServiceContainer.Settings.Clipboard.UnlimitedHistory || ServiceContainer.Settings.Clipboard.MaxItems <= 0;
             int limit = ServiceContainer.Settings.Clipboard.MaxItems;
-            FooterStatsText.Text = limit <= 0 ? $"{count} items" : $"{count} / {limit} items";
+            FooterStatsText.Text = isUnlimited ? $"{count} items" : $"{count} / {limit} items";
 
             EmptyStatePanel.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyStateText.Text = string.IsNullOrEmpty(_currentSearch) ? "Nothing copied yet" : "No matching items";
@@ -879,8 +881,9 @@ public sealed partial class ClipboardPopupWindow : Window
             await ServiceContainer.ClipboardStore.DeleteItemAsync(vm.Id);
             UpdateSelectionUi();
             int count = await ServiceContainer.ClipboardStore.GetItemCountAsync();
+            bool isUnlimited = ServiceContainer.Settings.Clipboard.UnlimitedHistory || ServiceContainer.Settings.Clipboard.MaxItems <= 0;
             int limit = ServiceContainer.Settings.Clipboard.MaxItems;
-            FooterStatsText.Text = limit <= 0 ? $"{count} items" : $"{count} / {limit} items";
+            FooterStatsText.Text = isUnlimited ? $"{count} items" : $"{count} / {limit} items";
             EmptyStatePanel.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally

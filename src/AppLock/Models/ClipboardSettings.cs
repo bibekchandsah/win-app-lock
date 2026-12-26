@@ -6,7 +6,8 @@ namespace AppLock.Models;
 public sealed class ClipboardSettings
 {
     public bool Enabled { get; set; } = false;
-    public int MaxItems { get; set; } = 100;            // 0 = no limit, otherwise 10..5000
+    public int MaxItems { get; set; } = 100;            // 10..5000 (kept >= 10 even when unlimited so older builds never clamp 0 -> 10)
+    public bool UnlimitedHistory { get; set; } = false; // true = never trim unpinned items
     public string Hotkey { get; set; } = "Ctrl+Shift+V";
     public bool CaptureText { get; set; } = true;
     public bool CaptureImages { get; set; } = true;
@@ -32,7 +33,17 @@ public sealed class ClipboardSettings
 
     public void Clamp()
     {
-        MaxItems = MaxItems <= 0 ? 0 : Math.Clamp(MaxItems, 10, 5000);
+        // Migrate legacy "MaxItems = 0" sentinel safely: keep MaxItems at 5000 so older binaries
+        // that don't know about UnlimitedHistory never clamp 0 down to 10 and wipe history.
+        if (MaxItems <= 0)
+        {
+            UnlimitedHistory = true;
+            MaxItems = 5000;
+        }
+        else
+        {
+            MaxItems = Math.Clamp(MaxItems, 10, 5000);
+        }
         MaxTextKb = Math.Max(1, MaxTextKb);
         MaxImageMb = Math.Max(1, MaxImageMb);
         StorageCapMb = Math.Max(10, StorageCapMb);

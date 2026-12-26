@@ -138,8 +138,9 @@ public sealed partial class ClipboardHistoryPage : Page
         try
         {
             // Load up to the configured history limit rather than a fixed 200-row page.
+            bool unlimited = ServiceContainer.Settings.Clipboard.UnlimitedHistory || ServiceContainer.Settings.Clipboard.MaxItems <= 0;
             var rawItems = await ServiceContainer.ClipboardStore.GetItemsAsync(
-                limit: ServiceContainer.Settings.Clipboard.MaxItems,
+                limit: unlimited ? 0 : ServiceContainer.Settings.Clipboard.MaxItems,
                 filter: _currentFilter,
                 search: _currentSearch);
 
@@ -156,7 +157,7 @@ public sealed partial class ClipboardHistoryPage : Page
 
             int count = await ServiceContainer.ClipboardStore.GetItemCountAsync();
             int limit = ServiceContainer.Settings.Clipboard.MaxItems;
-            StatsSubtext.Text = limit <= 0
+            StatsSubtext.Text = unlimited
                 ? $"Showing {Items.Count} items • Stored: {count}"
                 : $"Showing {Items.Count} items • Stored: {count} / {limit}";
 
