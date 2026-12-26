@@ -95,12 +95,12 @@ public sealed partial class VaultBrowserPage : Page
         ViewModel.Refresh();
     }
 
-    private async void OnVaultLocked(object? sender, Guid id)
+    private void OnVaultLocked(object? sender, Guid id)
     {
         if (ViewModel?.Session.VaultId == id)
         {
-            await TempOpenService.CloseAllSessionsForVaultAsync(id);
             DispatcherQueue.TryEnqueue(() => Frame.Navigate(typeof(VaultPage)));
+            _ = TempOpenService.CloseAllSessionsForVaultAsync(id);
         }
     }
 

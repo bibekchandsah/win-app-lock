@@ -666,6 +666,10 @@ fixed - in profile add the input box to unlock the encrypted data
 fixed - video and camera 
 search in the title bar is asking for applock thought it's not set
 fixed - rounded edge in image too
+valut lock global settings
+during installer build updated face unlock and virtual camera integration
+installer autostart on window not working
+
 Layering and mirroring
 <Grid>
     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEB52;"

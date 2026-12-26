@@ -22,7 +22,7 @@ public sealed class VaultAutoLockService : IDisposable
 {
     private readonly VaultSessionManager _sessionManager;
     private Timer? _checkTimer;
-    private DateTime? _minimizedStartTime;
+    private long _minimizedStartTicks;
     private bool _isDisposed;
 
     public VaultAutoLockService(VaultSessionManager sessionManager)
@@ -67,15 +67,12 @@ public sealed class VaultAutoLockService : IDisposable
 
     public void OnWindowMinimized()
     {
-        if (!_minimizedStartTime.HasValue)
-        {
-            _minimizedStartTime = DateTime.UtcNow;
-        }
+        Interlocked.CompareExchange(ref _minimizedStartTicks, Environment.TickCount64, 0);
     }
 
     public void OnWindowRestored()
     {
-        _minimizedStartTime = null;
+        Interlocked.Exchange(ref _minimizedStartTicks, 0);
     }
 
     /// <summary>
@@ -148,14 +145,24 @@ public sealed class VaultAutoLockService : IDisposable
 
             var settings = ServiceContainer.Settings.Vault;
 
-            // 1. Check window minimize duration
-            if (_minimizedStartTime.HasValue && settings.LockOnMinimizeMinutes > 0)
+            // 1. Sync minimized/hidden state directly from MainWindow (catches minimize-to-tray
+            //    where Win32 sends SW_HIDE instead of WM_SIZE/SIZE_MINIMIZED).
+            if (App.MainWindowInstance is MainWindow mainWin)
             {
-                var minMinutes = (DateTime.UtcNow - _minimizedStartTime.Value).TotalMinutes;
+                if (mainWin.IsMinimizedOrHidden)
+                    OnWindowMinimized();
+                else
+                    OnWindowRestored();
+            }
+
+            long minStart = Interlocked.Read(ref _minimizedStartTicks);
+            if (minStart > 0 && settings.LockOnMinimizeMinutes > 0)
+            {
+                var minMinutes = (Environment.TickCount64 - minStart) / 60000.0;
                 if (minMinutes >= settings.LockOnMinimizeMinutes)
                 {
-                    LogService.LogAction("Vault", $"Auto-locking all vaults after {minMinutes:F1} min minimized.");
-                    _minimizedStartTime = null;
+                    LogService.LogAction("Vault", $"Auto-locking all vaults after {minMinutes:F1} min minimized/hidden.");
+                    Interlocked.Exchange(ref _minimizedStartTicks, 0);
                     _sessionManager.LockAll();
                     return;
                 }

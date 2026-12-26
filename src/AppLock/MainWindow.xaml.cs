@@ -3178,9 +3178,27 @@ public sealed partial class MainWindow : Window
         Interlocked.Exchange(ref _actualCloseFinished, 1);
     }
 
+    internal bool IsMinimizedOrHidden
+    {
+        get
+        {
+            try
+            {
+                if (_appWindow != null && !_appWindow.IsVisible)
+                    return true;
+                return PInvoke.IsIconic(_hwnd);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     public void Show()
     {
         _startInTray = false;
+        ServiceContainer.VaultAutoLockService.OnWindowRestored();
 
         DispatcherQueue.TryEnqueue(async () =>
         {
@@ -3216,6 +3234,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
+            ServiceContainer.VaultAutoLockService.OnWindowRestored();
             _appWindow?.Show();
             PInvoke.ShowWindow(_hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
 
@@ -3241,6 +3260,7 @@ public sealed partial class MainWindow : Window
 
     public void Hide()
     {
+        ServiceContainer.VaultAutoLockService.OnWindowMinimized();
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_appWindow != null)
@@ -3360,6 +3380,7 @@ public sealed partial class MainWindow : Window
 
     internal void HideImmediately()
     {
+        ServiceContainer.VaultAutoLockService.OnWindowMinimized();
         if (_appWindow != null)
         {
             _appWindow.Hide();

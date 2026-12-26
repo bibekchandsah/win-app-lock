@@ -20,6 +20,12 @@
 
         <!-- Command Bar -->
         <CommandBar Grid.Row="0" DefaultLabelPosition="Right" HorizontalAlignment="Stretch" Background="Transparent">
+            <AppBarButton x:Name="PasswordManagerButton" Label="Password manager" Click="PasswordManagerButton_Click"
+                          ToolTipService.ToolTip="Open Mero Password Manager inside AppLock">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="&#xE8D7;"/>
+                </AppBarButton.Icon>
+            </AppBarButton>
             <AppBarButton x:Name="CreateVaultButton" Label="Create vault" Icon="Add" Click="CreateVaultButton_Click"
                           ToolTipService.ToolTip="Create a new encrypted vault"/>
             <AppBarButton x:Name="OpenExistingVaultButton" Label="Open existing vault…" Icon="Folder" Click="OpenExistingVaultButton_Click"

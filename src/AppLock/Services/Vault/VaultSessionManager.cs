@@ -316,7 +316,10 @@ public sealed class VaultSessionManager
     {
         try
         {
-            TempOpenService.CloseAllSessionsForVaultAsync(vaultId).GetAwaiter().GetResult();
+            Task.Run(async () =>
+            {
+                try { await TempOpenService.CloseAllSessionsForVaultAsync(vaultId).ConfigureAwait(false); } catch { }
+            }).Wait(TimeSpan.FromSeconds(2));
         }
         catch { }
 
@@ -335,7 +338,10 @@ public sealed class VaultSessionManager
     {
         try
         {
-            TempOpenService.CloseAllSessionsAsync().GetAwaiter().GetResult();
+            Task.Run(async () =>
+            {
+                try { await TempOpenService.CloseAllSessionsAsync().ConfigureAwait(false); } catch { }
+            }).Wait(TimeSpan.FromSeconds(2));
         }
         catch { }
 
@@ -386,5 +392,7 @@ public sealed class VaultSessionManager
             _sessions[session.VaultId] = session;
         }
         VaultUnlocked?.Invoke(this, session.VaultId);
+        // Ensure auto-lock timer is running whenever any vault is unlocked.
+        _ = ServiceContainer.VaultAutoLockService;
     }
 }

@@ -21,6 +21,15 @@ public class VaultSettings
     public bool ContextMenuEnabled { get; set; } = true;
     public bool EnableSizePadding { get; set; } = true;
     public bool RequireFreshAuth { get; set; } = true;
+    public List<PasswordManagerEntry> PasswordManagers { get; set; } = new();
+    public string ActivePasswordManagerUrl { get; set; } = string.Empty;
+}
+
+public class PasswordManagerEntry
+{
+    public string Name { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    public bool IsBuiltIn { get; set; }
 }
 
 public class VaultRegistration

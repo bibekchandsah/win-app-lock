@@ -69,6 +69,13 @@ public sealed partial class VaultPage : Page
         DispatcherQueue.TryEnqueue(() => ViewModel.LoadVaults());
     }
 
+    // ---- Password Manager ---------------------------------------------
+
+    private void PasswordManagerButton_Click(object sender, RoutedEventArgs e)
+    {
+        Frame.Navigate(typeof(PasswordManagerPage));
+    }
+
     // ---- Create Vault -------------------------------------------------
 
     private async void CreateVaultButton_Click(object sender, RoutedEventArgs e)
