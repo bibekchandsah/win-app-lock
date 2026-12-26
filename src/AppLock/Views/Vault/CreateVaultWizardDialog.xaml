@@ -163,13 +163,21 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="CopyKeyButton" Content="&#xE8C8;  Copy to clipboard"
-                            FontFamily="{ThemeResource ContentControlThemeFontFamily}"
+                    <Button x:Name="CopyKeyButton"
                             Click="CopyKeyButton_Click"
-                            CornerRadius="4"/>
-                    <Button Content="&#xE749;  Save to file…"
-                            Click="SaveKeyToFileButton_Click"
-                            CornerRadius="4"/>
+                            CornerRadius="4">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE8C8;" FontSize="13"/>
+                            <TextBlock Text="Copy to clipboard" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Click="SaveKeyToFileButton_Click"
+                            CornerRadius="4">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE74E;" FontSize="13"/>
+                            <TextBlock Text="Save to file…" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <TextBlock x:Name="CopyFeedbackText"
@@ -223,40 +231,135 @@
             </StackPanel>
 
             <!-- ===================== STEP 4: Options ===================== -->
-            <StackPanel x:Name="Step4Panel" Spacing="14" Visibility="Collapsed">
-                <TextBlock Text="Vault options"
-                           FontSize="15" FontWeight="SemiBold"/>
-                <TextBlock Text="These settings can be changed later in vault settings."
-                           TextWrapping="Wrap"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <StackPanel x:Name="Step4Panel" Spacing="10" Visibility="Collapsed">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Vault options"
+                               FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Text="You can change these settings anytime in vault settings."
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
 
-                <NumberBox x:Name="AutoLockBox"
-                           Header="Auto-lock after idle (minutes; 0 = never)"
-                           Value="10"
-                           Minimum="0"
-                           Maximum="1440"
-                           SpinButtonPlacementMode="Inline"
-                           CornerRadius="4"/>
+                <!-- Auto-lock & Trash card -->
+                <TextBlock Text="SESSION &amp; CLEANUP"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Margin="2,4,0,0"/>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16,2">
+                    <StackPanel Spacing="0">
+                        <Grid ColumnSpacing="16" Padding="0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Auto-lock after idle"
+                                           FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Minutes before locking automatically (0 = never)."
+                                           FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                            <NumberBox x:Name="AutoLockBox"
+                                       Grid.Column="1"
+                                       MinWidth="120"
+                                       VerticalAlignment="Center"
+                                       Value="10"
+                                       Minimum="0"
+                                       Maximum="1440"
+                                       SpinButtonPlacementMode="Inline"
+                                       CornerRadius="4"/>
+                        </Grid>
 
-                <ToggleSwitch x:Name="SecurePreviewOnlySwitch"
-                              Header="Secure preview only"
-                              OffContent="Allow opening files in other apps"
-                              OnContent="Block 'Open with another app'"
-                              IsOn="False"/>
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
 
-                <NumberBox x:Name="TrashDaysBox"
-                           Header="Trash retention (days; 0 = delete immediately)"
-                           Value="30"
-                           Minimum="0"
-                           Maximum="365"
-                           SpinButtonPlacementMode="Inline"
-                           CornerRadius="4"/>
+                        <Grid ColumnSpacing="16" Padding="0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Trash retention"
+                                           FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Days to keep deleted items (0 = delete immediately)."
+                                           FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                            <NumberBox x:Name="TrashDaysBox"
+                                       Grid.Column="1"
+                                       MinWidth="120"
+                                       VerticalAlignment="Center"
+                                       Value="30"
+                                       Minimum="0"
+                                       Maximum="365"
+                                       SpinButtonPlacementMode="Inline"
+                                       CornerRadius="4"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
-                <ToggleSwitch x:Name="ExcludeFromCaptureSwitch"
-                              Header="Screen capture protection"
-                              OffContent="Vault window visible in screenshots"
-                              OnContent="Exclude vault window from screenshots and screen sharing"
-                              IsOn="True"/>
+                <!-- Privacy card -->
+                <TextBlock Text="PRIVACY"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Margin="2,4,0,0"/>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16,2">
+                    <StackPanel Spacing="0">
+                        <Grid ColumnSpacing="16" Padding="0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Secure preview only"
+                                           FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Disable opening vault files in external apps."
+                                           FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="SecurePreviewOnlySwitch"
+                                          Grid.Column="1"
+                                          MinWidth="0" OffContent="" OnContent=""
+                                          VerticalAlignment="Center"
+                                          IsOn="False"/>
+                        </Grid>
+
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                        <Grid ColumnSpacing="16" Padding="0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Screen capture protection"
+                                           FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="Hide vault contents from screenshots and screen sharing."
+                                           FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="ExcludeFromCaptureSwitch"
+                                          Grid.Column="1"
+                                          MinWidth="0" OffContent="" OnContent=""
+                                          VerticalAlignment="Center"
+                                          IsOn="True"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
             </StackPanel>
 
             <!-- ===================== STEP 5: Creating ===================== -->
