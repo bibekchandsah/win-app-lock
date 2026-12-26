@@ -408,7 +408,7 @@
                         <GridView.ItemTemplate>
                             <DataTemplate x:DataType="vm:VaultItemViewModel">
                                 <Border Width="148"
-                                        Height="142"
+                                        Height="156"
                                         Padding="10"
                                         CornerRadius="8"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}"
@@ -417,7 +417,7 @@
                                         ContextRequested="Item_ContextRequested">
                                     <Grid>
                                         <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="22"/>
                                             <RowDefinition Height="*"/>
                                             <RowDefinition Height="Auto"/>
                                             <RowDefinition Height="Auto"/>
@@ -433,19 +433,20 @@
                                                   VerticalAlignment="Top"
                                                   Click="ItemCheckBox_Click"/>
 
-                                        <Grid Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="4,0,4,0">
+                                        <Grid Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="2,2,2,4">
                                             <FontIcon Glyph="{x:Bind Glyph}"
                                                       FontFamily="Segoe Fluent Icons"
                                                       FontSize="36"
                                                       Foreground="{ThemeResource AccentFillColorDefaultBrush}"
                                                       HorizontalAlignment="Center"
-                                                      VerticalAlignment="Center"/>
+                                                      VerticalAlignment="Center"
+                                                      Visibility="{x:Bind PlaceholderVisibility, Mode=OneWay}"/>
                                             <Border CornerRadius="6"
-                                                    HorizontalAlignment="Stretch"
-                                                    VerticalAlignment="Stretch"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
                                                     Visibility="{x:Bind HasThumbnail, Mode=OneWay}">
                                                 <Image Source="{x:Bind Thumbnail, Mode=OneWay}"
-                                                       Stretch="UniformToFill"/>
+                                                       Stretch="Uniform"/>
                                             </Border>
                                         </Grid>
 

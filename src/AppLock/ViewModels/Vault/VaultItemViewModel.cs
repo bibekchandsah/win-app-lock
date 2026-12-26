@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using AppLock.Models.Vault;
 
@@ -38,7 +39,10 @@ public partial class VaultItemViewModel : ObservableObject
     private ImageSource? _thumbnail;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlaceholderVisibility))]
     private bool _hasThumbnail;
+
+    public Visibility PlaceholderVisibility => HasThumbnail ? Visibility.Collapsed : Visibility.Visible;
 
     public string DisplaySize => FormatFileSize(EffectiveSize);
 

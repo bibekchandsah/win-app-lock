@@ -246,11 +246,15 @@
             <ScrollViewer x:Name="ImageScrollViewer"
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Auto"
+                          PointerWheelChanged="ImageScrollViewer_PointerWheelChanged"
+                          DoubleTapped="ImageScrollViewer_DoubleTapped"
                           Visibility="Collapsed">
                 <Grid x:Name="ImageHostGrid"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center"
-                      Padding="24">
+                      Padding="24"
+                      ManipulationMode="Scale,System"
+                      ManipulationDelta="ImageHostGrid_ManipulationDelta">
                     <Image x:Name="PreviewImage"
                            Stretch="Uniform"
                            HorizontalAlignment="Center"
