@@ -219,7 +219,7 @@ public class ActivityLogTests : IDisposable
             Text = "hi"
         });
 
-        string path = Path.Combine(_root, "activity", "2026-01-21.txt");
+        string path = Path.Combine(_root, "activity", "2026_01_21.txt");
         Assert.Equal(path, store.ReadableLogFilePath(first));
         Assert.True(File.Exists(path));
         Assert.True(File.Exists(Path.Combine(_root, "activity", "2026-01-21.jsonl")));
@@ -526,6 +526,10 @@ public class ActivityLogTests : IDisposable
         string freshLog = Path.Combine(store.ActivityDirectory, DateTime.Today.ToString("yyyy-MM-dd") + ".jsonl");
         string expiredReadable = Path.Combine(store.ActivityDirectory, "2020-01-01.txt");
         string freshReadable = Path.Combine(store.ActivityDirectory, DateTime.Today.ToString("yyyy-MM-dd") + ".txt");
+        // The readable file in use is kept even when it started long ago.
+        string activeOldReadable = Path.Combine(store.ActivityDirectory, "2020_01_01.txt");
+        // A rolled readable file is removed when its newest day is outside the retention period.
+        string expiredRolledReadable = Path.Combine(store.ActivityDirectory, "2020_01_01-2020_01_05.txt");
         string expiredShot = Path.Combine(store.ScreenshotsDirectory, "2020-01-01", "2020-01-01_10-00-00-000.png");
         string freshShot = Path.Combine(store.ScreenshotsDirectory, "2099-01-01", "2099-01-01_10-00-00-000.png");
 
@@ -533,6 +537,8 @@ public class ActivityLogTests : IDisposable
         File.WriteAllText(freshLog, "");
         File.WriteAllText(expiredReadable, "");
         File.WriteAllText(freshReadable, "");
+        File.WriteAllText(activeOldReadable, "");
+        File.WriteAllText(expiredRolledReadable, "");
         File.WriteAllText(expiredShot, "x");
         File.WriteAllText(freshShot, "x");
         File.SetLastWriteTime(expiredShot, DateTime.Now.AddDays(-60));
@@ -547,11 +553,13 @@ public class ActivityLogTests : IDisposable
         {
             int removed = await store.RunRetentionCleanupAsync(10);
 
-            Assert.Equal(3, removed);
+            Assert.Equal(4, removed);
             Assert.False(File.Exists(expiredLog));
             Assert.True(File.Exists(freshLog));
             Assert.False(File.Exists(expiredReadable));
             Assert.True(File.Exists(freshReadable));
+            Assert.True(File.Exists(activeOldReadable));
+            Assert.False(File.Exists(expiredRolledReadable));
             Assert.False(File.Exists(expiredShot));
             Assert.True(File.Exists(freshShot));
             Assert.True(File.Exists(outside));
@@ -587,14 +595,112 @@ public class ActivityLogTests : IDisposable
         string first = store.SaveScreenshotImage(bitmap, when);
         string second = store.SaveScreenshotImage(bitmap, when);
 
+        string week = ActivityLogStore.ScreenshotFolderName(when.Date);
         Assert.Equal("2026-01-21_06-16-09-125.png", first);
         Assert.Equal("2026-01-21_06-16-09-125-1.png", second);
-        Assert.True(File.Exists(Path.Combine(store.ScreenshotsDirectory, "2026-01-21", first)));
-        Assert.True(File.Exists(Path.Combine(store.ScreenshotsDirectory, "2026-01-21", second)));
+        Assert.True(File.Exists(Path.Combine(store.ScreenshotsDirectory, week, first)));
+        Assert.True(File.Exists(Path.Combine(store.ScreenshotsDirectory, week, second)));
 
         Assert.Equal(2, store.GetScreenshots().Count);
         Assert.True(await store.DeleteScreenshotAsync(first));
         Assert.Single(store.GetScreenshots());
+    }
+
+    [Fact]
+    public void Store_SaveScreenshot_UsesOneFolderPerWeek()
+    {
+        var store = NewStore();
+        using var bitmap = new Bitmap(4, 4);
+
+        // Dec 10 2026 is a Thursday. Monday is Dec 7 and Sunday is Dec 13.
+        var thursday = new DateTimeOffset(new DateTime(2026, 12, 10, 9, 0, 0, DateTimeKind.Local));
+        Assert.Equal("2026_12_07-2026_12_13", ActivityLogStore.ScreenshotFolderName(thursday.Date));
+
+        string mondayShot = store.SaveScreenshotImage(bitmap, thursday.AddDays(-3));
+        string sundayShot = store.SaveScreenshotImage(bitmap, thursday.AddDays(3));
+        string nextMondayShot = store.SaveScreenshotImage(bitmap, thursday.AddDays(4));
+
+        string week = Path.Combine(store.ScreenshotsDirectory, "2026_12_07-2026_12_13");
+        string nextWeek = Path.Combine(store.ScreenshotsDirectory, "2026_12_14-2026_12_20");
+        Assert.True(File.Exists(Path.Combine(week, mondayShot)));
+        Assert.True(File.Exists(Path.Combine(week, sundayShot)));
+        Assert.True(File.Exists(Path.Combine(nextWeek, nextMondayShot)));
+        Assert.Equal(3, store.GetScreenshots().Count);
+
+        Assert.True(store.DeleteScreenshotAsync(sundayShot).Result);
+        Assert.False(File.Exists(Path.Combine(week, sundayShot)));
+    }
+
+    [Fact]
+    public void Store_Append_ReadableLog_RollsToNewFileAtTenMegabytes()
+    {
+        var store = NewStore();
+        var first = new DateTimeOffset(new DateTime(2026, 1, 21, 6, 16, 16, DateTimeKind.Local));
+
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first,
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Search",
+            Text = "first day"
+        });
+
+        string active = Path.Combine(_root, "activity", "2026_01_21.txt");
+        Assert.Equal(active, store.ReadableLogFilePath(first));
+
+        // Fill the file up to the 10 MB limit without rolling it yet.
+        string filler = new string('x', 1024 * 1024);
+        File.AppendAllText(active, filler);
+
+        // The next day keeps using the same file while it is under the limit.
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = first.AddDays(2),
+            EventType = ActivityEventType.TypedText,
+            Application = "notepad",
+            WindowTitle = "Search",
+            Text = "still same file"
+        });
+        Assert.True(File.Exists(active));
+        Assert.Contains("still same file", File.ReadAllText(active));
+
+        // Push it past the limit. The next row rolls the file.
+        for (int i = 0; i < 9; i++) File.AppendAllText(active, filler);
+        Assert.True(new FileInfo(active).Length > 10L * 1024 * 1024);
+
+        var later = first.AddDays(8); // 2026-01-29
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = later,
+            EventType = ActivityEventType.TypedText,
+            Application = "chrome",
+            WindowTitle = "WhatsApp",
+            Text = "new file"
+        });
+
+        string rolled = Path.Combine(_root, "activity", "2026_01_21-2026_01_29.txt");
+        string next = Path.Combine(_root, "activity", "2026_01_29.txt");
+        Assert.False(File.Exists(active));
+        Assert.True(File.Exists(rolled));
+        Assert.True(File.Exists(next));
+        Assert.Contains("first day", File.ReadAllText(rolled));
+        Assert.StartsWith("[2026-01-29 06:16:16] - Active Window: WhatsApp", File.ReadAllText(next));
+        Assert.DoesNotContain("first day", File.ReadAllText(next));
+        Assert.Equal(next, store.ReadableLogFilePath(later));
+
+        // Rows keep going to the new file.
+        store.AppendSync(new ActivityLogEntry
+        {
+            TimestampUtc = later.AddMinutes(1),
+            EventType = ActivityEventType.TypedText,
+            Application = "chrome",
+            WindowTitle = "WhatsApp",
+            Text = "second row"
+        });
+        string text = File.ReadAllText(next);
+        Assert.True(text.IndexOf("second row", StringComparison.Ordinal) < text.IndexOf("new file", StringComparison.Ordinal));
+        Assert.Single(Directory.GetFiles(Path.Combine(_root, "activity"), "2026_01_29.txt"));
     }
 
     [Fact]
@@ -607,7 +713,7 @@ public class ActivityLogTests : IDisposable
         string newShot = store.SaveScreenshotImage(bitmap, DateTimeOffset.Now.AddHours(-1));
 
         // SaveScreenshotImage writes the file now, so give the old image its old time back.
-        File.SetLastWriteTime(Path.Combine(store.ScreenshotsDirectory, oldWhen.ToString("yyyy-MM-dd"), oldShot), oldWhen.LocalDateTime);
+        File.SetLastWriteTime(Path.Combine(store.ScreenshotsDirectory, ActivityLogStore.ScreenshotFolderName(oldWhen.Date), oldShot), oldWhen.LocalDateTime);
 
         var recent = store.GetScreenshotsSince(DateTime.Now.AddHours(-24));
         Assert.Single(recent);

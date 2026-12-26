@@ -18,13 +18,17 @@ public sealed record ActivityScreenshot(string FileName, string FullPath, DateTi
 /// <summary>
 /// All file access for the activity log (log.md section 7). Files live under
 /// %LOCALAPPDATA%\AppLock\Logs: activity\yyyy-MM-dd.jsonl (raw entries),
-/// activity\yyyy-MM-dd.txt (one readable log for all categories) and
-/// screenshots\yyyy-MM-dd\name.png. A single writer gate keeps concurrent appends safe,
-/// and every delete checks that the target stays inside the log folder.
+/// activity\yyyy_MM_dd.txt (one readable log for all categories, rolled to a new file
+/// when it reaches 10 MB and renamed to yyyy_MM_dd-yyyy_MM_dd.txt on roll) and
+/// screenshots\yyyy_MM_dd-yyyy_MM_dd\name.png (one folder per week). A single writer gate
+/// keeps concurrent appends safe, and every delete checks that the target stays inside
+/// the log folder.
 /// </summary>
 public sealed class ActivityLogStore
 {
     private const int MaxRecent = 2000;
+    private const long MaxReadableFileBytes = 10L * 1024 * 1024;
+    private const string ReadableDateFormat = "yyyy_MM_dd";
 
     public string RootDirectory { get; }
     public string ActivityDirectory => Path.Combine(RootDirectory, "activity");
@@ -236,12 +240,65 @@ public sealed class ActivityLogStore
         }
     }
 
+    private static string ReadableDateKey(DateTimeOffset timestampUtc)
+        => timestampUtc.ToLocalTime().ToString(ReadableDateFormat, CultureInfo.InvariantCulture);
+
+    private static bool TryParseReadableDate(string text, out DateTime day)
+        => DateTime.TryParseExact(text, ReadableDateFormat, CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out day);
+
+    // The readable file that is still open, named yyyy_MM_dd.txt. There is at most one.
+    private string? FindActiveReadableFile()
+    {
+        try
+        {
+            if (!Directory.Exists(ActivityDirectory)) return null;
+
+            string? best = null;
+            DateTime bestDay = DateTime.MinValue;
+            foreach (string file in Directory.EnumerateFiles(ActivityDirectory, "*.txt"))
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                if (!TryParseReadableDate(name, out DateTime day)) continue;
+                if (best is null || day >= bestDay)
+                {
+                    best = file;
+                    bestDay = day;
+                }
+            }
+            return best;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>
-    /// The readable log for one day: activity\yyyy-MM-dd.txt. Active window changes, special
-    /// keys, shortcuts, typed text, screenshots and session rows all go in this one file.
+    /// The readable log file in use: activity\yyyy_MM_dd.txt, named after the day the file
+    /// started. Active window changes, special keys, shortcuts, typed text, screenshots and
+    /// session rows all go in this one file until it reaches 10 MB.
     /// </summary>
     public string ReadableLogFilePath(DateTimeOffset timestampUtc)
-        => Path.Combine(ActivityDirectory, DayKey(timestampUtc) + ".txt");
+        => FindActiveReadableFile() ?? Path.Combine(ActivityDirectory, ReadableDateKey(timestampUtc) + ".txt");
+
+    // Caller holds _writeGate. Renames the full file to start-end.txt and returns that path.
+    // The end date is the day the next file starts on.
+    private string? RollReadableFileLocked(string activePath, DateTimeOffset timestampUtc)
+    {
+        string startKey = Path.GetFileNameWithoutExtension(activePath);
+        string endKey = ReadableDateKey(timestampUtc);
+        string target = Path.Combine(ActivityDirectory, $"{startKey}-{endKey}.txt");
+        int suffix = 2;
+        while (File.Exists(target))
+        {
+            target = Path.Combine(ActivityDirectory, $"{startKey}-{endKey}-{suffix++}.txt");
+        }
+        if (!IsInsideRoot(target)) return null;
+
+        File.Move(activePath, target);
+        return target;
+    }
 
     private static bool TryGetWindowHeader(ActivityLogEntry entry, out string signature, out string title)
     {
@@ -299,6 +356,13 @@ public sealed class ActivityLogStore
             Directory.CreateDirectory(ActivityDirectory);
             string path = ReadableLogFilePath(timestampUtc);
             if (!IsInsideRoot(path)) return;
+
+            // The open file is full: rename it to start-end.txt and continue in a new file.
+            if (File.Exists(path) && new FileInfo(path).Length >= MaxReadableFileBytes)
+            {
+                if (RollReadableFileLocked(path, timestampUtc) is null) return;
+                path = Path.Combine(ActivityDirectory, ReadableDateKey(timestampUtc) + ".txt");
+            }
 
             if (!string.Equals(path, _readableHeaderPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -419,22 +483,32 @@ public sealed class ActivityLogStore
 
     // ------------------------------------------------------------------ screenshots
 
+    /// <summary>Folder name for one week of screenshots, Monday to Sunday: yyyy_MM_dd-yyyy_MM_dd.</summary>
+    public static string ScreenshotFolderName(DateTime day)
+    {
+        DateTime date = day.Date;
+        int offset = ((int)date.DayOfWeek + 6) % 7; // Monday = 0
+        DateTime start = date.AddDays(-offset);
+        DateTime end = start.AddDays(6);
+        return $"{start.ToString(ReadableDateFormat, CultureInfo.InvariantCulture)}-{end.ToString(ReadableDateFormat, CultureInfo.InvariantCulture)}";
+    }
+
     /// <summary>Saves a captured bitmap as PNG and returns the file name (not the full path).</summary>
     public string SaveScreenshotImage(Bitmap bitmap, DateTimeOffset capturedLocalTime)
     {
-        string dayFolder = Path.Combine(ScreenshotsDirectory, capturedLocalTime.ToString("yyyy-MM-dd"));
-        Directory.CreateDirectory(dayFolder);
+        string weekFolder = Path.Combine(ScreenshotsDirectory, ScreenshotFolderName(capturedLocalTime.Date));
+        Directory.CreateDirectory(weekFolder);
 
         string baseName = capturedLocalTime.ToString("yyyy-MM-dd_HH-mm-ss-fff");
         string name = baseName + ".png";
         int suffix = 1;
 
-        while (File.Exists(Path.Combine(dayFolder, name)))
+        while (File.Exists(Path.Combine(weekFolder, name)))
         {
             name = $"{baseName}-{suffix++}.png";
         }
 
-        string fullPath = Path.Combine(dayFolder, name);
+        string fullPath = Path.Combine(weekFolder, name);
         if (!IsInsideRoot(fullPath)) throw new InvalidOperationException("Screenshot path leaves the log folder.");
 
         bitmap.Save(fullPath, ImageFormat.Png);
@@ -468,9 +542,31 @@ public sealed class ActivityLogStore
         return list;
     }
 
+    // New folder: yyyy_MM_dd-yyyy_MM_dd (a week). Older day folder: yyyy-MM-dd.
+    private static bool TryGetScreenshotFolderRange(string folderName, out DateTime start, out DateTime end)
+    {
+        if (folderName.Length == 21 && folderName[10] == '-' &&
+            TryParseReadableDate(folderName[..10], out start) &&
+            TryParseReadableDate(folderName[11..], out end))
+        {
+            return true;
+        }
+
+        if (DateTime.TryParseExact(folderName, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out start))
+        {
+            end = start;
+            return true;
+        }
+
+        start = default;
+        end = default;
+        return false;
+    }
+
     /// <summary>
-    /// Lists the screenshots captured at or after the given local time, newest first. Only day
-    /// folders for recent days are read, so the gallery stays fast on large log folders.
+    /// Lists the screenshots captured at or after the given local time, newest first. Only week
+    /// folders for recent weeks are read, so the gallery stays fast on large log folders.
     /// </summary>
     public IReadOnlyList<ActivityScreenshot> GetScreenshotsSince(DateTime cutoffLocal)
     {
@@ -484,8 +580,7 @@ public sealed class ActivityLogStore
                 foreach (string folder in Directory.EnumerateDirectories(ScreenshotsDirectory))
                 {
                     string dayName = Path.GetFileName(folder);
-                    if (!DateTime.TryParseExact(dayName, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                            DateTimeStyles.None, out DateTime folderDay) || folderDay < cutoffDay)
+                    if (!TryGetScreenshotFolderRange(dayName, out _, out DateTime folderEnd) || folderEnd < cutoffDay)
                     {
                         continue;
                     }
@@ -522,11 +617,29 @@ public sealed class ActivityLogStore
             }
 
             string day = fileName.Length >= 10 ? fileName[..10] : string.Empty;
-            string fullPath = Path.GetFullPath(Path.Combine(ScreenshotsDirectory, day, fileName));
-            if (!IsInsideRoot(fullPath) || !File.Exists(fullPath)) return Task.FromResult(false);
+            if (!DateTime.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out DateTime capturedDay))
+            {
+                return Task.FromResult(false);
+            }
 
-            File.Delete(fullPath);
-            return Task.FromResult(true);
+            // The week folder is the normal place. A day folder is from older builds.
+            string[] candidates =
+            {
+                Path.Combine(ScreenshotsDirectory, ScreenshotFolderName(capturedDay), fileName),
+                Path.Combine(ScreenshotsDirectory, day, fileName)
+            };
+
+            foreach (string candidate in candidates)
+            {
+                string fullPath = Path.GetFullPath(candidate);
+                if (!IsInsideRoot(fullPath) || !File.Exists(fullPath)) continue;
+
+                File.Delete(fullPath);
+                return Task.FromResult(true);
+            }
+
+            return Task.FromResult(false);
         }
         catch (Exception ex)
         {
@@ -536,6 +649,21 @@ public sealed class ActivityLogStore
     }
 
     // ------------------------------------------------------------------ cleanup and clear
+
+    private static bool IsActiveReadableName(string nameWithoutExtension)
+        => nameWithoutExtension.Length == 10 && TryParseReadableDate(nameWithoutExtension, out _);
+
+    private static bool TryGetRolledReadableEndDay(string nameWithoutExtension, out DateTime endDay)
+    {
+        endDay = default;
+        int dash = nameWithoutExtension.IndexOf('-');
+        if (dash != 10) return false;
+
+        string rest = nameWithoutExtension[(dash + 1)..];
+        if (rest.Length < 10) return false;
+
+        return TryParseReadableDate(rest[..10], out endDay);
+    }
 
     /// <summary>Deletes activity files and screenshots older than the retention period. Returns files removed.</summary>
     public Task<int> RunRetentionCleanupAsync(int retentionDays)
@@ -551,16 +679,44 @@ public sealed class ActivityLogStore
             {
                 if (Directory.Exists(ActivityDirectory))
                 {
+                    string? activeReadable = FindActiveReadableFile();
                     foreach (string file in Directory.EnumerateFiles(ActivityDirectory))
                     {
                         string ext = Path.GetExtension(file);
-                        if (!ext.Equals(".jsonl", StringComparison.OrdinalIgnoreCase) &&
-                            !ext.Equals(".txt", StringComparison.OrdinalIgnoreCase)) continue;
+                        bool isJsonl = ext.Equals(".jsonl", StringComparison.OrdinalIgnoreCase);
+                        bool isReadable = ext.Equals(".txt", StringComparison.OrdinalIgnoreCase);
+                        if (!isJsonl && !isReadable) continue;
 
                         string name = Path.GetFileNameWithoutExtension(file);
-                        if (DateTime.TryParseExact(name, "yyyy-MM-dd", null,
-                                System.Globalization.DateTimeStyles.None, out DateTime day) &&
-                            day < cutoff && IsInsideRoot(file))
+                        DateTime day;
+                        bool expired;
+
+                        if (isJsonl)
+                        {
+                            // Raw files: one file per day.
+                            expired = DateTime.TryParseExact(name, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                                          DateTimeStyles.None, out day) && day < cutoff;
+                        }
+                        else if (DateTime.TryParseExact(name, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                                     DateTimeStyles.None, out day))
+                        {
+                            // Readable files from older builds: one file per day.
+                            expired = day < cutoff;
+                        }
+                        else if (IsActiveReadableName(name))
+                        {
+                            // The file in use is never removed. It rolls to a new file at 10 MB.
+                            // An unused file with the same name shape is removed when it is old.
+                            expired = !string.Equals(file, activeReadable, StringComparison.OrdinalIgnoreCase) &&
+                                      TryParseReadableDate(name, out day) && day < cutoff;
+                        }
+                        else
+                        {
+                            // Rolled file: start-end.txt, or start-end-N.txt. The end day is the newest day in it.
+                            expired = TryGetRolledReadableEndDay(name, out day) && day < cutoff;
+                        }
+
+                        if (expired && IsInsideRoot(file))
                         {
                             try { File.Delete(file); removed++; } catch { }
                         }
