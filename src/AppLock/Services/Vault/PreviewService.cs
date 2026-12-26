@@ -13,6 +13,7 @@ public enum PreviewCategory
 {
     Image,
     Text,
+    Csv,
     Pdf,
     Media,
     Unsupported
@@ -22,29 +23,55 @@ public static class PreviewService
 {
     private static readonly System.Collections.Generic.HashSet<string> ImageExts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".ico"
+        ".png", ".jpg", ".jpeg", ".jfif", ".bmp", ".gif", ".webp", ".ico",
+        ".tif", ".tiff", ".avif", ".heic", ".heif"
     };
 
     private static readonly System.Collections.Generic.HashSet<string> TextExts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".txt", ".md", ".json", ".xml", ".csv", ".log", ".yaml", ".yml",
-        ".ini", ".cfg", ".conf", ".cs", ".js", ".ts", ".html", ".css",
-        ".py", ".c", ".cpp", ".h", ".sql", ".sh", ".ps1", ".bat"
+        ".txt", ".md", ".markdown", ".json", ".jsonc", ".jsonl", ".ndjson",
+        ".xml", ".xaml", ".svg", ".csv", ".tsv", ".log", ".yaml", ".yml", ".toml",
+        ".ini", ".cfg", ".conf", ".env", ".properties", ".editorconfig", ".gitignore",
+        ".cs", ".csproj", ".vbproj", ".fsproj", ".sln", ".props", ".targets", ".resx",
+        ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte",
+        ".html", ".htm", ".css", ".scss", ".sass", ".less",
+        ".py", ".pyw", ".java", ".kt", ".kts", ".scala", ".go", ".rs", ".rb", ".php",
+        ".swift", ".dart", ".lua", ".r", ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp",
+        ".sql", ".graphql", ".gql", ".proto", ".sh", ".bash", ".zsh", ".fish",
+        ".ps1", ".psm1", ".bat", ".cmd", ".gradle", ".tf", ".hcl",
+        ".srt", ".vtt", ".tex", ".rst", ".adoc", ".diff", ".patch"
+    };
+
+    private static readonly System.Collections.Generic.HashSet<string> TextFileNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dockerfile", "makefile", "license", "readme", "changelog", "procfile",
+        ".gitignore", ".gitattributes", ".env", ".editorconfig", ".dockerignore"
     };
 
     private static readonly System.Collections.Generic.HashSet<string> MediaExts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".mp3", ".wav", ".m4a", ".flac", ".aac", ".wma",
-        ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm"
+        ".mp3", ".wav", ".m4a", ".flac", ".aac", ".wma", ".ogg", ".opus", ".oga", ".mp2", ".aiff", ".aif",
+        ".mp4", ".m4v", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".ogv", ".3gp", ".asf"
     };
 
     public static PreviewCategory GetCategory(string fileName)
     {
+        if (string.IsNullOrEmpty(fileName)) return PreviewCategory.Unsupported;
+
         var ext = Path.GetExtension(fileName);
-        if (string.IsNullOrEmpty(ext)) return PreviewCategory.Unsupported;
+        if (string.IsNullOrEmpty(ext))
+        {
+            return TextFileNames.Contains(Path.GetFileName(fileName))
+                ? PreviewCategory.Text
+                : PreviewCategory.Unsupported;
+        }
 
         if (string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase))
             return PreviewCategory.Pdf;
+
+        if (string.Equals(ext, ".csv", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ext, ".tsv", StringComparison.OrdinalIgnoreCase))
+            return PreviewCategory.Csv;
 
         if (ImageExts.Contains(ext))
             return PreviewCategory.Image;

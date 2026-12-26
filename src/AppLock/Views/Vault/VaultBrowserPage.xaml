@@ -132,8 +132,10 @@
                           Click="NewFolderButton_Click"
                           Visibility="{x:Bind GetNormalVisibility(ViewModel.IsTrashMode), Mode=OneWay}"/>
             <AppBarSeparator Visibility="{x:Bind GetNormalVisibility(ViewModel.IsTrashMode), Mode=OneWay}"/>
-            <AppBarButton Icon="OpenFile" Label="Open with app"
+            <AppBarButton x:Name="OpenWithAppButton"
+                          Icon="OpenFile" Label="Open with app"
                           Click="OpenWithAppButton_Click"
+                          IsEnabled="False"
                           Visibility="{x:Bind GetNormalVisibility(ViewModel.IsTrashMode), Mode=OneWay}"/>
             <AppBarButton Icon="Share" Label="Export…"
                           Click="ExportButton_Click"/>
@@ -298,6 +300,7 @@
                               ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
                               SelectionMode="Extended"
                               IsItemClickEnabled="True"
+                              SelectionChanged="FileView_SelectionChanged"
                               ItemClick="FileListView_ItemClick">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
@@ -392,6 +395,7 @@
                               ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
                               SelectionMode="Extended"
                               IsItemClickEnabled="True"
+                              SelectionChanged="FileView_SelectionChanged"
                               ItemClick="FileListView_ItemClick"
                               Padding="12">
                         <GridView.ItemContainerStyle>
@@ -429,13 +433,21 @@
                                                   VerticalAlignment="Top"
                                                   Click="ItemCheckBox_Click"/>
 
-                                        <FontIcon Grid.Row="1"
-                                                  Glyph="{x:Bind Glyph}"
-                                                  FontFamily="Segoe Fluent Icons"
-                                                  FontSize="36"
-                                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"/>
+                                        <Grid Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="4,0,4,0">
+                                            <FontIcon Glyph="{x:Bind Glyph}"
+                                                      FontFamily="Segoe Fluent Icons"
+                                                      FontSize="36"
+                                                      Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"/>
+                                            <Border CornerRadius="6"
+                                                    HorizontalAlignment="Stretch"
+                                                    VerticalAlignment="Stretch"
+                                                    Visibility="{x:Bind HasThumbnail, Mode=OneWay}">
+                                                <Image Source="{x:Bind Thumbnail, Mode=OneWay}"
+                                                       Stretch="UniformToFill"/>
+                                            </Border>
+                                        </Grid>
 
                                         <TextBlock Grid.Row="2"
                                                    Text="{x:Bind Name}"

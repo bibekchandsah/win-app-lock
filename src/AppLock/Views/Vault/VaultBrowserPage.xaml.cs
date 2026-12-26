@@ -6,10 +6,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Data.Pdf;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
 using AppLock.Models.Vault;
 using AppLock.Services;
 using AppLock.Services.Vault;
@@ -23,6 +27,8 @@ public sealed partial class VaultBrowserPage : Page
     public VaultBrowserViewModel? ViewModel { get; private set; }
 
     private CancellationTokenSource? _opCts;
+    private readonly Dictionary<Guid, ImageSource> _thumbnailCache = new();
+    private CancellationTokenSource? _thumbCts;
 
     private ElementTheme CurrentActualTheme =>
         (XamlRoot?.Content as FrameworkElement)?.ActualTheme ?? ServiceContainer.CurrentTheme;
@@ -134,6 +140,11 @@ public sealed partial class VaultBrowserPage : Page
     {
         if (ViewModel == null) return;
         ViewModel.IsGridView = !ViewModel.IsGridView;
+        UpdateOpenWithAppButtonState();
+        if (ViewModel.IsGridView)
+        {
+            _ = LoadThumbnailsAsync();
+        }
     }
 
     // ---- Selection Helpers --------------------------------------------
@@ -155,11 +166,25 @@ public sealed partial class VaultBrowserPage : Page
         {
             item.IsSelected = checkAll;
         }
+        UpdateOpenWithAppButtonState();
     }
 
     private void ItemCheckBox_Click(object sender, RoutedEventArgs e)
     {
         UpdateSelectAllState();
+    }
+
+    private void FileView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateOpenWithAppButtonState();
+    }
+
+    private void UpdateOpenWithAppButtonState()
+    {
+        if (OpenWithAppButton == null || ViewModel == null) return;
+        var selected = GetSelectedItems();
+        // Enable only when at least one file is selected and NO folders are selected.
+        OpenWithAppButton.IsEnabled = selected.Count > 0 && selected.All(i => !i.IsDirectory);
     }
 
     private void UpdateSelectAllState()
@@ -168,6 +193,7 @@ public sealed partial class VaultBrowserPage : Page
         if (ViewModel.Items.Count == 0)
         {
             SelectAllCheckBox.IsChecked = false;
+            UpdateOpenWithAppButtonState();
             return;
         }
 
@@ -178,6 +204,73 @@ public sealed partial class VaultBrowserPage : Page
             SelectAllCheckBox.IsChecked = true;
         else
             SelectAllCheckBox.IsChecked = null;
+
+        UpdateOpenWithAppButtonState();
+    }
+
+    private async Task LoadThumbnailsAsync()
+    {
+        if (ViewModel == null || !ViewModel.IsGridView) return;
+
+        _thumbCts?.Cancel();
+        _thumbCts = new CancellationTokenSource();
+        var ct = _thumbCts.Token;
+
+        var itemsSnapshot = ViewModel.Items.ToList();
+        foreach (var item in itemsSnapshot)
+        {
+            if (ct.IsCancellationRequested || !ViewModel.IsGridView) break;
+            if (item.IsDirectory || item.HasThumbnail) continue;
+
+            if (_thumbnailCache.TryGetValue(item.Id, out var cached))
+            {
+                item.Thumbnail = cached;
+                item.HasThumbnail = true;
+                continue;
+            }
+
+            var category = PreviewService.GetCategory(item.Name);
+            if (category != PreviewCategory.Image && category != PreviewCategory.Pdf)
+                continue;
+
+            try
+            {
+                using var memStream = await PreviewService.LoadToMemoryStreamAsync(ViewModel.Session, item.Model, ct);
+                if (ct.IsCancellationRequested) break;
+
+                if (category == PreviewCategory.Image)
+                {
+                    var bmp = new BitmapImage
+                    {
+                        DecodePixelWidth = 220
+                    };
+                    await bmp.SetSourceAsync(memStream);
+                    _thumbnailCache[item.Id] = bmp;
+                    item.Thumbnail = bmp;
+                    item.HasThumbnail = true;
+                }
+                else if (category == PreviewCategory.Pdf)
+                {
+                    var pdf = await PdfDocument.LoadFromStreamAsync(memStream);
+                    if (pdf.PageCount > 0)
+                    {
+                        using var page = pdf.GetPage(0);
+                        using var pageStream = new InMemoryRandomAccessStream();
+                        await page.RenderToStreamAsync(pageStream, new PdfPageRenderOptions { DestinationWidth = 220 });
+                        pageStream.Seek(0);
+                        var bmp = new BitmapImage();
+                        await bmp.SetSourceAsync(pageStream);
+                        _thumbnailCache[item.Id] = bmp;
+                        item.Thumbnail = bmp;
+                        item.HasThumbnail = true;
+                    }
+                }
+            }
+            catch
+            {
+                // Keep default file glyph if thumbnail decoding fails.
+            }
+        }
     }
 
     // ---- Navigation Handlers ------------------------------------------
@@ -228,16 +321,16 @@ public sealed partial class VaultBrowserPage : Page
     private async void OpenWithAppButton_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel == null) return;
-        var selected = GetSelectedItems().FirstOrDefault(i => !i.IsDirectory);
-        if (selected != null)
-        {
-            await OpenWithAppAsync(selected);
-        }
+        var selected = GetSelectedItems();
+        if (selected.Count == 0 || selected.Any(i => i.IsDirectory))
+            return;
+
+        await OpenMultipleWithAppAsync(selected);
     }
 
-    private async Task OpenWithAppAsync(VaultItemViewModel item)
+    private async Task OpenMultipleWithAppAsync(List<VaultItemViewModel> items)
     {
-        if (ViewModel == null) return;
+        if (ViewModel == null || items.Count == 0) return;
 
         var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == ViewModel.Session.VaultId);
         bool securePreviewOnly = reg?.SecurePreviewOnly ?? ServiceContainer.Settings.Vault.SecurePreviewOnly;
@@ -255,15 +348,19 @@ public sealed partial class VaultBrowserPage : Page
             return;
         }
 
+        string msg = items.Count == 1
+            ? "This creates a temporary decrypted copy while the file is open. Any changes you make will be re-encrypted back into the vault when closed. Choose Secure preview where possible."
+            : $"This creates temporary decrypted copies for {items.Count} selected files while they are open. Any changes you make will be re-encrypted back into the vault when closed.";
+
         var confirm = new ContentDialog
         {
-            Title = "Open with default app?",
+            Title = items.Count == 1 ? "Open with default app?" : $"Open {items.Count} files with default apps?",
             Content = new TextBlock
             {
-                Text = "This creates a temporary decrypted copy while the file is open. Any changes you make will be re-encrypted back into the vault when closed. Choose Secure preview where possible.",
+                Text = msg,
                 TextWrapping = TextWrapping.Wrap
             },
-            PrimaryButtonText = "Open copy",
+            PrimaryButtonText = items.Count == 1 ? "Open copy" : "Open all",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = this.XamlRoot,
@@ -272,12 +369,21 @@ public sealed partial class VaultBrowserPage : Page
 
         if (await confirm.ShowAsync() == ContentDialogResult.Primary)
         {
-            await TempOpenService.OpenWithDefaultAppAsync(
-                ViewModel.Session,
-                item.Model,
-                useGenericName: ServiceContainer.Settings.Vault.TempGenericNames);
+            bool useGenericName = ServiceContainer.Settings.Vault.TempGenericNames;
+            foreach (var item in items)
+            {
+                await TempOpenService.OpenWithDefaultAppAsync(
+                    ViewModel.Session,
+                    item.Model,
+                    useGenericName: useGenericName);
+            }
             UpdateOpenFilesBanner();
         }
+    }
+
+    private async Task OpenWithAppAsync(VaultItemViewModel item)
+    {
+        await OpenMultipleWithAppAsync(new List<VaultItemViewModel> { item });
     }
 
     private void BreadcrumbBar_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
@@ -328,7 +434,7 @@ public sealed partial class VaultBrowserPage : Page
         {
             ViewModel.NavigateToFolder(item.Id);
         }
-        else if (!item.IsDirectory && !item.IsTrash && PreviewService.CanPreview(item.Name))
+        else if (!item.IsDirectory && !item.IsTrash)
         {
             OpenPreview(item);
         }

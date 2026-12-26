@@ -2811,6 +2811,10 @@ public sealed partial class MainWindow : Window
 
         try { AppLock.Services.LogService.LogAction("app", "exit requested"); } catch { }
 
+        // Always arm the exit fallback immediately so a hung or throwing teardown
+        // cannot leave AppLock.exe lingering in Task Manager.
+        ArmExitFallback();
+
         // Run native/service teardown on one fresh dispatcher turn (outside any ContentDialog continuation),
         // then yield to Low priority so secondary WinUI windows (Window Island, Speed Widget, Tray) finish
         // processing their WM_DESTROY / XAML teardown before closing MainWindow and exiting Application.
@@ -2845,35 +2849,45 @@ public sealed partial class MainWindow : Window
                     System.Diagnostics.Debug.WriteLine($"[MainWindow] Application.Exit failed: {ex.Message}");
                     try { AppLock.Services.LogService.LogAction("app", $"Application.Exit failed: {ex.Message}"); } catch { }
                 }
-
-                ArmExitFallback();
             });
         });
     }
 
+    private static int _exitFallbackArmed;
+
     /// <summary>
-    /// Last resort for the exit WinUI occasionally does not finish: if the process is still alive a
-    /// few seconds after Exit(), end it, so AppLock never lingers in Task Manager with no window to
-    /// reach. Safe only because MainWindow_ActualClose has already run its native cleanup; forcing
-    /// the exit before that is what produced the "stack-based buffer overrun" error in the past.
+    /// Last resort for the exit WinUI occasionally does not finish: if the process is still alive
+    /// after Exit(), end it so AppLock never lingers in Task Manager with no window to reach.
+    /// Waits for MainWindow_ActualClose to finish (up to ~8 seconds), then terminates cleanly.
     /// </summary>
     private static void ArmExitFallback()
     {
+        if (Interlocked.Exchange(ref _exitFallbackArmed, 1) != 0) return;
+
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
-                await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(6));
-
-                // Teardown never finished: leave it to the ProcessExit safety net instead.
-                if (Volatile.Read(ref _actualCloseFinished) == 0) return;
+                // Give normal teardown and Application.Exit() up to 4s to finish after teardown completes,
+                // or 8s total even if a service teardown call hung.
+                int elapsedMs = 0;
+                int postTeardownMs = 0;
+                while (elapsedMs < 8000)
+                {
+                    await System.Threading.Tasks.Task.Delay(250);
+                    elapsedMs += 250;
+                    if (Volatile.Read(ref _actualCloseFinished) != 0)
+                    {
+                        postTeardownMs += 250;
+                        if (postTeardownMs >= 2500) break;
+                    }
+                }
 
                 try { AppLock.Services.LogService.LogAction("app", "exit fallback: the process was still running, terminating"); } catch { }
 
                 // Use TerminateProcess via Process.Kill() instead of Environment.Exit(0) because
                 // Environment.Exit runs racy DLL_PROCESS_DETACH teardown across WinUI/DComp/WebView2
                 // threads, which can trigger "Exception Processing Message 0xc0000005".
-                // All managed/native cleanup in MainWindow_ActualClose has already completed above.
                 System.Diagnostics.Process.GetCurrentProcess().Kill();
             }
             catch

@@ -69,17 +69,52 @@
                              PlaceholderText="Find in text…"
                              Width="160"
                              CornerRadius="4"
-                             TextChanged="SearchBox_TextChanged"/>
+                             TextChanged="SearchBox_TextChanged"
+                             KeyDown="SearchBox_KeyDown"/>
+                    <TextBlock x:Name="SearchCountText"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               MinWidth="44"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="Collapsed"/>
+                    <Button x:Name="FindPrevButton"
+                            Click="FindPrevButton_Click"
+                            ToolTipService.ToolTip="Previous match (Shift+Enter)"
+                            IsEnabled="False"
+                            CornerRadius="4"
+                            Padding="6,5">
+                        <FontIcon Glyph="&#xE70E;" FontFamily="Segoe Fluent Icons" FontSize="12"/>
+                    </Button>
+                    <Button x:Name="FindNextButton"
+                            Click="FindNextButton_Click"
+                            ToolTipService.ToolTip="Next match (Enter)"
+                            IsEnabled="False"
+                            CornerRadius="4"
+                            Padding="6,5">
+                        <FontIcon Glyph="&#xE70D;" FontFamily="Segoe Fluent Icons" FontSize="12"/>
+                    </Button>
+                </StackPanel>
+
+                <!-- CSV controls -->
+                <StackPanel x:Name="CsvControlsPanel" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                    <ToggleButton x:Name="CsvRawToggle" Content="Raw text"
+                                  Click="CsvRawToggle_Click" CornerRadius="4"/>
+                    <TextBox x:Name="CsvFilterBox"
+                             PlaceholderText="Filter rows…"
+                             Width="170"
+                             CornerRadius="4"
+                             TextChanged="CsvFilterBox_TextChanged"/>
+                    <TextBlock x:Name="CsvStatsText"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
 
                 <!-- PDF controls -->
                 <StackPanel x:Name="PdfControlsPanel" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
-                    <Button Content="&#xE76B;" FontFamily="Segoe Fluent Icons"
-                            Click="PdfPrevPage_Click" ToolTipService.ToolTip="Previous page" CornerRadius="4"/>
-                    <TextBlock x:Name="PdfPageIndicator" Text="Page 1 of 1"
-                               VerticalAlignment="Center" FontSize="12"/>
-                    <Button Content="&#xE76C;" FontFamily="Segoe Fluent Icons"
-                            Click="PdfNextPage_Click" ToolTipService.ToolTip="Next page" CornerRadius="4"/>
+                    <TextBlock x:Name="PdfPageIndicator" Text="Loading PDF…"
+                               VerticalAlignment="Center" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
             </StackPanel>
 
@@ -126,6 +161,87 @@
                            TextWrapping="Wrap"/>
             </StackPanel>
 
+            <!-- File Details Display (for unsupported preview formats) -->
+            <ScrollViewer x:Name="FileDetailsPanel"
+                          Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto">
+                <Border MaxWidth="520"
+                        MinWidth="380"
+                        Margin="24"
+                        Padding="24"
+                        CornerRadius="10"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="16">
+                        <StackPanel Orientation="Horizontal" Spacing="14">
+                            <Border Width="48" Height="48" CornerRadius="8"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1">
+                                <FontIcon Glyph="&#xE7C3;" FontFamily="Segoe Fluent Icons"
+                                          FontSize="22"
+                                          Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock x:Name="DetailFileNameText"
+                                           FontSize="16" FontWeight="SemiBold"
+                                           TextWrapping="Wrap"/>
+                                <TextBlock Text="In-memory preview is not available for this file type."
+                                           FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                        <Grid RowSpacing="8" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Type" FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="DetailTypeText" Grid.Row="0" Grid.Column="1" FontSize="12.5" TextWrapping="Wrap"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Size" FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="DetailSizeText" Grid.Row="1" Grid.Column="1" FontSize="12.5"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Created" FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="DetailCreatedText" Grid.Row="2" Grid.Column="1" FontSize="12.5"/>
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Modified" FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="DetailModifiedText" Grid.Row="3" Grid.Column="1" FontSize="12.5"/>
+
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="SHA-256" FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="DetailHashText" Grid.Row="4" Grid.Column="1" FontSize="11.5"
+                                       FontFamily="Cascadia Code, Consolas"
+                                       TextWrapping="Wrap"
+                                       IsTextSelectionEnabled="True"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+                            <Button x:Name="DetailOpenWithAppButton"
+                                    Content="Open with default app"
+                                    Style="{ThemeResource AccentButtonStyle}"
+                                    CornerRadius="4"
+                                    Click="DetailOpenWithAppButton_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </ScrollViewer>
+
             <!-- 1. Image Preview -->
             <ScrollViewer x:Name="ImageScrollViewer"
                           HorizontalScrollBarVisibility="Auto"
@@ -152,28 +268,38 @@
 
             <!-- 2. Text Preview -->
             <ScrollViewer x:Name="TextScrollViewer"
-                          HorizontalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto"
                           Visibility="Collapsed"
                           Padding="16">
-                <TextBox x:Name="PreviewTextBox"
-                         IsReadOnly="True"
-                         AcceptsReturn="True"
-                         FontFamily="Cascadia Code, Consolas, Courier New"
-                         FontSize="13"
-                         TextWrapping="Wrap"
-                         BorderThickness="0"
-                         Background="Transparent"/>
+                <TextBlock x:Name="PreviewTextBlock"
+                           IsTextSelectionEnabled="True"
+                           FontFamily="Cascadia Code, Consolas, Courier New"
+                           FontSize="13"
+                           LineHeight="20"
+                           TextWrapping="Wrap"
+                           HorizontalAlignment="Stretch"/>
             </ScrollViewer>
 
-            <!-- 3. PDF Preview -->
+            <!-- 2b. CSV Table Preview -->
+            <ScrollViewer x:Name="CsvScrollViewer"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
+                          Visibility="Collapsed"
+                          Padding="12">
+                <StackPanel x:Name="CsvTableContainer" Spacing="0"/>
+            </ScrollViewer>
+
+            <!-- 3. PDF Preview (Continuous Vertical Scroll) -->
             <ScrollViewer x:Name="PdfScrollViewer"
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Auto"
+                          ViewChanged="PdfScrollViewer_ViewChanged"
                           Visibility="Collapsed">
-                <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Padding="16">
-                    <Image x:Name="PdfImage" Stretch="Uniform"/>
-                </Grid>
+                <StackPanel x:Name="PdfPagesPanel"
+                            Spacing="16"
+                            HorizontalAlignment="Center"
+                            Padding="20"/>
             </ScrollViewer>
 
             <!-- 4. Media Preview (Audio/Video) -->

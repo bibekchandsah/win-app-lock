@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Xaml.Media;
 using AppLock.Models.Vault;
 
 namespace AppLock.ViewModels.Vault;
@@ -32,6 +33,12 @@ public partial class VaultItemViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasSearchSnippet;
+
+    [ObservableProperty]
+    private ImageSource? _thumbnail;
+
+    [ObservableProperty]
+    private bool _hasThumbnail;
 
     public string DisplaySize => FormatFileSize(EffectiveSize);
 
