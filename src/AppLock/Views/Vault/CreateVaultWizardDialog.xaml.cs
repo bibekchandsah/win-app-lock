@@ -29,6 +29,8 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
     private byte[]? _rawRecoveryKey;
     private int _proofGroupIndex1 = -1;
     private int _proofGroupIndex2 = -1;
+    private bool _isCustomPath;
+    private string _lastAutoPath = string.Empty;
 
     private CancellationTokenSource? _createCts;
 
@@ -184,6 +186,7 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
         if (string.IsNullOrEmpty(path))
         {
             path = VaultFactory.GetDefaultVaultPath(name);
+            _lastAutoPath = path;
             VaultPathBox.Text = path;
         }
 
@@ -323,10 +326,55 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
     private void VaultNameBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         var name = VaultNameBox.Text.Trim();
-        if (!string.IsNullOrEmpty(name) && string.IsNullOrEmpty(VaultPathBox.Text))
+        if (!_isCustomPath)
         {
-            VaultPathBox.Text = VaultFactory.GetDefaultVaultPath(name);
-            ValidatePathText(VaultPathBox.Text);
+            if (string.IsNullOrEmpty(name))
+            {
+                _lastAutoPath = string.Empty;
+                VaultPathBox.Text = string.Empty;
+                PathErrorText.Text = string.Empty;
+                PathErrorText.Visibility = Visibility.Collapsed;
+                NetworkPathWarning.IsOpen = false;
+            }
+            else
+            {
+                var defaultPath = VaultFactory.GetDefaultVaultPath(name);
+                _lastAutoPath = defaultPath;
+                VaultPathBox.Text = defaultPath;
+                ValidatePathText(defaultPath);
+                NetworkPathWarning.IsOpen =
+                    defaultPath.StartsWith(@"\\") || IsRemovableDrive(defaultPath);
+            }
+        }
+        Step1ErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    private void VaultPathBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var path = VaultPathBox.Text.Trim();
+
+        // WinUI 3 raises TextChanged asynchronously after programmatic assignment,
+        // so compare against the last auto-generated path instead of using a sync flag.
+        if (string.IsNullOrEmpty(path))
+        {
+            _isCustomPath = false;
+            _lastAutoPath = string.Empty;
+            PathErrorText.Text = string.Empty;
+            PathErrorText.Visibility = Visibility.Collapsed;
+            NetworkPathWarning.IsOpen = false;
+        }
+        else if (string.Equals(path, _lastAutoPath, StringComparison.OrdinalIgnoreCase))
+        {
+            ValidatePathText(path);
+            NetworkPathWarning.IsOpen =
+                path.StartsWith(@"\\") || IsRemovableDrive(path);
+        }
+        else
+        {
+            _isCustomPath = true;
+            ValidatePathText(path);
+            NetworkPathWarning.IsOpen =
+                path.StartsWith(@"\\") || IsRemovableDrive(path);
         }
         Step1ErrorText.Visibility = Visibility.Collapsed;
     }
@@ -345,6 +393,8 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
             var folder = await picker.PickSingleFolderAsync();
             if (folder != null)
             {
+                _isCustomPath = true;
+                _lastAutoPath = string.Empty;
                 VaultPathBox.Text = folder.Path;
                 ValidatePathText(folder.Path);
 

@@ -32,6 +32,15 @@
                 </AppBarButton.Icon>
             </AppBarButton>
             <CommandBar.SecondaryCommands>
+                <AppBarToggleButton x:Name="ListAllVaultsButton"
+                                    Label="List all vaults"
+                                    IsChecked="{x:Bind ViewModel.ShowRemovedVaults, Mode=TwoWay}"
+                                    ToolTipService.ToolTip="Show vaults removed from the list that are still on disk">
+                    <AppBarToggleButton.Icon>
+                        <FontIcon Glyph="&#xE8A9;"/>
+                    </AppBarToggleButton.Icon>
+                </AppBarToggleButton>
+                <AppBarSeparator/>
                 <AppBarButton Label="Vault settings" Icon="Setting" Click="VaultSettingsButton_Click"
                               ToolTipService.ToolTip="Configure vault security and behavior"/>
                 <AppBarSeparator/>
@@ -41,8 +50,12 @@
         </CommandBar>
 
         <!-- Page Header -->
-        <Grid Grid.Row="1" Padding="24,12,24,12">
-            <StackPanel Spacing="4">
+        <Grid Grid.Row="1" Padding="24,12,24,12" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="Vault"
                            Style="{ThemeResource TitleTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
@@ -50,6 +63,13 @@
                            Style="{ThemeResource BodyTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
+            <TextBox x:Name="VaultSearchBox"
+                     Grid.Column="1"
+                     Width="280"
+                     VerticalAlignment="Center"
+                     PlaceholderText="Search vaults (including removed)…"
+                     Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     CornerRadius="6"/>
         </Grid>
 
         <!-- InfoBars -->
@@ -117,12 +137,32 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Vaults List -->
-            <ListView x:Name="VaultsList"
-                      Visibility="{x:Bind ViewModel.HasVaults, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
-                      ItemsSource="{x:Bind ViewModel.Vaults, Mode=OneWay}"
-                      SelectionMode="None"
-                      IsItemClickEnabled="True">
+            <!-- No search results -->
+            <StackPanel Visibility="{x:Bind ViewModel.ShowNoSearchResults, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                        VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+                <FontIcon Glyph="&#xE721;" FontSize="32"
+                          Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                          HorizontalAlignment="Center"/>
+                <TextBlock Text="No vaults match your search"
+                           Style="{ThemeResource SubtitleTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Text="Try another name, or use 'Open existing vault…' for a vault stored in a custom folder."
+                           Style="{ThemeResource BodyTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextAlignment="Center"
+                           MaxWidth="380"
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <!-- Vaults List & Removed Search Results -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="16">
+                    <ListView x:Name="VaultsList"
+                              Visibility="{x:Bind ViewModel.HasVaults, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                              ItemsSource="{x:Bind ViewModel.Vaults, Mode=OneWay}"
+                              SelectionMode="None"
+                              IsItemClickEnabled="True">
                 <ListView.Resources>
                     <ResourceDictionary>
                         <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
@@ -259,6 +299,73 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
+
+                    <!-- Unregistered / Removed Vaults Found on Disk -->
+                    <StackPanel Spacing="8"
+                                Visibility="{x:Bind ViewModel.HasUnregisteredMatches, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="Removed from list (found on disk)"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Margin="2,4,0,0"/>
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.UnregisteredVaults, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:UnregisteredVaultItem">
+                                    <Border Margin="0,0,0,8"
+                                            Padding="16,12"
+                                            CornerRadius="8"
+                                            BorderThickness="1"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                        <Grid ColumnSpacing="14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    Width="36" Height="36"
+                                                    CornerRadius="8"
+                                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                    VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE8B7;" FontSize="16"
+                                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" FontSize="14"
+                                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4"
+                                                            Padding="6,1"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="Removed" FontSize="11"
+                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Text="{x:Bind ShortenedPath}"
+                                                           ToolTipService.ToolTip="{x:Bind Path}"
+                                                           FontSize="12"
+                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="2"
+                                                    Content="Add to list"
+                                                    Style="{ThemeResource AccentButtonStyle}"
+                                                    Click="AddUnregisteredVault_Click"
+                                                    Tag="{x:Bind}"
+                                                    VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Page>

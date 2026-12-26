@@ -205,35 +205,186 @@ public sealed partial class VaultPage : Page
         ViewModel.LoadVaults();
     }
 
+    private void AddUnregisteredVault_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not UnregisteredVaultItem item) return;
+
+        var existing = ServiceContainer.Settings.Vault.Vaults.FirstOrDefault(v =>
+            v.Id == item.Id || string.Equals(v.Path, item.Path, StringComparison.OrdinalIgnoreCase));
+        if (existing == null)
+        {
+            ServiceContainer.Settings.Vault.Vaults.Add(new VaultRegistration
+            {
+                Id = item.Id,
+                Name = item.Name,
+                Path = item.Path,
+                LastOpened = DateTime.UtcNow
+            });
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+        }
+
+        ViewModel.LoadVaults();
+    }
+
     // ---- Help dialog --------------------------------------------------
 
     private async void HelpButton_Click(object sender, RoutedEventArgs e)
     {
+        Border BuildCard(string glyph, Windows.UI.Color iconBg, Windows.UI.Color iconFg, string title, string[] bullets)
+        {
+            var cardBrush = Application.Current.Resources.TryGetValue("CardBackgroundFillColorDefaultBrush", out var cb) && cb is Microsoft.UI.Xaml.Media.Brush b1
+                ? b1 : null;
+            var strokeBrush = Application.Current.Resources.TryGetValue("CardStrokeColorDefaultBrush", out var sb) && sb is Microsoft.UI.Xaml.Media.Brush b2
+                ? b2 : null;
+            var primaryBrush = Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var pb) && pb is Microsoft.UI.Xaml.Media.Brush b3
+                ? b3 : null;
+            var secondaryBrush = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var scb) && scb is Microsoft.UI.Xaml.Media.Brush b4
+                ? b4 : null;
+
+            var bulletStack = new StackPanel { Spacing = 5 };
+            foreach (var line in bullets)
+            {
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var dot = new TextBlock
+                {
+                    Text = "•",
+                    FontSize = 12.5,
+                    Foreground = secondaryBrush,
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                var tb = new TextBlock
+                {
+                    Text = line,
+                    FontSize = 12.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = secondaryBrush,
+                    LineHeight = 18
+                };
+                Grid.SetColumn(dot, 0);
+                Grid.SetColumn(tb, 1);
+                row.Children.Add(dot);
+                row.Children.Add(tb);
+                bulletStack.Children.Add(row);
+            }
+
+            var header = new Grid { ColumnSpacing = 10, Margin = new Thickness(0, 0, 0, 6) };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var badge = new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(6),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(iconBg),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new FontIcon
+                {
+                    Glyph = glyph,
+                    FontSize = 14,
+                    Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(iconFg),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            var titleTb = new TextBlock
+            {
+                Text = title,
+                FontSize = 13.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = primaryBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(badge, 0);
+            Grid.SetColumn(titleTb, 1);
+            header.Children.Add(badge);
+            header.Children.Add(titleTb);
+
+            var content = new StackPanel { Spacing = 2 };
+            content.Children.Add(header);
+            content.Children.Add(bulletStack);
+
+            return new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = strokeBrush,
+                Background = cardBrush,
+                Padding = new Thickness(14, 12, 14, 12),
+                Child = content
+            };
+        }
+
+        var root = new StackPanel { Spacing = 10, MinWidth = 420, MaxWidth = 480 };
+        root.Children.Add(new TextBlock
+        {
+            Text = "A quick overview of what AppLock Vault encrypts and the trade-offs to keep in mind.",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12.5,
+            Margin = new Thickness(0, 0, 0, 2),
+            Foreground = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var sb0) && sb0 is Microsoft.UI.Xaml.Media.Brush bb0
+                ? bb0 : null
+        });
+
+        root.Children.Add(BuildCard(
+            "\uE72E",
+            Windows.UI.Color.FromArgb(40, 16, 185, 129),
+            Windows.UI.Color.FromArgb(255, 16, 185, 129),
+            "What is protected",
+            new[]
+            {
+                "File contents, file names, and folder structure are encrypted with AES-256-GCM while the vault is locked.",
+                "Only someone with your vault password or recovery key can decrypt them."
+            }));
+
+        root.Children.Add(BuildCard(
+            "\uE7BA",
+            Windows.UI.Color.FromArgb(40, 245, 158, 11),
+            Windows.UI.Color.FromArgb(255, 245, 158, 11),
+            "What is not protected",
+            new[]
+            {
+                "Metadata such as the fact that a vault exists, its object count, and approximate file sizes.",
+                "Files while the vault is unlocked — malware running as your Windows user could read them.",
+                "Temporary decrypted copies while a file is open in another app.",
+                "Original files deleted from SSDs until overwritten (use BitLocker for full-drive protection).",
+                "Any files you explicitly export outside the vault."
+            }));
+
+        root.Children.Add(BuildCard(
+            "\uE8D7",
+            Windows.UI.Color.FromArgb(40, 239, 68, 68),
+            Windows.UI.Color.FromArgb(255, 239, 68, 68),
+            "No recovery without your key",
+            new[]
+            {
+                "AppLock cannot reset your vault password. If you lose both your password and recovery key, your files are permanently unreadable."
+            }));
+
+        root.Children.Add(BuildCard(
+            "\uE73E",
+            Windows.UI.Color.FromArgb(40, 96, 165, 250),
+            Windows.UI.Color.FromArgb(255, 96, 165, 250),
+            "Password strength matters",
+            new[]
+            {
+                "Anyone who copies the vault folder can test passwords offline. Use a long, unique passphrase for sensitive data."
+            }));
+
         var dialog = new ContentDialog
         {
             Title = "How the vault protects you",
             Content = new ScrollViewer
             {
-                Content = new TextBlock
-                {
-                    Text =
-                        "PROTECTED\n" +
-                        "• File contents, file names and folder structure while the vault is locked.\n\n" +
-                        "NOT PROTECTED\n" +
-                        "• That a vault exists, the number of objects, and approximate file sizes.\n" +
-                        "• Files while the vault is unlocked (malware running as you could read them).\n" +
-                        "• Temporary decrypted copies while a file is open in another app.\n" +
-                        "• Originals deleted from SSDs — recoverable until overwritten (use BitLocker).\n" +
-                        "• Anything you export.\n\n" +
-                        "NO RECOVERY WITHOUT YOUR PASSWORD OR RECOVERY KEY\n" +
-                        "AppLock cannot reset your vault password. If you lose both, your data is permanently unreadable.\n\n" +
-                        "WEAK PASSWORDS\n" +
-                        "An attacker who copies the vault folder can try passwords offline. A long passphrase is your best protection.",
-                    TextWrapping = TextWrapping.Wrap
-                },
-                MaxHeight = 400
+                Content = root,
+                MaxHeight = 460,
+                Padding = new Thickness(0, 2, 4, 2)
             },
-            CloseButtonText = "Close",
+            CloseButtonText = "Got it",
+            DefaultButton = ContentDialogButton.Close,
             XamlRoot = this.XamlRoot,
             RequestedTheme = CurrentActualTheme
         };
@@ -303,6 +454,18 @@ public sealed partial class VaultPage : Page
     private async void CardBackup_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem item || item.Tag is not VaultCardViewModel card) return;
+
+        var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == card.Id);
+        if (reg == null) return;
+
+        // Require authentication before allowing backup.
+        var session = ServiceContainer.VaultSessionManager.GetSession(card.Id);
+        if (session == null)
+        {
+            var unlockDlg = new UnlockVaultDialog(reg) { XamlRoot = this.XamlRoot };
+            await unlockDlg.ShowAsync();
+            if (unlockDlg.UnlockedSession == null) return;
+        }
 
         try
         {

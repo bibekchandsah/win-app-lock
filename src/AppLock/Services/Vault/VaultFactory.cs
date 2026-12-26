@@ -168,13 +168,21 @@ public static class VaultFactory
     }
 
     /// <summary>
+    /// Returns the default root directory where vaults are stored: %LOCALAPPDATA%\AppLock\Vaults
+    /// </summary>
+    public static string GetDefaultVaultsRoot()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AppLock", "Vaults");
+    }
+
+    /// <summary>
     /// Returns the default vault path: %LOCALAPPDATA%\AppLock\Vaults\{name}
     /// </summary>
     public static string GetDefaultVaultPath(string name)
     {
-        var vaultsRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AppLock", "Vaults");
+        var vaultsRoot = GetDefaultVaultsRoot();
         // Sanitize name for use as folder name
         var safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
         return Path.Combine(vaultsRoot, safeName);
