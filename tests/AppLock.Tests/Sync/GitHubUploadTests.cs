@@ -34,6 +34,43 @@ public sealed class GitHubUploadTests
         Assert.Equal(
             "applockSync/uploads/activity/u/d/2026_12_26.txt",
             GitHubUploadPaths.ActivityRemotePath(" /applockSync/uploads/ ", "u", "d", "2026_12_26.txt"));
+
+        // The uploaded file name carries the device folder; the name on the PC does not.
+        Assert.Equal("2026_12_26_DESKTOP-F4VUH9K_bibek.txt",
+            GitHubUploadPaths.UploadFileName("2026_12_26.txt", "DESKTOP-F4VUH9K_bibek"));
+        Assert.Equal("2026-12-23_08-30-03-030_DESKTOP-F4VUH9K_bibek.png",
+            GitHubUploadPaths.UploadFileName("2026-12-23_08-30-03-030.png", "DESKTOP-F4VUH9K_bibek"));
+        Assert.Equal("2026_12_26.txt", GitHubUploadPaths.UploadFileName("2026_12_26.txt", ""));
+    }
+
+    [Fact]
+    public void NormalizeRoot_DropsTheRepositoryNameFromTheUploadRoot()
+    {
+        Assert.Equal("uploads", GitHubUploadPaths.NormalizeRoot("applockSync/uploads", "applockSync"));
+        Assert.Equal("uploads", GitHubUploadPaths.NormalizeRoot(" uploads ", "applockSync"));
+        Assert.Equal("uploads", GitHubUploadPaths.NormalizeRoot("applockSync", "applockSync"));
+        Assert.Equal("logs/uploads", GitHubUploadPaths.NormalizeRoot("logs/uploads", "applockSync"));
+    }
+
+    [Fact]
+    public void CommitMessage_NamesTheFilesOrTheCounts()
+    {
+        Assert.Equal("Upload activity log 2026_12_26_DESKTOP-F4VUH9K_bibek.txt",
+            GitHubUploadPaths.CommitMessage(
+                new[] { "uploads/activity/u/DESKTOP-F4VUH9K_bibek/2026_12_26_DESKTOP-F4VUH9K_bibek.txt" },
+                "DESKTOP-F4VUH9K_bibek"));
+
+        Assert.Equal("Upload screenshot 2026-12-23_08-30-03-030_bibek.png",
+            GitHubUploadPaths.CommitMessage(
+                new[] { "uploads/screenshots/u/bibek/2026-12-23/2026-12-23_08-30-03-030_bibek.png" }, "bibek"));
+
+        Assert.Equal("Upload 2 activity logs and 1 screenshot from DESKTOP-F4VUH9K_bibek",
+            GitHubUploadPaths.CommitMessage(new[]
+            {
+                "uploads/activity/u/DESKTOP-F4VUH9K_bibek/a.txt",
+                "uploads/activity/u/DESKTOP-F4VUH9K_bibek/b.txt",
+                "uploads/screenshots/u/DESKTOP-F4VUH9K_bibek/2026-12-23/c.png",
+            }, "DESKTOP-F4VUH9K_bibek"));
     }
 
     [Fact]
@@ -53,7 +90,8 @@ public sealed class GitHubUploadTests
         var options = GitHubUploadOptions.FromConfig(Config());
         Assert.True(options.IsConfigured);
         Assert.True(options.IsPrivate);
-        Assert.Equal("applockSync/uploads", options.UploadRoot);
+        // The config repeats the repo name; the upload root must not repeat it in the repo path.
+        Assert.Equal("uploads", options.UploadRoot);
 
         var publicOptions = GitHubUploadOptions.FromConfig(new SyncConfig
         {
@@ -78,18 +116,24 @@ public sealed class GitHubUploadTests
         var service = new GitHubUploadService(
             () => Config(), () => temp.Path, new HttpClient(handler), temp.File("ledger.json"));
 
-        Assert.True(await service.RunOnceAsync("user-uuid", "device-id"));
+        Assert.True(await service.RunOnceAsync("user-uuid", "DESKTOP-F4VUH9K_bibek"));
 
         Assert.True(handler.RepoCreated);
         Assert.Contains("\"private\":true", handler.CreatedRepoBody);
         Assert.Equal(1, handler.CommitMessages.Count);
-        Assert.Contains("applockSync/uploads/activity/user-uuid/device-id/2026_12_26.txt", handler.CreatedPaths);
         Assert.Contains(
-            "applockSync/uploads/screenshots/user-uuid/device-id/2026_12_07-2026_12_13/2026-12-07_21-49-22-802.png",
+            "uploads/activity/user-uuid/DESKTOP-F4VUH9K_bibek/2026_12_26_DESKTOP-F4VUH9K_bibek.txt",
             handler.CreatedPaths);
+        Assert.Contains(
+            "uploads/screenshots/user-uuid/DESKTOP-F4VUH9K_bibek/2026_12_07-2026_12_13/2026-12-07_21-49-22-802_DESKTOP-F4VUH9K_bibek.png",
+            handler.CreatedPaths);
+        Assert.DoesNotContain(handler.CreatedPaths,
+            path => path.StartsWith("applockSync/", StringComparison.Ordinal));
+        Assert.Equal("Upload 1 activity log and 1 screenshot from DESKTOP-F4VUH9K_bibek",
+            handler.CommitMessages[0]);
 
         // Nothing changed: no second commit.
-        Assert.True(await service.RunOnceAsync("user-uuid", "device-id"));
+        Assert.True(await service.RunOnceAsync("user-uuid", "DESKTOP-F4VUH9K_bibek"));
         Assert.Equal(1, handler.CommitMessages.Count);
     }
 
@@ -109,7 +153,7 @@ public sealed class GitHubUploadTests
         Assert.True(await service.RunOnceAsync("u", "d"));
         Assert.Equal(1, handler.CommitMessages.Count);
         Assert.Equal(2, handler.CreatedPaths.Count);
-        Assert.Contains("applockSync/uploads/activity/u/d/2026_12_20-2026_12_26.txt", handler.CreatedPaths);
+        Assert.Contains("uploads/activity/u/d/2026_12_20-2026_12_26_d.txt", handler.CreatedPaths);
 
         // The active log changes right away: it must wait for the gap.
         temp.Write("activity/2026_12_26.txt", "one two");
@@ -127,7 +171,7 @@ public sealed class GitHubUploadTests
         Assert.True(await service.RunOnceAsync("u", "d"));
         Assert.Equal(3, handler.CommitMessages.Count);
         Assert.Contains(
-            "applockSync/uploads/screenshots/u/d/2026_12_07-2026_12_13/2026-12-07_21-49-22-802.png",
+            "uploads/screenshots/u/d/2026_12_07-2026_12_13/2026-12-07_21-49-22-802_d.png",
             handler.CreatedPaths);
     }
 

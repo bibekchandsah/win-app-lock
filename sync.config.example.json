@@ -10,5 +10,5 @@
   "githubToken": "ghp_your-github-token",
   "githubRepoName": "applockSync",
   "githubRepoVisibility": "private",
-  "githubRepoUpload": "applockSync/uploads"
+  "githubRepoUpload": "uploads"
 }

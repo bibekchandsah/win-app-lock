@@ -38,7 +38,7 @@ public sealed class GitHubUploadOptions
             RepoName = (config.GitHubRepoName ?? string.Empty).Trim(),
             IsPrivate = !string.Equals((config.GitHubRepoVisibility ?? string.Empty).Trim(), "public",
                 StringComparison.OrdinalIgnoreCase),
-            UploadRoot = GitHubUploadPaths.NormalizeRoot(config.GitHubRepoUpload),
+            UploadRoot = GitHubUploadPaths.NormalizeRoot(config.GitHubRepoUpload, config.GitHubRepoName),
         };
     }
 }
@@ -49,11 +49,71 @@ public sealed class GitHubUploadOptions
 /// uploads/screenshots/{uid}/{deviceFolder}/{week folder}/{file}.
 /// The device folder is the device name plus the PC user name, for example
 /// DESKTOP-F4VUH9K_bibek, so a reader can tell which PC and which person it is.
+/// The uploaded file name also carries the device folder, for example
+/// 2026_12_26.txt becomes 2026_12_26_DESKTOP-F4VUH9K_bibek.txt. The file on the PC keeps its own name.
 /// </summary>
 public static class GitHubUploadPaths
 {
-    public static string NormalizeRoot(string? root)
-        => (root ?? string.Empty).Trim().Replace('\\', '/').Trim('/');
+    /// <summary>Cleans the upload root. A leading repository name is removed, so the repo name is not repeated.</summary>
+    public static string NormalizeRoot(string? root, string? repoName = null)
+    {
+        var value = (root ?? string.Empty).Trim().Replace('\\', '/').Trim('/');
+        var repo = (repoName ?? string.Empty).Trim().Trim('/');
+
+        if (repo.Length > 0)
+        {
+            if (value.Equals(repo, StringComparison.OrdinalIgnoreCase)) return "uploads";
+
+            var prefix = repo + "/";
+            if (value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                value = value[prefix.Length..].Trim('/');
+            }
+        }
+
+        return value;
+    }
+
+    /// <summary>Makes the uploaded file name: 2026_12_26.txt becomes 2026_12_26_DESKTOP-F4VUH9K_bibek.txt.</summary>
+    public static string UploadFileName(string localFileName, string deviceFolder)
+    {
+        var name = Path.GetFileName(localFileName ?? string.Empty);
+        var folder = (deviceFolder ?? string.Empty).Trim();
+        if (name.Length == 0 || folder.Length == 0) return name;
+
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var extension = Path.GetExtension(name);
+        return $"{stem}_{folder}{extension}";
+    }
+
+    /// <summary>Makes the commit message for one batch of uploaded files.</summary>
+    public static string CommitMessage(IReadOnlyList<string> remotePaths, string deviceFolder)
+    {
+        if (remotePaths.Count == 0) return "Upload files from AppLock";
+
+        static string FileName(string path)
+        {
+            var index = path.LastIndexOf('/');
+            return index >= 0 ? path[(index + 1)..] : path;
+        }
+
+        if (remotePaths.Count == 1)
+        {
+            var kind = remotePaths[0].Contains("/screenshots/", StringComparison.OrdinalIgnoreCase)
+                ? "screenshot"
+                : "activity log";
+            return $"Upload {kind} {FileName(remotePaths[0])}";
+        }
+
+        var screenshots = remotePaths.Count(path => path.Contains("/screenshots/", StringComparison.OrdinalIgnoreCase));
+        var activity = remotePaths.Count - screenshots;
+        var parts = new List<string>();
+        if (activity > 0) parts.Add(activity == 1 ? "1 activity log" : $"{activity} activity logs");
+        if (screenshots > 0) parts.Add(screenshots == 1 ? "1 screenshot" : $"{screenshots} screenshots");
+
+        var from = string.IsNullOrWhiteSpace(deviceFolder) ? string.Empty : $" from {deviceFolder}";
+        return $"Upload {string.Join(" and ", parts)}{from}";
+    }
 
     /// <summary>Makes one folder name the device name and the PC user name, separated by "_".</summary>
     public static string DeviceFolder(string? deviceName, string? pcName)
@@ -281,7 +341,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
 
                 if (entries.Count == 0) continue;
 
-                await CreateCommitAsync(options, owner, branch, entries, ct).ConfigureAwait(false);
+                await CreateCommitAsync(options, owner, branch, entries, deviceFolder, ct).ConfigureAwait(false);
 
                 now = _clock();
                 foreach (var file in uploaded)
@@ -338,7 +398,8 @@ public sealed class GitHubUploadService : IAsyncDisposable
             foreach (var path in SafeEnumerateFiles(activityDir, "*.txt", SearchOption.TopDirectoryOnly))
             {
                 var name = Path.GetFileName(path);
-                var remote = GitHubUploadPaths.ActivityRemotePath(options.UploadRoot, uid, deviceFolder, name);
+                var remoteName = GitHubUploadPaths.UploadFileName(name, deviceFolder);
+                var remote = GitHubUploadPaths.ActivityRemotePath(options.UploadRoot, uid, deviceFolder, remoteName);
                 Consider(path, remote, IsActiveReadableName(name), pending, ct);
             }
         }
@@ -349,7 +410,10 @@ public sealed class GitHubUploadService : IAsyncDisposable
             foreach (var path in SafeEnumerateFiles(shotsDir, "*.png", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(shotsDir, path);
-                var remote = GitHubUploadPaths.ScreenshotRemotePath(options.UploadRoot, uid, deviceFolder, relative);
+                var parts = relative.Replace('\\', '/').Split('/');
+                parts[^1] = GitHubUploadPaths.UploadFileName(parts[^1], deviceFolder);
+                var remote = GitHubUploadPaths.ScreenshotRemotePath(options.UploadRoot, uid, deviceFolder,
+                    string.Join('/', parts));
                 Consider(path, remote, isActiveReadable: false, pending, ct);
             }
         }
@@ -600,7 +664,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
     }
 
     private async Task CreateCommitAsync(GitHubUploadOptions options, string owner, string branch,
-        IReadOnlyList<(string Path, string Sha)> entries, CancellationToken ct)
+        IReadOnlyList<(string Path, string Sha)> entries, string deviceFolder, CancellationToken ct)
     {
         var repoUrl = $"{ApiRoot}/repos/{owner}/{Uri.EscapeDataString(options.RepoName)}";
         var escapedBranch = string.Join("/", branch.Split('/').Select(Uri.EscapeDataString));
@@ -655,9 +719,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
         string treeSha;
         using (var doc = JsonDocument.Parse(treeBody)) treeSha = doc.RootElement.GetProperty("sha").GetString()!;
 
-        var message = entries.Count == 1
-            ? $"Upload {entries[0].Path}"
-            : $"Upload {entries.Count} files from AppLock";
+        var message = GitHubUploadPaths.CommitMessage(entries.Select(entry => entry.Path).ToArray(), deviceFolder);
 
         var commitPayload = new Dictionary<string, object?>
         {
