@@ -172,6 +172,10 @@
                             Content="Verify &amp; delete permanently"
                             Foreground="{ThemeResource SystemErrorTextColor}"
                             Click="ConfirmDeleteButton_Click" CornerRadius="4"/>
+                    <Button x:Name="DeleteHelloBtn"
+                            Content="Use Windows Hello"
+                            Visibility="Collapsed"
+                            Click="DeleteHelloButton_Click" CornerRadius="4"/>
                     <Button Content="Cancel" Click="CancelDeleteButton_Click" CornerRadius="4"/>
                 </StackPanel>
             </StackPanel>

@@ -77,6 +77,58 @@ public sealed class VaultSessionManager
     public event EventHandler<Guid>? VaultLocked;
     public event EventHandler<Guid>? VaultUnlocked;
 
+    private static readonly byte[] PasswordlessEntropy = System.Text.Encoding.UTF8.GetBytes("AppLock.Vault.Passwordless.v1");
+
+    public static string ProtectPasswordlessSecret(string secret)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(secret);
+        try
+        {
+            var protectedBytes = ProtectedData.Protect(bytes, PasswordlessEntropy, DataProtectionScope.CurrentUser);
+            return Convert.ToBase64String(protectedBytes);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    public static string? UnprotectPasswordlessSecret(VaultRegistration reg)
+    {
+        if (!reg.IsPasswordless || string.IsNullOrEmpty(reg.PasswordlessSecretProtected))
+            return null;
+
+        try
+        {
+            var protectedBytes = Convert.FromBase64String(reg.PasswordlessSecretProtected);
+            var bytes = ProtectedData.Unprotect(protectedBytes, PasswordlessEntropy, DataProtectionScope.CurrentUser);
+            try
+            {
+                return System.Text.Encoding.UTF8.GetString(bytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<VaultSession?> TryUnlockPasswordlessAsync(
+        VaultRegistration reg,
+        bool forceTakeOver = false,
+        CancellationToken ct = default)
+    {
+        var secret = UnprotectPasswordlessSecret(reg);
+        if (string.IsNullOrEmpty(secret))
+            return null;
+
+        return await UnlockWithPasswordAsync(reg, secret, forceTakeOver, ct);
+    }
+
     // ---- Unlock -------------------------------------------------------
 
     /// <summary>

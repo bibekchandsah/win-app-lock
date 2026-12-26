@@ -36,6 +36,8 @@ public class VaultRegistration
     public bool? DeleteOriginalsAfterVerify { get; set; } // per-vault delete originals override
     public int? TrashDays { get; set; }             // per-vault trash retention override (0 = immediate)
     public bool UsesAdminPassword { get; set; }
+    public bool IsPasswordless { get; set; }
+    public string? PasswordlessSecretProtected { get; set; }
     public bool PendingRewrap { get; set; }
     public long HighestIndexRevision { get; set; }
 }

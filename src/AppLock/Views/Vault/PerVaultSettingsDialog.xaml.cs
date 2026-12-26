@@ -341,6 +341,22 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
     {
         DeletePasswordBox.Password = string.Empty;
         DeleteErrorText.Visibility = Visibility.Collapsed;
+
+        if (_registration.IsPasswordless)
+        {
+            DeletePasswordBox.Header = "Enter AppLock password to confirm deletion";
+            DeletePasswordBox.PlaceholderText = "AppLock password";
+        }
+        else
+        {
+            DeletePasswordBox.Header = "Enter vault password to confirm deletion";
+            DeletePasswordBox.PlaceholderText = "Vault password";
+        }
+
+        DeleteHelloBtn.Visibility = ServiceContainer.Settings.WindowsHelloEnabled
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
         DeleteConfirmPanel.Visibility = Visibility.Visible;
     }
 
@@ -351,21 +367,83 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
         DeleteConfirmPanel.Visibility = Visibility.Collapsed;
     }
 
+    private void DeleteVaultFromDiskAndSettings(string reason)
+    {
+        if (ServiceContainer.VaultSessionManager.IsUnlocked(_registration.Id))
+            ServiceContainer.VaultSessionManager.Lock(_registration.Id);
+
+        if (Directory.Exists(_registration.Path))
+            Directory.Delete(_registration.Path, recursive: true);
+
+        ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == _registration.Id);
+        ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+        LogService.LogAction("Vault", $"Vault '{_registration.Name}' deleted ({reason}).");
+        Hide();
+    }
+
+    private async void DeleteHelloButton_Click(object sender, RoutedEventArgs e)
+    {
+        DeleteErrorText.Visibility = Visibility.Collapsed;
+        DeleteHelloBtn.IsEnabled = false;
+        ConfirmDeleteBtn.IsEnabled = false;
+        try
+        {
+            var hello = new HelloService();
+            bool verified = await hello.RequestVerificationAsync($"Confirm deleting vault '{_registration.Name}'");
+            if (!verified)
+            {
+                DeleteErrorText.Text = "Windows Hello verification was cancelled or failed.";
+                DeleteErrorText.Visibility = Visibility.Visible;
+                return;
+            }
+
+            DeleteVaultFromDiskAndSettings("verified via Windows Hello");
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"Failed to delete vault files: {ex.Message}", InfoBarSeverity.Error);
+        }
+        finally
+        {
+            DeleteHelloBtn.IsEnabled = true;
+            ConfirmDeleteBtn.IsEnabled = true;
+        }
+    }
+
     private async void ConfirmDeleteButton_Click(object sender, RoutedEventArgs e)
     {
         DeleteErrorText.Visibility = Visibility.Collapsed;
         string password = DeletePasswordBox.Password;
         if (string.IsNullOrEmpty(password))
         {
-            DeleteErrorText.Text = "Please enter the vault password to confirm deletion.";
+            DeleteErrorText.Text = _registration.IsPasswordless
+                ? "Please enter your AppLock password to confirm deletion."
+                : "Please enter the vault password to confirm deletion.";
             DeleteErrorText.Visibility = Visibility.Visible;
             return;
         }
 
         ConfirmDeleteBtn.IsEnabled = false;
+        DeleteHelloBtn.IsEnabled = false;
         try
         {
-            // Verify password authentically before deleting.
+            if (_registration.IsPasswordless)
+            {
+                bool ok = ServiceContainer.AuthService.VerifyPassword(password);
+                DeletePasswordBox.Password = string.Empty;
+                if (!ok)
+                {
+                    DeleteErrorText.Text = "Incorrect AppLock password. Deletion cancelled.";
+                    DeleteErrorText.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                DeleteVaultFromDiskAndSettings("verified via AppLock password");
+                return;
+            }
+
+            // Verify vault password authentically before deleting.
             bool wasUnlocked = ServiceContainer.VaultSessionManager.IsUnlocked(_registration.Id);
             if (wasUnlocked)
                 ServiceContainer.VaultSessionManager.Lock(_registration.Id);
@@ -387,20 +465,7 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
                 DeletePasswordBox.Password = string.Empty;
             }
 
-            // Lock before removing files from disk.
-            if (ServiceContainer.VaultSessionManager.IsUnlocked(_registration.Id))
-                ServiceContainer.VaultSessionManager.Lock(_registration.Id);
-
-            // Delete directory
-            if (Directory.Exists(_registration.Path))
-                Directory.Delete(_registration.Path, recursive: true);
-
-            // Remove from settings
-            ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == _registration.Id);
-            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-
-            LogService.LogAction("Vault", $"Vault '{_registration.Name}' deleted after password verification.");
-            Hide();
+            DeleteVaultFromDiskAndSettings("verified via vault password");
         }
         catch (Exception ex)
         {
@@ -409,6 +474,7 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
         finally
         {
             ConfirmDeleteBtn.IsEnabled = true;
+            DeleteHelloBtn.IsEnabled = true;
         }
     }
 

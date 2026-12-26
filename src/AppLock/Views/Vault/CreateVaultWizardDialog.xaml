@@ -96,34 +96,49 @@
                          Message="Consider using a longer passphrase or choose a separate vault password for sensitive data."
                          CornerRadius="4"/>
 
-                <CheckBox x:Name="UseAdminPasswordCheckBox"
-                          Content="Use my AppLock admin password"
-                          Checked="UseAdminPasswordCheckBox_CheckChanged"
-                          Unchecked="UseAdminPasswordCheckBox_CheckChanged"/>
+                <CheckBox x:Name="PasswordlessCheckBox"
+                          Content="Passwordless vault (no password required)"
+                          Checked="PasswordlessCheckBox_CheckChanged"
+                          Unchecked="PasswordlessCheckBox_CheckChanged"/>
 
-                <PasswordBox x:Name="PasswordBox"
-                             Header="Vault password (minimum 10 characters)"
-                             PlaceholderText="Enter a strong password or passphrase"
-                             PasswordRevealMode="Peek"
-                             CornerRadius="4"
-                             PasswordChanged="PasswordBox_PasswordChanged"/>
+                <InfoBar x:Name="PasswordlessInfoBar"
+                         Severity="Informational"
+                         IsOpen="False"
+                         IsClosable="False"
+                         Title="Protected by your Windows account"
+                         Message="Files remain encrypted on disk, but anyone signed into this Windows profile can open this vault without typing a password. Keep your recovery key safe in case you move the vault to another PC."
+                         CornerRadius="4"/>
 
-                <PasswordBox x:Name="ConfirmPasswordBox"
-                             Header="Confirm password"
-                             PlaceholderText="Re-enter password"
-                             PasswordRevealMode="Peek"
-                             CornerRadius="4"
-                             PasswordChanged="PasswordBox_PasswordChanged"/>
+                <StackPanel x:Name="PasswordInputsPanel" Spacing="14">
+                    <CheckBox x:Name="UseAdminPasswordCheckBox"
+                              Content="Use my AppLock admin password"
+                              Checked="UseAdminPasswordCheckBox_CheckChanged"
+                              Unchecked="UseAdminPasswordCheckBox_CheckChanged"/>
 
-                <!-- Strength bar -->
-                <StackPanel Spacing="4">
-                    <TextBlock Text="Password strength:" FontSize="12"/>
-                    <ProgressBar x:Name="StrengthBar"
-                                 Minimum="0" Maximum="100" Value="0"
-                                 Height="6" CornerRadius="3"/>
-                    <TextBlock x:Name="StrengthText"
-                               FontSize="12"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <PasswordBox x:Name="PasswordBox"
+                                 Header="Vault password (minimum 10 characters)"
+                                 PlaceholderText="Enter a strong password or passphrase"
+                                 PasswordRevealMode="Peek"
+                                 CornerRadius="4"
+                                 PasswordChanged="PasswordBox_PasswordChanged"/>
+
+                    <PasswordBox x:Name="ConfirmPasswordBox"
+                                 Header="Confirm password"
+                                 PlaceholderText="Re-enter password"
+                                 PasswordRevealMode="Peek"
+                                 CornerRadius="4"
+                                 PasswordChanged="PasswordBox_PasswordChanged"/>
+
+                    <!-- Strength bar -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Password strength:" FontSize="12"/>
+                        <ProgressBar x:Name="StrengthBar"
+                                     Minimum="0" Maximum="100" Value="0"
+                                     Height="6" CornerRadius="3"/>
+                        <TextBlock x:Name="StrengthText"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
                 </StackPanel>
 
                 <TextBlock x:Name="Step2ErrorText"

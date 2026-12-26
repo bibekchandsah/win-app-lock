@@ -208,6 +208,19 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
         Step1ErrorText.Visibility = Visibility.Visible;
     }
 
+    private void PasswordlessCheckBox_CheckChanged(object sender, RoutedEventArgs e)
+    {
+        bool isPasswordless = PasswordlessCheckBox.IsChecked == true;
+        PasswordInputsPanel.Visibility = isPasswordless ? Visibility.Collapsed : Visibility.Visible;
+        PasswordlessInfoBar.IsOpen = isPasswordless;
+        if (isPasswordless)
+        {
+            WeakPasswordWarning.IsOpen = false;
+            UseAdminPasswordCheckBox.IsChecked = false;
+        }
+        Step2ErrorText.Visibility = Visibility.Collapsed;
+    }
+
     private void UseAdminPasswordCheckBox_CheckChanged(object sender, RoutedEventArgs e)
     {
         if (UseAdminPasswordCheckBox.IsChecked == true)
@@ -223,6 +236,11 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
     private bool ValidateStep2()
     {
         Step2ErrorText.Visibility = Visibility.Collapsed;
+
+        if (PasswordlessCheckBox.IsChecked == true)
+        {
+            return true;
+        }
 
         var pw  = PasswordBox.Password;
         var pw2 = ConfirmPasswordBox.Password;
@@ -536,17 +554,35 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
                 ? null
                 : (int?)AutoLockBox.Value;
 
+            bool isPasswordless = PasswordlessCheckBox.IsChecked == true;
+            string effectivePassword;
+            string? protectedPasswordlessSecret = null;
+
+            if (isPasswordless)
+            {
+                var randomBytes = RandomNumberGenerator.GetBytes(32);
+                effectivePassword = Convert.ToBase64String(randomBytes);
+                CryptographicOperations.ZeroMemory(randomBytes);
+                protectedPasswordlessSecret = VaultSessionManager.ProtectPasswordlessSecret(effectivePassword);
+            }
+            else
+            {
+                effectivePassword = PasswordBox.Password;
+            }
+
             var reg = await VaultFactory.CreateVaultAsync(
                 name:            VaultNameBox.Text.Trim(),
                 vaultPath:       VaultPathBox.Text.Trim(),
-                password:        PasswordBox.Password,
+                password:        effectivePassword,
                 rawRecoveryKey:  _rawRecoveryKey!,
                 autoLockMinutes: autoLock,
                 progress:        progress,
                 ct:              _createCts.Token);
 
             CreatedRegistration = reg;
-            reg.UsesAdminPassword = UseAdminPasswordCheckBox.IsChecked == true;
+            reg.IsPasswordless = isPasswordless;
+            reg.PasswordlessSecretProtected = protectedPasswordlessSecret;
+            reg.UsesAdminPassword = !isPasswordless && UseAdminPasswordCheckBox.IsChecked == true;
             reg.SecurePreviewOnly = SecurePreviewOnlySwitch.IsOn;
             reg.ExcludeFromCapture = ExcludeFromCaptureSwitch.IsOn;
             reg.TrashDays = double.IsNaN(TrashDaysBox.Value) ? null : Math.Max(0, (int)TrashDaysBox.Value);

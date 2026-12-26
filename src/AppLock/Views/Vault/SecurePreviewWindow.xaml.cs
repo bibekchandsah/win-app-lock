@@ -181,6 +181,9 @@ public sealed partial class SecurePreviewWindow : Window
                 case PreviewCategory.Text:
                     await LoadTextPreviewAsync();
                     break;
+                case PreviewCategory.Markdown:
+                    await LoadMarkdownPreviewAsync();
+                    break;
                 case PreviewCategory.Csv:
                     await LoadCsvPreviewAsync();
                     break;
@@ -429,6 +432,298 @@ public sealed partial class SecurePreviewWindow : Window
         else
             FindNextButton_Click(sender, e);
         e.Handled = true;
+    }
+
+    // ---- Markdown Preview ---------------------------------------------
+
+    private async Task LoadMarkdownPreviewAsync()
+    {
+        MdControlsPanel.Visibility = Visibility.Visible;
+        MdScrollViewer.Visibility = Visibility.Visible;
+
+        var (text, truncated) = await PreviewService.ReadTextAsync(_session, _item);
+        _originalText = text;
+        PreviewTextBlock.Text = text;
+
+        if (truncated)
+        {
+            WarningInfoBar.Message = "This Markdown file is larger than 4 MB. Showing the first 4 MB.";
+            WarningInfoBar.IsOpen = true;
+        }
+
+        RenderMarkdown(text);
+    }
+
+    private void MdRawToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool raw = MdRawToggle.IsChecked == true;
+        MdScrollViewer.Visibility = raw ? Visibility.Collapsed : Visibility.Visible;
+        TextScrollViewer.Visibility = raw ? Visibility.Visible : Visibility.Collapsed;
+        TextControlsPanel.Visibility = raw ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderMarkdown(string markdown)
+    {
+        MdContentPanel.Children.Clear();
+
+        var primaryBrush = Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var pb) && pb is Brush b1 ? b1 : null;
+        var secondaryBrush = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var sb) && sb is Brush b2 ? b2 : null;
+        var accentBrush = Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var ab) && ab is Brush b3 ? b3 : null;
+        var codeBg = Application.Current.Resources.TryGetValue("SubtleFillColorSecondaryBrush", out var cb) && cb is Brush b4
+            ? b4 : new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128));
+        var borderBrush = Application.Current.Resources.TryGetValue("DividerStrokeColorDefaultBrush", out var db) && db is Brush b5
+            ? b5 : new SolidColorBrush(Windows.UI.Color.FromArgb(80, 128, 128, 128));
+
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        bool inCodeBlock = false;
+        var codeBuffer = new System.Text.StringBuilder();
+
+        void FlushCodeBlock()
+        {
+            var codeText = codeBuffer.ToString().TrimEnd('\n');
+            codeBuffer.Clear();
+            MdContentPanel.Children.Add(new Border
+            {
+                Background = codeBg,
+                BorderBrush = borderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 10, 12, 10),
+                Child = new TextBlock
+                {
+                    Text = codeText,
+                    FontFamily = new FontFamily("Cascadia Code, Consolas, Courier New"),
+                    FontSize = 12.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true,
+                    Foreground = primaryBrush
+                }
+            });
+        }
+
+        void AddInlineRuns(InlineCollection inlines, string text)
+        {
+            int i = 0;
+            var plain = new System.Text.StringBuilder();
+            void FlushPlain()
+            {
+                if (plain.Length > 0)
+                {
+                    inlines.Add(new Run { Text = plain.ToString() });
+                    plain.Clear();
+                }
+            }
+
+            while (i < text.Length)
+            {
+                // Bold **text**
+                if (i + 1 < text.Length && text[i] == '*' && text[i + 1] == '*')
+                {
+                    int end = text.IndexOf("**", i + 2, StringComparison.Ordinal);
+                    if (end > i + 2)
+                    {
+                        FlushPlain();
+                        inlines.Add(new Bold
+                        {
+                            Inlines = { new Run { Text = text.Substring(i + 2, end - (i + 2)) } }
+                        });
+                        i = end + 2;
+                        continue;
+                    }
+                }
+                // Inline code `text`
+                if (text[i] == '`')
+                {
+                    int end = text.IndexOf('`', i + 1);
+                    if (end > i + 1)
+                    {
+                        FlushPlain();
+                        inlines.Add(new Run
+                        {
+                            Text = text.Substring(i + 1, end - (i + 1)),
+                            FontFamily = new FontFamily("Cascadia Code, Consolas, Courier New"),
+                            Foreground = accentBrush ?? primaryBrush
+                        });
+                        i = end + 1;
+                        continue;
+                    }
+                }
+                // Link [label](url)
+                if (text[i] == '[')
+                {
+                    int closeBracket = text.IndexOf("](", i + 1, StringComparison.Ordinal);
+                    if (closeBracket > i + 1)
+                    {
+                        int closeParen = text.IndexOf(')', closeBracket + 2);
+                        if (closeParen > closeBracket + 2)
+                        {
+                            FlushPlain();
+                            string label = text.Substring(i + 1, closeBracket - (i + 1));
+                            string url = text.Substring(closeBracket + 2, closeParen - (closeBracket + 2));
+                            var run = new Run { Text = label, Foreground = accentBrush ?? primaryBrush };
+                            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                            {
+                                var link = new Hyperlink { NavigateUri = uri };
+                                link.Inlines.Add(run);
+                                inlines.Add(link);
+                            }
+                            else
+                            {
+                                inlines.Add(run);
+                            }
+                            i = closeParen + 1;
+                            continue;
+                        }
+                    }
+                }
+                // Italic *text*
+                if (text[i] == '*')
+                {
+                    int end = text.IndexOf('*', i + 1);
+                    if (end > i + 1)
+                    {
+                        FlushPlain();
+                        inlines.Add(new Italic
+                        {
+                            Inlines = { new Run { Text = text.Substring(i + 1, end - (i + 1)) } }
+                        });
+                        i = end + 1;
+                        continue;
+                    }
+                }
+
+                plain.Append(text[i]);
+                i++;
+            }
+            FlushPlain();
+        }
+
+        foreach (var rawLine in lines)
+        {
+            string trimmed = rawLine.Trim();
+            if (trimmed.StartsWith("```"))
+            {
+                if (inCodeBlock)
+                {
+                    FlushCodeBlock();
+                    inCodeBlock = false;
+                }
+                else
+                {
+                    inCodeBlock = true;
+                }
+                continue;
+            }
+
+            if (inCodeBlock)
+            {
+                codeBuffer.AppendLine(rawLine);
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(rawLine))
+            {
+                MdContentPanel.Children.Add(new Border { Height = 4 });
+                continue;
+            }
+
+            // Horizontal rule
+            if (trimmed is "---" or "***" or "___")
+            {
+                MdContentPanel.Children.Add(new Border
+                {
+                    Height = 1,
+                    Background = borderBrush,
+                    Margin = new Thickness(0, 6, 0, 6)
+                });
+                continue;
+            }
+
+            // Heading
+            if (rawLine.StartsWith('#'))
+            {
+                int level = 0;
+                while (level < rawLine.Length && level < 6 && rawLine[level] == '#') level++;
+                if (level < rawLine.Length && rawLine[level] == ' ')
+                {
+                    string content = rawLine[(level + 1)..].Trim();
+                    double fontSize = level switch
+                    {
+                        1 => 26,
+                        2 => 22,
+                        3 => 18,
+                        4 => 16,
+                        5 => 14.5,
+                        _ => 13.5
+                    };
+                    var tb = new TextBlock
+                    {
+                        FontSize = fontSize,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                        Foreground = primaryBrush,
+                        Margin = new Thickness(0, level <= 2 ? 10 : 6, 0, 2)
+                    };
+                    AddInlineRuns(tb.Inlines, content);
+                    MdContentPanel.Children.Add(tb);
+                    continue;
+                }
+            }
+
+            // Blockquote
+            if (trimmed.StartsWith("> "))
+            {
+                var qText = new TextBlock
+                {
+                    FontSize = 13.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true,
+                    Foreground = secondaryBrush
+                };
+                AddInlineRuns(qText.Inlines, trimmed[2..]);
+                MdContentPanel.Children.Add(new Border
+                {
+                    BorderBrush = accentBrush ?? borderBrush,
+                    BorderThickness = new Thickness(3, 0, 0, 0),
+                    Background = codeBg,
+                    Padding = new Thickness(12, 6, 12, 6),
+                    CornerRadius = new CornerRadius(0, 4, 4, 0),
+                    Child = qText
+                });
+                continue;
+            }
+
+            // Bullet list
+            if (trimmed.StartsWith("- ") || trimmed.StartsWith("* "))
+            {
+                var grid = new Grid { ColumnSpacing = 8, Margin = new Thickness(12, 0, 0, 0) };
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.Children.Add(new TextBlock { Text = "•", FontSize = 14, Foreground = accentBrush ?? primaryBrush });
+                var itemTb = new TextBlock { FontSize = 13.5, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Foreground = primaryBrush };
+                AddInlineRuns(itemTb.Inlines, trimmed[2..]);
+                Grid.SetColumn(itemTb, 1);
+                grid.Children.Add(itemTb);
+                MdContentPanel.Children.Add(grid);
+                continue;
+            }
+
+            // Normal paragraph
+            var pTb = new TextBlock
+            {
+                FontSize = 13.5,
+                LineHeight = 21,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+                Foreground = primaryBrush
+            };
+            AddInlineRuns(pTb.Inlines, rawLine);
+            MdContentPanel.Children.Add(pTb);
+        }
+
+        if (inCodeBlock && codeBuffer.Length > 0)
+            FlushCodeBlock();
     }
 
     // ---- CSV Table Preview --------------------------------------------

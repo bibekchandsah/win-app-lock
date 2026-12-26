@@ -102,6 +102,12 @@
                     </Button>
                 </StackPanel>
 
+                <!-- Markdown controls -->
+                <StackPanel x:Name="MdControlsPanel" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                    <ToggleButton x:Name="MdRawToggle" Content="Raw text"
+                                  Click="MdRawToggle_Click" CornerRadius="4"/>
+                </StackPanel>
+
                 <!-- CSV controls -->
                 <StackPanel x:Name="CsvControlsPanel" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
                     <ToggleButton x:Name="CsvRawToggle" Content="Raw text"
@@ -306,6 +312,18 @@
                            LineHeight="20"
                            TextWrapping="Wrap"
                            HorizontalAlignment="Stretch"/>
+            </ScrollViewer>
+
+            <!-- 2c. Markdown Rendered Preview -->
+            <ScrollViewer x:Name="MdScrollViewer"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto"
+                          Visibility="Collapsed"
+                          Padding="28,20,28,24">
+                <StackPanel x:Name="MdContentPanel"
+                            Spacing="8"
+                            MaxWidth="820"
+                            HorizontalAlignment="Left"/>
             </ScrollViewer>
 
             <!-- 2b. CSV Table Preview -->

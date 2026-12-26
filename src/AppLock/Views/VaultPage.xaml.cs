@@ -425,9 +425,32 @@ public sealed partial class VaultPage : Page
             return;
         }
 
-        // Show unlock dialog
+        // Show unlock dialog (or open directly if passwordless)
         var reg = ServiceContainer.Settings.Vault.Vaults.Find(v => v.Id == card.Id);
         if (reg == null) return;
+
+        if (reg.IsPasswordless)
+        {
+            try
+            {
+                var session = await mgr.TryUnlockPasswordlessAsync(reg);
+                if (session != null)
+                {
+                    reg.LastOpened = DateTime.UtcNow;
+                    if (session.Index.Revision > reg.HighestIndexRevision)
+                        reg.HighestIndexRevision = session.Index.Revision;
+                    ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+                    ViewModel.LoadVaults();
+                    Frame.Navigate(typeof(VaultBrowserPage), session);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogAction("Vault", $"Passwordless unlock failed for '{reg.Name}', falling back to dialog: {ex.Message}");
+            }
+        }
 
         var dialog = new UnlockVaultDialog(reg) { XamlRoot = this.XamlRoot };
         var result = await dialog.ShowAsync();
@@ -574,8 +597,10 @@ public sealed partial class VaultPage : Page
 
         var pwdBox = new PasswordBox
         {
-            Header = "Enter vault password to confirm deletion",
-            PlaceholderText = "Vault password",
+            Header = reg.IsPasswordless
+                ? "Enter AppLock password to confirm deletion"
+                : "Enter vault password to confirm deletion",
+            PlaceholderText = reg.IsPasswordless ? "AppLock password" : "Vault password",
             CornerRadius = new CornerRadius(4)
         };
         var errText = new TextBlock
@@ -601,6 +626,75 @@ public sealed partial class VaultPage : Page
             RequestedTheme = CurrentActualTheme
         };
 
+        void DeleteVaultNow(string reason)
+        {
+            if (ServiceContainer.VaultSessionManager.IsUnlocked(reg.Id))
+                ServiceContainer.VaultSessionManager.Lock(reg.Id);
+
+            if (Directory.Exists(reg.Path))
+                Directory.Delete(reg.Path, recursive: true);
+
+            ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == reg.Id);
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+            LogService.LogAction("Vault", $"Vault '{reg.Name}' deleted ({reason}).");
+            ViewModel.LoadVaults();
+        }
+
+        if (ServiceContainer.Settings.WindowsHelloEnabled)
+        {
+            var helloBtn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                CornerRadius = new CornerRadius(4),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Children =
+                    {
+                        new FontIcon
+                        {
+                            Glyph = "\uE928",
+                            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe Fluent Icons"),
+                            FontSize = 15
+                        },
+                        new TextBlock { Text = "Verify with Windows Hello & delete" }
+                    }
+                }
+            };
+            helloBtn.Click += async (_, _) =>
+            {
+                helloBtn.IsEnabled = false;
+                errText.Visibility = Visibility.Collapsed;
+                try
+                {
+                    var hello = new HelloService();
+                    if (await hello.RequestVerificationAsync($"Confirm deleting vault '{reg.Name}'"))
+                    {
+                        DeleteVaultNow("verified via Windows Hello");
+                        confirmDlg.Hide();
+                    }
+                    else
+                    {
+                        errText.Text = "Windows Hello verification was cancelled or failed.";
+                        errText.Visibility = Visibility.Visible;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errText.Text = $"Failed to delete vault: {ex.Message}";
+                    errText.Visibility = Visibility.Visible;
+                }
+                finally
+                {
+                    helloBtn.IsEnabled = true;
+                }
+            };
+            panel.Children.Add(helloBtn);
+        }
+
         confirmDlg.PrimaryButtonClick += async (s, args) =>
         {
             var deferral = args.GetDeferral();
@@ -610,9 +704,27 @@ public sealed partial class VaultPage : Page
                 string pw = pwdBox.Password;
                 if (string.IsNullOrEmpty(pw))
                 {
-                    errText.Text = "Please enter the vault password to confirm deletion.";
+                    errText.Text = reg.IsPasswordless
+                        ? "Please enter your AppLock password to confirm deletion."
+                        : "Please enter the vault password to confirm deletion.";
                     errText.Visibility = Visibility.Visible;
                     args.Cancel = true;
+                    return;
+                }
+
+                if (reg.IsPasswordless)
+                {
+                    bool ok = ServiceContainer.AuthService.VerifyPassword(pw);
+                    pwdBox.Password = string.Empty;
+                    if (!ok)
+                    {
+                        errText.Text = "Incorrect AppLock password. Deletion cancelled.";
+                        errText.Visibility = Visibility.Visible;
+                        args.Cancel = true;
+                        return;
+                    }
+
+                    DeleteVaultNow("verified via AppLock password");
                     return;
                 }
 
@@ -637,17 +749,7 @@ public sealed partial class VaultPage : Page
                     pwdBox.Password = string.Empty;
                 }
 
-                if (ServiceContainer.VaultSessionManager.IsUnlocked(reg.Id))
-                    ServiceContainer.VaultSessionManager.Lock(reg.Id);
-
-                if (Directory.Exists(reg.Path))
-                    Directory.Delete(reg.Path, recursive: true);
-
-                ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == reg.Id);
-                ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
-
-                LogService.LogAction("Vault", $"Vault '{reg.Name}' deleted after password verification.");
-                ViewModel.LoadVaults();
+                DeleteVaultNow("verified via vault password");
             }
             catch (Exception ex)
             {

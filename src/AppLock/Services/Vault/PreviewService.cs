@@ -13,6 +13,7 @@ public enum PreviewCategory
 {
     Image,
     Text,
+    Markdown,
     Csv,
     Pdf,
     Media,
@@ -72,6 +73,10 @@ public static class PreviewService
         if (string.Equals(ext, ".csv", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(ext, ".tsv", StringComparison.OrdinalIgnoreCase))
             return PreviewCategory.Csv;
+
+        if (string.Equals(ext, ".md", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ext, ".markdown", StringComparison.OrdinalIgnoreCase))
+            return PreviewCategory.Markdown;
 
         if (ImageExts.Contains(ext))
             return PreviewCategory.Image;
