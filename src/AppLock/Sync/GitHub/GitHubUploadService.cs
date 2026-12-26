@@ -45,19 +45,49 @@ public sealed class GitHubUploadOptions
 
 /// <summary>
 /// Builds the path of one uploaded file inside the repository:
-/// uploads/activity/{uid}/{deviceId}/{file} and
-/// uploads/screenshots/{uid}/{deviceId}/{week folder}/{file}.
+/// uploads/activity/{uid}/{deviceFolder}/{file} and
+/// uploads/screenshots/{uid}/{deviceFolder}/{week folder}/{file}.
+/// The device folder is the device name plus the PC user name, for example
+/// DESKTOP-F4VUH9K_bibek, so a reader can tell which PC and which person it is.
 /// </summary>
 public static class GitHubUploadPaths
 {
     public static string NormalizeRoot(string? root)
         => (root ?? string.Empty).Trim().Replace('\\', '/').Trim('/');
 
-    public static string ActivityRemotePath(string uploadRoot, string uid, string deviceId, string fileName)
-        => $"{NormalizeRoot(uploadRoot)}/activity/{uid}/{deviceId}/{fileName}";
+    /// <summary>Makes one folder name the device name and the PC user name, separated by "_".</summary>
+    public static string DeviceFolder(string? deviceName, string? pcName)
+    {
+        var device = SanitizeName(deviceName);
+        var pc = SanitizeName(pcName);
 
-    public static string ScreenshotRemotePath(string uploadRoot, string uid, string deviceId, string relativePath)
-        => $"{NormalizeRoot(uploadRoot)}/screenshots/{uid}/{deviceId}/{relativePath.Replace('\\', '/').Trim('/')}";
+        if (device.Length == 0) return pc;
+        if (pc.Length == 0) return device;
+        return $"{device}_{pc}";
+    }
+
+    private static string SanitizeName(string? value)
+    {
+        var source = (value ?? string.Empty).Trim();
+        if (source.Length == 0) return string.Empty;
+
+        var builder = new StringBuilder(source.Length);
+        foreach (var ch in source)
+        {
+            if (ch is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*') builder.Append('-');
+            else if (char.IsWhiteSpace(ch) || char.IsControl(ch)) builder.Append('_');
+            else builder.Append(ch);
+        }
+
+        var cleaned = builder.ToString().Trim('_', '-', '.');
+        return cleaned.Length > 64 ? cleaned[..64] : cleaned;
+    }
+
+    public static string ActivityRemotePath(string uploadRoot, string uid, string deviceFolder, string fileName)
+        => $"{NormalizeRoot(uploadRoot)}/activity/{uid}/{deviceFolder}/{fileName}";
+
+    public static string ScreenshotRemotePath(string uploadRoot, string uid, string deviceFolder, string relativePath)
+        => $"{NormalizeRoot(uploadRoot)}/screenshots/{uid}/{deviceFolder}/{relativePath.Replace('\\', '/').Trim('/')}";
 }
 
 /// <summary>
@@ -101,7 +131,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private string _uid = string.Empty;
-    private string _deviceId = string.Empty;
+    private string _deviceFolder = string.Empty;
     private string _owner = string.Empty;
 
     public string LastError { get; private set; } = string.Empty;
@@ -133,19 +163,19 @@ public sealed class GitHubUploadService : IAsyncDisposable
     }
 
     /// <summary>Starts the upload loop for one linked PC. It does nothing until the config is complete.</summary>
-    public void Start(string uid, string deviceId)
+    public void Start(string uid, string deviceFolder)
     {
-        if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(deviceId)) return;
-        if (IsRunning && uid == _uid && deviceId == _deviceId) return;
+        if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(deviceFolder)) return;
+        if (IsRunning && uid == _uid && deviceFolder == _deviceFolder) return;
 
         Stop();
         _uid = uid;
-        _deviceId = deviceId;
-        Log("started");
+        _deviceFolder = deviceFolder;
+        Log($"started for {deviceFolder}");
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         var loopUid = uid;
-        var loopDevice = deviceId;
+        var loopDevice = deviceFolder;
 
         _loop = Task.Run(async () =>
         {
@@ -196,16 +226,16 @@ public sealed class GitHubUploadService : IAsyncDisposable
     /// One upload pass: finds the changed logs and screenshots, makes sure the repository and the
     /// branch exist, and writes all changed files in one commit. Returns true when nothing failed.
     /// </summary>
-    public async Task<bool> RunOnceAsync(string uid, string deviceId, CancellationToken ct = default)
+    public async Task<bool> RunOnceAsync(string uid, string deviceFolder, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var options = GitHubUploadOptions.FromConfig(_configProvider());
             if (!options.IsConfigured) { LastError = string.Empty; return false; }
-            if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(deviceId)) return false;
+            if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(deviceFolder)) return false;
 
-            var pending = CollectPending(options, uid, deviceId, ct);
+            var pending = CollectPending(options, uid, deviceFolder, ct);
             Log($"pass: {pending.Count} changed file(s)");
 
             // Skip the active readable log when it went up less than the gap ago. New screenshots
@@ -287,7 +317,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
 
     // ------------------------------------------------------------------ local files
 
-    private List<PendingFile> CollectPending(GitHubUploadOptions options, string uid, string deviceId, CancellationToken ct)
+    private List<PendingFile> CollectPending(GitHubUploadOptions options, string uid, string deviceFolder, CancellationToken ct)
     {
         var pending = new List<PendingFile>();
         string root;
@@ -308,7 +338,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
             foreach (var path in SafeEnumerateFiles(activityDir, "*.txt", SearchOption.TopDirectoryOnly))
             {
                 var name = Path.GetFileName(path);
-                var remote = GitHubUploadPaths.ActivityRemotePath(options.UploadRoot, uid, deviceId, name);
+                var remote = GitHubUploadPaths.ActivityRemotePath(options.UploadRoot, uid, deviceFolder, name);
                 Consider(path, remote, IsActiveReadableName(name), pending, ct);
             }
         }
@@ -319,7 +349,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
             foreach (var path in SafeEnumerateFiles(shotsDir, "*.png", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(shotsDir, path);
-                var remote = GitHubUploadPaths.ScreenshotRemotePath(options.UploadRoot, uid, deviceId, relative);
+                var remote = GitHubUploadPaths.ScreenshotRemotePath(options.UploadRoot, uid, deviceFolder, relative);
                 Consider(path, remote, isActiveReadable: false, pending, ct);
             }
         }

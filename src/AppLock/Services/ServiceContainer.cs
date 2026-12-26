@@ -809,7 +809,7 @@ public static class ServiceContainer
             SyncEngine.Start(account.Uid, SyncDevice.DeviceId);
             SyncCommands.Start(account.Uid, SyncDevice.DeviceId);
             StartContentSync(account.Uid);
-            GitHubUploads.Start(account.Uid, SyncDevice.DeviceId);
+            GitHubUploads.Start(account.Uid, GitHubUploadPaths.DeviceFolder(SyncDevice.DeviceName, Environment.UserName));
         }
         else
         {

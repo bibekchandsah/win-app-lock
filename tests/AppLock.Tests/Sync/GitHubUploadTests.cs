@@ -22,18 +22,29 @@ public sealed class GitHubUploadTests
     public void Paths_MatchTheRequestedLayout()
     {
         Assert.Equal(
-            "applockSync/uploads/activity/user-uuid/device-id/2026_12_26.txt",
-            GitHubUploadPaths.ActivityRemotePath("applockSync/uploads", "user-uuid", "device-id", "2026_12_26.txt"));
+            "applockSync/uploads/activity/user-uuid/DESKTOP-F4VUH9K_bibek/2026_12_26.txt",
+            GitHubUploadPaths.ActivityRemotePath("applockSync/uploads", "user-uuid", "DESKTOP-F4VUH9K_bibek", "2026_12_26.txt"));
 
         Assert.Equal(
-            "applockSync/uploads/screenshots/user-uuid/device-id/2026_12_07-2026_12_13/2026-12-07_21-49-22-802.png",
-            GitHubUploadPaths.ScreenshotRemotePath("applockSync/uploads", "user-uuid", "device-id",
+            "applockSync/uploads/screenshots/user-uuid/DESKTOP-F4VUH9K_bibek/2026_12_07-2026_12_13/2026-12-07_21-49-22-802.png",
+            GitHubUploadPaths.ScreenshotRemotePath("applockSync/uploads", "user-uuid", "DESKTOP-F4VUH9K_bibek",
                 @"2026_12_07-2026_12_13\2026-12-07_21-49-22-802.png"));
 
         // A leading slash or a trailing slash in the config must not change the path.
         Assert.Equal(
             "applockSync/uploads/activity/u/d/2026_12_26.txt",
             GitHubUploadPaths.ActivityRemotePath(" /applockSync/uploads/ ", "u", "d", "2026_12_26.txt"));
+    }
+
+    [Fact]
+    public void DeviceFolder_JoinsTheDeviceNameAndThePcUserName()
+    {
+        Assert.Equal("DESKTOP-F4VUH9K_bibek", GitHubUploadPaths.DeviceFolder("DESKTOP-F4VUH9K", "bibek"));
+        Assert.Equal("DESKTOP-F4VUH9K", GitHubUploadPaths.DeviceFolder("DESKTOP-F4VUH9K", ""));
+        Assert.Equal("bibek", GitHubUploadPaths.DeviceFolder("  ", "bibek"));
+        Assert.Equal("My_PC_bibek", GitHubUploadPaths.DeviceFolder("My PC", "bibek"));
+        // Path characters cannot reach the repository path.
+        Assert.Equal("a-b_bibek", GitHubUploadPaths.DeviceFolder("a/b", "bibek"));
     }
 
     [Fact]
