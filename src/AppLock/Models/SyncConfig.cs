@@ -29,6 +29,14 @@ public sealed class SyncConfig
     /// <summary>Folder inside the repository that receives the uploads, for example applockSync/uploads.</summary>
     public string GitHubRepoUpload { get; set; } = string.Empty;
 
+    /// <summary>ipinfo.io token. The PC uses it to read its public IP details for the web dashboard.</summary>
+    [JsonPropertyName("ipinfoAPI")]
+    public string IpInfoApiKey { get; set; } = string.Empty;
+
+    /// <summary>iplocate.io token. The PC uses it only for the full IP details on request (1000 a day).</summary>
+    [JsonPropertyName("iplocateAPI")]
+    public string IplocateApiKey { get; set; } = string.Empty;
+
     /// <summary>Local development against the Firebase Emulator Suite instead of the cloud.</summary>
     public bool UseEmulator { get; set; }
     public string EmulatorHost { get; set; } = "127.0.0.1";
@@ -144,6 +152,8 @@ public static class SyncConfigStore
         SetIfPresent("APPLOCK_SYNC_DATABASE_URL", v => config.DatabaseUrl = v);
         SetIfPresent("APPLOCK_SYNC_GOOGLE_CLIENT_ID", v => config.GoogleClientId = v);
         SetIfPresent("APPLOCK_SYNC_GOOGLE_CLIENT_SECRET", v => config.GoogleClientSecret = v);
+        SetIfPresent("APPLOCK_SYNC_IPINFO_API", v => config.IpInfoApiKey = v);
+        SetIfPresent("APPLOCK_SYNC_IPLOCATE_API", v => config.IplocateApiKey = v);
 
         var emulator = Environment.GetEnvironmentVariable("APPLOCK_SYNC_EMULATOR");
         if (emulator is "1" or "true")

@@ -18,7 +18,9 @@
   import { onValue, ref, remove } from 'firebase/database';
   import { ENVELOPE_VERSION, fromUtf8, openEnvelope, sealString } from './lib/crypto';
   import {
+    describeIpDetails,
     deviceNamePath,
+    requestIpDetails,
     subscribeDevices,
     toDeviceSummaries,
     type DeviceRecord,
@@ -199,6 +201,9 @@
   let devices = $state<Record<string, DeviceRecord>>({});
   let now = $state(Date.now());
   let selectedId = $state<string | null>(null);
+  let ipDetailsBusy = $state(false);
+  let ipDetailsNote = $state('');
+  let lastIpDetailsAt = $state(0);
   // The PC whose Delete button was pressed once; the row then shows the confirmation.
   let pendingRemoveId = $state<string | null>(null);
   let live = $state<LiveState>({});
@@ -563,6 +568,16 @@
   const summaries = $derived(toDeviceSummaries(devices, now, decryptedNames));
   const onlineCount = $derived(summaries.filter((device) => device.online).length);
   const selected = $derived(summaries.find((device) => device.id === selectedId) ?? null);
+
+  // The PC answers the "More details" request by writing ipDetails; a new time clears the wait.
+  $effect(() => {
+    const at = selected?.ipDetails?.updatedAt ?? 0;
+    if (at > 0 && at !== lastIpDetailsAt) {
+      lastIpDetailsAt = at;
+      ipDetailsBusy = false;
+      ipDetailsNote = '';
+    }
+  });
   const charts = $derived(
     (['cpu', 'ram', 'disk', 'gpu'] as const).map((key) => {
       const values = perf.map((sample) => sample[key] ?? 0);
@@ -949,6 +964,30 @@
    * Unlinks a PC by removing its device entry from this account. Its dashboard, presence and sealed
    * name go with it; a PC that is still signed in to Sync writes its entry back on the next sync.
    */
+  /** Writes the request node; the PC answers with one iplocate.io lookup into ipDetails. */
+  async function askIpDetails(device: DeviceSummary): Promise<void> {
+    if (!firebase || !user) return;
+
+    ipDetailsBusy = true;
+    ipDetailsNote = '';
+    const asked = Date.now();
+
+    try {
+      await requestIpDetails(firebase.db, user.uid, device.id);
+    } catch {
+      ipDetailsBusy = false;
+      ipDetailsNote = 'Could not ask the PC for details. Check your connection.';
+      return;
+    }
+
+    window.setTimeout(() => {
+      if (ipDetailsBusy && (selected?.ipDetails?.updatedAt ?? 0) <= asked) {
+        ipDetailsBusy = false;
+        ipDetailsNote = 'No answer from the PC yet. Make sure AppLock is running and online.';
+      }
+    }, 20000);
+  }
+
   async function removeDevice(device: DeviceSummary): Promise<void> {
     const services = firebase;
     const account = user;
@@ -1825,7 +1864,7 @@
     lockKeys(keys);
     keys = null;
     audioLists = { speakers: [], microphones: [] };
-    controls = { keyboardEnabled: null, micLocked: null, clipboardItems: null };
+    controls = { keyboardEnabled: null, micLocked: null, clipboardItems: null, remoteDnd: null };
     appVolumes = [];
     mediaSessions = [];
     message = 'Locked. The keys are gone from this tab.';
@@ -2376,6 +2415,9 @@
                     <span class="device-meta">
                       {[device.os, device.app && `AppLock ${device.app}`].filter(Boolean).join(' · ') || 'metadata pending'}
                     </span>
+                    {#if device.ipLine}
+                      <span class="device-meta">{device.ipLine}</span>
+                    {/if}
                   </span>
 
                   <span class="device-state">
@@ -2555,6 +2597,60 @@
                   </span>
                 </p>
               </div>
+            </div>
+
+            <div class="panel">
+              <h3>
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z" />
+                  <circle cx="12" cy="10" r="2.5" />
+                </svg>
+                Network location
+              </h3>
+              {#if selected.ip}
+                <div class="switch-rows">
+                  <p class="switch-row">
+                    <span class="switch-name">Public IP</span>
+                    <span class="switch-value">{selected.ip}</span>
+                  </p>
+                  <p class="switch-row">
+                    <span class="switch-name">Place</span>
+                    <span class="switch-value">{selected.ipLocation || '—'}</span>
+                  </p>
+                  <p class="switch-row">
+                    <span class="switch-name">Provider</span>
+                    <span class="switch-value">{selected.ipOrg || '—'}</span>
+                  </p>
+                  <p class="switch-row">
+                    <span class="switch-name">Time zone</span>
+                    <span class="switch-value">{selected.ipTimezone || '—'}</span>
+                  </p>
+                </div>
+                <div class="actions">
+                  <button
+                    type="button"
+                    disabled={ipDetailsBusy}
+                    onclick={() => void askIpDetails(selected)}
+                  >
+                    {ipDetailsBusy ? 'Asking the PC…' : 'More details'}
+                  </button>
+                </div>
+                {#if ipDetailsNote}
+                  <p class="muted">{ipDetailsNote}</p>
+                {/if}
+                {#if selected.ipDetails}
+                  <div class="switch-rows">
+                    {#each describeIpDetails(selected.ipDetails) as row}
+                      <p class="switch-row">
+                        <span class="switch-name">{row.label}</span>
+                        <span class="switch-value">{row.value}</span>
+                      </p>
+                    {/each}
+                  </div>
+                {/if}
+              {:else}
+                <p class="muted">This PC has not sent its IP details yet.</p>
+              {/if}
             </div>
           </div>
 

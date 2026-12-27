@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanDeviceRecords, deviceNamePath, toDeviceSummaries } from './devices';
+import { cleanDeviceRecords, describeIpDetails, deviceNamePath, toDeviceSummaries } from './devices';
 
 const NOW = 1_790_000_000_000;
 const ONLINE = '0123456789abcdef0123456789abcdef';
@@ -77,5 +77,96 @@ describe('devices', () => {
     expect(summaries[0].nameEncrypted).toBe(false);
     expect(summaries[0].app).toBe('');
     expect(summaries[0].presenceLabel).toBe('Not seen yet');
+  });
+
+  it('shows the public IP details the PC sent', () => {
+    const summaries = toDeviceSummaries(
+      cleanDeviceRecords({
+        [ONLINE]: {
+          presence: { online: true, lastSeen: NOW },
+          ip: {
+            ip: '49.36.10.20',
+            city: 'Mumbai',
+            region: 'Maharashtra',
+            country: 'IN',
+            org: 'Jio',
+            timezone: 'Asia/Kolkata',
+          },
+        },
+        [OFFLINE]: { presence: { online: false, lastSeen: NOW - 3_600_000 }, ip: { ip: '' } },
+      }),
+      NOW,
+    );
+
+    expect(summaries[0].ip).toBe('49.36.10.20');
+    expect(summaries[0].ipLocation).toBe('Mumbai, Maharashtra, IN');
+    expect(summaries[0].ipOrg).toBe('Jio');
+    expect(summaries[0].ipTimezone).toBe('Asia/Kolkata');
+    expect(summaries[0].ipLine).toBe('Mumbai, Maharashtra, IN · 49.36.10.20 · Jio');
+
+    // A record with no IP address is ignored, so the card stays clean.
+    expect(summaries[1].ip).toBe('');
+    expect(summaries[1].ipLine).toBe('');
+  });
+
+  it('reads the full iplocate.io details and lists them as rows', () => {
+    const summaries = toDeviceSummaries(
+      cleanDeviceRecords({
+        [ONLINE]: {
+          presence: { online: true, lastSeen: NOW },
+          ipDetails: {
+            ip: '27.34.111.208',
+            country: 'Nepal',
+            country_code: 'NP',
+            is_eu: false,
+            city: 'Kathmandu',
+            continent: 'Asia',
+            latitude: 27.70169,
+            longitude: 85.3206,
+            time_zone: 'Asia/Kathmandu',
+            postal_code: null,
+            subdivision: 'Bagmati Province',
+            currency_code: 'NPR',
+            calling_code: '977',
+            is_anycast: false,
+            is_satellite: false,
+            asn: {
+              asn: 'AS17501',
+              route: '27.34.0.0/17',
+              netname: 'WLINK-NEPAL-AS-AP',
+              name: 'WorldLink Communications',
+              country_code: 'NP',
+              domain: 'worldlink.com.np',
+              type: 'isp',
+              rir: 'APNIC',
+            },
+            privacy: { is_abuser: true, is_vpn: false },
+            company: { name: 'Dynamic allocation', domain: 'worldlink.com.np', type: 'isp' },
+            abuse: { email: 'abuse@worldlink.com.np', network: '27.34.111.0 - 27.34.111.255' },
+            updatedAt: NOW - 1_000,
+          },
+        },
+      }),
+      NOW,
+    );
+
+    const details = summaries[0].ipDetails;
+    expect(details?.ip).toBe('27.34.111.208');
+    expect(details?.postalCode).toBe('');
+    expect(details?.asn?.netname).toBe('WLINK-NEPAL-AS-AP');
+    expect(details?.privacy?.isAbuser).toBe(true);
+    expect(details?.privacy?.isVpn).toBe(false);
+    expect(details?.updatedAt).toBe(NOW - 1_000);
+
+    const rows = describeIpDetails(details!);
+    const value = (label: string) => rows.find((row) => row.label === label)?.value;
+    expect(value('Country')).toBe('Nepal (NP)');
+    expect(value('Place')).toBe('Kathmandu, Bagmati Province, Asia');
+    expect(value('Network')).toBe('AS17501 · WorldLink Communications · WLINK-NEPAL-AS-AP');
+    expect(value('Privacy flags')).toBe('Abuser');
+    expect(value('Abuse contact')).toBe('abuse@worldlink.com.np');
+
+    // No details yet stays null.
+    expect(toDeviceSummaries(cleanDeviceRecords({ [OFFLINE]: { presence: {} } }), NOW)[0].ipDetails).toBeNull();
   });
 });

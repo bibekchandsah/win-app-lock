@@ -62,6 +62,7 @@ public partial class SyncSettingsViewModel : ObservableObject
     [ObservableProperty] private string _deviceName = string.Empty;
     [ObservableProperty] private string _deviceStatus = string.Empty;
     [ObservableProperty] private bool _canLinkDevice;
+    [ObservableProperty] private string _ipInfoText = string.Empty;
 
     [ObservableProperty] private string _syncStatusText = string.Empty;
     [ObservableProperty] private string _dataUsedToday = string.Empty;
@@ -163,6 +164,10 @@ public partial class SyncSettingsViewModel : ObservableObject
         IsDeviceLinked = _device.IsRegistered;
         CanLinkDevice = IsSignedIn && _auth.CanSync && Config.IsConfigured;
         DeviceStatus = DescribeDevice();
+        var summary = AppLock.Services.ServiceContainer.IpInfoService.SummaryText;
+        IpInfoText = IsDeviceLinked
+            ? string.IsNullOrEmpty(summary) ? "Press Info to read this PC's public IP details." : summary
+            : string.Empty;
         RefreshSyncState();
         RefreshRemoteState();
     }
@@ -349,6 +354,26 @@ public partial class SyncSettingsViewModel : ObservableObject
               (entry.SecurityEvent ? " · security event" : string.Empty)
             : "No remote command has arrived yet.";
     }
+
+    /// <summary>Info button: asks ipinfo.io again and returns the short details as text.</summary>
+    public async Task<string> RefreshIpInfoTextAsync()
+    {
+        IsBusy = true;
+        try
+        {
+            var text = await AppLock.Services.ServiceContainer.IpInfoService.RefreshInfoTextAsync();
+            IpInfoText = AppLock.Services.ServiceContainer.IpInfoService.SummaryText;
+            return text;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>More details button: one iplocate.io lookup and the full details as text.</summary>
+    public Task<string> LoadIpLocateTextAsync()
+        => AppLock.Services.ServiceContainer.IpInfoService.LoadMoreDetailsTextAsync();
 
     [RelayCommand]
     private async Task SyncNowAsync()

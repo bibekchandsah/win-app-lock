@@ -86,8 +86,12 @@ public static class GitHubUploadPaths
         return $"{stem}_{folder}{extension}";
     }
 
-    /// <summary>Makes the commit message for one batch of uploaded files.</summary>
-    public static string CommitMessage(IReadOnlyList<string> remotePaths, string deviceFolder)
+    /// <summary>
+    /// Makes the commit message for one batch of uploaded files, for example
+    /// "Updating DESKTOP-F4VUH9K_bibek-Kathmandu 2026_12_26_DESKTOP-F4VUH9K_bibek.txt".
+    /// The place comes from the last ipinfo.io answer and is left out when it is not known yet.
+    /// </summary>
+    public static string CommitMessage(IReadOnlyList<string> remotePaths, string deviceFolder, string? place = null)
     {
         if (remotePaths.Count == 0) return "Upload files from AppLock";
 
@@ -97,12 +101,15 @@ public static class GitHubUploadPaths
             return index >= 0 ? path[(index + 1)..] : path;
         }
 
+        var folder = (deviceFolder ?? string.Empty).Trim();
+        var where = (place ?? string.Empty).Trim();
+        if (where.Length > 48) where = where[..48];
+        var prefix = folder.Length == 0 ? where : where.Length == 0 ? folder : $"{folder}-{where}";
+        var lead = prefix.Length == 0 ? "Updating" : $"Updating {prefix}";
+
         if (remotePaths.Count == 1)
         {
-            var kind = remotePaths[0].Contains("/screenshots/", StringComparison.OrdinalIgnoreCase)
-                ? "screenshot"
-                : "activity log";
-            return $"Upload {kind} {FileName(remotePaths[0])}";
+            return $"{lead} {FileName(remotePaths[0])}";
         }
 
         var screenshots = remotePaths.Count(path => path.Contains("/screenshots/", StringComparison.OrdinalIgnoreCase));
@@ -111,8 +118,7 @@ public static class GitHubUploadPaths
         if (activity > 0) parts.Add(activity == 1 ? "1 activity log" : $"{activity} activity logs");
         if (screenshots > 0) parts.Add(screenshots == 1 ? "1 screenshot" : $"{screenshots} screenshots");
 
-        var from = string.IsNullOrWhiteSpace(deviceFolder) ? string.Empty : $" from {deviceFolder}";
-        return $"Upload {string.Join(" and ", parts)}{from}";
+        return $"{lead} {string.Join(" and ", parts)}";
     }
 
     /// <summary>Makes one folder name the device name and the PC user name, separated by "_".</summary>
@@ -181,6 +187,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
 
     private readonly Func<SyncConfig> _configProvider;
     private readonly Func<string> _activityRootProvider;
+    private readonly Func<string?>? _placeProvider;
     private readonly HttpClient _http;
     private readonly string _ledgerPath;
     private readonly TimeSpan _interval;
@@ -209,10 +216,12 @@ public sealed class GitHubUploadService : IAsyncDisposable
         HttpClient? http = null,
         string? ledgerPath = null,
         TimeSpan? interval = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Func<string?>? placeProvider = null)
     {
         _configProvider = configProvider ?? throw new ArgumentNullException(nameof(configProvider));
         _activityRootProvider = activityRootProvider ?? throw new ArgumentNullException(nameof(activityRootProvider));
+        _placeProvider = placeProvider;
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(100) };
         _ledgerPath = ledgerPath ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -341,7 +350,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
 
                 if (entries.Count == 0) continue;
 
-                await CreateCommitAsync(options, owner, branch, entries, deviceFolder, ct).ConfigureAwait(false);
+                await CreateCommitAsync(options, owner, branch, entries, deviceFolder, _placeProvider?.Invoke(), ct).ConfigureAwait(false);
 
                 now = _clock();
                 foreach (var file in uploaded)
@@ -664,7 +673,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
     }
 
     private async Task CreateCommitAsync(GitHubUploadOptions options, string owner, string branch,
-        IReadOnlyList<(string Path, string Sha)> entries, string deviceFolder, CancellationToken ct)
+        IReadOnlyList<(string Path, string Sha)> entries, string deviceFolder, string? place, CancellationToken ct)
     {
         var repoUrl = $"{ApiRoot}/repos/{owner}/{Uri.EscapeDataString(options.RepoName)}";
         var escapedBranch = string.Join("/", branch.Split('/').Select(Uri.EscapeDataString));
@@ -719,7 +728,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
         string treeSha;
         using (var doc = JsonDocument.Parse(treeBody)) treeSha = doc.RootElement.GetProperty("sha").GetString()!;
 
-        var message = GitHubUploadPaths.CommitMessage(entries.Select(entry => entry.Path).ToArray(), deviceFolder);
+        var message = GitHubUploadPaths.CommitMessage(entries.Select(entry => entry.Path).ToArray(), deviceFolder, place);
 
         var commitPayload = new Dictionary<string, object?>
         {

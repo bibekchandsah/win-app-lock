@@ -130,6 +130,54 @@ public sealed partial class SyncSettingsPage : Page
         }
     }
 
+    /// <summary>Reads ipinfo.io again and shows the short details; the dialog offers More details.</summary>
+    private async void IpInfo_Click(object sender, RoutedEventArgs e)
+    {
+        var text = await ViewModel.RefreshIpInfoTextAsync();
+        var dialog = new ContentDialog
+        {
+            Title = "Public IP details",
+            Content = new ScrollViewer
+            {
+                MaxHeight = 380,
+                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+            },
+            PrimaryButtonText = "More details",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+            RequestedTheme = ServiceContainer.CurrentTheme,
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await ShowIpLocateAsync();
+        }
+    }
+
+    /// <summary>One iplocate.io lookup (1000 a day on the free key) and the full details.</summary>
+    private async void IpMoreDetails_Click(object sender, RoutedEventArgs e) => await ShowIpLocateAsync();
+
+    private async Task ShowIpLocateAsync()
+    {
+        var text = await ViewModel.LoadIpLocateTextAsync();
+        var dialog = new ContentDialog
+        {
+            Title = "Full IP details from iplocate.io",
+            Content = new ScrollViewer
+            {
+                MaxHeight = 460,
+                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+            },
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+            RequestedTheme = ServiceContainer.CurrentTheme,
+        };
+
+        await dialog.ShowAsync();
+    }
+
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         // The view model clears Password after a successful sign-in; keep the box in step.

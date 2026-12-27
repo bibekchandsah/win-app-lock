@@ -53,6 +53,73 @@
                 ".validate": "newData.isNumber() && newData.val() > 0"
               }
             },
+            "ip": {
+              "ip": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64" },
+              "city": { ".validate": "newData.isString() && newData.val().length <= 128" },
+              "region": { ".validate": "newData.isString() && newData.val().length <= 128" },
+              "country": { ".validate": "newData.isString() && newData.val().length <= 64" },
+              "loc": { ".validate": "newData.isString() && newData.val().length <= 64" },
+              "org": { ".validate": "newData.isString() && newData.val().length <= 256" },
+              "timezone": { ".validate": "newData.isString() && newData.val().length <= 64" },
+              "postal": { ".validate": "newData.isString() && newData.val().length <= 32" },
+              "hostname": { ".validate": "newData.isString() && newData.val().length <= 256" },
+              "updatedAt": { ".validate": "newData.isNumber() && newData.val() > 0" }
+            },
+            "ipDetailsRequest": {
+              "at": { ".validate": "newData.isNumber() && newData.val() > 0" }
+            },
+            "ipDetails": {
+              "ip": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64" },
+              "country": { ".validate": "newData.isString() && newData.val().length <= 128" },
+              "country_code": { ".validate": "newData.isString() && newData.val().length <= 8" },
+              "is_eu": { ".validate": "newData.isBoolean()" },
+              "city": { ".validate": "newData.isString() && newData.val().length <= 128" },
+              "continent": { ".validate": "newData.isString() && newData.val().length <= 64" },
+              "latitude": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+              "longitude": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+              "time_zone": { ".validate": "newData.isString() && newData.val().length <= 64" },
+              "postal_code": { ".validate": "newData.isString() && newData.val().length <= 32" },
+              "subdivision": { ".validate": "newData.isString() && newData.val().length <= 128" },
+              "currency_code": { ".validate": "newData.isString() && newData.val().length <= 8" },
+              "calling_code": { ".validate": "newData.isString() && newData.val().length <= 8" },
+              "is_anycast": { ".validate": "newData.isBoolean()" },
+              "is_satellite": { ".validate": "newData.isBoolean()" },
+              "asn": {
+                "asn": { ".validate": "newData.isString() && newData.val().length <= 32" },
+                "route": { ".validate": "newData.isString() && newData.val().length <= 64" },
+                "netname": { ".validate": "newData.isString() && newData.val().length <= 128" },
+                "name": { ".validate": "newData.isString() && newData.val().length <= 256" },
+                "country_code": { ".validate": "newData.isString() && newData.val().length <= 8" },
+                "domain": { ".validate": "newData.isString() && newData.val().length <= 128" },
+                "type": { ".validate": "newData.isString() && newData.val().length <= 32" },
+                "rir": { ".validate": "newData.isString() && newData.val().length <= 32" }
+              },
+              "privacy": {
+                "is_abuser": { ".validate": "newData.isBoolean()" },
+                "is_anonymous": { ".validate": "newData.isBoolean()" },
+                "is_bogon": { ".validate": "newData.isBoolean()" },
+                "is_hosting": { ".validate": "newData.isBoolean()" },
+                "is_icloud_relay": { ".validate": "newData.isBoolean()" },
+                "is_proxy": { ".validate": "newData.isBoolean()" },
+                "is_tor": { ".validate": "newData.isBoolean()" },
+                "is_vpn": { ".validate": "newData.isBoolean()" }
+              },
+              "company": {
+                "name": { ".validate": "newData.isString() && newData.val().length <= 256" },
+                "domain": { ".validate": "newData.isString() && newData.val().length <= 128" },
+                "country_code": { ".validate": "newData.isString() && newData.val().length <= 8" },
+                "type": { ".validate": "newData.isString() && newData.val().length <= 32" }
+              },
+              "abuse": {
+                "address": { ".validate": "newData.isString() && newData.val().length <= 256" },
+                "country_code": { ".validate": "newData.isString() && newData.val().length <= 8" },
+                "email": { ".validate": "newData.isString() && newData.val().length <= 128" },
+                "name": { ".validate": "newData.isString() && newData.val().length <= 128" },
+                "network": { ".validate": "newData.isString() && newData.val().length <= 64" },
+                "phone": { ".validate": "newData.isString() && newData.val().length <= 64" }
+              },
+              "updatedAt": { ".validate": "newData.isNumber() && newData.val() > 0" }
+            },
             "live": {
               "battery": {
                 "percent": {

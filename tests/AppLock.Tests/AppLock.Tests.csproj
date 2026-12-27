@@ -231,6 +231,7 @@
     <Compile Include="..\..\src\AppLock\Sync\Rtdb\RtdbClient.cs" Link="Sync\Rtdb\RtdbClient.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Rtdb\UnavailableRtdbClient.cs" Link="Sync\Rtdb\UnavailableRtdbClient.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Devices\SyncDeviceService.cs" Link="Sync\Devices\SyncDeviceService.cs" />
+    <Compile Include="..\..\src\AppLock\Sync\Devices\IpInfoService.cs" Link="Sync\Devices\IpInfoService.cs" />
     <!-- Sync add-on: GitHub upload of the activity logs and screenshots -->
     <Compile Include="..\..\src\AppLock\Sync\GitHub\GitHubUploadService.cs" Link="Sync\GitHub\GitHubUploadService.cs" />
     <!-- Sync add-on (milestone 4): plain-state engine, upload queue and data usage -->

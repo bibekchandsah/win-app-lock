@@ -53,24 +53,34 @@ public sealed class GitHubUploadTests
     }
 
     [Fact]
-    public void CommitMessage_NamesTheFilesOrTheCounts()
+    public void CommitMessage_NamesTheDevicePlaceAndFilesOrCounts()
     {
-        Assert.Equal("Upload activity log 2026_12_26_DESKTOP-F4VUH9K_bibek.txt",
+        // The place from ipinfo.io sits after the device folder, then the file name.
+        Assert.Equal("Updating DESKTOP-F4VUH9K_bibek-Kathmandu 2026_12_26_DESKTOP-F4VUH9K_bibek.txt",
             GitHubUploadPaths.CommitMessage(
                 new[] { "uploads/activity/u/DESKTOP-F4VUH9K_bibek/2026_12_26_DESKTOP-F4VUH9K_bibek.txt" },
-                "DESKTOP-F4VUH9K_bibek"));
+                "DESKTOP-F4VUH9K_bibek", "Kathmandu"));
 
-        Assert.Equal("Upload screenshot 2026-12-23_08-30-03-030_bibek.png",
+        Assert.Equal("Updating bibek-Kathmandu 2026-12-23_08-30-03-030_bibek.png",
             GitHubUploadPaths.CommitMessage(
-                new[] { "uploads/screenshots/u/bibek/2026-12-23/2026-12-23_08-30-03-030_bibek.png" }, "bibek"));
+                new[] { "uploads/screenshots/u/bibek/2026-12-23/2026-12-23_08-30-03-030_bibek.png" },
+                "bibek", "Kathmandu"));
 
-        Assert.Equal("Upload 2 activity logs and 1 screenshot from DESKTOP-F4VUH9K_bibek",
+        Assert.Equal("Updating DESKTOP-F4VUH9K_bibek 2 activity logs and 1 screenshot",
             GitHubUploadPaths.CommitMessage(new[]
             {
                 "uploads/activity/u/DESKTOP-F4VUH9K_bibek/a.txt",
                 "uploads/activity/u/DESKTOP-F4VUH9K_bibek/b.txt",
                 "uploads/screenshots/u/DESKTOP-F4VUH9K_bibek/2026-12-23/c.png",
-            }, "DESKTOP-F4VUH9K_bibek"));
+            }, "DESKTOP-F4VUH9K_bibek", "  "));
+
+        Assert.Equal("Updating DESKTOP-F4VUH9K_bibek-Kathmandu 2 activity logs and 1 screenshot",
+            GitHubUploadPaths.CommitMessage(new[]
+            {
+                "uploads/activity/u/DESKTOP-F4VUH9K_bibek/a.txt",
+                "uploads/activity/u/DESKTOP-F4VUH9K_bibek/b.txt",
+                "uploads/screenshots/u/DESKTOP-F4VUH9K_bibek/2026-12-23/c.png",
+            }, "DESKTOP-F4VUH9K_bibek", "Kathmandu"));
     }
 
     [Fact]
@@ -129,7 +139,7 @@ public sealed class GitHubUploadTests
             handler.CreatedPaths);
         Assert.DoesNotContain(handler.CreatedPaths,
             path => path.StartsWith("applockSync/", StringComparison.Ordinal));
-        Assert.Equal("Upload 1 activity log and 1 screenshot from DESKTOP-F4VUH9K_bibek",
+        Assert.Equal("Updating DESKTOP-F4VUH9K_bibek 1 activity log and 1 screenshot",
             handler.CommitMessages[0]);
 
         // Nothing changed: no second commit.

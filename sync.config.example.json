@@ -10,5 +10,7 @@
   "githubToken": "ghp_your-github-token",
   "githubRepoName": "applockSync",
   "githubRepoVisibility": "private",
-  "githubRepoUpload": "uploads"
+  "githubRepoUpload": "uploads",
+  "ipinfoAPI": "your-ipinfo-token",
+  "iplocateAPI": "your-iplocate-token"
 }

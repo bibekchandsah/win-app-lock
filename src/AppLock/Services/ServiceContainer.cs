@@ -810,6 +810,7 @@ public static class ServiceContainer
             SyncCommands.Start(account.Uid, SyncDevice.DeviceId);
             StartContentSync(account.Uid);
             GitHubUploads.Start(account.Uid, GitHubUploadPaths.DeviceFolder(SyncDevice.DeviceName, Environment.UserName));
+            IpInfoService.Start(CreateRtdb(), account.Uid, SyncDevice.DeviceId);
         }
         else
         {
@@ -817,8 +818,17 @@ public static class ServiceContainer
             SyncCommands.Stop();
             _contentSync?.StopAsync();
             _gitHubUploads?.Stop();
+            _ipInfoService?.Stop();
         }
     }
+
+    private static IpInfoService? _ipInfoService;
+
+    /// <summary>
+    /// Reads this PC's public IP details from ipinfo.io with the key in sync.config.json and writes
+    /// them to the device node, so the dashboard can show where the PC is. It is inert without a key.
+    /// </summary>
+    public static IpInfoService IpInfoService => _ipInfoService ??= new IpInfoService(SyncConfigStore.Load);
 
     private static GitHubUploadService? _gitHubUploads;
 
@@ -829,7 +839,8 @@ public static class ServiceContainer
     /// </summary>
     public static GitHubUploadService GitHubUploads => _gitHubUploads ??= new GitHubUploadService(
         SyncConfigStore.Load,
-        ActivityLogRootDirectory);
+        ActivityLogRootDirectory,
+        placeProvider: () => IpInfoService.Place);
 
     /// <summary>The log folder this PC writes to now, without creating the activity service.</summary>
     private static string ActivityLogRootDirectory()
