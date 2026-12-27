@@ -16,7 +16,12 @@ export default async function handler(req, res) {
   }
 
   const url = new URL(req.url || '/', 'http://localhost');
-  const path = url.pathname.replace(/^\/api\/github\/?/, '').replace(/^\/+/, '');
+  // The vercel.json rewrite passes the rest of the path as ?path=repos/...
+  // Without a rewrite, the path is in the URL itself.
+  const pathParam = url.searchParams.get('path') || '';
+  const path = (pathParam || url.pathname.replace(/^\/api\/github\/?/, '').replace(/^\/+/, ''))
+    .replace(/^\/+/, '');
+  if (pathParam) url.searchParams.delete('path');
   if (!path) return sendJson(res, 404, { message: 'Not found.' });
 
   const method = (req.method || 'GET').toUpperCase();

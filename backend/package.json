@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Small Vercel backend that keeps the AppLock API keys out of the PC app",
   "engines": {
-    "node": "20"
+    "node": "24.x"
   }
 }
