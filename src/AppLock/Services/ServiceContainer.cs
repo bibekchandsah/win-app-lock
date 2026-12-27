@@ -825,22 +825,26 @@ public static class ServiceContainer
     private static IpInfoService? _ipInfoService;
 
     /// <summary>
-    /// Reads this PC's public IP details from ipinfo.io with the key in sync.config.json and writes
-    /// them to the device node, so the dashboard can show where the PC is. It is inert without a key.
+    /// Reads this PC's public IP details and writes them to the device node, so the dashboard can
+    /// show where the PC is. It uses the backend in sync.config.json when set, otherwise a local
+    /// ipinfoAPI key, and is inert without either.
     /// </summary>
-    public static IpInfoService IpInfoService => _ipInfoService ??= new IpInfoService(SyncConfigStore.Load);
+    public static IpInfoService IpInfoService => _ipInfoService ??= new IpInfoService(
+        SyncConfigStore.Load,
+        tokenProvider: ct => SyncAuth.GetIdTokenAsync(ct));
 
     private static GitHubUploadService? _gitHubUploads;
 
     /// <summary>
     /// Uploads the readable activity logs and screenshots to the GitHub repository named in
-    /// sync.config.json. It runs only while this PC is signed in and linked, and keeps a local
-    /// ledger so a file is uploaded again only after it changes.
+    /// sync.config.json, through the backend when backendUrl is set. It runs only while this PC is
+    /// signed in and linked, and keeps a local ledger so a file is uploaded again only after it changes.
     /// </summary>
     public static GitHubUploadService GitHubUploads => _gitHubUploads ??= new GitHubUploadService(
         SyncConfigStore.Load,
         ActivityLogRootDirectory,
-        placeProvider: () => IpInfoService.Place);
+        placeProvider: () => IpInfoService.Place,
+        tokenProvider: ct => SyncAuth.GetIdTokenAsync(ct));
 
     /// <summary>The log folder this PC writes to now, without creating the activity service.</summary>
     private static string ActivityLogRootDirectory()

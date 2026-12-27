@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Models;
+using AppLock.Sync.Backend;
 
 namespace AppLock.Sync.GitHub;
 
@@ -19,12 +20,16 @@ namespace AppLock.Sync.GitHub;
 public sealed class GitHubUploadOptions
 {
     public string Token { get; init; } = string.Empty;
+    public string BackendUrl { get; init; } = string.Empty;
     public string RepoName { get; init; } = string.Empty;
     public bool IsPrivate { get; init; } = true;
     public string UploadRoot { get; init; } = string.Empty;
 
+    /// <summary>True when the calls go through the AppLock backend instead of api.github.com.</summary>
+    public bool UsesBackend => BackendUrl.Length > 0;
+
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(Token) &&
+        (Token.Length > 0 || UsesBackend) &&
         !string.IsNullOrWhiteSpace(RepoName) &&
         !string.IsNullOrWhiteSpace(UploadRoot);
 
@@ -35,6 +40,7 @@ public sealed class GitHubUploadOptions
         return new GitHubUploadOptions
         {
             Token = (config.GitHubToken ?? string.Empty).Trim(),
+            BackendUrl = SyncBackend.IsConfigured(config) ? SyncBackend.Trim(config.BackendUrl) : string.Empty,
             RepoName = (config.GitHubRepoName ?? string.Empty).Trim(),
             IsPrivate = !string.Equals((config.GitHubRepoVisibility ?? string.Empty).Trim(), "public",
                 StringComparison.OrdinalIgnoreCase),
@@ -185,9 +191,16 @@ public sealed class GitHubUploadService : IAsyncDisposable
     private const int MaxBatchFiles = 40;
     private const long MaxBatchBytes = 20L * 1024 * 1024;
 
+    /// <summary>
+    /// Largest raw file part sent through the Vercel backend in one request. The Vercel body limit is
+    /// 4.5 MB, so a larger file is split into parts and joined on the backend.
+    /// </summary>
+    public const int BackendPartBytes = 3 * 1024 * 1024;
+
     private readonly Func<SyncConfig> _configProvider;
     private readonly Func<string> _activityRootProvider;
     private readonly Func<string?>? _placeProvider;
+    private readonly Func<CancellationToken, Task<string>>? _tokenProvider;
     private readonly HttpClient _http;
     private readonly string _ledgerPath;
     private readonly TimeSpan _interval;
@@ -217,11 +230,13 @@ public sealed class GitHubUploadService : IAsyncDisposable
         string? ledgerPath = null,
         TimeSpan? interval = null,
         Func<DateTimeOffset>? clock = null,
-        Func<string?>? placeProvider = null)
+        Func<string?>? placeProvider = null,
+        Func<CancellationToken, Task<string>>? tokenProvider = null)
     {
         _configProvider = configProvider ?? throw new ArgumentNullException(nameof(configProvider));
         _activityRootProvider = activityRootProvider ?? throw new ArgumentNullException(nameof(activityRootProvider));
         _placeProvider = placeProvider;
+        _tokenProvider = tokenProvider;
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(100) };
         _ledgerPath = ledgerPath ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -568,10 +583,14 @@ public sealed class GitHubUploadService : IAsyncDisposable
     // ------------------------------------------------------------------ GitHub API
 
     private async Task<(HttpStatusCode Status, string Body)> SendAsync(
-        HttpMethod method, string url, string token, object? payload, CancellationToken ct)
+        HttpMethod method, string path, GitHubUploadOptions options, object? payload, CancellationToken ct)
     {
+        var url = options.UsesBackend
+            ? SyncBackend.Endpoint(options.BackendUrl, "api/github" + path).ToString()
+            : ApiRoot + path;
+
         using var request = new HttpRequestMessage(method, url);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetAuthTokenAsync(options, ct).ConfigureAwait(false));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.UserAgent.ParseAdd("AppLock");
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
@@ -585,6 +604,29 @@ public sealed class GitHubUploadService : IAsyncDisposable
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         return (response.StatusCode, body);
+    }
+
+    /// <summary>
+    /// The token for one call: the GitHub token in direct mode, or the Firebase ID token of the
+    /// signed-in user when the call goes through the backend.
+    /// </summary>
+    private async Task<string> GetAuthTokenAsync(GitHubUploadOptions options, CancellationToken ct)
+    {
+        if (!options.UsesBackend) return options.Token;
+        if (_tokenProvider is null) throw new InvalidOperationException("Sign in to upload files.");
+
+        string token;
+        try
+        {
+            token = ((await _tokenProvider(ct).ConfigureAwait(false)) ?? string.Empty).Trim();
+        }
+        catch
+        {
+            token = string.Empty;
+        }
+
+        if (token.Length == 0) throw new InvalidOperationException("Sign in to upload files.");
+        return token;
     }
 
     private static InvalidOperationException Error(string what, HttpStatusCode status, string body)
@@ -608,7 +650,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
     {
         if (!string.IsNullOrEmpty(_owner)) return _owner;
 
-        var (status, body) = await SendAsync(HttpMethod.Get, $"{ApiRoot}/user", options.Token, null, ct).ConfigureAwait(false);
+        var (status, body) = await SendAsync(HttpMethod.Get, "/user", options, null, ct).ConfigureAwait(false);
         if (status != HttpStatusCode.OK) throw Error("The GitHub token was refused", status, body);
 
         using var doc = JsonDocument.Parse(body);
@@ -620,7 +662,7 @@ public sealed class GitHubUploadService : IAsyncDisposable
     private async Task<string> EnsureRepoAsync(GitHubUploadOptions options, string owner, CancellationToken ct)
     {
         var repo = Uri.EscapeDataString(options.RepoName);
-        var (status, body) = await SendAsync(HttpMethod.Get, $"{ApiRoot}/repos/{owner}/{repo}", options.Token, null, ct)
+        var (status, body) = await SendAsync(HttpMethod.Get, $"/repos/{owner}/{repo}", options, null, ct)
             .ConfigureAwait(false);
 
         if (status == HttpStatusCode.NotFound)
@@ -633,13 +675,13 @@ public sealed class GitHubUploadService : IAsyncDisposable
                 ["description"] = "AppLock activity logs and screenshots",
             };
 
-            (status, body) = await SendAsync(HttpMethod.Post, $"{ApiRoot}/user/repos", options.Token, payload, ct)
+            (status, body) = await SendAsync(HttpMethod.Post, "/user/repos", options, payload, ct)
                 .ConfigureAwait(false);
 
             if (status == HttpStatusCode.UnprocessableEntity)
             {
                 // The repository name is already taken for this user: read it instead.
-                (status, body) = await SendAsync(HttpMethod.Get, $"{ApiRoot}/repos/{owner}/{repo}", options.Token, null, ct)
+                (status, body) = await SendAsync(HttpMethod.Get, $"/repos/{owner}/{repo}", options, null, ct)
                     .ConfigureAwait(false);
             }
         }
@@ -656,6 +698,28 @@ public sealed class GitHubUploadService : IAsyncDisposable
 
     private async Task<string> UploadBlobAsync(GitHubUploadOptions options, string owner, byte[] bytes, CancellationToken ct)
     {
+        if (options.UsesBackend)
+        {
+            if (bytes.Length <= BackendPartBytes) return await UploadRawBlobAsync(options, bytes, ct).ConfigureAwait(false);
+
+            var parts = new List<string>();
+            for (var offset = 0; offset < bytes.Length; offset += BackendPartBytes)
+            {
+                var count = Math.Min(BackendPartBytes, bytes.Length - offset);
+                var part = new byte[count];
+                Buffer.BlockCopy(bytes, offset, part, 0, count);
+                parts.Add(await UploadRawBlobAsync(options, part, ct).ConfigureAwait(false));
+            }
+
+            var (joinStatus, joinBody) = await SendBackendJsonAsync(options, "api/github-blob-join",
+                new Dictionary<string, object> { ["parts"] = parts }, ct).ConfigureAwait(false);
+            if (joinStatus != HttpStatusCode.Created) throw Error("A file could not be uploaded", joinStatus, joinBody);
+
+            using var joinDoc = JsonDocument.Parse(joinBody);
+            return joinDoc.RootElement.GetProperty("sha").GetString()
+                   ?? throw new InvalidOperationException("The backend returned no file SHA.");
+        }
+
         var repo = Uri.EscapeDataString(options.RepoName);
         var payload = new Dictionary<string, object>
         {
@@ -663,8 +727,8 @@ public sealed class GitHubUploadService : IAsyncDisposable
             ["encoding"] = "base64",
         };
 
-        var (status, body) = await SendAsync(HttpMethod.Post, $"{ApiRoot}/repos/{owner}/{repo}/git/blobs",
-            options.Token, payload, ct).ConfigureAwait(false);
+        var (status, body) = await SendAsync(HttpMethod.Post, $"/repos/{owner}/{repo}/git/blobs",
+            options, payload, ct).ConfigureAwait(false);
         if (status != HttpStatusCode.Created) throw Error("A file could not be uploaded", status, body);
 
         using var doc = JsonDocument.Parse(body);
@@ -672,17 +736,49 @@ public sealed class GitHubUploadService : IAsyncDisposable
                ?? throw new InvalidOperationException("GitHub returned no file SHA.");
     }
 
+    /// <summary>Sends raw file bytes to the backend, which creates one GitHub blob.</summary>
+    private async Task<string> UploadRawBlobAsync(GitHubUploadOptions options, byte[] bytes, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, SyncBackend.Endpoint(options.BackendUrl, "api/github-blob"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetAuthTokenAsync(options, ct).ConfigureAwait(false));
+        request.Headers.UserAgent.ParseAdd("AppLock");
+        request.Content = new ByteArrayContent(bytes);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.Created) throw Error("A file could not be uploaded", response.StatusCode, body);
+
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("sha").GetString()
+               ?? throw new InvalidOperationException("The backend returned no file SHA.");
+    }
+
+    /// <summary>Posts a small JSON body to one backend route (used for the large file join).</summary>
+    private async Task<(HttpStatusCode Status, string Body)> SendBackendJsonAsync(
+        GitHubUploadOptions options, string path, object payload, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, SyncBackend.Endpoint(options.BackendUrl, path));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetAuthTokenAsync(options, ct).ConfigureAwait(false));
+        request.Headers.UserAgent.ParseAdd("AppLock");
+        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        return (response.StatusCode, body);
+    }
+
     private async Task CreateCommitAsync(GitHubUploadOptions options, string owner, string branch,
         IReadOnlyList<(string Path, string Sha)> entries, string deviceFolder, string? place, CancellationToken ct)
     {
-        var repoUrl = $"{ApiRoot}/repos/{owner}/{Uri.EscapeDataString(options.RepoName)}";
+        var repoPath = $"/repos/{owner}/{Uri.EscapeDataString(options.RepoName)}";
         var escapedBranch = string.Join("/", branch.Split('/').Select(Uri.EscapeDataString));
 
         string? parentSha = null;
         string? baseTreeSha = null;
 
-        var (refStatus, refBody) = await SendAsync(HttpMethod.Get, $"{repoUrl}/git/ref/heads/{escapedBranch}",
-            options.Token, null, ct).ConfigureAwait(false);
+        var (refStatus, refBody) = await SendAsync(HttpMethod.Get, $"{repoPath}/git/ref/heads/{escapedBranch}",
+            options, null, ct).ConfigureAwait(false);
 
         if (refStatus == HttpStatusCode.OK)
         {
@@ -694,8 +790,8 @@ public sealed class GitHubUploadService : IAsyncDisposable
 
             if (!string.IsNullOrEmpty(parentSha))
             {
-                var (commitStatus, commitBody) = await SendAsync(HttpMethod.Get, $"{repoUrl}/git/commits/{parentSha}",
-                    options.Token, null, ct).ConfigureAwait(false);
+                var (commitStatus, commitBody) = await SendAsync(HttpMethod.Get, $"{repoPath}/git/commits/{parentSha}",
+                    options, null, ct).ConfigureAwait(false);
                 if (commitStatus == HttpStatusCode.OK)
                 {
                     using var commitDoc = JsonDocument.Parse(commitBody);
@@ -721,8 +817,8 @@ public sealed class GitHubUploadService : IAsyncDisposable
         };
         if (!string.IsNullOrEmpty(baseTreeSha)) treePayload["base_tree"] = baseTreeSha;
 
-        var (treeStatus, treeBody) = await SendAsync(HttpMethod.Post, $"{repoUrl}/git/trees",
-            options.Token, treePayload, ct).ConfigureAwait(false);
+        var (treeStatus, treeBody) = await SendAsync(HttpMethod.Post, $"{repoPath}/git/trees",
+            options, treePayload, ct).ConfigureAwait(false);
         if (treeStatus != HttpStatusCode.Created) throw Error("The GitHub tree could not be created", treeStatus, treeBody);
 
         string treeSha;
@@ -737,8 +833,8 @@ public sealed class GitHubUploadService : IAsyncDisposable
             ["parents"] = string.IsNullOrEmpty(parentSha) ? Array.Empty<string>() : new[] { parentSha },
         };
 
-        var (commitResult, commitResultBody) = await SendAsync(HttpMethod.Post, $"{repoUrl}/git/commits",
-            options.Token, commitPayload, ct).ConfigureAwait(false);
+        var (commitResult, commitResultBody) = await SendAsync(HttpMethod.Post, $"{repoPath}/git/commits",
+            options, commitPayload, ct).ConfigureAwait(false);
         if (commitResult != HttpStatusCode.Created)
         {
             throw Error("The GitHub commit could not be created", commitResult, commitResultBody);
@@ -757,8 +853,8 @@ public sealed class GitHubUploadService : IAsyncDisposable
                 ["ref"] = $"refs/heads/{branch}",
                 ["sha"] = commitSha,
             };
-            var (createStatus, createBody) = await SendAsync(HttpMethod.Post, $"{repoUrl}/git/refs",
-                options.Token, createRef, ct).ConfigureAwait(false);
+            var (createStatus, createBody) = await SendAsync(HttpMethod.Post, $"{repoPath}/git/refs",
+                options, createRef, ct).ConfigureAwait(false);
             if (createStatus != HttpStatusCode.Created)
             {
                 throw Error("The GitHub branch could not be created", createStatus, createBody);
@@ -771,8 +867,8 @@ public sealed class GitHubUploadService : IAsyncDisposable
                 ["sha"] = commitSha,
                 ["force"] = false,
             };
-            var (updateStatus, updateBody) = await SendAsync(HttpMethod.Patch, $"{repoUrl}/git/refs/heads/{escapedBranch}",
-                options.Token, updateRef, ct).ConfigureAwait(false);
+            var (updateStatus, updateBody) = await SendAsync(HttpMethod.Patch, $"{repoPath}/git/refs/heads/{escapedBranch}",
+                options, updateRef, ct).ConfigureAwait(false);
             if (updateStatus != HttpStatusCode.OK)
             {
                 throw Error("The GitHub branch could not be updated", updateStatus, updateBody);

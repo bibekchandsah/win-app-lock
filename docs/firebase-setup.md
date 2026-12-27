@@ -126,11 +126,13 @@ Rejected by design, and therefore not shipped:
 
 The desktop app reads the **public** Firebase client config from `sync.config.json`. Nothing in that
 file is a secret (the same values ship in every Firebase web app); the refresh token is stored
-separately with DPAPI.
+separately with DPAPI. The private keys (GitHub token, ipinfo token, iplocate key) live in the
+Vercel backend, not in this file: see [vercel-backend.md](vercel-backend.md).
 
 1. Copy `sync.config.example.json` to `sync.config.json` and fill in:
    - `projectId`, `apiKey` (the web API key) and `databaseUrl` from Firebase console → Project settings.
    - `googleClientId` / `googleClientSecret` from the **Desktop** OAuth client (step 4).
+   - `backendUrl` from the Vercel project (see [vercel-backend.md](vercel-backend.md)).
 2. Put the file next to `AppLock.exe`, or in `%APPDATA%\AppLock\sync.config.json` (this one wins and
    survives rebuilds).
 3. Start the app → **Others → Sync** and sign in. Email/password works as soon as Authentication is
@@ -144,6 +146,8 @@ Environment variables override the file, which is how development and tests avoi
 | `APPLOCK_SYNC_API_KEY` | Web API key (any value for the emulator) |
 | `APPLOCK_SYNC_DATABASE_URL` | Realtime Database URL |
 | `APPLOCK_SYNC_GOOGLE_CLIENT_ID` / `APPLOCK_SYNC_GOOGLE_CLIENT_SECRET` | Desktop OAuth client |
+| `APPLOCK_SYNC_BACKEND_URL` | Vercel backend URL |
+| `APPLOCK_SYNC_IPINFO_API` / `APPLOCK_SYNC_IPLOCATE_API` | Local keys for direct mode only |
 | `APPLOCK_SYNC_EMULATOR` | `1` to use the emulator |
 | `APPLOCK_SYNC_EMULATOR_HOST` | `127.0.0.1:9099` (implies the emulator) |
 

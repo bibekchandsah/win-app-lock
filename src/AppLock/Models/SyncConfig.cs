@@ -17,7 +17,14 @@ public sealed class SyncConfig
     public string GoogleClientId { get; set; } = string.Empty;
     public string GoogleClientSecret { get; set; } = string.Empty;
 
-    /// <summary>GitHub token used to upload the activity logs and screenshots. Keep it private.</summary>
+    /// <summary>
+    /// Address of the AppLock backend (Vercel) that holds the private API keys, for example
+    /// https://applock-backend.vercel.app. It is not a secret. With it set, the PC needs no
+    /// GitHub token, ipinfo token or iplocate key in this file.
+    /// </summary>
+    public string BackendUrl { get; set; } = string.Empty;
+
+    /// <summary>GitHub token used to upload the activity logs and screenshots. Keep it private. Not needed when BackendUrl is set.</summary>
     public string GitHubToken { get; set; } = string.Empty;
 
     /// <summary>Repository that holds the uploads. It is created under the token's user when missing.</summary>
@@ -29,11 +36,11 @@ public sealed class SyncConfig
     /// <summary>Folder inside the repository that receives the uploads, for example applockSync/uploads.</summary>
     public string GitHubRepoUpload { get; set; } = string.Empty;
 
-    /// <summary>ipinfo.io token. The PC uses it to read its public IP details for the web dashboard.</summary>
+    /// <summary>ipinfo.io token. Only for local development; with BackendUrl set the backend holds it.</summary>
     [JsonPropertyName("ipinfoAPI")]
     public string IpInfoApiKey { get; set; } = string.Empty;
 
-    /// <summary>iplocate.io token. The PC uses it only for the full IP details on request (1000 a day).</summary>
+    /// <summary>iplocate.io token. Only for local development; with BackendUrl set the backend holds it.</summary>
     [JsonPropertyName("iplocateAPI")]
     public string IplocateApiKey { get; set; } = string.Empty;
 
@@ -50,7 +57,8 @@ public sealed class SyncConfig
 
     [JsonIgnore]
     public bool GitHubUploadAvailable =>
-        !string.IsNullOrWhiteSpace(GitHubToken) &&
+        (!string.IsNullOrWhiteSpace(GitHubToken) ||
+         Sync.Backend.SyncBackend.IsConfigured(this)) &&
         !string.IsNullOrWhiteSpace(GitHubRepoName) &&
         !string.IsNullOrWhiteSpace(GitHubRepoUpload);
 
@@ -152,6 +160,7 @@ public static class SyncConfigStore
         SetIfPresent("APPLOCK_SYNC_DATABASE_URL", v => config.DatabaseUrl = v);
         SetIfPresent("APPLOCK_SYNC_GOOGLE_CLIENT_ID", v => config.GoogleClientId = v);
         SetIfPresent("APPLOCK_SYNC_GOOGLE_CLIENT_SECRET", v => config.GoogleClientSecret = v);
+        SetIfPresent("APPLOCK_SYNC_BACKEND_URL", v => config.BackendUrl = v);
         SetIfPresent("APPLOCK_SYNC_IPINFO_API", v => config.IpInfoApiKey = v);
         SetIfPresent("APPLOCK_SYNC_IPLOCATE_API", v => config.IplocateApiKey = v);
 

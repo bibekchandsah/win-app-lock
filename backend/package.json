@@ -1,0 +1,10 @@
+{
+  "name": "applock-sync-backend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Small Vercel backend that keeps the AppLock API keys out of the PC app",
+  "engines": {
+    "node": "20"
+  }
+}

@@ -7,10 +7,8 @@
   "useEmulator": false,
   "emulatorHost": "127.0.0.1",
   "authEmulatorPort": 9099,
-  "githubToken": "ghp_your-github-token",
+  "backendUrl": "https://your-applock-backend.vercel.app",
   "githubRepoName": "applockSync",
   "githubRepoVisibility": "private",
-  "githubRepoUpload": "uploads",
-  "ipinfoAPI": "your-ipinfo-token",
-  "iplocateAPI": "your-iplocate-token"
+  "githubRepoUpload": "uploads"
 }

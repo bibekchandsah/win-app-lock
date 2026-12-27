@@ -4,10 +4,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AppLock.Models;
+using AppLock.Sync.Backend;
 using AppLock.Sync.Rtdb;
 
 namespace AppLock.Sync.Devices;
@@ -470,9 +472,10 @@ public static class IpLocate
 }
 
 /// <summary>
-/// Asks ipinfo.io for this PC's public IP details with the key in sync.config.json and writes them
-/// to the device node, so the web dashboard can show where the PC is. It runs only while this PC is
-/// signed in and linked, asks again every 30 minutes, and does nothing when no key is set.
+/// Asks ipinfo.io for this PC's public IP details and writes them to the device node, so the web
+/// dashboard can show where the PC is. It uses the backend in sync.config.json (backendUrl) when
+/// set, otherwise a local ipinfoAPI key. It runs only while this PC is signed in and linked, asks
+/// again every 30 minutes, and does nothing when neither is set.
 /// The full iplocate.io details are fetched only on request: from the Sync page button, or when the
 /// dashboard writes users/{uid}/devices/{deviceId}/ipDetailsRequest, so the daily limit is kept.
 /// </summary>
@@ -481,6 +484,7 @@ public sealed class IpInfoService : IAsyncDisposable
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(30);
 
     private readonly Func<SyncConfig> _configProvider;
+    private readonly Func<CancellationToken, Task<string>>? _tokenProvider;
     private readonly HttpClient _http;
     private readonly TimeSpan _interval;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -518,9 +522,11 @@ public sealed class IpInfoService : IAsyncDisposable
     public IpInfoService(
         Func<SyncConfig> configProvider,
         HttpClient? http = null,
-        TimeSpan? interval = null)
+        TimeSpan? interval = null,
+        Func<CancellationToken, Task<string>>? tokenProvider = null)
     {
         _configProvider = configProvider ?? throw new ArgumentNullException(nameof(configProvider));
+        _tokenProvider = tokenProvider;
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _interval = interval ?? DefaultInterval;
     }
@@ -728,9 +734,9 @@ public sealed class IpInfoService : IAsyncDisposable
     /// </summary>
     public async Task<string> RefreshInfoTextAsync(CancellationToken ct = default)
     {
-        if (!IsConfiguredKey("ipinfoAPI key", _configProvider()?.IpInfoApiKey, out var key))
+        if (!HasInfoAccess(_configProvider()))
         {
-            return $"No ipinfo.io key. Add ipinfoAPI to sync.config.json.";
+            return "No ipinfo.io access. Add backendUrl or ipinfoAPI to sync.config.json.";
         }
 
         if (IsLinked && _rtdb is { } rtdb)
@@ -750,9 +756,9 @@ public sealed class IpInfoService : IAsyncDisposable
     /// </summary>
     public async Task<string> LoadMoreDetailsTextAsync(CancellationToken ct = default)
     {
-        if (!IsConfiguredKey("iplocate.io key", _configProvider()?.IplocateApiKey, out _))
+        if (!HasLocateAccess(_configProvider()))
         {
-            return "No iplocate.io key. Add iplocateAPI to sync.config.json.";
+            return "No iplocate.io access. Add backendUrl or iplocateAPI to sync.config.json.";
         }
 
         if (IsLinked && _rtdb is { } rtdb)
@@ -766,25 +772,60 @@ public sealed class IpInfoService : IAsyncDisposable
         return details is { } found ? IpLocate.Describe(found) : LastError;
     }
 
-    private bool IsConfiguredKey(string label, string? value, out string key)
-    {
-        key = (value ?? string.Empty).Trim();
-        if (key.Length > 0) return true;
+    private static bool HasInfoAccess(SyncConfig? config) =>
+        SyncBackend.IsConfigured(config) || !string.IsNullOrWhiteSpace(config?.IpInfoApiKey);
 
-        LastError = $"No {label} in sync.config.json.";
-        return false;
+    private static bool HasLocateAccess(SyncConfig? config) =>
+        SyncBackend.IsConfigured(config) || !string.IsNullOrWhiteSpace(config?.IplocateApiKey);
+
+    /// <summary>The Firebase ID token for the backend, or an empty string when signed out.</summary>
+    private async Task<string> GetTokenAsync(CancellationToken ct)
+    {
+        if (_tokenProvider is null) return string.Empty;
+
+        try
+        {
+            return ((await _tokenProvider(ct).ConfigureAwait(false)) ?? string.Empty).Trim();
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Builds the request for ipinfo.io: the backend route when backendUrl is set, otherwise the
+    /// direct ipinfo.io URL with the local key. Returns null when nothing is configured.
+    /// </summary>
+    private async Task<HttpRequestMessage?> BuildInfoRequestAsync(CancellationToken ct)
+    {
+        var config = _configProvider();
+        if (SyncBackend.IsConfigured(config))
+        {
+            var token = await GetTokenAsync(ct).ConfigureAwait(false);
+            if (token.Length == 0) return null;
+
+            var request = new HttpRequestMessage(HttpMethod.Get, SyncBackend.Endpoint(config!.BackendUrl, "api/ipinfo"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return request;
+        }
+
+        var key = (config?.IpInfoApiKey ?? string.Empty).Trim();
+        return key.Length == 0 ? null : new HttpRequestMessage(HttpMethod.Get, IpInfo.Endpoint(key));
     }
 
     private async Task<IpDetails?> FetchInfoAsync(CancellationToken ct)
     {
-        var key = (_configProvider()?.IpInfoApiKey ?? string.Empty).Trim();
-        if (key.Length == 0)
+        using var request = await BuildInfoRequestAsync(ct).ConfigureAwait(false);
+        if (request is null)
         {
-            LastError = string.Empty;
+            LastError = SyncBackend.IsConfigured(_configProvider())
+                ? "Sign in to load the IP details."
+                : string.Empty;
             return null;
         }
 
-        using var response = await _http.GetAsync(IpInfo.Endpoint(key), ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
@@ -803,16 +844,39 @@ public sealed class IpInfoService : IAsyncDisposable
         return details;
     }
 
+    /// <summary>
+    /// Builds the request for iplocate.io: the backend route when backendUrl is set, otherwise the
+    /// direct iplocate.io URL with the local key.
+    /// </summary>
+    private async Task<HttpRequestMessage?> BuildLocateRequestAsync(CancellationToken ct)
+    {
+        var config = _configProvider();
+        if (SyncBackend.IsConfigured(config))
+        {
+            var token = await GetTokenAsync(ct).ConfigureAwait(false);
+            if (token.Length == 0) return null;
+
+            var request = new HttpRequestMessage(HttpMethod.Get, SyncBackend.Endpoint(config!.BackendUrl, "api/iplocate"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return request;
+        }
+
+        var key = (config?.IplocateApiKey ?? string.Empty).Trim();
+        return key.Length == 0 ? null : new HttpRequestMessage(HttpMethod.Get, IpLocate.Endpoint(key));
+    }
+
     private async Task<IpLocateDetails?> FetchLocateAsync(CancellationToken ct)
     {
-        var key = (_configProvider()?.IplocateApiKey ?? string.Empty).Trim();
-        if (key.Length == 0)
+        using var request = await BuildLocateRequestAsync(ct).ConfigureAwait(false);
+        if (request is null)
         {
-            LastError = "No iplocate.io key in sync.config.json.";
+            LastError = SyncBackend.IsConfigured(_configProvider())
+                ? "Sign in to load the IP details."
+                : "No iplocate.io key in sync.config.json.";
             return null;
         }
 
-        using var response = await _http.GetAsync(IpLocate.Endpoint(key), ct).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {

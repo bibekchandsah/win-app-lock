@@ -217,6 +217,61 @@ public sealed class IpInfoTests
         Assert.Contains("iplocate.io", await service.LoadMoreDetailsTextAsync());
     }
 
+    [Fact]
+    public async Task RunOnce_UsesTheBackend_WithTheFirebaseToken()
+    {
+        var rtdb = new FakeRtdb();
+        var handler = new FakeHttp("""
+            {"ip":"49.36.10.20","city":"Mumbai","country":"IN"}
+            """);
+        var service = new IpInfoService(
+            () => new SyncConfig { BackendUrl = "https://applock.example.vercel.app/" },
+            new HttpClient(handler),
+            tokenProvider: _ => Task.FromResult("id-token"));
+
+        Assert.True(await service.RunOnceAsync(rtdb, Uid, DeviceId));
+        Assert.Equal("https://applock.example.vercel.app/api/ipinfo", handler.RequestedUri);
+        Assert.Equal("Bearer id-token", handler.Authorization);
+        Assert.Single(rtdb.Writes);
+    }
+
+    [Fact]
+    public async Task RunOnce_BackendNeedsASignIn()
+    {
+        var rtdb = new FakeRtdb();
+        var handler = new FakeHttp("{}");
+        var service = new IpInfoService(
+            () => new SyncConfig { BackendUrl = "https://applock.example.vercel.app" },
+            new HttpClient(handler),
+            tokenProvider: _ => Task.FromResult(string.Empty));
+
+        Assert.False(await service.RunOnceAsync(rtdb, Uid, DeviceId));
+        Assert.Empty(rtdb.Writes);
+        Assert.Equal(string.Empty, handler.RequestedUri);
+        Assert.Contains("Sign in", await service.RefreshInfoTextAsync());
+    }
+
+    [Fact]
+    public async Task RunLocate_UsesTheBackend_WhenSet()
+    {
+        var rtdb = new FakeRtdb();
+        var handler = new FakeHttp(LocateJson);
+        var service = new IpInfoService(
+            () => new SyncConfig
+            {
+                BackendUrl = "https://applock.example.vercel.app",
+                IpInfoApiKey = "info-tok",
+                IplocateApiKey = "locate-tok",
+            },
+            new HttpClient(handler),
+            tokenProvider: _ => Task.FromResult("id-token"));
+
+        // The backend wins over the local keys, so the PC does not need them.
+        Assert.True(await service.RunLocateAsync(rtdb, Uid, DeviceId));
+        Assert.Equal("https://applock.example.vercel.app/api/iplocate", handler.RequestedUri);
+        Assert.Equal("Bearer id-token", handler.Authorization);
+    }
+
     private sealed class FakeHttp : HttpMessageHandler
     {
         private readonly string _body;
@@ -230,9 +285,12 @@ public sealed class IpInfoTests
 
         public string RequestedUri { get; private set; } = string.Empty;
 
+        public string Authorization { get; private set; } = string.Empty;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             RequestedUri = request.RequestUri?.ToString() ?? string.Empty;
+            Authorization = request.Headers.Authorization?.ToString() ?? string.Empty;
             return Task.FromResult(new HttpResponseMessage(_status)
             {
                 Content = new StringContent(_body, Encoding.UTF8, "application/json"),

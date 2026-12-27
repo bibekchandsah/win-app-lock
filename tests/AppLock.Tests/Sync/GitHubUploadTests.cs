@@ -222,6 +222,86 @@ public sealed class GitHubUploadTests
         Assert.False(GitHubUploadService.IsActiveReadableName("2026-12-26.txt"));
     }
 
+    [Fact]
+    public async Task Run_UsesTheBackend_WithoutAGitHubToken()
+    {
+        using var temp = new TempFolder();
+        temp.Write("activity/2026_12_26.txt", "typed text row");
+        temp.Write("screenshots/2026_12_07-2026_12_13/2026-12-07_21-49-22-802.png", "png bytes");
+
+        var handler = new FakeBackendHandler();
+        var config = new SyncConfig
+        {
+            BackendUrl = "https://applock.example.vercel.app",
+            GitHubRepoName = RepoName,
+            GitHubRepoUpload = "uploads",
+        };
+        var service = new GitHubUploadService(
+            () => config, () => temp.Path, new HttpClient(handler), temp.File("ledger.json"),
+            tokenProvider: _ => Task.FromResult("id-token"));
+
+        Assert.True(await service.RunOnceAsync("user-uuid", "d"));
+
+        // Every call goes to the backend with the Firebase ID token, never to api.github.com.
+        Assert.NotEmpty(handler.Requests);
+        Assert.All(handler.Requests, r => Assert.StartsWith("https://applock.example.vercel.app/", r.Uri));
+        Assert.All(handler.Requests, r => Assert.Equal("Bearer id-token", r.Authorization));
+        Assert.Equal(2, handler.BlobParts.Count);
+        Assert.Empty(handler.JoinParts);
+        Assert.Equal(1, handler.CommitMessages.Count);
+        Assert.Contains("uploads/activity/user-uuid/d/2026_12_26_d.txt", handler.CreatedPaths);
+        Assert.Contains(
+            "uploads/screenshots/user-uuid/d/2026_12_07-2026_12_13/2026-12-07_21-49-22-802_d.png",
+            handler.CreatedPaths);
+    }
+
+    [Fact]
+    public async Task Run_SplitsALargeFileIntoBackendParts_AndJoinsThem()
+    {
+        using var temp = new TempFolder();
+        temp.WriteBytes("activity/2026_12_26.txt", GitHubUploadService.BackendPartBytes + 100);
+
+        var handler = new FakeBackendHandler();
+        var config = new SyncConfig
+        {
+            BackendUrl = "https://applock.example.vercel.app",
+            GitHubRepoName = RepoName,
+            GitHubRepoUpload = "uploads",
+        };
+        var service = new GitHubUploadService(
+            () => config, () => temp.Path, new HttpClient(handler), temp.File("ledger.json"),
+            tokenProvider: _ => Task.FromResult("id-token"));
+
+        Assert.True(await service.RunOnceAsync("u", "d"));
+
+        Assert.Equal(2, handler.BlobParts.Count);
+        Assert.Equal(GitHubUploadService.BackendPartBytes, handler.BlobParts[0]);
+        Assert.Equal(100, handler.BlobParts[1]);
+        Assert.Equal(2, Assert.Single(handler.JoinParts).Count);
+        Assert.Equal(1, handler.CommitMessages.Count);
+    }
+
+    [Fact]
+    public async Task Run_BackendNeedsASignIn()
+    {
+        using var temp = new TempFolder();
+        temp.Write("activity/2026_12_26.txt", "row");
+        var handler = new FakeBackendHandler();
+        var config = new SyncConfig
+        {
+            BackendUrl = "https://applock.example.vercel.app",
+            GitHubRepoName = RepoName,
+            GitHubRepoUpload = "uploads",
+        };
+        var service = new GitHubUploadService(
+            () => config, () => temp.Path, new HttpClient(handler), temp.File("ledger.json"),
+            tokenProvider: _ => Task.FromResult(string.Empty));
+
+        Assert.False(await service.RunOnceAsync("u", "d"));
+        Assert.Empty(handler.CommitMessages);
+        Assert.Contains("Sign in", service.LastError);
+    }
+
     private sealed class TempFolder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(
@@ -238,10 +318,92 @@ public sealed class GitHubUploadTests
             System.IO.File.WriteAllText(full, text, Encoding.UTF8);
         }
 
+        public void WriteBytes(string relative, int length)
+        {
+            var full = File(relative);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
+            System.IO.File.WriteAllBytes(full, new byte[length]);
+        }
+
         public void Dispose()
         {
             try { Directory.Delete(Path, recursive: true); } catch { }
         }
+    }
+
+    /// <summary>A small in-memory AppLock backend: raw blob parts, join, and the GitHub proxy answers.</summary>
+    private sealed class FakeBackendHandler : HttpMessageHandler
+    {
+        private const string Login = "bibek";
+        private int _counter;
+
+        public List<(string Uri, string Authorization)> Requests { get; } = new();
+        public List<int> BlobParts { get; } = new();
+        public List<List<string>> JoinParts { get; } = new();
+        public List<string> CreatedPaths { get; } = new();
+        public List<string> CommitMessages { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!.ToString();
+            Requests.Add((uri, request.Headers.Authorization?.ToString() ?? string.Empty));
+
+            var method = request.Method.Method;
+            var path = request.RequestUri.AbsolutePath;
+
+            if (method == "GET" && path == "/api/github/user")
+                return Json(HttpStatusCode.OK, $"{{\"login\":\"{Login}\"}}");
+
+            if (method == "GET" && path == $"/api/github/repos/{Login}/{RepoName}")
+                return Json(HttpStatusCode.OK, "{\"default_branch\":\"main\"}");
+
+            if (method == "POST" && path == "/api/github-blob")
+            {
+                var bytes = request.Content is null
+                    ? Array.Empty<byte>()
+                    : await request.Content.ReadAsByteArrayAsync(ct);
+                BlobParts.Add(bytes.Length);
+                return Json(HttpStatusCode.Created, $"{{\"sha\":\"part{++_counter}\"}}");
+            }
+
+            if (method == "POST" && path == "/api/github-blob-join")
+            {
+                var body = request.Content is null ? "{}" : await request.Content.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(body);
+                var parts = doc.RootElement.GetProperty("parts").EnumerateArray()
+                    .Select(part => part.GetString() ?? string.Empty).ToList();
+                JoinParts.Add(parts);
+                return Json(HttpStatusCode.Created, $"{{\"sha\":\"joined{++_counter}\"}}");
+            }
+
+            if (method == "GET" && path.EndsWith("/git/ref/heads/main"))
+                return Json(HttpStatusCode.Conflict, "{\"message\":\"Git Repository is empty.\"}");
+
+            if (method == "POST" && path.EndsWith("/git/trees"))
+            {
+                var body = request.Content is null ? "{}" : await request.Content.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(body);
+                foreach (var item in doc.RootElement.GetProperty("tree").EnumerateArray())
+                    CreatedPaths.Add(item.GetProperty("path").GetString() ?? string.Empty);
+                return Json(HttpStatusCode.Created, $"{{\"sha\":\"tree{++_counter}\"}}");
+            }
+
+            if (method == "POST" && path.EndsWith("/git/commits"))
+            {
+                var body = request.Content is null ? "{}" : await request.Content.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(body);
+                CommitMessages.Add(doc.RootElement.GetProperty("message").GetString() ?? string.Empty);
+                return Json(HttpStatusCode.Created, $"{{\"sha\":\"commit{++_counter}\"}}");
+            }
+
+            if (method == "POST" && path.EndsWith("/git/refs"))
+                return Json(HttpStatusCode.Created, "{}");
+
+            return Json(HttpStatusCode.NotFound, "{\"message\":\"Not Found\"}");
+        }
+
+        private static HttpResponseMessage Json(HttpStatusCode status, string json)
+            => new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
     }
 
     /// <summary>A small in-memory GitHub API: enough for repo creation, blobs, trees and commits.</summary>
