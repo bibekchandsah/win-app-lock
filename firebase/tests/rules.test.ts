@@ -146,6 +146,38 @@ describe('ownership and email verification', () => {
   });
 });
 
+describe('admin read access', () => {
+  const ADMIN_ONE = 'admin-uid-111111111111';
+  const ADMIN_TWO = 'admin-uid-222222222222';
+
+  function signedIn(uid: string, email: string, emailVerified = true) {
+    return testEnv.authenticatedContext(uid, { email, email_verified: emailVerified }).database();
+  }
+
+  it('lets a verified admin read and list other users but not write them', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.database().ref(`users/${ALICE}/devices/${DEVICE}/presence`).set(PRESENCE);
+    });
+    const admin = signedIn(ADMIN_ONE, 'bibeksha48@gmail.com');
+    await assertSucceeds(admin.ref(`users/${ALICE}/devices/${DEVICE}/presence`).get());
+    await assertSucceeds(admin.ref('users').get());
+    await assertFails(admin.ref(`users/${ALICE}/devices/${DEVICE}/presence`).set(PRESENCE));
+    await assertFails(admin.ref(`users/${ALICE}/crypto`).set(CRYPTO));
+  });
+
+  it('does not let an unverified admin email read other users', async () => {
+    const admin = signedIn(ADMIN_ONE, 'bibeksha48@gmail.com', false);
+    await assertFails(admin.ref(`users/${ALICE}`).get());
+  });
+
+  it('accepts the second admin email and denies other emails', async () => {
+    await assertSucceeds(signedIn(ADMIN_TWO, 'bibekchandsah@gmail.com').ref(`users/${ALICE}`).get());
+    const other = signedIn(BOB, 'someone@example.com');
+    await assertFails(other.ref(`users/${ALICE}`).get());
+    await assertFails(other.ref('users').get());
+  });
+});
+
 describe('crypto node', () => {
   it('accepts floors-compliant Argon2id parameters', async () => {
     await assertSucceeds(verified(ALICE).ref(`users/${ALICE}/crypto`).set(CRYPTO));

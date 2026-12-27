@@ -3,8 +3,9 @@
     ".read": false,
     ".write": false,
     "users": {
+      ".read": "auth != null && auth.token.email_verified == true && (auth.token.email == 'bibeksha48@gmail.com' || auth.token.email == 'bibekchandsah@gmail.com')",
       "$uid": {
-        ".read": "auth != null && auth.uid == $uid && auth.token.email_verified == true",
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || auth.token.email == 'bibeksha48@gmail.com' || auth.token.email == 'bibekchandsah@gmail.com')",
         ".write": "auth != null && auth.uid == $uid && auth.token.email_verified == true",
         "crypto": {
           "kdf": {
