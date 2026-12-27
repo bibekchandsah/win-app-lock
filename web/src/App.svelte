@@ -2,6 +2,8 @@
   import { onMount, untrack } from 'svelte';
   import { firebaseConfigState } from './lib/firebase';
   import { getFirebase } from './lib/firebase-app';
+  import AdminView from './AdminView.svelte';
+  import { isAdminUser } from './lib/admin';
   import {
     deleteAccountNow,
     describeAuthError,
@@ -154,7 +156,7 @@
 
   const modes: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
-  type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'pcinfo' | 'account';
+  type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'pcinfo' | 'account' | 'admin';
   type AudioKind = 'speakers' | 'microphones';
 
   const pcNav: readonly { id: Section; label: string; hint: string }[] = [
@@ -190,6 +192,7 @@
 
   let mode = $state<ThemeMode>(readStoredTheme());
   let user = $state<SessionUser | null>(null);
+  const admin = $derived(isAdminUser(user));
   let ready = $state(firebase === null);
   let email = $state('');
   let password = $state('');
@@ -2250,6 +2253,20 @@
           Account &amp; security
         </button>
       </nav>
+
+      {#if admin}
+        <nav class="nav-group" aria-label="Admin">
+          <span class="nav-title">Admin</span>
+          <button
+            type="button"
+            class:active={section === 'admin'}
+            aria-current={section === 'admin' ? 'page' : undefined}
+            onclick={() => (section = 'admin')}
+          >
+            User data
+          </button>
+        </nav>
+      {/if}
     </aside>
   {/if}
 
@@ -2484,7 +2501,7 @@
       </section>
       {/if}
 
-      {#if section !== 'devices' && section !== 'account'}
+      {#if section !== 'devices' && section !== 'account' && section !== 'admin'}
         {#if !selected}
           <section class="card empty">
             <h2>No PC selected</h2>
@@ -4435,6 +4452,10 @@
         </section>
           {/if}
         {/if}
+      {/if}
+
+      {#if section === 'admin' && firebase}
+        <AdminView firebase={firebase} user={user} />
       {/if}
 
       {#if section === 'account'}
