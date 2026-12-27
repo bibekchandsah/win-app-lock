@@ -163,7 +163,9 @@ describe('devices', () => {
     expect(value('Country')).toBe('Nepal (NP)');
     expect(value('Place')).toBe('Kathmandu, Bagmati Province, Asia');
     expect(value('Network')).toBe('AS17501 · WorldLink Communications · WLINK-NEPAL-AS-AP');
-    expect(value('Privacy flags')).toBe('Abuser');
+    expect(value('Privacy flags')).toBe(
+      'Abuser: Yes · Anonymous: No · Bogon: No · Hosting: No · iCloud relay: No · Proxy: No · Tor: No · VPN: No',
+    );
     expect(value('Abuse contact')).toBe('abuse@worldlink.com.np');
 
     // No details yet stays null.

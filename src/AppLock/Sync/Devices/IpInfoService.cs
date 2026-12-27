@@ -428,16 +428,17 @@ public static class IpLocate
         {
             lines.Add(string.Empty);
             lines.Add("Privacy");
-            var flags = new List<string>();
-            AddFlag(flags, "Abuser", privacy.IsAbuser);
-            AddFlag(flags, "Anonymous", privacy.IsAnonymous);
-            AddFlag(flags, "Bogon", privacy.IsBogon);
-            AddFlag(flags, "Hosting", privacy.IsHosting);
-            AddFlag(flags, "iCloud relay", privacy.IsIcloudRelay);
-            AddFlag(flags, "Proxy", privacy.IsProxy);
-            AddFlag(flags, "Tor", privacy.IsTor);
-            AddFlag(flags, "VPN", privacy.IsVpn);
-            lines.Add(flags.Count == 0 ? "No privacy or abuse flag is set." : string.Join(" · ", flags));
+            lines.Add(string.Join(" · ", new[]
+            {
+                Flag("Abuser", privacy.IsAbuser),
+                Flag("Anonymous", privacy.IsAnonymous),
+                Flag("Bogon", privacy.IsBogon),
+                Flag("Hosting", privacy.IsHosting),
+                Flag("iCloud relay", privacy.IsIcloudRelay),
+                Flag("Proxy", privacy.IsProxy),
+                Flag("Tor", privacy.IsTor),
+                Flag("VPN", privacy.IsVpn),
+            }));
         }
 
         if (details.Abuse is { } abuse)
@@ -465,10 +466,7 @@ public static class IpLocate
 
     private static string YesNo(bool value) => value ? "yes" : "no";
 
-    private static void AddFlag(List<string> flags, string label, bool value)
-    {
-        if (value) flags.Add(label);
-    }
+    private static string Flag(string label, bool value) => $"{label}: {YesNo(value)}";
 }
 
 /// <summary>

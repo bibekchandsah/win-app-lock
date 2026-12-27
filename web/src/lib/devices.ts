@@ -153,6 +153,10 @@ function flag(node: Record<string, unknown>, key: string): boolean {
   return node[key] === true;
 }
 
+function yesNo(value: boolean): string {
+  return value ? 'Yes' : 'No';
+}
+
 function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -267,16 +271,20 @@ export function describeIpDetails(details: DeviceIpDetails): Array<{ label: stri
   add('Company', joinParts([details.company?.name ?? '', details.company?.type ?? ''], ' · '));
 
   if (details.privacy) {
-    const flags: string[] = [];
-    if (details.privacy.isAbuser) flags.push('Abuser');
-    if (details.privacy.isAnonymous) flags.push('Anonymous');
-    if (details.privacy.isBogon) flags.push('Bogon');
-    if (details.privacy.isHosting) flags.push('Hosting');
-    if (details.privacy.isIcloudRelay) flags.push('iCloud relay');
-    if (details.privacy.isProxy) flags.push('Proxy');
-    if (details.privacy.isTor) flags.push('Tor');
-    if (details.privacy.isVpn) flags.push('VPN');
-    rows.push({ label: 'Privacy flags', value: flags.length > 0 ? flags.join(' · ') : 'None' });
+    const p = details.privacy;
+    rows.push({
+      label: 'Privacy flags',
+      value: [
+        `Abuser: ${yesNo(p.isAbuser)}`,
+        `Anonymous: ${yesNo(p.isAnonymous)}`,
+        `Bogon: ${yesNo(p.isBogon)}`,
+        `Hosting: ${yesNo(p.isHosting)}`,
+        `iCloud relay: ${yesNo(p.isIcloudRelay)}`,
+        `Proxy: ${yesNo(p.isProxy)}`,
+        `Tor: ${yesNo(p.isTor)}`,
+        `VPN: ${yesNo(p.isVpn)}`,
+      ].join(' · '),
+    });
   }
 
   if (details.abuse) {
