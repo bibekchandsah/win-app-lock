@@ -1,9 +1,9 @@
 // POST /api/github-blob-join  { "parts": ["<sha>", ...] }
-// Joins the GitHub blobs of a large file and creates the final blob for it.
-// Used only when a file is too large for one Vercel request.
+// Joins the GitHub blobs of a large file and creates the final blob for the selected
+// project's repository. Used only when a file is too large for one Vercel request.
 
-import { requireUser, sendJson, sendText, readTextBody } from '../lib/backend.js';
-import { GITHUB_API, createBlob, ensureOwner, githubHeaders, githubRepo, githubToken } from '../lib/github.js';
+import { requireUser, getProject, sendJson, sendText, readTextBody } from '../lib/backend.js';
+import { GITHUB_API, createBlob, ensureOwner, githubHeaders } from '../lib/github.js';
 
 const MAX_PARTS = 20;
 const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
@@ -12,13 +12,16 @@ const SHA_PATTERN = /^[0-9a-f]{40,64}$/i;
 export default async function handler(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { message: 'Use POST.' });
 
-  const user = await requireUser(req, res);
+  const project = getProject(req, res);
+  if (!project) return;
+
+  const user = await requireUser(req, res, project);
   if (!user) return;
 
-  const token = githubToken();
-  const repo = githubRepo();
+  const token = project.githubToken;
+  const repo = project.githubRepo;
   if (!token || !repo) {
-    return sendJson(res, 500, { message: 'The backend has no GITHUB_TOKEN or GITHUB_REPO set.' });
+    return sendJson(res, 500, { message: 'The project has no githubToken or githubRepo set.' });
   }
 
   let payload;
@@ -36,7 +39,7 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { message: 'A part SHA is not valid.' });
   }
 
-  const owner = await ensureOwner(token);
+  const owner = await ensureOwner(project);
   if (!owner) return sendJson(res, 502, { message: 'GitHub refused the configured token.' });
 
   const buffers = [];

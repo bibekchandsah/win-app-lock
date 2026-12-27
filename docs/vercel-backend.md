@@ -51,6 +51,14 @@ Add each name to Production (and Preview if you want). Then open **Deployments**
 menu on the newest deployment and choose **Redeploy**. A new environment variable takes effect only
 in a new deployment.
 
+## Use the same backend for other projects
+
+One deployment can serve more projects. A caller picks a project with the `X-Backend-Project`
+header. Without the header the backend uses the default project (`applock`), which reads the flat
+variables above. To add another project, put every project in the `BACKEND_PROJECTS` JSON variable
+and redeploy. See [../backend/README.md](../backend/README.md) for the format, steps and the full
+API guide.
+
 ### Rotate a key or token
 
 1. Vercel → Settings → Environment Variables → edit the value.

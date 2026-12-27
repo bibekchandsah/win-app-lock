@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Small Vercel backend that keeps the AppLock API keys out of the PC app",
+  "description": "Small multi-project Vercel backend that keeps API keys and tokens out of client apps",
   "engines": {
     "node": "24.x"
   }

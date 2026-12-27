@@ -1,18 +1,21 @@
 // /api/github/<path>
-// Forwards the small GitHub API calls of the AppLock uploader to GitHub with the server-side
-// token. Only the configured repository can be used.
+// Forwards the small GitHub API calls of the uploader to GitHub with the server-side
+// token of the selected project. Only that project's repository can be used.
 
-import { requireUser, sendJson, sendText, readTextBody } from '../../lib/backend.js';
-import { GITHUB_API, ensureOwner, githubHeaders, githubRepo, githubToken } from '../../lib/github.js';
+import { requireUser, getProject, sendJson, sendText, readTextBody } from '../../lib/backend.js';
+import { GITHUB_API, ensureOwner, githubHeaders } from '../../lib/github.js';
 
 export default async function handler(req, res) {
-  const user = await requireUser(req, res);
+  const project = getProject(req, res);
+  if (!project) return;
+
+  const user = await requireUser(req, res, project);
   if (!user) return;
 
-  const token = githubToken();
-  const repo = githubRepo();
+  const token = project.githubToken;
+  const repo = project.githubRepo;
   if (!token || !repo) {
-    return sendJson(res, 500, { message: 'The backend has no GITHUB_TOKEN or GITHUB_REPO set.' });
+    return sendJson(res, 500, { message: 'The project has no githubToken or githubRepo set.' });
   }
 
   const url = new URL(req.url || '/', 'http://localhost');
@@ -42,7 +45,7 @@ export default async function handler(req, res) {
       return sendJson(res, 403, { message: 'Only the configured repository can be created.' });
     }
   } else {
-    const owner = await ensureOwner(token);
+    const owner = await ensureOwner(project);
     if (!owner) return sendJson(res, 502, { message: 'GitHub refused the configured token.' });
 
     const repoPath = `repos/${owner}/${repo}`.toLowerCase();

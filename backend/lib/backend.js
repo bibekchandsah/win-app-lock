@@ -1,4 +1,8 @@
 // Shared helpers for the AppLock backend on Vercel.
+// One deployment can serve several projects. The caller picks a project with the
+// X-Backend-Project header. Without the header the backend uses DEFAULT_PROJECT
+// (default: "applock"), which reads the flat environment variables.
+// Other projects are defined in the BACKEND_PROJECTS JSON environment variable.
 // Every secret comes from the environment variables set in the Vercel project.
 
 import net from 'node:net';
@@ -6,6 +10,9 @@ import net from 'node:net';
 const IDENTITY_TOOLKIT = 'https://identitytoolkit.googleapis.com/v1';
 const TOKEN_CACHE_MS = 5 * 60 * 1000;
 const tokenCache = new Map();
+const PROJECT_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+let projectListCache = { raw: null, projects: {}, error: '' };
 
 export function sendJson(res, status, body) {
   sendText(res, status, JSON.stringify(body), 'application/json; charset=utf-8');
@@ -49,22 +56,142 @@ export function clientIp(req) {
   return '';
 }
 
-function isAllowed(uid) {
-  const allowed = env('ALLOWED_UIDS')
-    .split(',')
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-  return allowed.length === 0 || allowed.includes(uid);
+export function defaultProjectName() {
+  return (env('DEFAULT_PROJECT') || 'applock').toLowerCase();
+}
+
+/** The project name from the X-Backend-Project header, or the default project. */
+export function projectName(req) {
+  const headers = req.headers || {};
+  const raw = headers['x-backend-project'] ?? headers['X-Backend-Project'] ?? '';
+  const value = (Array.isArray(raw) ? raw[0] : String(raw)).trim().toLowerCase();
+  return value || defaultProjectName();
+}
+
+function clean(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function listOf(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter((item) => item.length > 0);
+  if (typeof value === 'string') return value.split(',').map((item) => item.trim()).filter((item) => item.length > 0);
+  return [];
+}
+
+function normalizeProject(name, entry) {
+  return {
+    name,
+    firebaseApiKey: clean(entry.firebaseApiKey),
+    allowedUids: listOf(entry.allowedUids),
+    githubToken: clean(entry.githubToken),
+    githubOwner: clean(entry.githubOwner),
+    githubRepo: clean(entry.githubRepo),
+    ipinfoToken: clean(entry.ipinfoToken),
+    iplocateToken: clean(entry.iplocateToken),
+  };
+}
+
+/** Reads and caches BACKEND_PROJECTS. Returns { projects, error }. */
+function loadProjects() {
+  const raw = env('BACKEND_PROJECTS');
+  if (projectListCache.raw === raw) return projectListCache;
+
+  if (!raw) {
+    projectListCache = { raw, projects: {}, error: '' };
+    return projectListCache;
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    projectListCache = { raw, projects: {}, error: 'BACKEND_PROJECTS is not valid JSON.' };
+    return projectListCache;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+      !parsed.projects || typeof parsed.projects !== 'object' || Array.isArray(parsed.projects)) {
+    projectListCache = { raw, projects: {}, error: 'BACKEND_PROJECTS must be JSON with a "projects" object.' };
+    return projectListCache;
+  }
+
+  const projects = {};
+  for (const [key, value] of Object.entries(parsed.projects)) {
+    const name = key.trim().toLowerCase();
+    if (!PROJECT_NAME.test(name) || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+    projects[name] = normalizeProject(name, value);
+  }
+
+  projectListCache = { raw, projects, error: '' };
+  return projectListCache;
 }
 
 /**
- * Checks the Firebase ID token of the caller and writes the error response when it is missing,
- * invalid or not allowed. Returns { uid, token } when the call may continue, or null.
+ * Finds the project of this request and writes the error response when it is missing, unknown
+ * or not set up. Returns the project object (all values trimmed) or null.
  */
-export async function requireUser(req, res) {
-  const apiKey = env('FIREBASE_API_KEY');
-  if (!apiKey) {
+export function getProject(req, res) {
+  if (!bearerToken(req)) {
+    sendJson(res, 401, { message: 'Sign in first.' });
+    return null;
+  }
+
+  const name = projectName(req);
+  if (!PROJECT_NAME.test(name)) {
+    sendJson(res, 400, { message: 'The project name is not valid.' });
+    return null;
+  }
+
+  const list = loadProjects();
+  if (list.error) {
+    sendJson(res, 500, { message: list.error });
+    return null;
+  }
+
+  const entry = list.projects[name];
+  if (entry) {
+    if (!entry.firebaseApiKey) {
+      sendJson(res, 500, { message: 'The project has no firebaseApiKey set.' });
+      return null;
+    }
+    return entry;
+  }
+
+  if (name !== defaultProjectName()) {
+    sendJson(res, 404, { message: 'Unknown project.' });
+    return null;
+  }
+
+  // The default project can also be configured with the old flat variables.
+  const flat = normalizeProject(name, {
+    firebaseApiKey: env('FIREBASE_API_KEY'),
+    allowedUids: env('ALLOWED_UIDS'),
+    githubToken: env('GITHUB_TOKEN'),
+    githubOwner: env('GITHUB_OWNER'),
+    githubRepo: env('GITHUB_REPO'),
+    ipinfoToken: env('IPINFO_TOKEN'),
+    iplocateToken: env('IPLOCATE_TOKEN'),
+  });
+  if (!flat.firebaseApiKey) {
     sendJson(res, 500, { message: 'The backend has no FIREBASE_API_KEY set.' });
+    return null;
+  }
+  return flat;
+}
+
+function isAllowed(project, uid) {
+  return project.allowedUids.length === 0 || project.allowedUids.includes(uid);
+}
+
+/**
+ * Checks the Firebase ID token of the caller for the given project and writes the error response
+ * when it is missing, invalid or not allowed. Returns { uid, token } when the call may continue,
+ * or null.
+ */
+export async function requireUser(req, res, project) {
+  const apiKey = project && project.firebaseApiKey ? project.firebaseApiKey : '';
+  if (!apiKey) {
+    sendJson(res, 500, { message: 'The project has no firebaseApiKey set.' });
     return null;
   }
 
@@ -75,9 +202,10 @@ export async function requireUser(req, res) {
   }
 
   const now = Date.now();
-  const cached = tokenCache.get(token);
+  const cacheKey = `${project.name}\n${apiKey}\n${token}`;
+  const cached = tokenCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
-    if (!isAllowed(cached.uid)) {
+    if (!isAllowed(project, cached.uid)) {
       sendJson(res, 403, { message: 'This account is not allowed to use this backend.' });
       return null;
     }
@@ -103,9 +231,9 @@ export async function requireUser(req, res) {
   }
 
   if (tokenCache.size > 500) tokenCache.clear();
-  tokenCache.set(token, { uid, expiresAt: now + TOKEN_CACHE_MS });
+  tokenCache.set(cacheKey, { uid, expiresAt: now + TOKEN_CACHE_MS });
 
-  if (!isAllowed(uid)) {
+  if (!isAllowed(project, uid)) {
     sendJson(res, 403, { message: 'This account is not allowed to use this backend.' });
     return null;
   }

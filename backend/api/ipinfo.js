@@ -1,16 +1,19 @@
 // GET /api/ipinfo
-// Reads the short IP details of the calling PC from ipinfo.io with the server-side token.
+// Reads the short IP details of the calling PC from ipinfo.io with the project's token.
 
-import { requireUser, sendJson, sendText, clientIp, env } from '../lib/backend.js';
+import { requireUser, getProject, sendJson, sendText, clientIp } from '../lib/backend.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return sendJson(res, 405, { message: 'Use GET.' });
 
-  const user = await requireUser(req, res);
+  const project = getProject(req, res);
+  if (!project) return;
+
+  const user = await requireUser(req, res, project);
   if (!user) return;
 
-  const token = env('IPINFO_TOKEN');
-  if (!token) return sendJson(res, 500, { message: 'The backend has no IPINFO_TOKEN set.' });
+  const token = project.ipinfoToken;
+  if (!token) return sendJson(res, 500, { message: 'The project has no ipinfoToken set.' });
 
   const ip = clientIp(req);
   if (!ip) return sendJson(res, 400, { message: 'The client IP address is missing.' });

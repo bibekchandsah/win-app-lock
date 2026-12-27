@@ -1,18 +1,8 @@
-// GitHub helpers shared by the proxy routes.
-
-import { env } from './backend.js';
+// GitHub helpers shared by the proxy routes. Each call works on one project.
 
 export const GITHUB_API = 'https://api.github.com';
 
-let cachedOwner = '';
-
-export function githubToken() {
-  return env('GITHUB_TOKEN');
-}
-
-export function githubRepo() {
-  return env('GITHUB_REPO');
-}
+const ownerCache = new Map();
 
 export function githubHeaders(token, extra) {
   return {
@@ -24,17 +14,23 @@ export function githubHeaders(token, extra) {
   };
 }
 
-/** The owner of the token: GITHUB_OWNER when set, otherwise the login of the token. */
-export async function ensureOwner(token) {
-  const configured = env('GITHUB_OWNER');
-  if (configured) return configured;
-  if (cachedOwner) return cachedOwner;
+/** The owner of the project's repository: githubOwner when set, otherwise the login of the token. */
+export async function ensureOwner(project) {
+  if (project.githubOwner) return project.githubOwner;
 
-  const response = await fetch(`${GITHUB_API}/user`, { headers: githubHeaders(token) });
+  const cacheKey = `${project.githubToken}\n${project.githubRepo}`;
+  const cached = ownerCache.get(cacheKey);
+  if (cached) return cached;
+
+  const response = await fetch(`${GITHUB_API}/user`, { headers: githubHeaders(project.githubToken) });
   if (!response.ok) return '';
   const data = await response.json().catch(() => ({}));
-  cachedOwner = typeof data.login === 'string' ? data.login : '';
-  return cachedOwner;
+  const login = typeof data.login === 'string' ? data.login : '';
+  if (login) {
+    if (ownerCache.size > 200) ownerCache.clear();
+    ownerCache.set(cacheKey, login);
+  }
+  return login;
 }
 
 /** Creates one git blob from raw bytes and returns the GitHub status and body text. */
