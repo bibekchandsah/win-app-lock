@@ -430,6 +430,23 @@ public static class ServiceContainer
     /// sign-in to the lock screen once. AppLock never sees the password.</summary>
     private static async Task<SyncCommandOutcome> RemoteUnlockAsync(CancellationToken ct)
     {
+        if (!Settings.Sync.RemoteUnlockEnabled)
+        {
+            return SyncCommandOutcome.Failed(
+                "Remote unlock is off on this PC. Turn it on in AppLock > Sync > Remote control > Remote unlock.");
+        }
+
+        if (AppLock.Services.FaceLock.FaceLockTile.MissingStepForOn() is { } missing)
+        {
+            return SyncCommandOutcome.Failed("Remote unlock needs Face Unlock. " + missing);
+        }
+
+        if (!AppLock.Services.FaceLock.FaceLockTile.IsTileOn())
+        {
+            return SyncCommandOutcome.Failed(
+                "Remote unlock needs the Face Unlock lock-screen tile. Turn it on in AppLock's Face Unlock settings.");
+        }
+
         var result = await AppLock.Services.FaceLock.FaceLockRemoteUnlock.RequestAsync(ct).ConfigureAwait(false);
         return result.Ok ? SyncCommandOutcome.Ok(result.Message) : SyncCommandOutcome.Failed(result.Message);
     }

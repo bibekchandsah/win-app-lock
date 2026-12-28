@@ -1294,6 +1294,28 @@
                             </Grid>
                         </Border>
 
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,3">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Remote unlock" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Let the web dashboard unlock this PC at the Windows lock screen with Face Unlock's saved sign-in. It needs Face Unlock set up with a saved password, a face and the lock-screen tile on."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    <TextBlock x:Name="RemoteUnlockHintText" FontSize="11" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="RemoteUnlockSwitch" Grid.Column="1"
+                                              Toggled="RemoteUnlock_Toggled"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Allow remote unlock"/>
+                            </Grid>
+                        </Border>
+
                         <TextBlock x:Name="LastRemoteCommandText"
                                    FontSize="11"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"

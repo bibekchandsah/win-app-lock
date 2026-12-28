@@ -231,6 +231,8 @@ public partial class SyncSettingsViewModel : ObservableObject
 
     public bool RemotePaused => RemoteSettings.RemotePaused;
 
+    public bool RemoteUnlockEnabled => RemoteSettings.RemoteUnlockEnabled;
+
     public bool IsClassEnabled(string classId)
         => SyncCommandCatalog.IsClassEnabled(RemoteSettings, classId);
 
@@ -254,6 +256,15 @@ public partial class SyncSettingsViewModel : ObservableObject
         AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
         AppLock.Services.ServiceContainer.ApplySyncState();
         RefreshState();
+    }
+
+    /// <summary>The page checks Face Unlock setup and authentication before it calls this.</summary>
+    public void SetRemoteUnlockEnabled(bool enabled)
+    {
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        settings.Sync.RemoteUnlockEnabled = enabled;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+        RefreshRemoteState();
     }
 
     public void SetPaused(bool paused)

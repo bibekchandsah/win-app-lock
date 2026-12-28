@@ -45,6 +45,9 @@ public sealed class SyncSettings
     public bool RemoteControlEnabled { get; set; }
     public bool RemotePaused { get; set; }
 
+    /// <summary>Remote unlock with the saved Face Unlock sign-in; the owner turns it on in the Sync page.</summary>
+    public bool RemoteUnlockEnabled { get; set; }
+
     public Dictionary<string, CommandClassPolicy> Classes { get; set; } = new();
 
     /// <summary>One switch per section-10 category; everything starts off until the user opts in.</summary>

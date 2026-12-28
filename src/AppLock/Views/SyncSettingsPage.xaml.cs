@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using AppLock.Services;
+using AppLock.Services.FaceLock;
 using AppLock.Sync.Commands;
 using AppLock.ViewModels.Sync;
 using Microsoft.UI.Dispatching;
@@ -208,6 +209,7 @@ public sealed partial class SyncSettingsPage : Page
         try
         {
             RemoteControlSwitch.IsOn = ViewModel.RemoteControlEnabled;
+            RemoteUnlockSwitch.IsOn = ViewModel.RemoteUnlockEnabled;
             PauseRemoteButton.Content = ViewModel.RemotePaused ? "Resume remote control" : "Pause remote control";
             PauseRemoteButton.IsEnabled = ViewModel.RemoteControlEnabled;
             RemoteStatusText.Text = ViewModel.RemoteStatusText;
@@ -251,7 +253,33 @@ public sealed partial class SyncSettingsPage : Page
             _refreshingRemote = false;
         }
 
+        RefreshRemoteUnlockHint();
         RefreshEncryptedListsUi();
+    }
+
+    /// <summary>What Face Unlock still needs before remote unlock can be turned on; null when ready.</summary>
+    private static string? FaceUnlockSetupProblem()
+    {
+        if (!FaceLockTile.IsPasswordStored())
+            return "Face Unlock has no saved Windows password yet.";
+        if (FaceLockTile.FaceCount() == 0)
+            return "Face Unlock has no face added yet.";
+        if (!FaceLockTile.IsTileOn())
+            return "The Face Unlock lock-screen tile is off.";
+        return null;
+    }
+
+    private void RefreshRemoteUnlockHint()
+    {
+        if (RemoteUnlockHintText is null) return;
+
+        var setupProblem = FaceUnlockSetupProblem();
+        RemoteUnlockHintText.Text = setupProblem is not null
+            ? "Off. Set up Face Unlock first: " + setupProblem +
+              " Open Face Unlock settings, save your Windows password, add a face and turn on the lock-screen tile."
+            : ViewModel.RemoteUnlockEnabled
+                ? "On. The dashboard can unlock this PC at the lock screen with Face Unlock's saved sign-in."
+                : "Off. The dashboard cannot unlock this PC. Face Unlock is ready to use.";
     }
 
     private bool _refreshingCategories;
@@ -417,6 +445,52 @@ public sealed partial class SyncSettingsPage : Page
         }
 
         ViewModel.SetRemoteControl(RemoteControlSwitch.IsOn);
+        RefreshRemoteUi();
+    }
+
+    private async void RemoteUnlock_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingRemote || sender is not ToggleSwitch toggle) return;
+
+        if (toggle.IsOn)
+        {
+            var setupProblem = FaceUnlockSetupProblem();
+            if (setupProblem is not null)
+            {
+                _refreshingRemote = true;
+                try { toggle.IsOn = false; } finally { _refreshingRemote = false; }
+
+                var setup = new ContentDialog
+                {
+                    Title = "Set up Face Unlock first",
+                    Content = new TextBlock
+                    {
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = setupProblem + " Remote unlock uses the saved Face Unlock sign-in at the Windows lock screen. " +
+                               "Open Face Unlock settings, save your Windows password, add a face, and turn on the lock-screen tile. " +
+                               "Then come back here to turn on Remote unlock.",
+                    },
+                    PrimaryButtonText = "Open Face Unlock settings",
+                    CloseButtonText = "Close",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = ServiceContainer.CurrentTheme,
+                };
+
+                if (await setup.ShowAsync() == ContentDialogResult.Primary)
+                    Frame.Navigate(typeof(FaceLockPage));
+                return;
+            }
+
+            if (!await VerifyAdminAsync())
+            {
+                _refreshingRemote = true;
+                try { toggle.IsOn = false; } finally { _refreshingRemote = false; }
+                return;
+            }
+        }
+
+        ViewModel.SetRemoteUnlockEnabled(toggle.IsOn);
         RefreshRemoteUi();
     }
 
