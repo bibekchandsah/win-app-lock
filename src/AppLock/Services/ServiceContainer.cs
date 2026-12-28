@@ -704,6 +704,12 @@ public static class ServiceContainer
 
     private static async Task<SyncCommandOutcome> CaptureRemoteCameraAsync(System.Threading.CancellationToken ct)
     {
+        if (!Settings.Sync.RemoteCameraCaptureEnabled)
+        {
+            return SyncCommandOutcome.Failed(
+                "Remote camera capture is off on this PC. Turn it on in AppLock > Sync > Remote control > Remote camera capture.");
+        }
+
         if (SyncAuth.Account is not { } account || !SyncDevice.IsRegistered)
         {
             return SyncCommandOutcome.Failed("This PC is not signed in and linked to Sync.");
@@ -711,8 +717,10 @@ public static class ServiceContainer
 
         try
         {
-            var result = await new AppLock.Camera.RemoteCameraCaptureService()
-                .CaptureAsync(ct).ConfigureAwait(false);
+            // MediaCapture belongs to the WinUI thread, like the Camera page; run it there.
+            var captureTask = await RunOnUiThreadAsync(
+                () => new AppLock.Camera.RemoteCameraCaptureService().CaptureAsync(ct)).ConfigureAwait(false);
+            var result = await captureTask.ConfigureAwait(false);
             if (!result.Ok || result.Jpeg is null) return SyncCommandOutcome.Failed(result.Message);
 
             var key = ReadDataKey();

@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
 using AppLock.Services;
 using AppLock.Services.FaceLock;
 using AppLock.Sync.Commands;
+using AppLock.Sync.Devices;
 using AppLock.ViewModels.Sync;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -135,13 +138,14 @@ public sealed partial class SyncSettingsPage : Page
     private async void IpInfo_Click(object sender, RoutedEventArgs e)
     {
         var text = await ViewModel.RefreshIpInfoTextAsync();
+        var details = ServiceContainer.IpInfoService.LatestDetails;
         var dialog = new ContentDialog
         {
             Title = "Public IP details",
             Content = new ScrollViewer
             {
-                MaxHeight = 380,
-                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+                MaxHeight = 420,
+                Content = BuildIpInfoContent(details, text),
             },
             PrimaryButtonText = "More details",
             CloseButtonText = "Close",
@@ -162,13 +166,14 @@ public sealed partial class SyncSettingsPage : Page
     private async Task ShowIpLocateAsync()
     {
         var text = await ViewModel.LoadIpLocateTextAsync();
+        var details = ServiceContainer.IpInfoService.LatestLocateDetails;
         var dialog = new ContentDialog
         {
             Title = "Full IP details from iplocate.io",
             Content = new ScrollViewer
             {
-                MaxHeight = 460,
-                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+                MaxHeight = 480,
+                Content = BuildIpLocateContent(details, text),
             },
             CloseButtonText = "Close",
             DefaultButton = ContentDialogButton.Close,
@@ -177,6 +182,180 @@ public sealed partial class SyncSettingsPage : Page
         };
 
         await dialog.ShowAsync();
+    }
+
+    private static string JoinParts(params string?[] parts)
+    {
+        var kept = parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()).ToArray();
+        return kept.Length == 0 ? string.Empty : string.Join(", ", kept);
+    }
+
+    private static UIElement BuildIpInfoContent(IpDetails? details, string fallback)
+    {
+        var panel = new StackPanel { Spacing = 14 };
+        if (details is null)
+        {
+            panel.Children.Add(new TextBlock { Text = fallback, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            return panel;
+        }
+
+        var place = JoinParts(details.City, details.Region, details.Country);
+        panel.Children.Add(BuildIpHeader(details.Ip, place));
+        AddInfoSection(panel, "Location & network",
+            ("Provider", details.Org),
+            ("Coordinates", details.Loc),
+            ("Time zone", details.Timezone),
+            ("Postal code", details.Postal),
+            ("Host name", details.Hostname));
+        return panel;
+    }
+
+    private static UIElement BuildIpLocateContent(IpLocateDetails? details, string fallback)
+    {
+        var panel = new StackPanel { Spacing = 14 };
+        if (details is null)
+        {
+            panel.Children.Add(new TextBlock { Text = fallback, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            return panel;
+        }
+
+        var place = JoinParts(details.City, details.Subdivision, details.Country);
+        var coordinates = details.Latitude is { } lat && details.Longitude is { } lon
+            ? $"{lat:0.####}, {lon:0.####}"
+            : string.Empty;
+
+        panel.Children.Add(BuildIpHeader(details.Ip, place));
+
+        AddInfoSection(panel, "General",
+            ("Country", details.Country),
+            ("Country code", details.CountryCode),
+            ("Continent", details.Continent),
+            ("City / region", JoinParts(details.City, details.Subdivision)),
+            ("Coordinates", coordinates),
+            ("Time zone", details.TimeZone),
+            ("Postal code", details.PostalCode),
+            ("Currency", details.CurrencyCode),
+            ("Calling code", details.CallingCode),
+            ("European Union", details.IsEu ? "Yes" : "No"),
+            ("Anycast", details.IsAnycast ? "Yes" : "No"),
+            ("Satellite", details.IsSatellite ? "Yes" : "No"));
+
+        if (details.Asn is { } asn)
+        {
+            AddInfoSection(panel, "Network",
+                ("ASN", asn.Asn),
+                ("Route", asn.Route),
+                ("Network name", asn.Netname),
+                ("Organization", asn.Name),
+                ("Country code", asn.CountryCode),
+                ("Domain", asn.Domain),
+                ("Type", asn.Type),
+                ("RIR", asn.Rir));
+        }
+
+        if (details.Company is { } company)
+        {
+            AddInfoSection(panel, "Company",
+                ("Name", company.Name),
+                ("Domain", company.Domain),
+                ("Country code", company.CountryCode),
+                ("Type", company.Type));
+        }
+
+        if (details.Privacy is { } privacy)
+        {
+            AddInfoSection(panel, "Privacy",
+                ("VPN", privacy.IsVpn ? "Yes" : "No"),
+                ("Proxy", privacy.IsProxy ? "Yes" : "No"),
+                ("Tor", privacy.IsTor ? "Yes" : "No"),
+                ("Hosting", privacy.IsHosting ? "Yes" : "No"),
+                ("Anonymous", privacy.IsAnonymous ? "Yes" : "No"),
+                ("Abuser", privacy.IsAbuser ? "Yes" : "No"),
+                ("Bogon", privacy.IsBogon ? "Yes" : "No"),
+                ("iCloud relay", privacy.IsIcloudRelay ? "Yes" : "No"));
+        }
+
+        if (details.Abuse is { } abuse)
+        {
+            AddInfoSection(panel, "Abuse contact",
+                ("Name", abuse.Name),
+                ("Email", abuse.Email),
+                ("Phone", abuse.Phone),
+                ("Address", abuse.Address),
+                ("Country code", abuse.CountryCode),
+                ("Network", abuse.Network));
+        }
+
+        return panel;
+    }
+
+    private static UIElement BuildIpHeader(string ip, string place)
+    {
+        var header = new StackPanel { Spacing = 2 };
+        header.Children.Add(new TextBlock
+        {
+            Text = ip,
+            FontSize = 22,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            IsTextSelectionEnabled = true,
+        });
+        if (!string.IsNullOrWhiteSpace(place))
+        {
+            header.Children.Add(new TextBlock
+            {
+                Text = place,
+                FontSize = 13,
+                Opacity = 0.75,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+            });
+        }
+        return header;
+    }
+
+    private static void AddInfoSection(StackPanel parent, string title, params (string Label, string Value)[] rows)
+    {
+        var kept = rows.Where(row => !string.IsNullOrWhiteSpace(row.Value)).ToList();
+        if (kept.Count == 0) return;
+
+        var section = new StackPanel { Spacing = 6 };
+        section.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 13,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        });
+
+        foreach (var (label, value) in kept)
+        {
+            var row = new Grid { ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var labelText = new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                Opacity = 0.65,
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+            Grid.SetColumn(labelText, 0);
+            row.Children.Add(labelText);
+
+            var valueText = new TextBlock
+            {
+                Text = value.Trim(),
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+            };
+            Grid.SetColumn(valueText, 1);
+            row.Children.Add(valueText);
+
+            section.Children.Add(row);
+        }
+
+        parent.Children.Add(section);
     }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -210,6 +389,7 @@ public sealed partial class SyncSettingsPage : Page
         {
             RemoteControlSwitch.IsOn = ViewModel.RemoteControlEnabled;
             RemoteUnlockSwitch.IsOn = ViewModel.RemoteUnlockEnabled;
+            RemoteCameraCaptureSwitch.IsOn = ViewModel.RemoteCameraCaptureEnabled;
             PauseRemoteButton.Content = ViewModel.RemotePaused ? "Resume remote control" : "Pause remote control";
             PauseRemoteButton.IsEnabled = ViewModel.RemoteControlEnabled;
             RemoteStatusText.Text = ViewModel.RemoteStatusText;
@@ -254,6 +434,12 @@ public sealed partial class SyncSettingsPage : Page
         }
 
         RefreshRemoteUnlockHint();
+        if (RemoteCameraCaptureHintText is not null)
+        {
+            RemoteCameraCaptureHintText.Text = ViewModel.RemoteCameraCaptureEnabled
+                ? "On. The dashboard can take one photo from this PC's camera."
+                : "Off. The dashboard cannot take camera photos.";
+        }
         RefreshEncryptedListsUi();
     }
 
@@ -491,6 +677,21 @@ public sealed partial class SyncSettingsPage : Page
         }
 
         ViewModel.SetRemoteUnlockEnabled(toggle.IsOn);
+        RefreshRemoteUi();
+    }
+
+    private async void RemoteCameraCapture_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_refreshingRemote || sender is not ToggleSwitch toggle) return;
+
+        if (toggle.IsOn && !await VerifyAdminAsync())
+        {
+            _refreshingRemote = true;
+            try { toggle.IsOn = false; } finally { _refreshingRemote = false; }
+            return;
+        }
+
+        ViewModel.SetRemoteCameraCaptureEnabled(toggle.IsOn);
         RefreshRemoteUi();
     }
 

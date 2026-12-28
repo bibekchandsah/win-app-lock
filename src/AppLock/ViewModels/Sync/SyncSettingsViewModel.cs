@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using AppLock.Models;
 using AppLock.Sync.Auth;
@@ -63,6 +64,18 @@ public partial class SyncSettingsViewModel : ObservableObject
     [ObservableProperty] private string _deviceStatus = string.Empty;
     [ObservableProperty] private bool _canLinkDevice;
     [ObservableProperty] private string _ipInfoText = string.Empty;
+    [ObservableProperty] private string _ipAddressText = string.Empty;
+    [ObservableProperty] private string _ipPlaceText = string.Empty;
+    [ObservableProperty] private string _ipProviderText = string.Empty;
+    [ObservableProperty] private string _ipUpdatedText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IpDetailsVisibility))]
+    [NotifyPropertyChangedFor(nameof(IpPlaceholderVisibility))]
+    private bool _hasIpDetails;
+
+    public Visibility IpDetailsVisibility => HasIpDetails ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility IpPlaceholderVisibility => HasIpDetails ? Visibility.Collapsed : Visibility.Visible;
 
     [ObservableProperty] private string _syncStatusText = string.Empty;
     [ObservableProperty] private string _dataUsedToday = string.Empty;
@@ -164,10 +177,7 @@ public partial class SyncSettingsViewModel : ObservableObject
         IsDeviceLinked = _device.IsRegistered;
         CanLinkDevice = IsSignedIn && _auth.CanSync && Config.IsConfigured;
         DeviceStatus = DescribeDevice();
-        var summary = AppLock.Services.ServiceContainer.IpInfoService.SummaryText;
-        IpInfoText = IsDeviceLinked
-            ? string.IsNullOrEmpty(summary) ? "Press Info to read this PC's public IP details." : summary
-            : string.Empty;
+        UpdateIpSummary();
         RefreshSyncState();
         RefreshRemoteState();
     }
@@ -233,6 +243,8 @@ public partial class SyncSettingsViewModel : ObservableObject
 
     public bool RemoteUnlockEnabled => RemoteSettings.RemoteUnlockEnabled;
 
+    public bool RemoteCameraCaptureEnabled => RemoteSettings.RemoteCameraCaptureEnabled;
+
     public bool IsClassEnabled(string classId)
         => SyncCommandCatalog.IsClassEnabled(RemoteSettings, classId);
 
@@ -263,6 +275,15 @@ public partial class SyncSettingsViewModel : ObservableObject
     {
         var settings = AppLock.Services.ServiceContainer.Settings;
         settings.Sync.RemoteUnlockEnabled = enabled;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
+        RefreshRemoteState();
+    }
+
+    /// <summary>The page checks authentication before it calls this.</summary>
+    public void SetRemoteCameraCaptureEnabled(bool enabled)
+    {
+        var settings = AppLock.Services.ServiceContainer.Settings;
+        settings.Sync.RemoteCameraCaptureEnabled = enabled;
         AppLock.Services.ServiceContainer.SettingsStore.Save(settings);
         RefreshRemoteState();
     }
@@ -366,6 +387,35 @@ public partial class SyncSettingsViewModel : ObservableObject
             : "No remote command has arrived yet.";
     }
 
+    /// <summary>Copies the newest ipinfo.io answer into the card's rows.</summary>
+    private void UpdateIpSummary()
+    {
+        var service = AppLock.Services.ServiceContainer.IpInfoService;
+        var details = IsDeviceLinked ? service.LatestDetails : null;
+        HasIpDetails = details is not null;
+
+        if (details is null)
+        {
+            IpAddressText = string.Empty;
+            IpPlaceText = string.Empty;
+            IpProviderText = string.Empty;
+            IpUpdatedText = string.Empty;
+            IpInfoText = IsDeviceLinked ? "Press Info to read this PC's public IP details." : string.Empty;
+            return;
+        }
+
+        IpAddressText = details.Ip;
+        var place = string.Join(", ", new[] { details.City, details.Region, details.Country }
+            .Where(part => !string.IsNullOrWhiteSpace(part))
+            .Select(part => part.Trim()));
+        IpPlaceText = string.IsNullOrEmpty(place) ? "—" : place;
+        IpProviderText = string.IsNullOrWhiteSpace(details.Org) ? "—" : details.Org.Trim();
+        IpUpdatedText = service.LastSuccessUtc is { } at
+            ? $"Updated {at.ToLocalTime():HH:mm:ss}"
+            : string.Empty;
+        IpInfoText = service.SummaryText;
+    }
+
     /// <summary>Info button: asks ipinfo.io again and returns the short details as text.</summary>
     public async Task<string> RefreshIpInfoTextAsync()
     {
@@ -373,7 +423,7 @@ public partial class SyncSettingsViewModel : ObservableObject
         try
         {
             var text = await AppLock.Services.ServiceContainer.IpInfoService.RefreshInfoTextAsync();
-            IpInfoText = AppLock.Services.ServiceContainer.IpInfoService.SummaryText;
+            UpdateIpSummary();
             return text;
         }
         finally

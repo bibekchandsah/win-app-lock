@@ -48,6 +48,9 @@ public sealed class SyncSettings
     /// <summary>Remote unlock with the saved Face Unlock sign-in; the owner turns it on in the Sync page.</summary>
     public bool RemoteUnlockEnabled { get; set; }
 
+    /// <summary>Lets the web dashboard take one camera photo; the owner turns it on in the Sync page.</summary>
+    public bool RemoteCameraCaptureEnabled { get; set; }
+
     public Dictionary<string, CommandClassPolicy> Classes { get; set; } = new();
 
     /// <summary>One switch per section-10 category; everything starts off until the user opts in.</summary>

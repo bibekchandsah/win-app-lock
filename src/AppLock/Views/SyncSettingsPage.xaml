@@ -323,29 +323,63 @@
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
                         Visibility="{x:Bind ViewModel.DeviceLinkedVisibility, Mode=OneWay}">
-                    <Grid Padding="20,16" ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon Glyph="&#xE774;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
-                                <TextBlock Text="Public IP details" FontSize="14" FontWeight="SemiBold"/>
-                            </StackPanel>
-                            <TextBlock Text="{x:Bind ViewModel.IpInfoText, Mode=OneWay}"
-                                       FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button Click="IpInfo_Click" AutomationProperties.Name="IP info">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE946;" FontSize="14"/>
-                                    <TextBlock Text="Info"/>
+                    <StackPanel Padding="20,16" Spacing="12">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE774;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <TextBlock Text="Public IP details" FontSize="14" FontWeight="SemiBold"/>
                                 </StackPanel>
-                            </Button>
-                            <Button Content="More details" Click="IpMoreDetails_Click" AutomationProperties.Name="IP more details"/>
-                        </StackPanel>
-                    </Grid>
+                                <TextBlock Text="Where this PC connects to the internet. It is not secret: the dashboard shows it to the owner."
+                                           FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button Click="IpInfo_Click" AutomationProperties.Name="IP info">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon Glyph="&#xE946;" FontSize="14"/>
+                                        <TextBlock Text="Info"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Content="More details" Click="IpMoreDetails_Click" AutomationProperties.Name="IP more details"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnSpacing="16" RowSpacing="8"
+                              Visibility="{x:Bind ViewModel.IpDetailsVisibility, Mode=OneWay}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" MinWidth="90"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="IP address" FontSize="11"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind ViewModel.IpAddressText, Mode=OneWay}"
+                                       FontSize="16" FontWeight="SemiBold" IsTextSelectionEnabled="True"/>
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Place" FontSize="11"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.IpPlaceText, Mode=OneWay}"
+                                       FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Provider" FontSize="11"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.IpProviderText, Mode=OneWay}"
+                                       FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.IpUpdatedText, Mode=OneWay}" FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   Visibility="{x:Bind ViewModel.IpDetailsVisibility, Mode=OneWay}"/>
+
+                        <TextBlock Text="{x:Bind ViewModel.IpInfoText, Mode=OneWay}"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                   Visibility="{x:Bind ViewModel.IpPlaceholderVisibility, Mode=OneWay}"/>
+                    </StackPanel>
                 </Border>
 
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -855,6 +889,16 @@
                         <TextBlock Text="The web dashboard can lock this PC, put it to sleep, and change brightness or volume. Permissions are enforced here, never trusted from the cloud."
                                    FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
 
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE774;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                            <TextBlock Text="Web dashboard:" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <HyperlinkButton Content="https://merowindowapplock.vercel.app/"
+                                             NavigateUri="https://merowindowapplock.vercel.app/"
+                                             Padding="4,0" MinHeight="0" FontSize="12"
+                                             AutomationProperties.Name="Open the web dashboard"/>
+                        </StackPanel>
+
                         <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 CornerRadius="8" Padding="14,10" Margin="0,3">
@@ -1313,6 +1357,28 @@
                                               Toggled="RemoteUnlock_Toggled"
                                               VerticalAlignment="Center"
                                               AutomationProperties.Name="Allow remote unlock"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,3">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Remote camera capture" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Let the web dashboard take one photo from this PC's camera. The PC must be unlocked, the camera must be on, and the dashboard asks for the Sync passphrase again. It works even while another app uses the camera."
+                                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    <TextBlock x:Name="RemoteCameraCaptureHintText" FontSize="11" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </StackPanel>
+                                <ToggleSwitch MinWidth="0" OnContent="" OffContent="" x:Name="RemoteCameraCaptureSwitch" Grid.Column="1"
+                                              Toggled="RemoteCameraCapture_Toggled"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="Allow remote camera capture"/>
                             </Grid>
                         </Border>
 

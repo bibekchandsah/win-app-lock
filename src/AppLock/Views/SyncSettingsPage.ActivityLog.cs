@@ -175,8 +175,20 @@ public sealed partial class SyncSettingsPage
                 : result.Error ?? "Screenshot failed.";
             ActivityLogMessageText.Text = message;
 
-            // Shared AppLock toast, as log.md section 5.1 asks.
-            try { ClipboardToastWindow.ShowToast(message); } catch { }
+            // Inherit the app's Custom Notification banner when it is on; otherwise use the shared toast.
+            var custom = CustomNotificationService.Settings;
+            if (custom.Enabled && !string.Equals(custom.Style, "Windows", StringComparison.OrdinalIgnoreCase))
+            {
+                CustomNotificationService.Show(
+                    result.Ok ? "Screenshot saved" : "Screenshot failed",
+                    result.Ok ? $"{result.FileName} saved to the screenshots folder." : message,
+                    result.Ok ? NotificationSeverity.Success : NotificationSeverity.Error,
+                    iconGlyph: "\uE722");
+            }
+            else
+            {
+                try { ClipboardToastWindow.ShowToast(message); } catch { }
+            }
         }
         finally
         {

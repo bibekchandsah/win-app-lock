@@ -3605,8 +3605,8 @@
               </div>
               <p class="muted">
                 Capture photo takes one photo from the PC camera and shows it here only. The photo is
-                encrypted in the cloud. The PC must be unlocked and the camera must be on. It asks for your
-                Sync passphrase.
+                encrypted in the cloud. The PC must be unlocked, the camera must be on, and Remote camera
+                capture must be turned on in AppLock's Sync page. It asks for your Sync passphrase.
               </p>
               {#if cameraCapture}
                 <figure class="camera-preview">
