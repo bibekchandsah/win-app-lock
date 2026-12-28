@@ -87,10 +87,12 @@
   import {
     parseAudioApps,
     parseAudioLists,
+    parseCameraCapture,
     parseMediaSessions,
     type AppVolume,
     type AudioDevice,
     type AudioLists,
+    type CameraCapture,
     type MediaSession,
   } from './lib/lists';
   import {
@@ -338,6 +340,7 @@
   let wifiDays = $state([true, true, true, true, true, false, false]);
   let keyboardMinutesInput = $state(0);
   let cameraInput = $state(50);
+  let cameraCapture = $state<CameraCapture | null>(null);
   let micVolumeInput = $state(50);
 
   let keys = $state<SyncKeys | null>(null);
@@ -1023,6 +1026,7 @@
       audioLists = { speakers: [], microphones: [] };
       appVolumes = [];
       mediaSessions = [];
+      cameraCapture = null;
       runningApps = [];
       protectedMirror = { enabled: null, apps: [] };
       lanMirror = { enabled: null, devices: [] };
@@ -1055,6 +1059,7 @@
     listen('live/audioDevices', (json) => (audioLists = parseAudioLists(json)));
     listen('live/audioApps', (json) => (appVolumes = parseAudioApps(json)));
     listen('live/media', (json) => (mediaSessions = parseMediaSessions(json)));
+    listen('live/cameraCapture', (json) => (cameraCapture = parseCameraCapture(json)));
     listen('data/apps', (json) => (runningApps = parseRunningApps(json)));
     listen('data/protected', (json) => (protectedMirror = parseProtectedApps(json)));
     listen('data/lan', (json) => (lanMirror = parseLanDevices(json)));
@@ -3276,7 +3281,18 @@
                 >
                   {live.audio?.muted ? 'Unmute' : 'Mute'}
                 </button>
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('audio.ring')}
+                >
+                  Ring PC
+                </button>
               </div>
+              <p class="muted">
+                Ring PC plays a ring on the PC's internal speaker at 100% for 5 seconds. Your chosen speaker,
+                volume and mute come back afterwards. It asks for your Sync passphrase.
+              </p>
             </section>
 
             <section class="control-group compact">
@@ -3577,6 +3593,28 @@
                 />
                 <span class="muted reading">{cameraInput}%</span>
               </div>
+              <div class="actions">
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
+                  onclick={() => void send('camera.capture')}
+                >
+                  Capture photo
+                </button>
+              </div>
+              <p class="muted">
+                Capture photo takes one photo from the PC camera and shows it here only. The photo is
+                encrypted in the cloud. The PC must be unlocked and the camera must be on. It asks for your
+                Sync passphrase.
+              </p>
+              {#if cameraCapture}
+                <figure class="camera-preview">
+                  <img src={cameraCapture.url} alt="Last photo captured from the PC camera" />
+                  <figcaption class="muted">
+                    Captured {new Date(cameraCapture.at).toLocaleString()} · encrypted in the cloud
+                  </figcaption>
+                </figure>
+              {/if}
             </section>
           </div>
 
@@ -8422,6 +8460,25 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
+  }
+
+  .camera-preview {
+    margin: 12px 0 0;
+    padding: 0;
+    max-width: 420px;
+  }
+
+  .camera-preview img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+  }
+
+  .camera-preview figcaption {
+    margin-top: 6px;
+    font-size: 12px;
   }
 
   .results {

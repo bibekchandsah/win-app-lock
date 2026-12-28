@@ -24,6 +24,7 @@ const COMMAND_TYPES = {
   'display.blur.set': 'Blur overlay',
   'audio.render.setVolume': 'Volume',
   'audio.render.setDefault': 'Default speakers',
+  'audio.ring': 'Ring PC',
   'radio.wifi.set': 'Wi-Fi',
   'radio.bluetooth.set': 'Bluetooth',
   'schedule.wifi.set': 'Wi-Fi schedule',
@@ -36,6 +37,7 @@ const COMMAND_TYPES = {
   'audio.app.setVolume': 'App volume',
   'audio.app.mute': 'App mute',
   'camera.brightness.set': 'Camera brightness',
+  'camera.capture': 'Capture photo',
   'media.play': 'Play',
   'media.pause': 'Pause',
   'media.next': 'Next track',
@@ -257,7 +259,8 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'web.allow.add' ||
     type === 'web.category.set' ||
     type === 'bitlocker.unlock' ||
-    type === 'wifi.password.get'
+    type === 'wifi.password.get' ||
+    type === 'camera.capture'
   ) {
     return 3;
   }
@@ -268,6 +271,7 @@ export function requiredTier(type: CommandType, payload?: CommandPayload): Comma
     type === 'schedule.wifi.set' ||
     type === 'input.keyboard.set' ||
     type === 'audio.render.setDefault' ||
+    type === 'audio.ring' ||
     type === 'audio.capture.setDefault' ||
     type === 'clipboard.set' ||
     type === 'protected.lock' ||

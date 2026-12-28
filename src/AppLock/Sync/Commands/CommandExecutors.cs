@@ -196,15 +196,18 @@ public sealed class AudioCommandExecutor : ICommandExecutor
     private readonly Func<int, CancellationToken, Task<bool>> _setVolume;
     private readonly Func<string, CancellationToken, Task<SyncPowerOutcome>>? _setDefault;
     private readonly Func<bool, Task<bool>>? _setMute;
+    private readonly Func<CancellationToken, Task<SyncCommandOutcome>>? _ring;
 
     public AudioCommandExecutor(
         Func<int, CancellationToken, Task<bool>> setVolume,
         Func<string, CancellationToken, Task<SyncPowerOutcome>>? setDefault = null,
-        Func<bool, Task<bool>>? setMute = null)
+        Func<bool, Task<bool>>? setMute = null,
+        Func<CancellationToken, Task<SyncCommandOutcome>>? ring = null)
     {
         _setVolume = setVolume ?? throw new ArgumentNullException(nameof(setVolume));
         _setDefault = setDefault;
         _setMute = setMute;
+        _ring = ring;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
@@ -245,6 +248,10 @@ public sealed class AudioCommandExecutor : ICommandExecutor
                 return outcome.Ok
                     ? SyncCommandOutcome.Ok(outcome.Message)
                     : SyncCommandOutcome.Failed(outcome.Message);
+
+            case "audio.ring":
+                if (_ring is null) return SyncCommandOutcome.Rejected("This PC cannot ring.");
+                return await _ring(ct).ConfigureAwait(false);
 
             default:
                 return SyncCommandOutcome.Rejected("This PC has no handler for that audio command.");
@@ -444,18 +451,28 @@ public sealed class MicrophoneCommandExecutor : ICommandExecutor
     }
 }
 
-/// <summary>Camera image brightness, only on cameras that expose it (feature 15).</summary>
+/// <summary>Camera image brightness (feature 15) and one remote photo capture.</summary>
 public sealed class CameraCommandExecutor : ICommandExecutor
 {
     private readonly Func<int, Task<SyncPowerOutcome>>? _setBrightness;
+    private readonly Func<CancellationToken, Task<SyncCommandOutcome>>? _capture;
 
-    public CameraCommandExecutor(Func<int, Task<SyncPowerOutcome>>? setBrightness)
+    public CameraCommandExecutor(
+        Func<int, Task<SyncPowerOutcome>>? setBrightness,
+        Func<CancellationToken, Task<SyncCommandOutcome>>? capture = null)
     {
         _setBrightness = setBrightness;
+        _capture = capture;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
     {
+        if (command.Type == "camera.capture")
+        {
+            if (_capture is null) return SyncCommandOutcome.Rejected("This PC cannot capture a camera photo.");
+            return await _capture(ct).ConfigureAwait(false);
+        }
+
         if (command.Type != "camera.brightness.set")
         {
             return SyncCommandOutcome.Rejected("That is not a camera command.");

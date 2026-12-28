@@ -206,6 +206,9 @@
               },
               "media": {
                 ".validate": "newData.hasChildren(['v','n','c']) && newData.child('v').val() == 1 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('c').isString() && newData.child('c').val().length > 0 && newData.child('c').val().length <= 20000"
+              },
+              "cameraCapture": {
+                ".validate": "newData.hasChildren(['v','n','c']) && newData.child('v').val() == 1 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('c').isString() && newData.child('c').val().length > 0 && newData.child('c').val().length <= 800000"
               }
             },
             "data": {

@@ -78,6 +78,8 @@ describe('labels', () => {
     expect(commandLabel('radio.wifi.set')).toBe('Wi-Fi');
     expect(commandLabel('input.keyboard.set')).toBe('Keyboard');
     expect(commandLabel('audio.capture.lock')).toBe('Microphone lock');
+    expect(commandLabel('audio.ring')).toBe('Ring PC');
+    expect(commandLabel('camera.capture')).toBe('Capture photo');
   });
 
   it('marks the commands that need a passphrase proof on the PC', () => {
@@ -85,6 +87,8 @@ describe('labels', () => {
     expect(needsPassphrase('power.restart')).toBe(true);
     expect(needsPassphrase('power.lock')).toBe(false);
     expect(needsPassphrase('power.unlock')).toBe(true);
+    expect(needsPassphrase('camera.capture')).toBe(true);
+    expect(needsPassphrase('audio.ring')).toBe(true);
     expect(needsPassphrase('display.brightness.set')).toBe(false);
   });
 });
@@ -113,6 +117,8 @@ describe('requiredTier', () => {
     expect(requiredTier('power.unlock')).toBe(3);
     expect(requiredTier('power.restart')).toBe(3);
     expect(requiredTier('power.shutdown')).toBe(3);
+    expect(requiredTier('camera.capture')).toBe(3);
+    expect(requiredTier('audio.ring')).toBe(2);
     expect(requiredTier('radio.wifi.set', { enabled: true })).toBe(2);
     expect(requiredTier('audio.capture.mute', { muted: false })).toBe(2);
     expect(requiredTier('audio.capture.mute', { muted: true })).toBe(1);

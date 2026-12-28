@@ -88,7 +88,7 @@ public static class SyncCommandCatalog
             DisplayClass, "Display", "Change the brightness of the monitor this PC is using.",
             SyncCommandTier.SignedIn),
         new SyncCommandClass(
-            AudioClass, "Speaker volume", "Change the volume or the default speakers of this PC.",
+            AudioClass, "Speaker volume", "Change the volume or the default speakers of this PC, or ring it on the internal speaker.",
             SyncCommandTier.SignedIn),
         new SyncCommandClass(
             RadiosClass, "Wi-Fi and Bluetooth",
@@ -107,8 +107,8 @@ public static class SyncCommandCatalog
             "Mute, lock or choose the default microphone. A locked microphone is muted again whenever it is unmuted.",
             SyncCommandTier.SignedIn),
         new SyncCommandClass(
-            CameraClass, "Camera brightness",
-            "Change the image brightness of a camera that exposes it. Nothing is ever captured.",
+            CameraClass, "Camera",
+            "Change the image brightness of a camera that exposes it, or take one photo on request.",
             SyncCommandTier.SignedIn),
         new SyncCommandClass(
             MixerClass, "App volumes",
@@ -169,6 +169,7 @@ public static class SyncCommandCatalog
             "Speaker mute", SwitchPayload("muted"), UnmuteTier("muted")),
         new SyncCommandDefinition("audio.render.setDefault", AudioClass, SyncCommandTier.Proof,
             "Default speakers", IdPayload("deviceId")),
+        new SyncCommandDefinition("audio.ring", AudioClass, SyncCommandTier.Proof, "Ring PC", NoPayload),
         new SyncCommandDefinition("radio.wifi.set", RadiosClass, SyncCommandTier.Proof, "Wi-Fi",
             WifiSwitchPayload),
         new SyncCommandDefinition("radio.bluetooth.set", RadiosClass, SyncCommandTier.Proof, "Bluetooth",
@@ -187,6 +188,8 @@ public static class SyncCommandCatalog
             "Default microphone", IdPayload("deviceId")),
         new SyncCommandDefinition("camera.brightness.set", CameraClass, SyncCommandTier.SignedIn,
             "Camera brightness", Percent),
+        new SyncCommandDefinition("camera.capture", CameraClass, SyncCommandTier.StepUp, "Capture photo",
+            NoPayload),
         new SyncCommandDefinition("audio.app.setVolume", MixerClass, SyncCommandTier.SignedIn,
             "App volume", MixerVolumePayload),
         new SyncCommandDefinition("audio.app.mute", MixerClass, SyncCommandTier.SignedIn, "App mute",

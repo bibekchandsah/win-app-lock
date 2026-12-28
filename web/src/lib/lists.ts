@@ -24,6 +24,11 @@ export interface AppVolume {
   muted: boolean;
 }
 
+export interface CameraCapture {
+  url: string;
+  at: number;
+}
+
 export interface MediaSession {
   id: string;
   app: string;
@@ -174,6 +179,30 @@ export function parseMediaSessions(json: string | null): MediaSession[] {
     .filter((item): item is MediaSession => item !== null);
 
   return unique(parsed, (item) => item.id).slice(0, MAX_ROWS);
+}
+
+/** `{ at, mime, data }` for the last remote camera photo; only JPEG or PNG data URLs are kept. */
+export function parseCameraCapture(json: string | null): CameraCapture | null {
+  if (!json) return null;
+
+  let root: Record<string, unknown> | null = null;
+  try {
+    root = asObject(JSON.parse(json));
+  } catch {
+    return null;
+  }
+
+  if (!root) return null;
+
+  const mime = text(root['mime'], 32);
+  if (mime !== 'image/jpeg' && mime !== 'image/png') return null;
+
+  const data = root['data'];
+  if (typeof data !== 'string' || data.length === 0 || data.length > 800000) return null;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
+
+  const at = typeof root['at'] === 'number' && Number.isFinite(root['at']) ? root['at'] : 0;
+  return { url: `data:${mime};base64,${data}`, at };
 }
 
 /** "Spotify — Song name" style caption for one media card. */

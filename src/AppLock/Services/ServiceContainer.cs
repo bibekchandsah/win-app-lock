@@ -402,7 +402,7 @@ public static class ServiceContainer
             [SyncCommandCatalog.DisplayClass] = new DisplayCommandExecutor(
                 SetRemoteBrightnessAsync, SetRemoteBlurAsync),
             [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(
-                SetRemoteVolumeAsync, SetRemoteDefaultSpeakerAsync, SetRemoteSpeakerMuteAsync),
+                SetRemoteVolumeAsync, SetRemoteDefaultSpeakerAsync, SetRemoteSpeakerMuteAsync, RingPcAsync),
             [SyncCommandCatalog.RadiosClass] = new RadioCommandExecutor(
                 RadioPower.SetWifiAsync, RadioPower.SetBluetoothAsync, SetRemoteWifiScheduleAsync),
             [SyncCommandCatalog.ScheduleClass] = new RadioCommandExecutor(null, null, SetRemoteWifiScheduleAsync),
@@ -410,7 +410,8 @@ public static class ServiceContainer
             [SyncCommandCatalog.MicrophoneClass] = new MicrophoneCommandExecutor(
                 SetRemoteMicMutedAsync, SetRemoteMicLockAsync, SetRemoteDefaultMicrophoneAsync,
                 SetRemoteMicVolumeAsync),
-            [SyncCommandCatalog.CameraClass] = new CameraCommandExecutor(SetRemoteCameraBrightnessAsync),
+            [SyncCommandCatalog.CameraClass] = new CameraCommandExecutor(
+                SetRemoteCameraBrightnessAsync, CaptureRemoteCameraAsync),
             [SyncCommandCatalog.MixerClass] = new MixerCommandExecutor(SetRemoteAppVolume, SetRemoteAppMute),
             [SyncCommandCatalog.MediaClass] = new MediaCommandExecutor(ControlMediaAsync),
             [SyncCommandCatalog.ClipboardClass] = new ClipboardCommandExecutor(
@@ -675,6 +676,61 @@ public static class ServiceContainer
         {
             System.Diagnostics.Debug.WriteLine($"[Sync] camera: {ex.Message}");
             return new SyncPowerOutcome(false, "The camera brightness change failed on this PC.");
+        }
+    }
+
+    private static async Task<SyncCommandOutcome> RingPcAsync(System.Threading.CancellationToken ct)
+    {
+        var result = await AppLock.Services.Audio.PcRingService.RingAsync(ct).ConfigureAwait(false);
+        return result.Ok ? SyncCommandOutcome.Ok(result.Message) : SyncCommandOutcome.Failed(result.Message);
+    }
+
+    private static async Task<SyncCommandOutcome> CaptureRemoteCameraAsync(System.Threading.CancellationToken ct)
+    {
+        if (SyncAuth.Account is not { } account || !SyncDevice.IsRegistered)
+        {
+            return SyncCommandOutcome.Failed("This PC is not signed in and linked to Sync.");
+        }
+
+        try
+        {
+            var result = await new AppLock.Camera.RemoteCameraCaptureService()
+                .CaptureAsync(ct).ConfigureAwait(false);
+            if (!result.Ok || result.Jpeg is null) return SyncCommandOutcome.Failed(result.Message);
+
+            var key = ReadDataKey();
+            if (key is null || key.Length != 32)
+            {
+                return SyncCommandOutcome.Failed("Set the Sync passphrase on this PC before a photo can be sent.");
+            }
+
+            try
+            {
+                var path = $"users/{account.Uid}/devices/{SyncDevice.DeviceId}/live/cameraCapture";
+                var plain = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
+                {
+                    ["at"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    ["mime"] = "image/jpeg",
+                    ["data"] = Convert.ToBase64String(result.Jpeg),
+                });
+                var envelope = SyncEnvelopeCipher.EncryptString(key, plain, path, SyncEnvelope.CurrentVersion);
+                await CreateRtdb().PutAsync(path, SyncKeyPublisher.EnvelopeNode(envelope), ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+            }
+
+            return SyncCommandOutcome.Ok("Camera photo captured. The new preview is on the dashboard.");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Sync] camera capture: {ex.Message}");
+            return SyncCommandOutcome.Failed("The camera photo could not be sent to the dashboard.");
         }
     }
 

@@ -55,6 +55,23 @@ public sealed class SyncCommandTests
     }
 
     [Fact]
+    public void Ring_and_remote_capture_are_protected_and_take_no_payload()
+    {
+        var settings = new SyncSettings();
+        SyncCommandCatalog.EnsureDefaults(settings);
+
+        Assert.True(SyncCommandCatalog.TryGet("audio.ring", out var ring));
+        Assert.Equal(2, SyncCommandCatalog.EffectiveTier(settings, ring!));
+        Assert.Null(ring!.ValidatePayload(Parse("{}")));
+        Assert.NotNull(ring.ValidatePayload(Parse("{\"seconds\":3}")));
+
+        Assert.True(SyncCommandCatalog.TryGet("camera.capture", out var capture));
+        Assert.Equal(3, SyncCommandCatalog.EffectiveTier(settings, capture!));
+        Assert.Null(capture!.ValidatePayload(Parse("{}")));
+        Assert.NotNull(capture.ValidatePayload(Parse("{\"camera\":1}")));
+    }
+
+    [Fact]
     public void Catalog_rejects_payloads_outside_the_schema()
     {
         Assert.True(SyncCommandCatalog.TryGet("display.brightness.set", out var brightness));

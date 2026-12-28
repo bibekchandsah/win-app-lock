@@ -3,8 +3,19 @@ import {
   describeSession,
   parseAudioApps,
   parseAudioLists,
+  parseCameraCapture,
   parseMediaSessions,
 } from './lists';
+
+describe('parseCameraCapture', () => {
+  it('builds a JPEG data URL and rejects other types', () => {
+    const capture = parseCameraCapture(JSON.stringify({ at: 123, mime: 'image/jpeg', data: 'QUJD' }));
+    expect(capture).toEqual({ at: 123, url: 'data:image/jpeg;base64,QUJD' });
+    expect(parseCameraCapture(JSON.stringify({ at: 123, mime: 'image/svg+xml', data: 'QUJD' }))).toBeNull();
+    expect(parseCameraCapture(JSON.stringify({ at: 123, mime: 'image/jpeg', data: 'not base64!' }))).toBeNull();
+    expect(parseCameraCapture(null)).toBeNull();
+  });
+});
 
 describe('parseAudioLists', () => {
   it('reads speakers and microphones with clamped volumes', () => {
