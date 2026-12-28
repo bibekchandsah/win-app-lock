@@ -697,6 +697,68 @@ Repo already has an "uploads" folder
      If the repo exists, it uses its default branch. If it does not exist, it creates it. If the name is taken (HTTP 422), it reads the existing repo.
      The branch update uses force: false. A commit you made on GitHub is not overwritten. If your branch moved during an upload, the update fails, no file is marked uploaded, and the next pass retries on the new head.
      
+# backend 
+- A small backend in backend/ for Vercel. It has no dependencies.
+     - GET /api/ipinfo and GET /api/iplocate read the PC's IP details. The backend uses the caller's IP address, so the answer is the PC's address, not Vercel's address.
+     - /api/github/*, POST /api/github-blob and POST /api/github-blob-join do the GitHub uploads with the server-side token. They only touch the one repository in GITHUB_REPO.
+     - Every request needs the PC's Firebase ID token. The backend checks it with FIREBASE_API_KEY. You can also set ALLOWED_UIDS so only your account can use the backend.
+- The PC app now has an optional "backendUrl" in sync.config.json. When it is set, the IP lookups and the GitHub uploads go to the backend. Then the PC needs no githubToken, ipinfoAPI or iplocateAPI. The old direct mode still works as a fallback.
+- Keys in Vercel: GITHUB_TOKEN, GITHUB_REPO, IPINFO_TOKEN, IPLOCATE_TOKEN, FIREBASE_API_KEY, and optional ALLOWED_UIDS and GITHUB_OWNER.
+- sync.config.example.json no longer lists the main 3 secret keys. It has backendUrl instead. The public Firebase values (apiKey, projectId, databaseUrl, googleClientId, googleClientSecret) stay in the file. They do not give repository or API access.
+- Setup and key-rotation steps are in docs/vercel-backend.md.
+- Vercel environment variables (Production): FIREBASE_API_KEY, ALLOWED_UIDS, GITHUB_TOKEN, GITHUB_REPO (applockSync), GITHUB_OWNER (bebedudu), IPINFO_TOKEN, IPLOCATE_TOKEN.
+- %APPDATA%\AppLock\sync.config.json and the repo sync.config.json: added "backendUrl": "https://applock-backend.vercel.app" and removed githubToken, ipinfoAPI, iplocateAPI.
+
+# Deploy backend to vercel
+- Deploy backend/ to Vercel. Use vercel in that folder, or add the project with Root Directory backend.
+- Add the environment variables in Vercel, then press Redeploy.
+- Put "backendUrl": "https://<project>.vercel.app" in the shipped sync.config.json, and remove the 3 secret keys from it.
+
+# One limit: Vercel's free plan accepts a function request up to 4.5 MB. The app sends files as raw bytes and splits a file over 3 MB into parts. The backend joins the parts into one GitHub file. The temporary part files stay in the repository as unreferenced objects.
+
+You will see your 7 variables: FIREBASE_API_KEY, ALLOWED_UIDS, GITHUB_TOKEN, GITHUB_REPO, GITHUB_OWNER, IPINFO_TOKEN, IPLOCATE_TOKEN.
+# To change a key later: Vercel → project → Settings → Environment Variables → edit → Deployments → Redeploy.
+
+# What protects it
+- Every route needs a Firebase sign-in token. Requests without a token get 401 Sign in first. I checked this on all routes.
+- The backend checks the token with Firebase. A fake or expired token gets 401.
+- ALLOWED_UIDS is set to your UID (GuoVdM3TmwTcKzTWnu4b8QAB33H3). Any other signed-in account gets 403. This is in the code; I did not test a second account because none exists.
+- The GitHub proxy allows only the repository bebedudu/applockSync. Another repository gets 403. I checked this.
+- The secret keys (IPINFO_TOKEN, IPLOCATE_TOKEN, GITHUB_TOKEN) are stored only in Vercel, marked sensitive. They are not in the app config that ships with the PC app.
+- All calls use HTTPS. The Firebase ID token lasts about 1 hour, then the app gets a new one.
+
+
+# Dynamic backend
+- To add a project, put its keys in the BACKEND_PROJECTS JSON variable in Vercel. Each project has its own firebaseApiKey, allowedUids, githubToken, githubRepo, githubOwner (optional), ipinfoToken and iplocateToken. Each project can use only its own GitHub repository.
+- A project in BACKEND_PROJECTS wins over the flat variables. Changing the variable needs a Redeploy. Vercel allows 64 KB of variables in total, so many projects fit.
+DEFAULT_PROJECT can change the project for calls without the header.
+
+# Documentation
+- New guide: backend/README.md. It covers how one backend serves many projects, the environment variables, the BACKEND_PROJECTS format, adding a project step by step, calling the routes from a client, curl examples, error codes, safety notes and how to add a new route.
+- docs/vercel-backend.md now links to that guide.
+
+
+## firebase rule deploy
+bash:
+cd "D:/programming exercise/winUI/win app lock/firebase"
+firebase deploy --only database -P meroapplock
+
+Rule change
+- A verified account with email bibeksha48@gmail.com or bibekchandsah@gmail.com can now read and list all user data under users.
+- Write access is unchanged: only the owner can write their own users/{uid} data. Admins cannot write other users' data.
+- Admin access also needs a verified email. An unverified admin email is denied.
+
+# To add another admin Gmail, you edit the rule file, not the app. The app needs no update.
+- Open firebase/database.rules.json.
+- Add the new email to the two read lines. One is under "users", one is under "$uid":
+"users": {
+  ".read": "auth != null && auth.token.email_verified == true && (auth.token.email == 'bibeksha48@gmail.com' || auth.token.email == 'bibekchandsah@gmail.com' || auth.token.email == 'newadmin@gmail.com')",
+  "$uid": {
+    ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || auth.token.email == 'bibeksha48@gmail.com' || auth.token.email == 'bibekchandsah@gmail.com' || auth.token.email == 'newadmin@gmail.com')",
+- Put the email in lowercase, inside the parentheses. Do not add it to ".write". 3. Deploy the rules:
+
+Optional: add the email to the admin tests in firebase/tests/rules.test.ts and run npm test.
+
 Layering and mirroring
 <Grid>
     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEB52;"

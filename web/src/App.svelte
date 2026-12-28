@@ -156,6 +156,85 @@
 
   const modes: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
+  const themeIcons: Record<ThemeMode, string> = {
+    system: '◐',
+    light: '☀',
+    dark: '☾'
+  };
+
+  let themeExpanded = $state(false);
+  let themeClickTimeout: number | null = null;
+  let themeTouchElement = $state<HTMLDivElement | null>(null);
+  let themeFirstInteraction = $state(true);
+
+  function handleThemeClick(event: MouseEvent) {
+    event.stopPropagation();
+    themeFirstInteraction = false;
+    
+    // Toggle expansion on click/tap
+    themeExpanded = !themeExpanded;
+    
+    // Auto-collapse after 4 seconds if expanded
+    if (themeExpanded) {
+      if (themeClickTimeout) clearTimeout(themeClickTimeout);
+      themeClickTimeout = window.setTimeout(() => {
+        themeExpanded = false;
+      }, 4000);
+    } else {
+      if (themeClickTimeout) clearTimeout(themeClickTimeout);
+    }
+  }
+
+  function handleThemeOptionClick(option: ThemeMode, event: MouseEvent) {
+    event.stopPropagation();
+    themeFirstInteraction = false;
+    mode = option;
+    
+    // Collapse after a brief delay
+    if (themeClickTimeout) clearTimeout(themeClickTimeout);
+    themeClickTimeout = window.setTimeout(() => {
+      themeExpanded = false;
+    }, 300);
+  }
+
+  function handleThemeFocus() {
+    themeFirstInteraction = false;
+    themeExpanded = true;
+  }
+
+  function handleThemeBlur(event: FocusEvent) {
+    // Keep expanded if focus moved to another theme button
+    const relatedTarget = event.relatedTarget as HTMLElement | null;
+    if (!relatedTarget || !relatedTarget.closest('.theme-switch')) {
+      themeExpanded = false;
+    }
+  }
+
+  // Close theme switcher when clicking outside
+  $effect(() => {
+    if (!themeExpanded) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (target && themeTouchElement && !themeTouchElement.contains(target)) {
+        themeExpanded = false;
+        if (themeClickTimeout) clearTimeout(themeClickTimeout);
+      }
+    };
+
+    // Small delay to prevent immediate close when opening
+    const timer = setTimeout(() => {
+      document.addEventListener('click', handleClickOutside);
+      document.addEventListener('touchstart', handleClickOutside);
+    }, 100);
+
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('click', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  });
+
   type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'pcinfo' | 'account' | 'admin';
   type AudioKind = 'speakers' | 'microphones';
 
@@ -199,6 +278,43 @@
   let busy = $state(false);
   let error = $state('');
   let message = $state('');
+  let showPassword = $state(false);
+  let isSignUp = $state(false);
+  let rememberMe = $state(false);
+  let emailTouched = $state(false);
+  let passwordTouched = $state(false);
+  let socialLoginBusy = $state<string | null>(null);
+
+  // Email validation
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const isEmailValid = $derived(emailRegex.test(email));
+  const showEmailError = $derived(emailTouched && email.length > 0 && !isEmailValid);
+
+  // Password strength calculation
+  const passwordStrength = $derived.by(() => {
+    if (password.length === 0) return { score: 0, label: '', color: '' };
+    
+    let score = 0;
+    
+    // Length check
+    if (password.length >= 8) score++;
+    if (password.length >= 12) score++;
+    
+    // Complexity checks
+    if (/[a-z]/.test(password)) score++; // lowercase
+    if (/[A-Z]/.test(password)) score++; // uppercase
+    if (/[0-9]/.test(password)) score++; // numbers
+    if (/[^A-Za-z0-9]/.test(password)) score++; // special chars
+    
+    // Return strength level
+    if (score <= 2) return { score: 1, label: 'Weak', color: '#d64545' };
+    if (score <= 4) return { score: 2, label: 'Fair', color: '#f59e0b' };
+    if (score <= 5) return { score: 3, label: 'Good', color: '#10b981' };
+    return { score: 4, label: 'Strong', color: '#2fbf71' };
+  });
+
+  const showPasswordStrength = $derived(isSignUp && password.length > 0 && passwordTouched);
+  const isAnyBusy = $derived(busy || socialLoginBusy !== null);
   let accountMenuOpen = $state(false);
   let accountMenuElement = $state<HTMLDivElement | null>(null);
   let devices = $state<Record<string, DeviceRecord>>({});
@@ -227,6 +343,7 @@
   let slotBundle = $state<SlotBundle | null>(null);
   let slotsChecked = $state(false);
   let passphrase = $state('');
+  let showPassphrase = $state(false);
   let unlocking = $state(false);
   let unlockError = $state('');
   let audioLists = $state<AudioLists>({ speakers: [], microphones: [] });
@@ -667,6 +784,17 @@
   onMount(() => {
     const onSelectionChange = () => refreshNoteFormats();
     document.addEventListener('selectionchange', onSelectionChange);
+
+    // Load remembered email
+    try {
+      const rememberedEmail = localStorage.getItem('applock_remember_email');
+      if (rememberedEmail) {
+        email = rememberedEmail;
+        rememberMe = true;
+      }
+    } catch {
+      // Ignore localStorage errors
+    }
 
     return () => document.removeEventListener('selectionchange', onSelectionChange);
   });
@@ -1911,6 +2039,22 @@
   async function signIn(): Promise<void> {
     const done = await run(async () => {
       await signInEmail(services().auth, email, password);
+      
+      // Store email if "Remember Me" is checked
+      if (rememberMe) {
+        try {
+          localStorage.setItem('applock_remember_email', email);
+        } catch {
+          // Ignore localStorage errors
+        }
+      } else {
+        try {
+          localStorage.removeItem('applock_remember_email');
+        } catch {
+          // Ignore localStorage errors
+        }
+      }
+      
       password = '';
     });
     if (done) message = 'Signed in.';
@@ -1921,12 +2065,33 @@
       await signUpEmail(services().auth, email, password);
       password = '';
     });
-    if (done) message = 'Account created. Open the verification email before linking this PC.';
+    if (done) {
+      message = 'Account created. Open the verification email before linking this PC.';
+      isSignUp = false;
+    }
   }
 
   async function googleSignIn(): Promise<void> {
+    socialLoginBusy = 'google';
     const done = await run(() => signInGoogle(services().auth));
+    socialLoginBusy = null;
     if (done) message = 'Signed in with Google.';
+  }
+
+  async function githubSignIn(): Promise<void> {
+    socialLoginBusy = 'github';
+    // Placeholder for GitHub sign-in
+    await new Promise(resolve => setTimeout(resolve, 500)); // Simulate API call
+    socialLoginBusy = null;
+    error = 'GitHub sign-in is not configured yet. Add GitHub provider to Firebase Authentication.';
+  }
+
+  async function microsoftSignIn(): Promise<void> {
+    socialLoginBusy = 'microsoft';
+    // Placeholder for Microsoft sign-in
+    await new Promise(resolve => setTimeout(resolve, 500)); // Simulate API call
+    socialLoginBusy = null;
+    error = 'Microsoft sign-in is not configured yet. Add Microsoft provider to Firebase Authentication.';
   }
 
   async function forgotPassword(): Promise<void> {
@@ -2144,18 +2309,40 @@
                   </p>
                 {:else}
                   <label class="field" for="profile-passphrase">Sync passphrase</label>
-                  <input
-                    id="profile-passphrase"
-                    type="password"
-                    bind:value={passphrase}
-                    autocomplete="off"
-                    enterkeyhint="go"
-                    onkeydown={(event) => {
-                      if (event.key !== 'Enter' || unlocking || passphrase.length === 0) return;
-                      event.preventDefault();
-                      void unlock();
-                    }}
-                  />
+                  <div class="password-input-wrapper">
+                    <input
+                      id="profile-passphrase"
+                      type={showPassphrase ? 'text' : 'password'}
+                      bind:value={passphrase}
+                      autocomplete="off"
+                      enterkeyhint="go"
+                      onkeydown={(event) => {
+                        if (event.key !== 'Enter' || unlocking || passphrase.length === 0) return;
+                        event.preventDefault();
+                        void unlock();
+                      }}
+                    />
+                    <button
+                      type="button"
+                      class="password-toggle"
+                      aria-label={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+                      onclick={() => (showPassphrase = !showPassphrase)}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        {#if showPassphrase}
+                          <!-- Eye slash (hide) -->
+                          <path d="M3 3l18 18" />
+                          <path d="M10.5 10.7a2.5 2.5 0 0 0 3.5 3.5" />
+                          <path d="M17.9 17.5A10 10 0 0 1 12 19c-7 0-10-7-10-7a16 16 0 0 1 5.3-5.3" />
+                          <path d="M14 14.3A10 10 0 0 0 22 12s-3-7-10-7c-1 0-2 .2-2.9.5" />
+                        {:else}
+                          <!-- Eye (show) -->
+                          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        {/if}
+                      </svg>
+                    </button>
+                  </div>
                   <button
                     type="button"
                     class="primary"
@@ -2185,19 +2372,45 @@
         </div>
       {/if}
 
-      <div class="theme-switch" role="group" aria-label="Theme">
-        {#each modes as option (option)}
+      <div 
+        bind:this={themeTouchElement}
+        class="theme-switch" 
+        class:expanded={themeExpanded}
+        role="group" 
+        aria-label="Theme"
+        onmouseenter={() => {
+          if (!('ontouchstart' in window)) themeExpanded = true;
+        }}
+        onmouseleave={() => {
+          if (!('ontouchstart' in window)) themeExpanded = false;
+        }}
+      >
+        {#if themeExpanded}
+          {#each modes as option (option)}
+            <button
+              type="button"
+              class="theme-option"
+              class:active={mode === option}
+              aria-pressed={mode === option}
+              onclick={(e) => handleThemeOptionClick(option, e)}
+              onfocus={handleThemeFocus}
+              onblur={handleThemeBlur}
+            >
+              <span class="theme-icon">{themeIcons[option]}</span>
+              <span class="theme-label">{themeLabel(option)}</span>
+            </button>
+          {/each}
+        {:else}
           <button
             type="button"
-            class="theme-option"
-            class:active={mode === option}
-            aria-pressed={mode === option}
-            title={themeLabel(option)}
-            onclick={() => (mode = option)}
+            class="theme-compact"
+            aria-label={`Theme: ${themeLabel(mode)}`}
+            onclick={handleThemeClick}
+            onfocus={handleThemeFocus}
           >
-            {themeLabel(option)}
+            <span class="theme-icon">{themeIcons[mode]}</span>
           </button>
-        {/each}
+        {/if}
       </div>
     </div>
   </header>
@@ -2311,61 +2524,202 @@
 
         <div class="auth-panel">
           <div class="auth-title">
-            <h2>Sign in</h2>
-            <p class="muted">Use the same account as the desktop app, or create one below.</p>
+            <h2>{isSignUp ? 'Create Account' : 'Sign in'}</h2>
+            <p class="muted">
+              {isSignUp 
+                ? 'Create your account to sync across devices'
+                : 'Use the same account as the desktop app, or create one below.'}
+            </p>
           </div>
 
-          <form class="auth-form" onsubmit={(event) => { event.preventDefault(); void signIn(); }}>
-            <label class="field" for="email">Email</label>
-            <input
-              id="email"
-              type="email"
-              autocomplete="email"
-              placeholder="you@example.com"
-              bind:value={email}
-              required
-            />
+          {#if error}
+            <div class="auth-error" role="alert">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8" />
+                <path d="M10 5.8v4.6" />
+                <path d="M10 13.6v.1" />
+              </svg>
+              <span>{error}</span>
+            </div>
+          {/if}
 
-            <label class="field" for="password">Password</label>
-            <input
-              id="password"
-              type="password"
-              autocomplete="current-password"
-              placeholder="At least 8 characters"
-              bind:value={password}
-              minlength="8"
-              required
-            />
+          {#if message}
+            <div class="auth-success" role="status">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="8" />
+                <path d="M6.4 10.4l2.4 2.4 4.8-5" />
+              </svg>
+              <span>{message}</span>
+            </div>
+          {/if}
 
-            <button type="submit" class="primary auth-submit" disabled={busy}>Sign in</button>
+          <form class="auth-form" onsubmit={(event) => { 
+            event.preventDefault(); 
+            isSignUp ? void createAccount() : void signIn(); 
+          }}>
+            <div class="form-field">
+              <label class="field" for="email">Email</label>
+              <input
+                id="email"
+                type="email"
+                autocomplete="email"
+                placeholder="you@example.com"
+                bind:value={email}
+                onblur={() => (emailTouched = true)}
+                required
+                disabled={isAnyBusy}
+                class:input-error={showEmailError}
+              />
+              {#if showEmailError}
+                <span class="field-error">Please enter a valid email address</span>
+              {/if}
+            </div>
+
+            <div class="form-field">
+              <label class="field" for="password">Password</label>
+              <div class="password-input-wrapper">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autocomplete={isSignUp ? 'new-password' : 'current-password'}
+                  placeholder="At least 8 characters"
+                  bind:value={password}
+                  onblur={() => (passwordTouched = true)}
+                  oninput={() => (passwordTouched = true)}
+                  minlength="8"
+                  required
+                  disabled={isAnyBusy}
+                />
+                <button
+                  type="button"
+                  class="password-toggle"
+                  onclick={() => (showPassword = !showPassword)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  tabindex="-1"
+                  disabled={isAnyBusy}
+                >
+                  {#if showPassword}
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+                      <line x1="1" y1="1" x2="23" y2="23"/>
+                    </svg>
+                  {:else}
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  {/if}
+                </button>
+              </div>
+              
+              {#if showPasswordStrength}
+                <div class="password-strength">
+                  <div class="strength-bars">
+                    {#each Array(4) as _, i}
+                      <div 
+                        class="strength-bar" 
+                        class:active={i < passwordStrength.score}
+                        style="background-color: {i < passwordStrength.score ? passwordStrength.color : 'var(--border)'}"
+                      ></div>
+                    {/each}
+                  </div>
+                  <span class="strength-label" style="color: {passwordStrength.color}">
+                    {passwordStrength.label}
+                  </span>
+                </div>
+                <div class="password-requirements">
+                  <span class:met={password.length >= 8}>✓ At least 8 characters</span>
+                  <span class:met={/[A-Z]/.test(password)}>✓ Uppercase letter</span>
+                  <span class:met={/[a-z]/.test(password)}>✓ Lowercase letter</span>
+                  <span class:met={/[0-9]/.test(password)}>✓ Number</span>
+                  <span class:met={/[^A-Za-z0-9]/.test(password)}>✓ Special character</span>
+                </div>
+              {/if}
+            </div>
+
+            {#if !isSignUp}
+              <label class="remember-me">
+                <input type="checkbox" bind:checked={rememberMe} disabled={isAnyBusy} />
+                <span>Remember me</span>
+              </label>
+            {/if}
+
+            <button type="submit" class="primary auth-submit" disabled={isAnyBusy || (isSignUp && !isEmailValid)}>
+              {#if busy}
+                <span class="spinner"></span>
+                {isSignUp ? 'Creating account...' : 'Signing in...'}
+              {:else}
+                {isSignUp ? 'Create Account' : 'Sign in'}
+              {/if}
+            </button>
           </form>
 
           <div class="auth-links">
-            <button type="button" class="link" disabled={busy} onclick={() => void createAccount()}>
-              Create account
+            <button type="button" class="link" disabled={isAnyBusy} onclick={() => {
+              isSignUp = !isSignUp;
+              error = '';
+              message = '';
+              emailTouched = false;
+              passwordTouched = false;
+              password = '';
+            }}>
+              {isSignUp ? 'Already have an account? Sign in' : 'Create account'}
             </button>
-            <span class="auth-sep" aria-hidden="true">·</span>
-            <button
-              type="button"
-              class="link"
-              disabled={busy || email.trim() === ''}
-              onclick={() => void forgotPassword()}
-            >
-              Forgot password
-            </button>
+            {#if !isSignUp}
+              <span class="auth-sep" aria-hidden="true">·</span>
+              <button
+                type="button"
+                class="link"
+                disabled={isAnyBusy || email.trim() === ''}
+                onclick={() => void forgotPassword()}
+              >
+                Forgot password
+              </button>
+            {/if}
           </div>
 
           <div class="divider"><span>or</span></div>
 
-          <button type="button" class="ghost auth-google" disabled={busy} onclick={() => void googleSignIn()}>
-            <svg class="google-icon" viewBox="0 0 18 18" aria-hidden="true">
-              <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.91c1.7-1.57 2.69-3.88 2.69-6.62z" />
-              <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.91-2.26c-.81.54-1.84.86-3.05.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z" />
-              <path fill="#FBBC05" d="M3.96 10.71a5.4 5.4 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3-2.33z" />
-              <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z" />
-            </svg>
-            <span>Continue with Google</span>
-          </button>
+          <div class="social-login">
+            <button type="button" class="social-btn google-btn" disabled={isAnyBusy} onclick={() => void googleSignIn()}>
+              {#if socialLoginBusy === 'google'}
+                <span class="spinner-social"></span>
+              {:else}
+                <svg class="social-icon" viewBox="0 0 18 18" aria-hidden="true">
+                  <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.91c1.7-1.57 2.69-3.88 2.69-6.62z" />
+                  <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.91-2.26c-.81.54-1.84.86-3.05.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z" />
+                  <path fill="#FBBC05" d="M3.96 10.71a5.4 5.4 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3-2.33z" />
+                  <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z" />
+                </svg>
+              {/if}
+              <span>Continue with Google</span>
+            </button>
+
+            <button type="button" class="social-btn github-btn" disabled={isAnyBusy} onclick={() => void githubSignIn()}>
+              {#if socialLoginBusy === 'github'}
+                <span class="spinner-social"></span>
+              {:else}
+                <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="currentColor" d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.865 8.17 6.839 9.49.5.092.682-.217.682-.482 0-.237-.008-.866-.013-1.7-2.782.603-3.369-1.34-3.369-1.34-.454-1.156-1.11-1.463-1.11-1.463-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.831.092-.646.35-1.086.636-1.336-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0112 6.836c.85.004 1.705.114 2.504.336 1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.203 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.578.688.48C19.138 20.167 22 16.418 22 12c0-5.523-4.477-10-10-10z"/>
+                </svg>
+              {/if}
+              <span>Continue with GitHub</span>
+            </button>
+
+            <button type="button" class="social-btn microsoft-btn" disabled={isAnyBusy} onclick={() => void microsoftSignIn()}>
+              {#if socialLoginBusy === 'microsoft'}
+                <span class="spinner-social"></span>
+              {:else}
+                <svg class="social-icon" viewBox="0 0 23 23" aria-hidden="true">
+                  <path fill="#f25022" d="M0 0h11v11H0z"/>
+                  <path fill="#00a4ef" d="M12 0h11v11H12z"/>
+                  <path fill="#7fba00" d="M0 12h11v11H0z"/>
+                  <path fill="#ffb900" d="M12 12h11v11H12z"/>
+                </svg>
+              {/if}
+              <span>Continue with Microsoft</span>
+            </button>
+          </div>
         </div>
       </section>
     {:else}
@@ -2414,11 +2768,10 @@
                   type="button"
                   class="device"
                   class:selected={selectedId === device.id}
-                  aria-pressed={selectedId === device.id}
                   onclick={() => select(device.id)}
                 >
                   <span class="device-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24">
+                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                       <rect x="3" y="4.5" width="18" height="12" rx="2" />
                       <path d="M9 20h6" />
                       <path d="M12 16.5V20" />
@@ -2456,31 +2809,35 @@
                 {#if pendingRemoveId === device.id}
                   <div class="device-confirm">
                     <span class="device-confirm-text">Remove this PC?</span>
-                    <button
-                      type="button"
-                      class="danger-button"
-                      disabled={busy}
-                      onclick={() => void removeDevice(device)}
-                    >
-                      Remove
-                    </button>
-                    <button type="button" class="ghost" onclick={() => (pendingRemoveId = null)}>
-                      Cancel
-                    </button>
+                    <div class="device-confirm-actions">
+                      <button
+                        type="button"
+                        class="danger-button"
+                        disabled={busy}
+                        onclick={() => void removeDevice(device)}
+                      >
+                        Remove
+                      </button>
+                      <button type="button" class="ghost" onclick={() => (pendingRemoveId = null)}>
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 {:else}
-                  <span class="device-action">
-                    <button
-                      type="button"
-                      class="ghost device-delete"
-                      disabled={busy}
-                      title="Remove this PC from the account"
-                      aria-label={`Delete ${device.name}`}
-                      onclick={() => (pendingRemoveId = device.id)}
-                    >
-                      Delete
-                    </button>
-                  </span>
+                  <button
+                    type="button"
+                    class="device-delete"
+                    disabled={busy}
+                    aria-label={`Delete ${device.name}`}
+                    onclick={() => (pendingRemoveId = device.id)}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <polyline points="3 6 5 6 21 6"/>
+                      <path d="M19 6l-1 14H6L5 6"/>
+                      <path d="M10 11v6M14 11v6"/>
+                      <path d="M9 6V4h6v2"/>
+                    </svg>
+                  </button>
                 {/if}
               </li>
             {/each}
@@ -2562,7 +2919,7 @@
             <p class="muted">No battery state yet. A PC without a battery never sends one.</p>
           {/if}
 
-          <div class="panels">
+          <div class="panels panels-compact">
             <div class="panel">
               <h3>
                 <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -2615,8 +2972,10 @@
                 </p>
               </div>
             </div>
+          </div>
 
-            <div class="panel">
+          <div class="panel panel-network">
+            <div class="panel-network-header">
               <h3>
                 <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z" />
@@ -2625,10 +2984,23 @@
                 Network location
               </h3>
               {#if selected.ip}
+                <button
+                  type="button"
+                  class="compact-button"
+                  disabled={ipDetailsBusy}
+                  onclick={() => void askIpDetails(selected)}
+                >
+                  {ipDetailsBusy ? 'Loading…' : selected.ipDetails ? 'Refresh details' : 'More details'}
+                </button>
+              {/if}
+            </div>
+            
+            {#if selected.ip}
+              <div class="network-basic">
                 <div class="switch-rows">
                   <p class="switch-row">
                     <span class="switch-name">Public IP</span>
-                    <span class="switch-value">{selected.ip}</span>
+                    <span class="switch-value mono-value">{selected.ip}</span>
                   </p>
                   <p class="switch-row">
                     <span class="switch-name">Place</span>
@@ -2643,32 +3015,35 @@
                     <span class="switch-value">{selected.ipTimezone || '—'}</span>
                   </p>
                 </div>
-                <div class="actions">
-                  <button
-                    type="button"
-                    disabled={ipDetailsBusy}
-                    onclick={() => void askIpDetails(selected)}
-                  >
-                    {ipDetailsBusy ? 'Asking the PC…' : 'More details'}
-                  </button>
-                </div>
-                {#if ipDetailsNote}
-                  <p class="muted">{ipDetailsNote}</p>
-                {/if}
-                {#if selected.ipDetails}
-                  <div class="switch-rows">
-                    {#each describeIpDetails(selected.ipDetails) as row}
-                      <p class="switch-row">
-                        <span class="switch-name">{row.label}</span>
-                        <span class="switch-value">{row.value}</span>
-                      </p>
-                    {/each}
+              </div>
+              
+              {#if selected.ipDetails}
+                <details class="network-details-collapsible" open>
+                  <summary class="network-details-toggle">
+                    <span class="network-details-title">Full IP details</span>
+                    <svg class="toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </summary>
+                  <div class="network-details-content">
+                    <div class="switch-rows network-details-grid">
+                      {#each describeIpDetails(selected.ipDetails) as row}
+                        <p class="switch-row">
+                          <span class="switch-name">{row.label}</span>
+                          <span class="switch-value">{row.value}</span>
+                        </p>
+                      {/each}
+                    </div>
                   </div>
-                {/if}
-              {:else}
-                <p class="muted">This PC has not sent its IP details yet.</p>
+                </details>
               {/if}
-            </div>
+              
+              {#if ipDetailsNote}
+                <p class="muted ip-details-note">{ipDetailsNote}</p>
+              {/if}
+            {:else}
+              <p class="muted">This PC has not sent its IP details yet.</p>
+            {/if}
           </div>
 
           <div class="panel unlock">
@@ -2706,18 +3081,40 @@
             {:else}
               <div class="unlock-form">
                 <label class="field" for="sync-passphrase">Sync passphrase</label>
-                <input
-                  id="sync-passphrase"
-                  type="password"
-                  bind:value={passphrase}
-                  autocomplete="off"
-                  enterkeyhint="go"
-                  onkeydown={(event) => {
-                    if (event.key !== 'Enter' || unlocking || passphrase.length === 0) return;
-                    event.preventDefault();
-                    void unlock();
-                  }}
-                />
+                <div class="password-input-wrapper">
+                  <input
+                    id="sync-passphrase"
+                    type={showPassphrase ? 'text' : 'password'}
+                    bind:value={passphrase}
+                    autocomplete="off"
+                    enterkeyhint="go"
+                    onkeydown={(event) => {
+                      if (event.key !== 'Enter' || unlocking || passphrase.length === 0) return;
+                      event.preventDefault();
+                      void unlock();
+                    }}
+                  />
+                  <button
+                    type="button"
+                    class="password-toggle"
+                    aria-label={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+                    onclick={() => (showPassphrase = !showPassphrase)}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      {#if showPassphrase}
+                        <!-- Eye slash (hide) -->
+                        <path d="M3 3l18 18" />
+                        <path d="M10.5 10.7a2.5 2.5 0 0 0 3.5 3.5" />
+                        <path d="M17.9 17.5A10 10 0 0 1 12 19c-7 0-10-7-10-7a16 16 0 0 1 5.3-5.3" />
+                        <path d="M14 14.3A10 10 0 0 0 22 12s-3-7-10-7c-1 0-2 .2-2.9.5" />
+                      {:else}
+                        <!-- Eye (show) -->
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z" />
+                        <circle cx="12" cy="12" r="3" />
+                      {/if}
+                    </svg>
+                  </button>
+                </div>
                 <button
                   type="button"
                   class="primary"
@@ -4874,8 +5271,25 @@
   }
 
   .nav-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
     font-size: 11px;
+    font-weight: 600;
     color: var(--text-muted);
+    line-height: 1;
+  }
+
+  .nav-group button.active .nav-count {
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+    color: var(--accent-strong);
   }
 
   .topbar {
@@ -5011,7 +5425,7 @@
   .account-unlock {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     padding: 10px 0;
     border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
@@ -5019,12 +5433,54 @@
 
   .account-unlock .field {
     margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
   }
 
-  .account-unlock input {
+  .account-unlock .password-input-wrapper {
+    position: relative;
+    width: 100%;
+  }
+
+  .account-unlock .password-input-wrapper input {
     width: 100%;
     min-width: 0;
+    padding: 10px 44px 10px 12px;
     border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font: inherit;
+    font-size: 13px;
+    color: var(--text);
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+
+  .account-unlock .password-input-wrapper input:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+
+  .account-unlock .password-toggle {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  .account-unlock .password-toggle svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .account-unlock button.primary {
+    width: 100%;
   }
 
   .account-unlock-state {
@@ -5047,22 +5503,82 @@
 
   .theme-switch {
     display: inline-flex;
+    align-items: center;
     padding: 3px;
     gap: 2px;
     border-radius: 999px;
     border: 1px solid var(--border);
-    background: var(--surface-2);
+    background: var(--surface);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    /* Animate the border highlight only; width is natural */
+    transition: border-color 0.2s ease;
+    /* Clip the fade during swap */
+    overflow: hidden;
   }
 
+  .theme-switch.expanded {
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
+
+  /* Collapsed: single icon button — same 28px as account avatar */
+  .theme-compact {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    animation: themeFadeIn 0.15s ease both;
+  }
+
+  .theme-compact:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .theme-compact:active {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  /* Expanded: each option pill — 28px height to match */
   .theme-option {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
     border: 0;
     background: transparent;
     color: var(--text-muted);
     font: inherit;
     font-size: 12px;
-    padding: 6px 12px;
     border-radius: 999px;
     cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    animation: themeFadeIn 0.15s ease both;
+  }
+
+  /* Stagger each option slightly */
+  .theme-option:nth-child(2) { animation-delay: 0.03s; }
+  .theme-option:nth-child(3) { animation-delay: 0.06s; }
+
+  @keyframes themeFadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
 
   .theme-option:hover {
@@ -5070,9 +5586,36 @@
     background: var(--surface-hover);
   }
 
+  .theme-option:active {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
   .theme-option.active {
     background: var(--accent-soft);
     color: var(--accent-strong);
+    font-weight: 600;
+  }
+
+  .theme-icon {
+    font-size: 13px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .theme-compact .theme-icon {
+    font-size: 14px;
+  }
+
+  .theme-label {
+    font-size: 12px;
+  }
+
+  /* Touch devices: keep same visual height */
+  @media (hover: none) and (pointer: coarse) {
+    .theme-option {
+      padding: 0 13px;
+    }
   }
 
   main {
@@ -5273,6 +5816,52 @@
     font-size: 13px;
   }
 
+  .auth-error,
+  .auth-success {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    animation: slideDown 0.3s ease;
+  }
+
+  .auth-error {
+    background: color-mix(in srgb, #d64545 10%, var(--surface));
+    border: 1px solid color-mix(in srgb, #d64545 38%, var(--border));
+    color: color-mix(in srgb, #d64545 55%, var(--text));
+  }
+
+  .auth-success {
+    background: color-mix(in srgb, #2fbf71 10%, var(--surface));
+    border: 1px solid color-mix(in srgb, #2fbf71 38%, var(--border));
+    color: color-mix(in srgb, #2fbf71 60%, var(--text));
+  }
+
+  .auth-error svg,
+  .auth-success svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    margin-top: 1px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .auth-title h2 {
+    font-size: 19px;
+  }
+
+  .auth-title .muted {
+    margin-top: 6px;
+    font-size: 13px;
+  }
+
   .auth-form {
     display: flex;
     flex-direction: column;
@@ -5281,14 +5870,247 @@
     margin: 4px 0 0;
   }
 
+  .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    animation: fadeInUp 0.3s ease;
+  }
+
+  @keyframes fadeInUp {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .field-error {
+    font-size: 11.5px;
+    color: #d64545;
+    margin-top: -2px;
+    padding-left: 2px;
+  }
+
+  .input-error {
+    border-color: #d64545 !important;
+  }
+
+  .input-error:focus-visible {
+    outline-color: #d64545 !important;
+  }
+
   .auth-form input {
     width: 100%;
+  }
+
+  .auth-form .password-input-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+
+  .auth-form .password-input-wrapper input {
+    width: 100%;
+    padding: 10px 45px 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+
+  .auth-form .password-input-wrapper input:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+
+  .auth-form .password-toggle {
+    position: absolute;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .auth-form .password-toggle:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .auth-form .password-toggle:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .auth-form .password-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .auth-form .password-toggle svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .password-strength {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  .strength-bars {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+  }
+
+  .strength-bar {
+    height: 4px;
+    flex: 1;
+    border-radius: 2px;
+    background: var(--border);
+    transition: background-color 0.3s ease;
+  }
+
+  .strength-bar.active {
+    animation: strengthGrow 0.3s ease;
+  }
+
+  @keyframes strengthGrow {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  .strength-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    min-width: 50px;
+    text-align: right;
+  }
+
+  .password-requirements {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    background: var(--surface-2);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+
+  .password-requirements span {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: color 0.2s ease;
+  }
+
+  .password-requirements span.met {
+    color: #2fbf71;
+    font-weight: 500;
+  }
+
+  .password-requirements span::before {
+    content: '';
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  .remember-me {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .remember-me input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--accent);
+  }
+
+  .remember-me span {
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .remember-me input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .auth-submit {
     margin-top: 16px;
     padding: 11px 16px;
     font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-top-color: white;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+
+  .spinner-social {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .auth-links {
@@ -5301,6 +6123,12 @@
   .auth-links .link {
     padding: 4px 0;
     font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .auth-links .link:hover:not(:disabled) {
+    text-decoration: underline;
   }
 
   .auth-sep {
@@ -5312,19 +6140,67 @@
     margin: 2px 0;
   }
 
-  .auth-google {
+  .social-login {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .social-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
     padding: 11px 16px;
     font-size: 13.5px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-weight: 500;
   }
 
-  .auth-google .google-icon {
-    width: 17px;
-    height: 17px;
+  .social-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  }
+
+  .social-btn:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  .social-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .social-icon {
+    width: 18px;
+    height: 18px;
     flex: none;
+  }
+
+  .google-btn:hover:not(:disabled) {
+    border-color: #4285F4;
+    box-shadow: 0 4px 12px rgba(66, 133, 244, 0.2);
+  }
+
+  .github-btn {
+    color: var(--text);
+  }
+
+  .github-btn:hover:not(:disabled) {
+    border-color: #333;
+    box-shadow: 0 4px 12px rgba(51, 51, 51, 0.2);
+  }
+
+  .microsoft-btn:hover:not(:disabled) {
+    border-color: #00a4ef;
+    box-shadow: 0 4px 12px rgba(0, 164, 239, 0.2);
   }
 
   @media (max-width: 860px) {
@@ -5347,6 +6223,34 @@
     }
   }
 
+  @media (max-width: 520px) {
+    .auth-panel {
+      padding: 20px 18px;
+    }
+
+    .password-requirements {
+      padding: 8px 10px;
+    }
+
+    .password-requirements span {
+      font-size: 10.5px;
+    }
+
+    .social-login {
+      gap: 8px;
+    }
+
+    .social-btn {
+      padding: 10px 14px;
+      font-size: 13px;
+    }
+
+    .strength-label {
+      min-width: 45px;
+      font-size: 10px;
+    }
+  }
+
   .field {
     font-size: 12px;
     text-transform: uppercase;
@@ -5359,7 +6263,7 @@
     font: inherit;
     font-size: 14px;
     padding: 10px 12px;
-    /* border-radius: 10px; */
+    border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text);
@@ -6357,6 +7261,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    position: relative;
   }
 
   .device-line .device {
@@ -6364,73 +7269,115 @@
     min-width: 0;
   }
 
-  /* The Delete action stays out of the way until the row is hovered or focused, then slides in
-     from the right the way a swipe action does on Android. */
-  .device-action {
+  /* Trash icon button — hidden until row is hovered */
+  .device-delete {
     flex: none;
     display: flex;
     align-items: center;
-    width: 0;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
     opacity: 0;
-    transform: translateX(18px);
-    overflow: hidden;
+    transform: scale(0.85);
     transition:
-      width 200ms cubic-bezier(0.22, 0.61, 0.36, 1),
-      opacity 140ms ease,
-      transform 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+      opacity 0.18s ease,
+      transform 0.18s ease,
+      background 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
   }
 
-  .device-line:hover .device-action,
-  .device-line:focus-within .device-action {
-    width: 84px;
+  .device-delete svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  /* Reveal on row hover or focus */
+  .device-line:hover .device-delete,
+  .device-line:focus-within .device-delete {
     opacity: 1;
-    transform: translateX(0);
+    transform: scale(1);
   }
 
-  .device-delete {
-    flex: none;
-    width: 84px;
-    border-radius: 12px;
-    white-space: nowrap;
+  .device-delete:hover:not(:disabled) {
+    background: color-mix(in srgb, #d64545 10%, var(--surface));
+    border-color: color-mix(in srgb, #d64545 35%, var(--border));
+    color: #d64545;
   }
 
+  .device-delete:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* Confirm state — inline below the row */
   .device-confirm {
     flex: none;
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    width: 104px;
-  }
-
-  .device-confirm .danger-button,
-  .device-confirm .ghost {
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
     border-radius: 12px;
+    background: color-mix(in srgb, #d64545 7%, var(--surface));
+    border: 1px solid color-mix(in srgb, #d64545 25%, var(--border));
+    animation: confirmSlideIn 0.18s ease both;
   }
 
-  /* No hover on touch screens, so the action is always available there. */
+  @keyframes confirmSlideIn {
+    from { opacity: 0; transform: scale(0.96); }
+    to   { opacity: 1; transform: scale(1); }
+  }
+
+  .device-confirm-text {
+    font-size: 12px;
+    font-weight: 500;
+    color: color-mix(in srgb, #d64545 70%, var(--text));
+    white-space: nowrap;
+  }
+
+  .device-confirm-actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .device-confirm .danger-button {
+    padding: 5px 12px;
+    font-size: 12px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+
+  .device-confirm .ghost {
+    padding: 5px 12px;
+    font-size: 12px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+
+  /* Touch screens: always show the trash icon */
   @media (hover: none) {
-    .device-action {
-      width: 84px;
+    .device-delete {
       opacity: 1;
-      transform: none;
+      transform: scale(1);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .device-action {
-      transition: none;
+    .device-delete {
+      transition: opacity 0.1s ease;
     }
-  }
-
-  .device-confirm-text {
-    font-size: 11px;
-    color: var(--text-muted);
-    text-align: center;
-  }
-
-  .device-confirm .danger-button,
-  .device-confirm .ghost {
-    width: 100%;
   }
 
   .device {
@@ -6446,7 +7393,17 @@
     color: inherit;
     text-align: left;
     cursor: pointer;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    outline: none;
+    position: relative;
     transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .device::before,
+  .device::after {
+    display: none !important;
   }
 
   .device:hover {
@@ -6463,23 +7420,51 @@
   .device-icon {
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     flex: none;
     border-radius: 12px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-muted);
+    overflow: hidden;
+    position: relative;
+    pointer-events: none;
+  }
+
+  .device-icon::before,
+  .device-icon::after {
+    display: none !important;
+  }
+
+  .device-icon * {
+    pointer-events: none;
   }
 
   .device-icon svg {
-    width: 20px;
-    height: 20px;
+    display: block;
+    width: 24px;
+    height: 24px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  .device-icon svg * {
+    fill: none !important;
+    stroke: currentColor !important;
+    pointer-events: none !important;
+  }
+
+  .device-icon .icon-path {
+    fill: none !important;
+    stroke: currentColor !important;
+    stroke-width: 1.6 !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
   }
 
   .device:hover .device-icon {
@@ -6628,7 +7613,11 @@
   .battery {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 10px;
+    padding: 16px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
   }
 
   .battery-head {
@@ -6649,41 +7638,46 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px;
+    padding: 5px 12px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--surface);
-    font-size: 11.5px;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--text-muted);
     white-space: nowrap;
   }
 
   .state-chip.on {
-    border-color: color-mix(in srgb, #2fbf71 40%, var(--border));
-    background: color-mix(in srgb, #2fbf71 10%, var(--surface));
-    color: color-mix(in srgb, #2fbf71 60%, var(--text));
+    border-color: color-mix(in srgb, #2fbf71 45%, var(--border));
+    background: color-mix(in srgb, #2fbf71 12%, var(--surface));
+    color: #2fbf71;
+    font-weight: 600;
   }
 
   .stat-label {
-    font-size: 11px;
+    font-size: 11.5px;
     text-transform: uppercase;
     letter-spacing: 0.1em;
     color: var(--text-muted);
+    font-weight: 600;
   }
 
   .stat-value {
-    font-size: 30px;
-    font-weight: 600;
+    font-size: 32px;
+    font-weight: 700;
     letter-spacing: -0.02em;
+    color: var(--text);
   }
 
   .meter {
     width: 100%;
-    height: 8px;
+    height: 10px;
     border-radius: 999px;
-    background: var(--surface-2);
+    background: var(--surface);
     border: 1px solid var(--border);
     overflow: hidden;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.08);
   }
 
   .meter span {
@@ -6700,33 +7694,203 @@
 
   .panels {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+
+  .panels-compact {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .panel-network {
+    margin-top: 14px;
+  }
+
+  .panel-network-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  .panel-network-header h3 {
+    margin: 0;
+  }
+
+  .compact-button {
+    font-size: 12.5px;
+    padding: 8px 18px;
+    white-space: nowrap;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .compact-button:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+    color: var(--accent-strong);
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  }
+
+  .compact-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .network-basic {
+    margin-bottom: 0;
+  }
+
+  .network-details-collapsible {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+
+  .network-details-toggle {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 12px;
+    padding: 10px 0;
+    list-style: none;
+    user-select: none;
+    transition: all 150ms ease;
+  }
+
+  .network-details-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .network-details-toggle:hover {
+    color: var(--accent-strong);
+  }
+
+  .network-details-toggle:hover .toggle-icon {
+    color: var(--accent);
+  }
+
+  .network-details-title {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .toggle-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--text-muted);
+    transition: transform 200ms ease, color 150ms ease;
+  }
+
+  .network-details-collapsible[open] .toggle-icon {
+    transform: rotate(180deg);
+  }
+
+  .network-details-content {
+    margin-top: 16px;
+    animation: slideDown 200ms ease-out;
+  }
+
+  @keyframes slideDown {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .network-details-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 10px 24px;
+  }
+
+  @media (min-width: 1024px) {
+    .panels-compact {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 768px) {
+    .panels-compact {
+      grid-template-columns: 1fr;
+    }
+    
+    .network-details-grid {
+      grid-template-columns: 1fr;
+    }
+    
+    .compact-button {
+      font-size: 12px;
+      padding: 7px 14px;
+    }
   }
 
   .panel {
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px 14px;
+    border-radius: 14px;
+    padding: 16px;
     background: var(--surface-2);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .panel:hover {
+    border-color: color-mix(in srgb, var(--accent) 20%, var(--border));
+  }
+
+  .panel .switch-rows {
+    flex: 1;
+  }
+
+  .panel .actions {
+    margin-top: 12px;
+  }
+
+  .panel .muted {
+    margin-top: auto;
   }
 
   .panel h3 {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 0 0 8px;
-    font-size: 12.5px;
-    font-weight: 600;
+    margin: 0 0 14px;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--text);
   }
 
   .panel-icon {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
     flex: none;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.6;
+    stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
     color: var(--accent-strong);
@@ -6734,14 +7898,16 @@
 
   .switch-rows {
     display: grid;
-    gap: 6px;
+    gap: 8px;
   }
 
   .switch-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     font-size: 13px;
+    padding: 4px 0;
+    color: var(--text-muted);
   }
 
   .switch-row .dot {
@@ -6758,6 +7924,17 @@
     font-weight: 600;
     color: var(--text);
     font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .mono-value {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .ip-details-note {
+    margin-top: 12px;
+    font-size: 12px;
   }
 
   .unlock-head {
@@ -6811,6 +7988,63 @@
 
   .unlock-form .field {
     margin: 0;
+  }
+
+  .unlock-form .password-input-wrapper {
+    position: relative;
+    flex: 1 1 200px;
+    max-width: 340px;
+    min-width: 0;
+  }
+
+  .unlock-form .password-input-wrapper input {
+    width: 100%;
+    padding: 10px 44px 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+
+  .unlock-form .password-input-wrapper input:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+
+  .unlock-form .password-toggle {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 8px;
+    transition: all 150ms ease;
+    padding: 0;
+  }
+
+  .unlock-form .password-toggle:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .unlock-form .password-toggle svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .unlock-form input {
