@@ -397,7 +397,8 @@ public static class ServiceContainer
                 (kind, delay) => PendingPower.Schedule(kind, delay, DateTimeOffset.Now),
                 () => PendingPower.Cancel(),
                 WindowIslandControlsService.SetBatterySaverAsync,
-                () => TimeSpan.FromSeconds(Math.Clamp(Settings.Sync.ShutdownDelaySeconds, 10, 600))),
+                () => TimeSpan.FromSeconds(Math.Clamp(Settings.Sync.ShutdownDelaySeconds, 10, 600)),
+                RemoteUnlockAsync),
             [SyncCommandCatalog.DisplayClass] = new DisplayCommandExecutor(
                 SetRemoteBrightnessAsync, SetRemoteBlurAsync),
             [SyncCommandCatalog.AudioClass] = new AudioCommandExecutor(
@@ -423,6 +424,14 @@ public static class ServiceContainer
             [SyncCommandCatalog.WifiPasswordClass] = new WifiPasswordCommandExecutor(ReadWifiPasswordAsync),
             [SyncCommandCatalog.WindowsClass] = new WindowCommandExecutor(ControlRemoteWindowAsync),
         };
+
+    /// <summary>Remote unlock: one request to Face Unlock's SYSTEM service, which hands the saved
+    /// sign-in to the lock screen once. AppLock never sees the password.</summary>
+    private static async Task<SyncCommandOutcome> RemoteUnlockAsync(CancellationToken ct)
+    {
+        var result = await AppLock.Services.FaceLock.FaceLockRemoteUnlock.RequestAsync(ct).ConfigureAwait(false);
+        return result.Ok ? SyncCommandOutcome.Ok(result.Message) : SyncCommandOutcome.Failed(result.Message);
+    }
 
     // ---------------------------------------------------------------- milestone 6: power and device controls
 

@@ -74,6 +74,7 @@ describe('labels', () => {
 
   it('labels the milestone 6 controls', () => {
     expect(commandLabel('power.shutdown')).toBe('Shut down');
+    expect(commandLabel('power.unlock')).toBe('Unlock PC');
     expect(commandLabel('radio.wifi.set')).toBe('Wi-Fi');
     expect(commandLabel('input.keyboard.set')).toBe('Keyboard');
     expect(commandLabel('audio.capture.lock')).toBe('Microphone lock');
@@ -83,6 +84,7 @@ describe('labels', () => {
     expect(needsPassphrase('radio.wifi.set')).toBe(true);
     expect(needsPassphrase('power.restart')).toBe(true);
     expect(needsPassphrase('power.lock')).toBe(false);
+    expect(needsPassphrase('power.unlock')).toBe(true);
     expect(needsPassphrase('display.brightness.set')).toBe(false);
   });
 });
@@ -108,6 +110,7 @@ describe('requiredTier', () => {
   });
 
   it('charges a proof for restart, shutdown and the risky switch directions', () => {
+    expect(requiredTier('power.unlock')).toBe(3);
     expect(requiredTier('power.restart')).toBe(3);
     expect(requiredTier('power.shutdown')).toBe(3);
     expect(requiredTier('radio.wifi.set', { enabled: true })).toBe(2);

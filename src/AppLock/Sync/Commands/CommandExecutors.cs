@@ -43,6 +43,7 @@ public sealed class PowerCommandExecutor : ICommandExecutor
     private readonly Func<bool>? _cancel;
     private readonly Func<bool, Task<bool>>? _setBatterySaver;
     private readonly Func<TimeSpan> _delay;
+    private readonly Func<CancellationToken, Task<SyncCommandOutcome>>? _unlock;
 
     public PowerCommandExecutor(
         Func<Task> lockSession,
@@ -50,7 +51,8 @@ public sealed class PowerCommandExecutor : ICommandExecutor
         Func<PowerActionKind, TimeSpan, DateTimeOffset>? schedule = null,
         Func<bool>? cancel = null,
         Func<bool, Task<bool>>? setBatterySaver = null,
-        Func<TimeSpan>? delay = null)
+        Func<TimeSpan>? delay = null,
+        Func<CancellationToken, Task<SyncCommandOutcome>>? unlockSession = null)
     {
         _lock = lockSession ?? throw new ArgumentNullException(nameof(lockSession));
         _sleep = sleep ?? throw new ArgumentNullException(nameof(sleep));
@@ -58,6 +60,7 @@ public sealed class PowerCommandExecutor : ICommandExecutor
         _cancel = cancel;
         _setBatterySaver = setBatterySaver;
         _delay = delay ?? (() => TimeSpan.FromSeconds(30));
+        _unlock = unlockSession;
     }
 
     public async Task<SyncCommandOutcome> ExecuteAsync(SyncCommand command, CancellationToken ct = default)
@@ -67,6 +70,13 @@ public sealed class PowerCommandExecutor : ICommandExecutor
             case "power.lock":
                 await _lock().ConfigureAwait(false);
                 return SyncCommandOutcome.Ok("This PC is locked.");
+
+            case "power.unlock":
+                if (_unlock is null)
+                {
+                    return SyncCommandOutcome.Rejected("This PC cannot unlock remotely.");
+                }
+                return await _unlock(ct).ConfigureAwait(false);
 
             case "power.sleep":
                 await _sleep().ConfigureAwait(false);

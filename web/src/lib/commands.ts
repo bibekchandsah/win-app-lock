@@ -14,6 +14,7 @@ export const MAX_PAYLOAD_BYTES = 8192;
 
 const COMMAND_TYPES = {
   'power.lock': 'Lock',
+  'power.unlock': 'Unlock PC',
   'power.sleep': 'Sleep',
   'power.restart': 'Restart',
   'power.shutdown': 'Shut down',
@@ -248,6 +249,7 @@ export function commandLabel(type: string): string {
  */
 export function requiredTier(type: CommandType, payload?: CommandPayload): CommandTier {
   if (
+    type === 'power.unlock' ||
     type === 'power.restart' ||
     type === 'power.shutdown' ||
     type === 'protected.remove' ||

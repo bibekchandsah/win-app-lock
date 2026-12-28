@@ -3388,6 +3388,13 @@
                 <button
                   type="button"
                   disabled={!selected.online || busy}
+                  onclick={() => void send('power.unlock')}
+                >
+                  Unlock
+                </button>
+                <button
+                  type="button"
+                  disabled={!selected.online || busy}
                   onclick={() => void send('power.sleep')}
                 >
                   Sleep
@@ -3415,8 +3422,10 @@
                 </button>
               </div>
               <p class="muted">
-                Restart and shut down wait out the delay shown on the PC and never touch apps by force. Like
-                the radio, keyboard and default-device buttons below, they are passphrase-protected on the PC.
+                Unlock uses the saved Face Unlock sign-in on the PC. It works only at the Windows lock screen,
+                when Face Unlock is turned on, and asks for your Sync passphrase again. Restart and shut down
+                wait out the delay shown on the PC and never touch apps by force. Like the radio, keyboard and
+                default-device buttons below, they are passphrase-protected on the PC.
               </p>
             </section>
 

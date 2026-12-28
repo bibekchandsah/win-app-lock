@@ -168,7 +168,9 @@ static std::wstring ReadMessageFile()
 }
 
 // Asks the SYSTEM service for one credential. The service answers once per request.
-static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* password, std::wstring* reason)
+// GET runs the face match; REMOTE only returns a grant when AppLock asked for a remote unlock.
+static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* password, std::wstring* reason,
+                                       const char* requestLine = "GET\n", DWORD timeoutMs = 13000)
 {
     user->clear();
     password->clear();
@@ -180,16 +182,15 @@ static HRESULT RequestGrantFromService(std::wstring* user, std::wstring* passwor
         return HRESULT_FROM_WIN32(GetLastError());
 
     HRESULT hr = E_FAIL;
-    const char request[] = "GET\n";
     DWORD written = 0;
-    if (!WriteFile(h, request, (DWORD)strlen(request), &written, nullptr))
+    if (!WriteFile(h, requestLine, (DWORD)strlen(requestLine), &written, nullptr))
     {
         hr = HRESULT_FROM_WIN32(GetLastError());
     }
     else
     {
-        // The service takes two pictures (about 3 s), so the wait must cover both.
-        ULONGLONG deadline = GetTickCount64() + 13000;   // a burst of pictures plus the match
+        // The face match takes two pictures (about 3 s), so its wait must cover both.
+        ULONGLONG deadline = GetTickCount64() + timeoutMs;
         for (;;)
         {
             DWORD available = 0;
@@ -829,6 +830,48 @@ void CProviderCredential::DoScanTry()
         SetStatus(L"The Face Unlock service is not available. Use your password.");
         return;
     }
+}
+
+bool CProviderCredential::TryTakeRemoteGrant()
+{
+    if (InterlockedCompareExchange(&_signedIn, 0, 0) != 0) return false;
+
+    // A grant that Windows did not take in time is dropped before the next request.
+    if (InterlockedCompareExchange(&_scanGrant, 0, 0) == 1)
+    {
+        bool stale = false;
+        EnterCriticalSection(&_grantLock);
+        stale = _grantAt != 0 && GetTickCount64() - _grantAt > 12000;
+        LeaveCriticalSection(&_grantLock);
+        if (stale) ClearGrant();
+        return false;
+    }
+
+    std::wstring user, password, reason;
+    HRESULT hr = RequestGrantFromService(&user, &password, &reason, "REMOTE\n", 1500);
+    if (hr != S_OK || user.empty() || password.empty())
+    {
+        if (!password.empty()) SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
+        return false;
+    }
+
+    EnterCriticalSection(&_grantLock);
+    if (!_grantPassword.empty())
+        SecureZeroMemory(&_grantPassword[0], _grantPassword.size() * sizeof(wchar_t));
+    _grantUser = user;
+    _grantPassword = password;
+    _grantAt = GetTickCount64();
+    LeaveCriticalSection(&_grantLock);
+    SecureZeroMemory(&password[0], password.size() * sizeof(wchar_t));
+
+    // A remote unlock signs in at once; the local confirm step is for face matches only.
+    InterlockedExchange(&_confirming, 0);
+    InterlockedExchange(&_scanGrant, 1);
+    InterlockedExchange(&_scanWant, 0);
+    ShowGoLink(false);
+    SetStatus(L"Remote unlock. Signing in...");
+    ProviderLog("remote-unlock-grant", 1);
+    return true;
 }
 
 void CProviderCredential::ClearGrant()

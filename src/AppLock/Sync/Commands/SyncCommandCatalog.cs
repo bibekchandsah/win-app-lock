@@ -82,7 +82,7 @@ public static class SyncCommandCatalog
     {
         new SyncCommandClass(
             PowerClass, "Power",
-            "Lock or sleep this PC, restart or shut it down after a delay you can cancel, and switch battery saver.",
+            "Lock or unlock this PC, sleep it, restart or shut it down after a delay you can cancel, and switch battery saver. Remote unlock uses Face Unlock's saved sign-in and needs a step-up proof.",
             SyncCommandTier.SignedIn),
         new SyncCommandClass(
             DisplayClass, "Display", "Change the brightness of the monitor this PC is using.",
@@ -151,6 +151,7 @@ public static class SyncCommandCatalog
     public static readonly IReadOnlyList<SyncCommandDefinition> Commands = new[]
     {
         new SyncCommandDefinition("power.lock", PowerClass, SyncCommandTier.SignedIn, "Lock", NoPayload),
+        new SyncCommandDefinition("power.unlock", PowerClass, SyncCommandTier.StepUp, "Unlock PC", NoPayload),
         new SyncCommandDefinition("power.sleep", PowerClass, SyncCommandTier.SignedIn, "Sleep", NoPayload),
         new SyncCommandDefinition("power.restart", PowerClass, SyncCommandTier.StepUp, "Restart", NoPayload),
         new SyncCommandDefinition("power.shutdown", PowerClass, SyncCommandTier.StepUp, "Shut down", NoPayload),

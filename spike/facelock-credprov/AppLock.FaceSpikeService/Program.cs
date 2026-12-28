@@ -41,6 +41,8 @@ internal static class Program
     private static string PreviewTestFlag => Path.Combine(DataDir, "preview.test");
     private static string RingActiveFile => Path.Combine(DataDir, "ring.active");
     private static DateTime _lastPreviewUtc = DateTime.MinValue;
+    private static readonly object _remoteLock = new();
+    private static long _remoteUnlockUntil;   // Environment.TickCount64 deadline of a remote unlock request
     private static string OldEnrollFile => Path.Combine(DataDir, "enroll.json");
     private static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("AppLock.FaceSpike.v1");
 
@@ -573,11 +575,12 @@ internal static class Program
     private static async Task HandleClientAsync(NamedPipeServerStream server)
     {
         string clientPath = "unknown";
+        uint clientPid = 0;
         try
         {
-            GetNamedPipeClientProcessId(server.SafePipeHandle.DangerousGetHandle(), out uint pid);
-            try { clientPath = Process.GetProcessById((int)pid).MainModule?.FileName ?? "unknown"; }
-            catch { clientPath = $"pid {pid}"; }
+            GetNamedPipeClientProcessId(server.SafePipeHandle.DangerousGetHandle(), out clientPid);
+            try { clientPath = Process.GetProcessById((int)clientPid).MainModule?.FileName ?? "unknown"; }
+            catch { clientPath = $"pid {clientPid}"; }
         }
         catch { }
 
@@ -585,7 +588,21 @@ internal static class Program
         int read = await server.ReadAsync(buffer, 0, buffer.Length);
         string request = Encoding.UTF8.GetString(buffer, 0, Math.Max(read, 0)).Trim();
 
-        Log($"pipe client={clientPath} request={request}");
+        // The lock-screen tile checks for a remote unlock every second; do not log each empty check.
+        if (!request.Equals("remote", StringComparison.OrdinalIgnoreCase))
+            Log($"pipe client={clientPath} request={request}");
+
+        if (request.Equals("remote-unlock", StringComparison.OrdinalIgnoreCase))
+        {
+            await HandleRemoteUnlockRequestAsync(server, clientPath, clientPid);
+            return;
+        }
+
+        if (request.Equals("remote", StringComparison.OrdinalIgnoreCase))
+        {
+            await HandleRemoteGrantRequestAsync(server, clientPath);
+            return;
+        }
 
         // AppLock's own lock screen asks for the same face check, but gets a pass or a no,
         // never the stored password. The app runs as the signed-in user, not SYSTEM.
@@ -680,6 +697,114 @@ internal static class Program
         {
             await RespondAsync(server, "NONE\n");
             Log("grant read failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// AppLock asks for a remote unlock of the locked PC. Only the installed AppLock.exe in the
+    /// active console session may ask. The request is one-shot and lasts 20 seconds; the lock-screen
+    /// tile then takes the saved Face Unlock sign-in once.
+    /// </summary>
+    private static async Task HandleRemoteUnlockRequestAsync(NamedPipeServerStream server, string clientPath, uint clientPid)
+    {
+        string appLockExe = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "AppLock.exe");
+
+        bool isAppLock = clientPath.Equals(appLockExe, StringComparison.OrdinalIgnoreCase);
+        bool inConsoleSession = false;
+        try
+        {
+            inConsoleSession = clientPid != 0 &&
+                Process.GetProcessById((int)clientPid).SessionId == (int)WTSGetActiveConsoleSessionId();
+        }
+        catch { }
+
+        if (!isAppLock || !inConsoleSession)
+        {
+            await RespondAsync(server, "DENY\nOnly AppLock can ask for a remote unlock.\n");
+            Log($"remote unlock refused: client={clientPath} is not the installed AppLock in the console session");
+            return;
+        }
+
+        if (!IsLogonUiRunning())
+        {
+            await RespondAsync(server, "DENY\nThis PC is not locked. Remote unlock works only at the Windows lock screen.\n");
+            Log("remote unlock refused: the PC is not locked");
+            return;
+        }
+
+        if (!HasCredential())
+        {
+            await RespondAsync(server, "DENY\nFace Unlock has no saved sign-in on this PC. Save your password in Face Unlock settings first.\n");
+            Log("remote unlock refused: no saved credential");
+            return;
+        }
+
+        if (!File.Exists(ArmedFlag))
+        {
+            await RespondAsync(server, "DENY\nFace Unlock is off for this sign-in. Turn Face Unlock on in AppLock and try again.\n");
+            Log("remote unlock refused: the Face Unlock tile is not armed");
+            return;
+        }
+
+        lock (_remoteLock)
+        {
+            _remoteUnlockUntil = Environment.TickCount64 + 20000;
+        }
+
+        await RespondAsync(server, "OK\n");
+        Log($"remote unlock requested by {clientPath}; valid for 20 seconds");
+    }
+
+    /// <summary>
+    /// The lock-screen tile asks for a remote grant. Only LogonUI may get the saved sign-in, and only
+    /// while an AppLock remote unlock request is pending. One request gives one grant.
+    /// </summary>
+    private static async Task HandleRemoteGrantRequestAsync(NamedPipeServerStream server, string clientPath)
+    {
+        bool isLogonUi = clientPath.EndsWith("LogonUI.exe", StringComparison.OrdinalIgnoreCase);
+        if (!isLogonUi)
+        {
+            await RespondAsync(server, "NONE\n");
+            Log($"remote unlock poll refused: client={clientPath} is not LogonUI");
+            return;
+        }
+
+        bool pending;
+        lock (_remoteLock)
+        {
+            pending = _remoteUnlockUntil != 0 && Environment.TickCount64 <= _remoteUnlockUntil;
+        }
+
+        if (!pending || !HasCredential() || !File.Exists(ArmedFlag))
+        {
+            await RespondAsync(server, "NONE\n");
+            return;
+        }
+
+        try
+        {
+            if (!TryReadCredential(out string user, out string secret))
+            {
+                await RespondAsync(server, "NONE\n");
+                Log("remote unlock grant failed: credential could not be read");
+                return;
+            }
+
+            lock (_remoteLock)
+            {
+                _remoteUnlockUntil = 0;
+            }
+
+            await RespondAsync(server, user + "\n" + secret + "\n");
+            WriteAttempts(0);
+            try { File.Delete(CooldownFile); } catch { }
+            Log($"remote unlock grant released for user={user} to the lock screen");
+        }
+        catch (Exception ex)
+        {
+            await RespondAsync(server, "NONE\n");
+            Log("remote unlock grant failed: " + ex.Message);
         }
     }
 

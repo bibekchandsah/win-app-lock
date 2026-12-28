@@ -43,6 +43,18 @@ public sealed class SyncCommandTests
     }
 
     [Fact]
+    public void Remote_unlock_ships_at_the_step_up_tier_and_takes_no_payload()
+    {
+        var settings = new SyncSettings();
+        SyncCommandCatalog.EnsureDefaults(settings);
+
+        Assert.True(SyncCommandCatalog.TryGet("power.unlock", out var definition));
+        Assert.Equal(3, SyncCommandCatalog.EffectiveTier(settings, definition!));
+        Assert.Null(definition!.ValidatePayload(Parse("{}")));
+        Assert.NotNull(definition.ValidatePayload(Parse("{\"force\":true}")));
+    }
+
+    [Fact]
     public void Catalog_rejects_payloads_outside_the_schema()
     {
         Assert.True(SyncCommandCatalog.TryGet("display.brightness.set", out var brightness));

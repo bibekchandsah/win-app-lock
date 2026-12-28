@@ -19,6 +19,10 @@ public:
     void SetUserSid(const std::wstring& sid) { _sid = sid; }
     void SetProvider(CProvider* provider) { _pProvider = provider; }
 
+    // Asks the SYSTEM service once for a pending remote unlock grant. Returns true and stores the
+    // saved sign-in when a remote unlock was requested by AppLock.
+    bool TryTakeRemoteGrant();
+
     // IUnknown
     STDMETHOD_(ULONG, AddRef)();
     STDMETHOD_(ULONG, Release)();

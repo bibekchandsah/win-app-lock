@@ -57,6 +57,13 @@ private:
     void SetFields();
     ICredentialProviderEvents* AcquireEvents();
 
+    // Remote unlock watcher: runs while LogonUI holds the provider. It asks the service for a
+    // pending AppLock remote unlock grant and signs in at once.
+    void StartRemoteWatch();
+    void StopRemoteWatch();
+    static DWORD WINAPI RemoteWatchThreadProc(LPVOID param);
+    void RemoteWatchLoop();
+
     LONG _cRef;
     ICredentialProviderEvents* _pEvents;
     UINT_PTR _upAdviseContext;
@@ -70,4 +77,6 @@ private:
     volatile LONG _autoLogonDue;   // 1 while the next enumeration must auto log on once
     ULONGLONG _autoLogonUntil;     // tick count when that flag stops being valid
     CRITICAL_SECTION _eventsLock;  // guards _pEvents, which the scanner thread also reads
+    HANDLE _remoteThread;
+    volatile LONG _remoteStop;     // 1 while the remote watcher must end
 };

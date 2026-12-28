@@ -95,7 +95,7 @@ static HRESULT FieldDescriptorCopy(const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR* p
 CProvider::CProvider()
     : _cRef(1), _pEvents(nullptr), _upAdviseContext(0), _cpus(CPUS_INVALID),
       _pCredential(nullptr), _bFieldsSet(false), _hidden(0), _passwordChosen(0),
-      _autoLogonDue(0), _autoLogonUntil(0)
+      _autoLogonDue(0), _autoLogonUntil(0), _remoteThread(nullptr), _remoteStop(0)
 {
     InitializeCriticalSection(&_eventsLock);
     InterlockedIncrement(&g_cDllRef);
@@ -121,6 +121,7 @@ CProvider::~CProvider()
         _bFieldsSet = false;
     }
     DeleteCriticalSection(&_eventsLock);
+    InterlockedExchange(&_remoteStop, 1);
     InterlockedDecrement(&g_cDllRef);
 }
 
@@ -219,6 +220,7 @@ STDMETHODIMP CProvider::Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdvis
     _upAdviseContext = upAdviseContext;
     if (_pEvents) _pEvents->AddRef();
     LeaveCriticalSection(&_eventsLock);
+    StartRemoteWatch();
     return S_OK;
 }
 
@@ -226,6 +228,7 @@ STDMETHODIMP CProvider::UnAdvise()
 {
     ProviderLog("unadvise", 1);
     ClearAutoLogon();
+    StopRemoteWatch();
     EnterCriticalSection(&_eventsLock);
     if (_pEvents) { _pEvents->Release(); _pEvents = nullptr; }
     _upAdviseContext = 0;
@@ -269,7 +272,9 @@ STDMETHODIMP CProvider::GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault, B
     const bool faceDefault = show &&
                              InterlockedCompareExchange(&_passwordChosen, 0, 0) == 0;
     *pdwCount = show ? 1u : 0u;
-    *pdwDefault = faceDefault ? 0u : CREDENTIAL_PROVIDER_NO_DEFAULT;
+    // A remote unlock may arrive while the password tile is chosen: make the face tile the
+    // default for that one auto logon, so Windows submits the grant it holds.
+    *pdwDefault = (faceDefault || autoLogon) ? 0u : CREDENTIAL_PROVIDER_NO_DEFAULT;
     *pbAutoLogonWithDefault = autoLogon ? TRUE : FALSE;
     return S_OK;
 }
@@ -416,6 +421,59 @@ void CProvider::SignalAutoLogon()
 void CProvider::ClearAutoLogon()
 {
     InterlockedExchange(&_autoLogonDue, 0);
+}
+
+// Remote unlock watcher: while LogonUI holds this provider, ask the SYSTEM service for a pending
+// AppLock remote unlock. It does not touch the camera, so it also works with the camera frame off.
+void CProvider::StartRemoteWatch()
+{
+    if (_remoteThread != nullptr) return;
+    InterlockedExchange(&_remoteStop, 0);
+    AddRef();   // the thread keeps the provider alive until it ends
+    _remoteThread = CreateThread(nullptr, 0, RemoteWatchThreadProc, this, 0, nullptr);
+    if (!_remoteThread)
+    {
+        InterlockedExchange(&_remoteStop, 1);
+        Release();
+        return;
+    }
+    ProviderLog("remote-watch-started", 1);
+}
+
+void CProvider::StopRemoteWatch()
+{
+    InterlockedExchange(&_remoteStop, 1);
+    if (_remoteThread)
+    {
+        WaitForSingleObject(_remoteThread, 300);
+        CloseHandle(_remoteThread);
+        _remoteThread = nullptr;
+        ProviderLog("remote-watch-stopped", 1);
+    }
+}
+
+DWORD WINAPI CProvider::RemoteWatchThreadProc(LPVOID param)
+{
+    auto* self = static_cast<CProvider*>(param);
+    self->RemoteWatchLoop();
+    self->Release();
+    return 0;
+}
+
+void CProvider::RemoteWatchLoop()
+{
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    while (InterlockedCompareExchange(&_remoteStop, 0, 0) == 0)
+    {
+        if (InterlockedCompareExchange(&_hidden, 0, 0) == 0 &&
+            InterlockedCompareExchange(&_autoLogonDue, 0, 0) == 0 &&
+            _pCredential && _pCredential->TryTakeRemoteGrant())
+        {
+            SignalAutoLogon();
+        }
+        Sleep(500);
+    }
+    CoUninitialize();
 }
 
 void CProvider::PasswordChosen()
