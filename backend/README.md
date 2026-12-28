@@ -21,8 +21,9 @@ case-insensitive, so `shop` and `Shop` are the same project.
 
 The backend reads the keys of the chosen project from Vercel environment variables:
 
-- The default project (`applock`) can use the flat variables (`FIREBASE_API_KEY`, `ALLOWED_UIDS`,
-  `GITHUB_TOKEN`, ...). This is how AppLock is set up today, so it needs no change.
+- The default project (`applock`) can use the flat variables (`FIREBASE_API_KEY`,
+  `FIREBASE_API_KEYS`, `ALLOWED_UIDS`, `GITHUB_TOKEN`, ...). This is how AppLock is set up today,
+  so it needs no change.
 - All projects can be defined in the `BACKEND_PROJECTS` JSON variable.
 - A project in `BACKEND_PROJECTS` wins over the flat variables of the same name.
 
@@ -37,6 +38,7 @@ Redeploy).
 | Name | Meaning |
 |---|---|
 | `FIREBASE_API_KEY` | Public Firebase web API key of the project. Checks the ID token of each call |
+| `FIREBASE_API_KEYS` | Optional. Extra public Firebase web API keys, comma separated. Tokens from these Firebase projects are also allowed |
 | `ALLOWED_UIDS` | Optional. Comma separated Firebase user ids that may use the backend. Empty allows any signed-in account of the Firebase project. Set it |
 | `GITHUB_TOKEN` | GitHub token with write access to the uploads repository |
 | `GITHUB_REPO` | Repository name, for example `applockSync` |
@@ -62,7 +64,7 @@ of that project:
       "iplocateToken": "iplocate-key"
     },
     "shop": {
-      "firebaseApiKey": "AIzaSy...",
+      "firebaseApiKeys": ["AIzaSy...", "AIzaSy..."],
       "allowedUids": "uid-one,uid-two",
       "githubToken": "github_pat_...",
       "githubRepo": "shop-backups"
@@ -73,7 +75,7 @@ of that project:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `firebaseApiKey` | Yes | Public Firebase web API key of that project. The ID token is checked against it |
+| `firebaseApiKey` or `firebaseApiKeys` | Yes | Public Firebase web API key of that project, or an array (or comma separated string) of keys when the project allows more than one Firebase project. An ID token is accepted only when one of these keys checks it |
 | `allowedUids` | No, but set it | Firebase user ids that may use this project. Array or comma separated string. Empty allows any signed-in account of that Firebase project |
 | `githubToken` | For GitHub routes | GitHub token that can write to the project's repository |
 | `githubRepo` | For GitHub routes | Repository name. Only this repository can be used |
@@ -83,6 +85,15 @@ of that project:
 
 `DEFAULT_PROJECT` (optional) sets the project for calls without the `X-Backend-Project` header.
 Default is `applock`.
+
+### Allow tokens from more than one Firebase project
+
+One backend project can allow users of several Firebase projects. Put the web API key of each
+Firebase project in `firebaseApiKeys` (or in `FIREBASE_API_KEYS` for the default project).
+A caller may send an ID token from any of those Firebase projects. A token from any other
+Firebase project is refused with `401`. `allowedUids` still applies to every user, whatever the
+source Firebase project is. To keep the accounts separate, use different project entries in
+`BACKEND_PROJECTS` instead of one shared key list.
 
 Vercel allows 64 KB of environment variables in total for a Node.js deployment, and no single
 variable can be larger than 64 KB. One project entry is about 0.3 to 0.6 KB, so many projects fit.
@@ -110,7 +121,7 @@ The same steps with the Vercel command line tool (the JSON must be all on one li
 
 ```bash
 cd backend
-printf '%s' '{"projects":{"shop":{"firebaseApiKey":"AIza...","allowedUids":["uid1"],"githubToken":"ghp_...","githubRepo":"shop-backups"}}}' \
+printf '%s' '{"projects":{"shop":{"firebaseApiKeys":["AIza...","AIza..."],"allowedUids":["uid1"],"githubToken":"ghp_...","githubRepo":"shop-backups"}}}' \
   | vercel env add BACKEND_PROJECTS production --sensitive --force
 vercel deploy --prod --yes
 ```
@@ -232,13 +243,14 @@ Answers are JSON: `{"message": "..."}`.
 ## Safety
 
 - Every route needs a Firebase ID token. The backend checks it with the project's
-  `firebaseApiKey` at Google Identity Toolkit (`accounts:lookup`) and caches the answer for 5
-  minutes.
+  `firebaseApiKey` or `firebaseApiKeys` at Google Identity Toolkit (`accounts:lookup`) and caches
+  the answer for 5 minutes. A token from a Firebase project that is not in the key list is refused
+  with `401`.
 - `allowedUids` blocks other accounts of the same Firebase project. Always set it. With one shared
   backend, a user of project A must not be allowed in project B: use different `allowedUids`, and
   best use a different Firebase project for each app.
 - The GitHub proxy is locked to one repository per project.
-- The secret keys stay in Vercel. The `firebaseApiKey` is public by design: it only lets a person
+- The secret keys stay in Vercel. A `firebaseApiKey` is public by design: it only lets a person
   call Firebase sign-in. It does not open the backend or GitHub without an allowed user.
 - Mark `BACKEND_PROJECTS` and all secret variables as Sensitive. Never commit `backend/.env`.
 - After any variable change, Redeploy.

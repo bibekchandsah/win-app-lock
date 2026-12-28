@@ -40,6 +40,7 @@ Vercel dashboard → the project → **Settings → Environment Variables**. Use
 | Name | Value |
 |---|---|
 | `FIREBASE_API_KEY` | The public Firebase web API key (same as `apiKey` in `sync.config.json`) |
+| `FIREBASE_API_KEYS` | Optional. Extra public Firebase web API keys, comma separated. Tokens from these Firebase projects are also allowed |
 | `ALLOWED_UIDS` | Optional. Comma separated Firebase user ids that may use the backend. Empty allows any signed-in account of the Firebase project |
 | `GITHUB_TOKEN` | GitHub token with write access to the uploads repository |
 | `GITHUB_REPO` | Repository name, for example `applockSync` |
@@ -105,5 +106,8 @@ The environment variable `APPLOCK_SYNC_BACKEND_URL` overrides `backendUrl` for d
   non-commercial use.
 - When `ALLOWED_UIDS` is empty, any account that can sign in to the Firebase project can use the
   backend. Set `ALLOWED_UIDS` to the owner UID to stop that.
+- To allow more than one Firebase project, add every web API key to `firebaseApiKeys` in the
+  `BACKEND_PROJECTS` entry, or to `FIREBASE_API_KEYS` for the default project. A token from a
+  Firebase project that is not in the list is refused with `401`.
 - The old direct mode still works: if `backendUrl` is empty, the PC reads `githubToken`, `ipinfoAPI`
   and `iplocateAPI` from `sync.config.json` as before.

@@ -78,10 +78,17 @@ function listOf(value) {
   return [];
 }
 
+function firebaseKeysOf(entry) {
+  const keys = listOf(entry.firebaseApiKeys);
+  const single = clean(entry.firebaseApiKey);
+  if (single && !keys.includes(single)) keys.unshift(single);
+  return keys;
+}
+
 function normalizeProject(name, entry) {
   return {
     name,
-    firebaseApiKey: clean(entry.firebaseApiKey),
+    firebaseApiKeys: firebaseKeysOf(entry),
     allowedUids: listOf(entry.allowedUids),
     githubToken: clean(entry.githubToken),
     githubOwner: clean(entry.githubOwner),
@@ -150,8 +157,8 @@ export function getProject(req, res) {
 
   const entry = list.projects[name];
   if (entry) {
-    if (!entry.firebaseApiKey) {
-      sendJson(res, 500, { message: 'The project has no firebaseApiKey set.' });
+    if (entry.firebaseApiKeys.length === 0) {
+      sendJson(res, 500, { message: 'The project has no firebaseApiKey or firebaseApiKeys set.' });
       return null;
     }
     return entry;
@@ -165,6 +172,7 @@ export function getProject(req, res) {
   // The default project can also be configured with the old flat variables.
   const flat = normalizeProject(name, {
     firebaseApiKey: env('FIREBASE_API_KEY'),
+    firebaseApiKeys: env('FIREBASE_API_KEYS'),
     allowedUids: env('ALLOWED_UIDS'),
     githubToken: env('GITHUB_TOKEN'),
     githubOwner: env('GITHUB_OWNER'),
@@ -172,8 +180,8 @@ export function getProject(req, res) {
     ipinfoToken: env('IPINFO_TOKEN'),
     iplocateToken: env('IPLOCATE_TOKEN'),
   });
-  if (!flat.firebaseApiKey) {
-    sendJson(res, 500, { message: 'The backend has no FIREBASE_API_KEY set.' });
+  if (flat.firebaseApiKeys.length === 0) {
+    sendJson(res, 500, { message: 'The backend has no FIREBASE_API_KEY or FIREBASE_API_KEYS set.' });
     return null;
   }
   return flat;
@@ -189,9 +197,9 @@ function isAllowed(project, uid) {
  * or null.
  */
 export async function requireUser(req, res, project) {
-  const apiKey = project && project.firebaseApiKey ? project.firebaseApiKey : '';
-  if (!apiKey) {
-    sendJson(res, 500, { message: 'The project has no firebaseApiKey set.' });
+  const apiKeys = project && Array.isArray(project.firebaseApiKeys) ? project.firebaseApiKeys : [];
+  if (apiKeys.length === 0) {
+    sendJson(res, 500, { message: 'The project has no firebaseApiKey or firebaseApiKeys set.' });
     return null;
   }
 
@@ -202,7 +210,7 @@ export async function requireUser(req, res, project) {
   }
 
   const now = Date.now();
-  const cacheKey = `${project.name}\n${apiKey}\n${token}`;
+  const cacheKey = `${project.name}\n${apiKeys.join(',')}\n${token}`;
   const cached = tokenCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
     if (!isAllowed(project, cached.uid)) {
@@ -212,20 +220,29 @@ export async function requireUser(req, res, project) {
     return { uid: cached.uid, token };
   }
 
-  const response = await fetch(
-    `${IDENTITY_TOOLKIT}/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ idToken: token }),
-    },
-  );
+  // A token is accepted only when one of the project's own Firebase API keys checks it.
+  // A token from any other Firebase project fails the check for every key.
+  let uid = '';
+  for (const apiKey of apiKeys) {
+    const response = await fetch(
+      `${IDENTITY_TOOLKIT}/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ idToken: token }),
+      },
+    );
 
-  const data = await response.json().catch(() => ({}));
-  const user = Array.isArray(data.users) ? data.users[0] : null;
-  const uid = user && typeof user.localId === 'string' ? user.localId : '';
+    const data = await response.json().catch(() => ({}));
+    const user = Array.isArray(data.users) ? data.users[0] : null;
+    const candidate = user && typeof user.localId === 'string' ? user.localId : '';
+    if (response.ok && candidate) {
+      uid = candidate;
+      break;
+    }
+  }
 
-  if (!response.ok || !uid) {
+  if (!uid) {
     sendJson(res, 401, { message: 'The sign-in session is not valid. Sign in again.' });
     return null;
   }
