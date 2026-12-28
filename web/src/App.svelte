@@ -4,6 +4,7 @@
   import { getFirebase } from './lib/firebase-app';
   import AdminView from './AdminView.svelte';
   import { isAdminUser } from './lib/admin';
+  import { enrollAdminSlot } from './lib/adminEscrow';
   import {
     deleteAccountNow,
     describeAuthError,
@@ -1217,6 +1218,11 @@
 
     try {
       keys = await unlockWithPassphrase(account.uid, stepUpPassphrase, slotBundle);
+      if (firebase) {
+        void enrollAdminSlot(firebase.db, account.uid, keys.masterKey.slice()).catch(() => {
+          // Admin enrollment is best effort.
+        });
+      }
       stepUpOpen = false;
       stepUpPassphrase = '';
       pendingCommand = null;
@@ -1442,6 +1448,9 @@
     try {
       keys = await unlockWithPassphrase(user.uid, passphrase, slotBundle);
       passphrase = '';
+      void enrollAdminSlot(firebase.db, user.uid, keys.masterKey.slice()).catch(() => {
+        // Admin enrollment is best effort; the unlock still works if it fails.
+      });
       message = 'Unlocked. Encrypted lists and passphrase commands are available now.';
     } catch (failure) {
       unlockError = failure instanceof Error ? failure.message : 'That passphrase did not work.';

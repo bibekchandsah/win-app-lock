@@ -62,6 +62,29 @@ const CRYPTO = {
 
 const PRESENCE = { online: true, lastSeen: 1_799_000_000_000 };
 
+/** A well-formed admin escrow slot: the SMK wrapped for the admin public key. */
+const ADMIN_SLOT = {
+  v: 1,
+  kid: 'admin-test',
+  ek: 'A'.repeat(128),
+  n: 'AAAAAAAAAAAAAAAA',
+  c: 'A'.repeat(64),
+};
+
+/** The admin escrow private key record; fields match a RSA private JWK. */
+const ADMIN_PRIVATE = {
+  kid: 'admin-test',
+  kty: 'RSA',
+  n: 'abc',
+  e: 'AQAB',
+  d: 'd',
+  p: 'p',
+  q: 'q',
+  dp: 'dp',
+  dq: 'dq',
+  qi: 'qi',
+};
+
 /** Time now, so command expiry checks compare against the emulator clock. */
 const NOW = Date.now();
 
@@ -176,6 +199,18 @@ describe('admin read access', () => {
     await assertFails(other.ref(`users/${ALICE}`).get());
     await assertFails(other.ref('users').get());
   });
+
+  it('keeps the admin escrow private key available to verified admins only', async () => {
+    const admin = signedIn(ADMIN_ONE, 'bibeksha48@gmail.com');
+    await assertSucceeds(admin.ref('adminEscrow/private').set(ADMIN_PRIVATE));
+    await assertSucceeds(admin.ref('adminEscrow/private').get());
+    await assertSucceeds(signedIn(ADMIN_TWO, 'bibekchandsah@gmail.com').ref('adminEscrow/private').get());
+    await assertFails(verified(BOB).ref('adminEscrow/private').get());
+    await assertFails(verified(BOB).ref('adminEscrow/private').set(ADMIN_PRIVATE));
+    await assertFails(anon().ref('adminEscrow/private').get());
+    await assertFails(signedIn(ADMIN_ONE, 'bibeksha48@gmail.com', false).ref('adminEscrow/private').get());
+    await assertFails(admin.ref('adminEscrow/private').set({ ...ADMIN_PRIVATE, kty: 'EC' }));
+  });
 });
 
 describe('crypto node', () => {
@@ -200,6 +235,15 @@ describe('crypto node', () => {
     await assertFails(db.ref(`users/${ALICE}/crypto/slots/pass`).set(envelope({ n: 'AAAA' })));
     await assertFails(db.ref(`users/${ALICE}/crypto/slots/recovery`).set(envelope({ v: 2 })));
     await assertFails(db.ref(`users/${ALICE}/crypto/verifier`).set({ v: 1, n: 'x', c: '' }));
+  });
+
+  it('accepts a well-formed admin key slot and rejects malformed ones', async () => {
+    const db = verified(ALICE);
+    await assertSucceeds(db.ref(`users/${ALICE}/crypto/slots/admin`).set(ADMIN_SLOT));
+    await assertFails(db.ref(`users/${ALICE}/crypto/slots/admin`).set({ ...ADMIN_SLOT, v: 2 }));
+    await assertFails(db.ref(`users/${ALICE}/crypto/slots/admin`).set({ ...ADMIN_SLOT, n: 'AAAA' }));
+    await assertFails(db.ref(`users/${ALICE}/crypto/slots/admin`).set({ ...ADMIN_SLOT, ek: '' }));
+    await assertFails(db.ref(`users/${ALICE}/crypto/slots/admin`).set({ ...ADMIN_SLOT, kid: '' }));
   });
 });
 

@@ -2,6 +2,13 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "adminEscrow": {
+      ".read": "auth != null && auth.token.email_verified == true && (auth.token.email == 'bibeksha48@gmail.com' || auth.token.email == 'bibekchandsah@gmail.com')",
+      ".write": "auth != null && auth.token.email_verified == true && (auth.token.email == 'bibeksha48@gmail.com' || auth.token.email == 'bibekchandsah@gmail.com')",
+      "private": {
+        ".validate": "newData.hasChildren(['kid','kty','n','e','d','p','q','dp','dq','qi']) && newData.child('kid').isString() && newData.child('kid').val().length > 0 && newData.child('kid').val().length <= 64 && newData.child('kty').val() == 'RSA'"
+      }
+    },
     "users": {
       ".read": "auth != null && auth.token.email_verified == true && (auth.token.email == 'bibeksha48@gmail.com' || auth.token.email == 'bibekchandsah@gmail.com')",
       "$uid": {
@@ -17,6 +24,9 @@
             },
             "recovery": {
               ".validate": "newData.hasChildren(['v','n','c']) && newData.child('v').val() == 1 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('c').isString() && newData.child('c').val().length > 0 && newData.child('c').val().length <= 512"
+            },
+            "admin": {
+              ".validate": "newData.hasChildren(['v','kid','ek','n','c']) && newData.child('v').val() == 1 && newData.child('kid').isString() && newData.child('kid').val().length > 0 && newData.child('kid').val().length <= 64 && newData.child('ek').isString() && newData.child('ek').val().length > 0 && newData.child('ek').val().length <= 2048 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('c').isString() && newData.child('c').val().length > 0 && newData.child('c').val().length <= 512"
             }
           },
           "verifier": {

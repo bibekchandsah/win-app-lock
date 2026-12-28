@@ -1,7 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { onValue, ref } from 'firebase/database';
+  import { get, onValue, ref } from 'firebase/database';
   import { isAdminUser, isValidUid, listUserIds, normalizeAdminUid } from './lib/admin';
+  import {
+    adminPrivatePath,
+    importAdminPrivateKey,
+    parseAdminPrivateKey,
+    unlockWithAdminKey,
+    type AdminPrivateRecord,
+  } from './lib/adminEscrow';
   import type { SessionUser } from './lib/auth';
   import { subscribeResults, commandLabel } from './lib/commands';
   import {
@@ -79,15 +86,7 @@
     type AuditRow,
     type WebSession,
   } from './lib/security';
-  import {
-    idleExpired,
-    loadSlotBundle,
-    lockKeys,
-    readEncrypted,
-    unlockWithPassphrase,
-    type SlotBundle,
-    type SyncKeys,
-  } from './lib/unlock';
+  import { lockKeys, readEncrypted, type SyncKeys } from './lib/unlock';
 
   type AdminTab = 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'pcinfo' | 'security';
 
@@ -122,13 +121,13 @@
   let now = $state(Date.now());
   let decryptedNames = $state<Record<string, string>>({});
 
-  // Keys unlocked for the opened account. They live in memory only and are wiped on lock or switch.
+  // Keys opened for the current account with the admin escrow key. They stay in memory only.
   let targetKeys = $state<SyncKeys | null>(null);
-  let targetSlot = $state<SlotBundle | null>(null);
-  let slotsChecked = $state(false);
-  let passphrase = $state('');
-  let unlocking = $state(false);
-  let unlockError = $state('');
+  let escrowState = $state<'idle' | 'loading' | 'unlocked' | 'not-enrolled' | 'no-admin-key' | 'error'>(
+    'idle',
+  );
+  let escrowError = $state('');
+  let adminKeyPromise: Promise<{ record: AdminPrivateRecord; key: CryptoKey } | null> | null = null;
 
   // Plaintext security data.
   let results = $state<Record<string, CommandResult>>({});
@@ -248,7 +247,7 @@
     );
   });
 
-  // Loads the key slots of the opened account; switching user locks the previous account.
+  // Opens the account with the admin escrow key. Switching user wipes the previous keys.
   $effect(() => {
     const db = firebase.db;
     const uid = targetUid;
@@ -256,35 +255,73 @@
     const previous = untrack(() => targetKeys);
     if (previous) lockKeys(previous);
     targetKeys = null;
-    targetSlot = null;
-    slotsChecked = false;
-    passphrase = '';
-    unlockError = '';
     selectedTab = 'overview';
-
-    if (!allowed || uid.length === 0) {
-      slotsChecked = true;
-      return;
-    }
+    escrowError = '';
+    escrowState = 'idle';
+    if (!allowed || uid.length === 0) return;
 
     let cancelled = false;
+    escrowState = 'loading';
 
-    loadSlotBundle(db, uid)
-      .then((bundle) => {
+    void (async () => {
+      try {
+        const admin = await loadAdminKey(db);
         if (cancelled) return;
-        targetSlot = bundle;
-        slotsChecked = true;
-      })
-      .catch(() => {
+        if (!admin) {
+          escrowState = 'no-admin-key';
+          return;
+        }
+
+        const opened = await unlockWithAdminKey(db, uid, admin.record, admin.key);
+        if (cancelled) {
+          if (opened) lockKeys(opened);
+          return;
+        }
+        if (!opened) {
+          escrowState = 'not-enrolled';
+          return;
+        }
+
+        targetKeys = opened;
+        escrowState = 'unlocked';
+      } catch (reason) {
         if (cancelled) return;
-        targetSlot = null;
-        slotsChecked = true;
-      });
+        escrowState = 'error';
+        escrowError =
+          reason instanceof Error ? reason.message : 'Could not open this account with the admin key.';
+      }
+    })();
 
     return () => {
       cancelled = true;
     };
   });
+
+  // Drops the keys when the admin page closes.
+  $effect(() => {
+    return () => {
+      const keys = untrack(() => targetKeys);
+      if (keys) lockKeys(keys);
+    };
+  });
+
+  function loadAdminKey(
+    db: FirebaseServices['db'],
+  ): Promise<{ record: AdminPrivateRecord; key: CryptoKey } | null> {
+    if (!adminKeyPromise) {
+      adminKeyPromise = (async () => {
+        const snapshot = await get(ref(db, adminPrivatePath()));
+        const record = parseAdminPrivateKey(snapshot.val());
+        if (!record) return null;
+        const key = await importAdminPrivateKey(record);
+        return { record, key };
+      })().catch(() => {
+        adminKeyPromise = null;
+        return null;
+      });
+    }
+    return adminKeyPromise;
+  }
 
   // Decrypts the PC names once the account's key is in memory.
   $effect(() => {
@@ -486,11 +523,6 @@
     };
   });
 
-  // The keys drop after 15 idle minutes, like the normal dashboard.
-  $effect(() => {
-    if (targetKeys && idleExpired(targetKeys, now)) lockTarget();
-  });
-
   function resetMirrors(): void {
     audioLists = { speakers: [], microphones: [] };
     appVolumes = [];
@@ -509,38 +541,6 @@
     drives = [];
     savedWifi = [];
     mirrorsError = '';
-  }
-
-  function lockTarget(): void {
-    if (targetKeys) lockKeys(targetKeys);
-    targetKeys = null;
-    passphrase = '';
-    unlockError = '';
-  }
-
-  async function unlockTarget(): Promise<void> {
-    const uid = targetUid;
-    const bundle = targetSlot;
-    const phrase = passphrase;
-    if (!uid || !bundle || unlocking) return;
-
-    unlocking = true;
-    unlockError = '';
-    try {
-      const unlocked = await unlockWithPassphrase(uid, phrase, bundle);
-      if (targetUid !== uid) {
-        lockKeys(unlocked);
-        return;
-      }
-      if (targetKeys) lockKeys(targetKeys);
-      targetKeys = unlocked;
-      passphrase = '';
-    } catch (reason) {
-      unlockError =
-        reason instanceof Error ? reason.message : 'That passphrase did not unlock this account.';
-    } finally {
-      unlocking = false;
-    }
   }
 
   async function refreshContent(): Promise<void> {
@@ -695,59 +695,38 @@
         <span class="admin-status" class:online={targetKeys !== null}>
           <span class="dot" class:online={targetKeys !== null} aria-hidden="true"></span>
           {targetKeys
-            ? 'Unlocked'
-            : !slotsChecked
-              ? 'Checking…'
-              : targetSlot
-                ? 'Locked'
-                : 'Not set up'}
+            ? 'Unlocked with admin key'
+            : escrowState === 'loading'
+              ? 'Opening…'
+              : escrowState === 'not-enrolled'
+                ? 'Not enrolled'
+                : escrowState === 'no-admin-key'
+                  ? 'No admin key'
+                  : escrowState === 'error'
+                    ? 'Error'
+                    : 'Locked'}
         </span>
       </div>
 
-      {#if !slotsChecked}
-        <p class="muted">Checking this account's key slots…</p>
-      {:else if !targetSlot}
-        <p class="muted">
-          This account has not set a Sync passphrase. Only plain status, network, live state and security
-          data are visible.
-        </p>
+      {#if escrowState === 'loading'}
+        <p class="muted">Opening this account's encrypted data with the admin key…</p>
       {:else if targetKeys}
         <p class="muted">
-          Unlocked with this account's Sync passphrase. The keys live in this tab's memory only and drop
-          after 15 idle minutes, when you lock, or when you open another user.
+          Unlocked with the admin key. Admin accounts read every encrypted section without the account's
+          Sync passphrase. The keys stay in this tab's memory only.
         </p>
-        <div class="admin-actions">
-          <button type="button" onclick={lockTarget}>Lock now</button>
-        </div>
+      {:else if escrowState === 'not-enrolled'}
+        <p class="muted">
+          This account has not enabled admin access yet. The owner must open the normal dashboard and
+          unlock it once with their Sync passphrase. After that, the admin key opens this account without
+          a passphrase.
+        </p>
+      {:else if escrowState === 'no-admin-key'}
+        <p class="muted">The admin key is not set up in the database yet.</p>
+      {:else if escrowState === 'error'}
+        <p class="notice" role="alert">{escrowError}</p>
       {:else}
-        <form
-          class="admin-form"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void unlockTarget();
-          }}
-        >
-          <label class="field" for="admin-passphrase">Sync passphrase of this account</label>
-          <div class="admin-form-row">
-            <input
-              id="admin-passphrase"
-              type="password"
-              bind:value={passphrase}
-              autocomplete="off"
-              placeholder="Sync passphrase"
-            />
-            <button type="submit" class="primary" disabled={unlocking || passphrase.length === 0}>
-              {unlocking ? 'Deriving the key…' : 'Unlock'}
-            </button>
-          </div>
-        </form>
-        {#if unlockError}
-          <p class="notice" role="alert">{unlockError}</p>
-        {/if}
-        <p class="admin-hint">
-          Enter the opened account's own Sync passphrase. For your own account, use the same passphrase
-          as in the normal dashboard.
-        </p>
+        <p class="muted">Open a user to read their encrypted data with the admin key.</p>
       {/if}
     </section>
 
@@ -854,9 +833,7 @@
                       {selected.nameReadable
                         ? selected.name
                         : selected.nameEncrypted
-                          ? targetSlot
-                            ? 'Encrypted — unlock to read'
-                            : 'Encrypted with the user key'
+                          ? 'Encrypted with the user key'
                           : 'Not set'}
                     </dd>
                   </div>
@@ -1823,13 +1800,6 @@
   .ghost:hover:not(:disabled),
   .primary:hover:not(:disabled) {
     filter: brightness(1.05);
-  }
-
-  .admin-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
   }
 
   .admin-hint {
