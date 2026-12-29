@@ -3974,28 +3974,24 @@
 
           {#if section === 'media'}
         <section class="card stack">
-          {#if !keys}
-            <div class="audio-section media-locked">
-              <div class="media-locked-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-              </div>
-              <div>
-                <h3>Audio &amp; media is locked</h3>
-                <p class="muted">
-                  Use your Sync passphrase above to control system volume, see audio devices and app volume,
-                  and view what this PC is playing.
-                </p>
-              </div>
-            </div>
-          {:else}
           <div class="audio-section">
             <div class="section-header">
-              <h3>Master volume</h3>
+              <h3>
+                <svg class="section-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                </svg>
+                Master volume
+              </h3>
               <span class="status-badge">{keys ? 'live · encrypted' : 'needs passphrase'}</span>
             </div>
 
             {#if !keys}
-              <p class="muted">Unlock above to control the system volume.</p>
+              <p class="muted audio-locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Unlock above to control the system volume.
+              </p>
             {:else}
               <div class="volume-control-modern">
                 <div class="volume-label-row">
@@ -4050,12 +4046,22 @@
 
           <div class="audio-section">
             <div class="section-header">
-              <h3>Audio devices</h3>
+              <h3>
+                <svg class="section-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 14v-2a8 8 0 0 1 16 0v2"/>
+                  <rect x="2" y="14" width="4" height="6" rx="1.5"/>
+                  <rect x="18" y="14" width="4" height="6" rx="1.5"/>
+                </svg>
+                Audio devices
+              </h3>
               <span class="status-badge">{keys ? 'live · encrypted' : 'needs passphrase'}</span>
             </div>
 
             {#if !keys}
-              <p class="muted">Unlock above to read the device lists. Their names never travel in clear.</p>
+              <p class="muted audio-locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Unlock above to read the device lists. Their names never travel in clear.
+              </p>
             {:else}
               <div class="device-category">
                 <h4>Speakers</h4>
@@ -4175,12 +4181,28 @@
 
           <div class="audio-section">
             <div class="section-header">
-              <h3>App volume</h3>
+              <h3>
+                <svg class="section-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="4" y1="21" x2="4" y2="14"/>
+                  <line x1="4" y1="10" x2="4" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="12"/>
+                  <line x1="12" y1="8" x2="12" y2="3"/>
+                  <line x1="20" y1="21" x2="20" y2="16"/>
+                  <line x1="20" y1="12" x2="20" y2="3"/>
+                  <line x1="2" y1="14" x2="6" y2="14"/>
+                  <line x1="10" y1="8" x2="14" y2="8"/>
+                  <line x1="18" y1="16" x2="22" y2="16"/>
+                </svg>
+                App volume
+              </h3>
               <span class="status-badge">{appVolumes.length} apps · mixer</span>
             </div>
 
             {#if !keys}
-              <p class="muted">Unlock above to see which apps are playing audio and change their volume.</p>
+              <p class="muted audio-locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Unlock above to see which apps are playing audio and change their volume.
+              </p>
             {:else}
               {#each appVolumes as app (app.id)}
                 <div class="app-volume-item">
@@ -4238,12 +4260,22 @@
 
           <div class="audio-section">
             <div class="section-header">
-              <h3>Now playing</h3>
+              <h3>
+                <svg class="section-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 18V5l12-2v13"/>
+                  <circle cx="6" cy="18" r="3"/>
+                  <circle cx="18" cy="16" r="3"/>
+                </svg>
+                Now playing
+              </h3>
               <span class="status-badge">{mediaSessions.length} sessions</span>
             </div>
 
             {#if !keys}
-              <p class="muted">Unlock above to see what this PC is playing.</p>
+              <p class="muted audio-locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Unlock above to see what this PC is playing.
+              </p>
             {:else}
               {#each mediaSessions as session (session.id)}
                 <div class="media-card">
@@ -4303,7 +4335,6 @@
               {/each}
             {/if}
           </div>
-          {/if}
         </section>
           {/if}
 
@@ -9332,17 +9363,9 @@
     height: 24px;
   }
 
-  /* Audio & media already has one card per block; the page wrapper stays flat. */
-  .card.stack {
-    gap: 16px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
   .audio-section {
-    padding: 20px;
-    margin-bottom: 0;
+    padding: 24px;
+    margin-bottom: 16px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 16px;
@@ -9352,45 +9375,22 @@
     margin-bottom: 0;
   }
 
-  .media-locked {
+  .audio-locked {
     display: flex;
-    align-items: flex-start;
-    gap: 14px;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
   }
 
-  .media-locked-icon {
-    display: grid;
-    place-items: center;
+  .audio-locked svg {
+    width: 16px;
+    height: 16px;
     flex: none;
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    background: var(--accent-soft);
-    color: var(--accent-strong);
-  }
-
-  .media-locked-icon svg {
-    width: 20px;
-    height: 20px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-
-  .media-locked h3 {
-    margin: 0 0 4px;
-    font-size: 15px;
-    font-weight: 650;
-    color: var(--text);
-  }
-
-  .media-locked p {
-    margin: 0;
-    max-width: 70ch;
-    font-size: 13px;
-    line-height: 1.55;
   }
 
   .section-header {
@@ -9403,12 +9403,26 @@
   }
 
   .section-header h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 0;
     font-size: 16px;
     font-weight: 650;
     color: var(--text);
     text-transform: none;
     letter-spacing: 0;
+  }
+
+  .section-head-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: var(--accent-strong);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .status-badge {
