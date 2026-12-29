@@ -10665,7 +10665,18 @@
     .content-section-header {
       flex-direction: column;
       align-items: flex-start;
-      gap: 12px;
+      gap: 10px;
+      padding: 14px;
+    }
+
+    .content-search,
+    .content-section-actions .content-search,
+    .content-section-controls .content-search {
+      height: 38px;
+    }
+
+    .content-search input {
+      font-size: 16px;
     }
 
     .content-section-title {
@@ -10753,7 +10764,17 @@
   }
 
   @media (max-width: 640px) {
+    .content-grid {
+      padding: 12px;
+      gap: 12px;
+    }
+
     .content-section {
+      padding: 0;
+      border-radius: 14px;
+    }
+
+    .content-section-header {
       padding: 12px;
     }
 
@@ -10766,7 +10787,115 @@
     }
 
     .scrollable-list {
-      max-height: 240px;
+      max-height: 300px;
+    }
+
+    /* One full-width main action is easier to tap than a squeezed row. */
+    .content-section-actions .primary {
+      flex: 1 1 100%;
+      height: 40px;
+    }
+
+    .content-section-actions .content-search {
+      flex: 1 1 140px;
+    }
+
+    .content-section-actions button,
+    .content-section-actions .icon-btn {
+      height: 40px;
+    }
+
+    .content-section-actions .icon-btn {
+      width: 40px;
+    }
+
+    .content-search {
+      height: 40px;
+    }
+
+    .content-search input {
+      font-size: 16px;
+    }
+
+    .content-section-controls .content-search {
+      flex: 1 1 100%;
+      height: 40px;
+    }
+
+    .keep-control {
+      flex: 1 1 120px;
+      height: 40px;
+    }
+
+    .keep-control .limit-input {
+      flex: 1;
+      width: auto !important;
+      height: 32px;
+      font-size: 16px;
+    }
+
+    .content-section-controls > button {
+      height: 40px;
+      padding: 0 18px;
+    }
+
+    .content-section-controls > .sort-select {
+      height: 40px;
+    }
+
+    .note-list,
+    .reminder-list,
+    .clipboard-list {
+      padding: 12px;
+      gap: 8px;
+    }
+
+    .note-card-body {
+      padding: 11px 12px;
+    }
+
+    .reminder-item,
+    .clipboard-item {
+      gap: 10px;
+      padding: 10px 10px 10px 12px;
+    }
+
+    .note-card .icon-btn,
+    .reminder-item .icon-btn,
+    .clipboard-actions .icon-btn {
+      width: 36px;
+      height: 36px;
+    }
+
+    .content-empty {
+      padding: 24px 12px;
+    }
+
+    .reminder-add-row {
+      gap: 8px;
+      margin: 12px 12px 0;
+      padding: 8px;
+    }
+
+    .reminder-input {
+      flex: 1 1 100%;
+    }
+
+    .reminder-when {
+      flex: 1 1 150px;
+      min-width: 0;
+    }
+
+    .reminder-add-row input,
+    .reminder-add-row button {
+      height: 40px;
+      font-size: 16px;
+    }
+
+    .reminder-add-row button {
+      flex: none;
+      min-width: 76px;
+      padding: 0 14px;
     }
 
     .apps-name {
