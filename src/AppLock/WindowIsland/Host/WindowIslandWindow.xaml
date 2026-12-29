@@ -4845,7 +4845,15 @@
                                                FontWeight="SemiBold"
                                                Foreground="{ThemeResource IslandTextStrong}"
                                                VerticalAlignment="Center"/>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6" VerticalAlignment="Center">
+                                        <ToggleSwitch x:Name="ControlsDevicePowerToggle"
+                                                      Toggled="ControlsDevicePowerToggle_Toggled"
+                                                      OnContent=""
+                                                      OffContent=""
+                                                      MinWidth="0"
+                                                      Margin="0,-2,2,0"
+                                                      VerticalAlignment="Center"
+                                                      ToolTipService.ToolTip="Turn on / off"/>
                                         <Button x:Name="ControlsDeviceRefreshBtn"
                                                 Click="ControlsDeviceRefreshBtn_Click"
                                                 Style="{StaticResource TabButtonStyle}"

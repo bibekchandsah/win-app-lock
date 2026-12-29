@@ -12911,6 +12911,37 @@ public sealed partial class WindowIslandWindow : Window
             ControlsVpnStatus.Text = vpnConnected ? vpnName : "Off";
             ControlsVpnIcon.Foreground = vpnConnected ? accentBrush : disabledBrush;
 
+            // Keep overlay header power toggle in sync if open
+            if (ControlsDeviceOverlay?.Visibility == Visibility.Visible && ControlsDevicePowerToggle != null)
+            {
+                _isSyncingDevicePowerToggle = true;
+                try
+                {
+                    switch (_controlsDeviceMode)
+                    {
+                        case "wifi":
+                            ControlsDevicePowerToggle.IsEnabled = hasWifi;
+                            ControlsDevicePowerToggle.IsOn = hasWifi && wifiOn;
+                            ToolTipService.SetToolTip(ControlsDevicePowerToggle, hasWifi ? (wifiOn ? "Turn Wi-Fi off" : "Turn Wi-Fi on") : "No Wi-Fi adapter");
+                            break;
+                        case "bluetooth":
+                            ControlsDevicePowerToggle.IsEnabled = hasBt;
+                            ControlsDevicePowerToggle.IsOn = hasBt && btOn;
+                            ToolTipService.SetToolTip(ControlsDevicePowerToggle, hasBt ? (btOn ? "Turn Bluetooth off" : "Turn Bluetooth on") : "No Bluetooth adapter");
+                            break;
+                        case "vpn":
+                            ControlsDevicePowerToggle.IsEnabled = true;
+                            ControlsDevicePowerToggle.IsOn = vpnConnected;
+                            ToolTipService.SetToolTip(ControlsDevicePowerToggle, vpnConnected ? $"Disconnect {vpnName}" : "Connect VPN");
+                            break;
+                    }
+                }
+                finally
+                {
+                    _isSyncingDevicePowerToggle = false;
+                }
+            }
+
             // 6. Brightness
             if (ServiceContainer.BrightnessService.IsAvailable)
             {
@@ -13596,9 +13627,85 @@ public sealed partial class WindowIslandWindow : Window
 
     private string _controlsDeviceMode = "none";
     private bool _isPopulatingDeviceList;
+    private bool _isSyncingDevicePowerToggle;
     private string _lastDeviceListSignature = string.Empty;
     private string _pendingWifiSsid = string.Empty;
     private readonly Dictionary<string, string> _vpnErrors = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task SyncControlsDevicePowerToggleAsync()
+    {
+        if (ControlsDevicePowerToggle == null) return;
+        string mode = _controlsDeviceMode;
+        bool isEnabled = false;
+        bool isOn = false;
+        string tooltip = "Turn on / off";
+
+        if (mode == "wifi")
+        {
+            var (hasWifi, wifiOn, _) = await WindowIslandControlsService.Instance.GetWiFiStateAsync();
+            isEnabled = hasWifi;
+            isOn = hasWifi && wifiOn;
+            tooltip = hasWifi ? (wifiOn ? "Turn Wi-Fi off" : "Turn Wi-Fi on") : "No Wi-Fi adapter";
+        }
+        else if (mode == "bluetooth")
+        {
+            var (hasBt, btOn) = await WindowIslandControlsService.Instance.GetBluetoothStateAsync();
+            isEnabled = hasBt;
+            isOn = hasBt && btOn;
+            tooltip = hasBt ? (btOn ? "Turn Bluetooth off" : "Turn Bluetooth on") : "No Bluetooth adapter";
+        }
+        else if (mode == "vpn")
+        {
+            var (vpnConnected, vpnName) = WindowIslandControlsService.GetVpnStatus();
+            isEnabled = true;
+            isOn = vpnConnected;
+            tooltip = vpnConnected ? $"Disconnect {vpnName}" : "Connect VPN";
+        }
+
+        if (_controlsDeviceMode != mode) return;
+        _isSyncingDevicePowerToggle = true;
+        try
+        {
+            ControlsDevicePowerToggle.IsEnabled = isEnabled;
+            ControlsDevicePowerToggle.IsOn = isOn;
+            ToolTipService.SetToolTip(ControlsDevicePowerToggle, tooltip);
+        }
+        finally
+        {
+            _isSyncingDevicePowerToggle = false;
+        }
+    }
+
+    private async void ControlsDevicePowerToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_isSyncingDevicePowerToggle || _controlsDeviceMode == "none" || ControlsDevicePowerToggle == null) return;
+        string mode = _controlsDeviceMode;
+        ControlsDevicePowerToggle.IsEnabled = false;
+        try
+        {
+            if (mode == "wifi")
+            {
+                await WindowIslandControlsService.Instance.ToggleWiFiAsync();
+            }
+            else if (mode == "bluetooth")
+            {
+                await WindowIslandControlsService.Instance.ToggleBluetoothAsync();
+                WindowIslandControlsService.InvalidateBluetoothDevicesCache();
+            }
+            else if (mode == "vpn")
+            {
+                await WindowIslandControlsService.ToggleVpnAsync();
+            }
+
+            _lastDeviceListSignature = string.Empty;
+            await PopulateDeviceListAsync(showLoading: false);
+            RefreshControlsUI();
+        }
+        finally
+        {
+            await SyncControlsDevicePowerToggleAsync();
+        }
+    }
 
     private void ControlsWifiListBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -13607,6 +13714,7 @@ public sealed partial class WindowIslandWindow : Window
         ControlsDeviceList.Children.Clear();
         ControlsDeviceOverlayTitle.Text = "Wi-Fi networks";
         ControlsDeviceOverlay.Visibility = Visibility.Visible;
+        _ = SyncControlsDevicePowerToggleAsync();
         _ = PopulateDeviceListAsync(showLoading: true);
     }
 
@@ -13618,6 +13726,7 @@ public sealed partial class WindowIslandWindow : Window
         ControlsDeviceList.Children.Clear();
         ControlsDeviceOverlayTitle.Text = "Bluetooth devices";
         ControlsDeviceOverlay.Visibility = Visibility.Visible;
+        _ = SyncControlsDevicePowerToggleAsync();
         _ = PopulateDeviceListAsync(showLoading: true);
     }
 
@@ -13629,6 +13738,7 @@ public sealed partial class WindowIslandWindow : Window
         ControlsDeviceList.Children.Clear();
         ControlsDeviceOverlayTitle.Text = "VPN connections";
         ControlsDeviceOverlay.Visibility = Visibility.Visible;
+        _ = SyncControlsDevicePowerToggleAsync();
         _ = PopulateDeviceListAsync(showLoading: true);
     }
 
@@ -14433,6 +14543,72 @@ public sealed partial class WindowIslandWindow : Window
         ControlsBtListBtn_Click(this, new RoutedEventArgs());
     }
 
+    private Button CreateBtDisconnectButton(WindowIslandControlsService.IslandBtDevice dev, double size = 24, double iconSize = 12)
+    {
+        // Crisp vector broken-link ("unlink") icon that renders identically on Win10 & Win11
+        var path = new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = (Microsoft.UI.Xaml.Media.Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(
+                typeof(Microsoft.UI.Xaml.Media.Geometry),
+                "M17,7H13V8.9H17C18.71,8.9 20.1,10.29 20.1,12C20.1,13.43 19.12,14.63 17.79,14.99L19.25,16.45C20.88,15.61 22,13.95 22,12A5,5 0 0,0 17,7M16,11H13.81L15.81,13H16V11M2,4.27L5.11,7.38C3.29,8.12 2,9.91 2,12A5,5 0 0,0 7,17H11V15.1H7C5.29,15.1 3.9,13.71 3.9,12C3.9,10.41 5.11,9.1 6.66,8.93L8.73,11H8V13H10.73L13,15.27V17H14.73L18.74,21L20,19.72L3.27,3L2,4.27Z"),
+            Width = 24,
+            Height = 24,
+            Fill = new SolidColorBrush(AdaptiveInkColor(175))
+        };
+        var icon = new Viewbox
+        {
+            Width = iconSize,
+            Height = iconSize,
+            Stretch = Stretch.Uniform,
+            Child = path
+        };
+
+        var btn = new Button
+        {
+            Content = icon,
+            Width = size,
+            Height = size,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(size * 0.5),
+            Background = new SolidColorBrush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        ToolTipService.SetToolTip(btn, $"Disconnect {dev.Name}");
+
+        btn.PointerEntered += (_, _) =>
+        {
+            btn.Background = new SolidColorBrush(AdaptiveSurfaceColor(36));
+            path.Fill = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0xFF, 0x6B, 0x6B));
+        };
+        btn.PointerExited += (_, _) =>
+        {
+            btn.Background = new SolidColorBrush(Colors.Transparent);
+            path.Fill = new SolidColorBrush(AdaptiveInkColor(175));
+        };
+        btn.Tapped += (_, te) => te.Handled = true;
+        btn.Click += async (_, ce) =>
+        {
+            btn.IsEnabled = false;
+            try
+            {
+                await WindowIslandControlsService.DisconnectBluetoothDeviceAsync(dev.MacAddress);
+                WindowIslandControlsService.InvalidateBluetoothDevicesCache();
+                await Task.Delay(500);
+                _lastBtCardsSignature = string.Empty;
+                _lastDeviceListSignature = string.Empty;
+                RefreshControlsUI();
+            }
+            finally
+            {
+                btn.IsEnabled = true;
+            }
+        };
+
+        return btn;
+    }
+
     private Border CreateBtBatteryGridCard(WindowIslandControlsService.IslandBtDevice dev, Brush accentBrush, bool isSingleCard = false)
     {
         string glyph = dev.DeviceType switch
@@ -14523,7 +14699,13 @@ public sealed partial class WindowIslandWindow : Window
             Grid.SetColumn(stack, 1);
             grid.Children.Add(stack);
 
-            // Right side: Battery badge
+            // Right side: Battery badge + disconnect/unlink button
+            var rightStack = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center
+            };
             if (dev.BatteryPercent.HasValue)
             {
                 int bVal = Math.Clamp(dev.BatteryPercent.Value, 0, 100);
@@ -14531,8 +14713,7 @@ public sealed partial class WindowIslandWindow : Window
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 5,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 0, 4, 0)
+                    VerticalAlignment = VerticalAlignment.Center
                 };
                 var batText = new TextBlock
                 {
@@ -14551,9 +14732,14 @@ public sealed partial class WindowIslandWindow : Window
                 };
                 batStack.Children.Add(batText);
                 batStack.Children.Add(batIcon);
-                Grid.SetColumn(batStack, 2);
-                grid.Children.Add(batStack);
+                rightStack.Children.Add(batStack);
             }
+            if (dev.IsConnected)
+            {
+                rightStack.Children.Add(CreateBtDisconnectButton(dev, size: 26, iconSize: 13));
+            }
+            Grid.SetColumn(rightStack, 2);
+            grid.Children.Add(rightStack);
 
             border.Child = grid;
         }
@@ -14583,18 +14769,17 @@ public sealed partial class WindowIslandWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             Grid.SetColumn(icon, 0);
+            Grid.SetColumnSpan(icon, 2);
             topGrid.Children.Add(icon);
 
-            var moreIcon = new FontIcon
+            if (dev.IsConnected)
             {
-                Glyph = "\uE712",
-                FontSize = 9,
-                Foreground = new SolidColorBrush(AdaptiveInkColor(80)),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top
-            };
-            Grid.SetColumn(moreIcon, 1);
-            topGrid.Children.Add(moreIcon);
+                var disconnectBtn = CreateBtDisconnectButton(dev, size: 22, iconSize: 12);
+                disconnectBtn.VerticalAlignment = VerticalAlignment.Top;
+                disconnectBtn.Margin = new Thickness(0, -2, -2, 0);
+                Grid.SetColumn(disconnectBtn, 1);
+                topGrid.Children.Add(disconnectBtn);
+            }
 
             Grid.SetRow(topGrid, 0);
             grid.Children.Add(topGrid);
