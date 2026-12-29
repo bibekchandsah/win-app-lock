@@ -10660,6 +10660,10 @@
   @media (max-width: 960px) {
     .content-grid {
       gap: 16px;
+      padding: 0;
+      border: none;
+      border-radius: 0;
+      background: none;
     }
 
     .content-section-header {
@@ -10765,7 +10769,7 @@
 
   @media (max-width: 640px) {
     .content-grid {
-      padding: 12px;
+      padding: 0;
       gap: 12px;
     }
 
