@@ -1624,6 +1624,13 @@ public sealed partial class BitLockerPage : Page
     private async Task ShowStartupTaskDialogAsync()
     {
         var taskInfo = await ViewModel.GetStartupTaskStatusAsync();
+        if (taskInfo.NeedsRepair && ViewModel.IsElevated)
+        {
+            if (await ViewModel.CreateStartupTaskAsync())
+            {
+                taskInfo = await ViewModel.GetStartupTaskStatusAsync();
+            }
+        }
 
         var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
 

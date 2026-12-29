@@ -165,6 +165,27 @@ public partial class App : Application
             });
         };
 
+        // Automatically repair BitLocker scheduled task path if app was updated or moved
+        if (AppLock.Services.ServiceContainer.BitLockerSupportService.IsSupported &&
+            AppLock.Services.ServiceContainer.BitLockerSupportService.IsElevated)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var repaired = await AppLock.Services.ServiceContainer.StartupTaskService.RepairIfNeededAsync();
+                    if (repaired)
+                    {
+                        AppLock.Services.BitLocker.BitLockerLogger.Log("Auto-repaired BitLocker startup task executable path.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[Startup] BitLocker task auto-repair failed: {ex.Message}");
+                }
+            });
+        }
+
         // BitLocker auto-unlock on launch if enabled
         if (AppLock.Services.ServiceContainer.Settings.BitLockerAutoUnlockOnAppOpen &&
             AppLock.Services.ServiceContainer.BitLockerSupportService.IsSupported)

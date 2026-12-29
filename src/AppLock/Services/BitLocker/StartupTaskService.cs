@@ -72,10 +72,11 @@ public sealed class StartupTaskService
                 }
             }
 
-            var currentExe = CurrentExePath;
+            var currentExe = CurrentExePath.Trim('"');
             if (!string.IsNullOrEmpty(info.RegisteredExePath))
             {
-                info.ExePathMatches = info.RegisteredExePath.Contains(currentExe, StringComparison.OrdinalIgnoreCase);
+                var registered = info.RegisteredExePath.Trim();
+                info.ExePathMatches = registered.Contains(currentExe, StringComparison.OrdinalIgnoreCase);
             }
 
             return info;
@@ -87,6 +88,14 @@ public sealed class StartupTaskService
         }
     }
 
+    /// <summary>Automatically updates the scheduled task if it exists and points to an old executable path.</summary>
+    public async Task<bool> RepairIfNeededAsync(CancellationToken ct = default)
+    {
+        var status = await GetStatusAsync(ct);
+        if (!status.NeedsRepair) return false;
+        return await CreateOrUpdateTaskAsync(ct);
+    }
+
     /// <summary>Creates or updates the scheduled task with Highest privileges at ONLOGON and allows running on battery.</summary>
     public async Task<bool> CreateOrUpdateTaskAsync(CancellationToken ct = default)
     {
@@ -94,6 +103,7 @@ public sealed class StartupTaskService
         try
         {
             var exe = CurrentExePath;
+            var escapedExe = System.Security.SecurityElement.Escape(exe) ?? exe;
             var xmlContent = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
   <RegistrationInfo>
@@ -123,7 +133,7 @@ public sealed class StartupTaskService
   </Triggers>
   <Actions Context=""Author"">
     <Exec>
-      <Command>{exe}</Command>
+      <Command>{escapedExe}</Command>
       <Arguments>--bitlocker-autounlock</Arguments>
     </Exec>
   </Actions>
