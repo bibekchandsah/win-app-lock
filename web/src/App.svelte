@@ -7174,10 +7174,6 @@
   }
 
   .note-card-preview {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
     font-size: 12px;
     color: var(--text-muted);
     line-height: 1.5;
