@@ -3242,7 +3242,7 @@
                         rx="2"
                       />
                     {/if}
-                    {#if live.battery.charging}
+                    {#if live.battery.charging || live.battery.pluggedIn}
                       <path class="battery-bolt" d="M17.5 4.4l-4.4 6.2h3.1l-1.1 5 4.5-6.5h-3.1z" />
                     {/if}
                   </svg>
@@ -8430,7 +8430,7 @@
   }
 
   .battery-glyph .battery-bolt {
-    fill: var(--surface-2);
+    fill: #fff;
     stroke: none;
   }
 
