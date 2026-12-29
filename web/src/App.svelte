@@ -9128,6 +9128,8 @@
     height: auto;
     border-radius: 12px;
     border: 1px solid var(--border);
+    /* The PC camera capture is mirrored; flip it so left and right look natural. */
+    transform: scaleX(-1);
   }
 
   .camera-preview figcaption {
