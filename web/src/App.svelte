@@ -5540,11 +5540,11 @@
 
   .sidenav {
     grid-area: nav;
-    /* Stays in view while the main content scrolls; long menus scroll inside the sidebar. */
+    /* Stays in view below the sticky header while the main content scrolls. */
     position: sticky;
-    top: 20px;
+    top: 76px;
     align-self: start;
-    max-height: calc(100dvh - 40px);
+    max-height: calc(100dvh - 96px);
     overflow-y: auto;
     scrollbar-width: thin;
     display: flex;
@@ -5644,10 +5644,6 @@
     position: sticky;
     top: 0;
     z-index: 50;
-    background: color-mix(in srgb, var(--bg) 86%, transparent);
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
   }
 
   .topbar-sticky .topbar {
