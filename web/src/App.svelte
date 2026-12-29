@@ -7135,6 +7135,7 @@
 
   .note-card {
     display: flex;
+    flex: none;
     align-items: stretch;
     gap: 0;
     background: var(--surface-2);
