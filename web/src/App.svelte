@@ -292,7 +292,7 @@
   );
   let adminEscrowError = $state('');
   let adminKeyPromise: Promise<{ record: AdminPrivateRecord; key: CryptoKey } | null> | null = null;
-  const viewingOther = $derived(Boolean(admin && user && adminTargetUid && adminTargetUid !== user.uid));
+  const viewingOther = $derived(Boolean(admin && user && adminTargetUid));
   const accountUid = $derived(viewingOther ? (adminTargetUid ?? '') : (user?.uid ?? ''));
   let ready = $state(firebase === null);
   let email = $state('');
@@ -2222,10 +2222,6 @@
     accountMenuOpen = false;
     error = '';
     message = '';
-    if (uid === user.uid) {
-      closeAdminUser();
-      return;
-    }
     adminTargetUid = uid;
     selectedId = null;
     section = 'devices';
