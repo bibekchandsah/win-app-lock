@@ -696,6 +696,11 @@ Repo already has an "uploads" folder
      To make a commit, the app reads the current branch head and its tree. It builds a new tree on top of that tree (base_tree). All existing files and folders stay. Only the new paths are added: uploads/activity/{uid}/{deviceFolder}/… and uploads/screenshots/{uid}/{deviceFolder}/…. A file at an existing path is replaced only by the same path.
      If the repo exists, it uses its default branch. If it does not exist, it creates it. If the name is taken (HTTP 422), it reads the existing repo.
      The branch update uses force: false. A commit you made on GitHub is not overwritten. If your branch moved during an upload, the update fails, no file is marked uploaded, and the next pass retries on the new head.
+
+IP info timing
+     - The PC checks ipinfo.io at startup and then every 30 minutes. The web dashboard updates live within seconds after each check.
+     - The Sync page shows the last saved result. It does not fetch again when you open it. Press Info to check now. That also updates the web dashboard.
+     - The place value in the GitHub commit message (for example, Kathmandu) comes from the same last ipinfo.io result. It changes after the same 30-minute check or when you press Info. If there is no result yet, the message has no place.
      
 # backend 
 - A small backend in backend/ for Vercel. It has no dependencies.
@@ -713,6 +718,7 @@ Repo already has an "uploads" folder
 - Deploy backend/ to Vercel. Use vercel in that folder, or add the project with Root Directory backend.
 - Add the environment variables in Vercel, then press Redeploy.
 - Put "backendUrl": "https://<project>.vercel.app" in the shipped sync.config.json, and remove the 3 secret keys from it.
+- Deploy the backend from the backend/ folder only. A deploy from the repo root can break the API routes again.
 
 # One limit: Vercel's free plan accepts a function request up to 4.5 MB. The app sends files as raw bytes and splits a file over 3 MB into parts. The backend joins the parts into one GitHub file. The temporary part files stay in the repository as unreferenced objects.
 
