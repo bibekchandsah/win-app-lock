@@ -3974,6 +3974,20 @@
 
           {#if section === 'media'}
         <section class="card stack">
+          {#if !keys}
+            <div class="audio-section media-locked">
+              <div class="media-locked-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+              </div>
+              <div>
+                <h3>Audio &amp; media is locked</h3>
+                <p class="muted">
+                  Use your Sync passphrase above to control system volume, see audio devices and app volume,
+                  and view what this PC is playing.
+                </p>
+              </div>
+            </div>
+          {:else}
           <div class="audio-section">
             <div class="section-header">
               <h3>Master volume</h3>
@@ -4289,6 +4303,7 @@
               {/each}
             {/if}
           </div>
+          {/if}
         </section>
           {/if}
 
@@ -9317,9 +9332,17 @@
     height: 24px;
   }
 
+  /* Audio & media already has one card per block; the page wrapper stays flat. */
+  .card.stack {
+    gap: 16px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
   .audio-section {
-    padding: 24px;
-    margin-bottom: 16px;
+    padding: 20px;
+    margin-bottom: 0;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 16px;
@@ -9327,6 +9350,47 @@
 
   .audio-section:last-child {
     margin-bottom: 0;
+  }
+
+  .media-locked {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .media-locked-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .media-locked-icon svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .media-locked h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--text);
+  }
+
+  .media-locked p {
+    margin: 0;
+    max-width: 70ch;
+    font-size: 13px;
+    line-height: 1.55;
   }
 
   .section-header {
