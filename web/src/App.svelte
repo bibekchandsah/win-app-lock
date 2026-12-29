@@ -3642,7 +3642,7 @@
               </div>
             </section>
 
-            <section class="control-group">
+            <section class="control-group notifications">
               <h3>
                 <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -3650,12 +3650,13 @@
                 </svg>
                 Remote notifications
               </h3>
-              <p class="group-hint">
-                {remoteDnd
-                  ? 'DND is on — the PC will not show Island notification cards for remote commands.'
-                  : 'DND is off — remote commands show a brief Island card on the PC.'}
-              </p>
-              <div class="actions">
+              <div class="radio-row">
+                <span class="radio-state">
+                  <span class:online={!remoteDnd} class="dot" aria-hidden="true"></span>
+                  {remoteDnd
+                    ? 'DND is on — the PC will not show Island notification cards for remote commands.'
+                    : 'DND is off — remote commands show a brief Island card on the PC.'}
+                </span>
                 <button
                   type="button"
                   class:primary={remoteDnd}
@@ -3817,7 +3818,7 @@
               </div>
             </section>
 
-            <section class="control-group">
+            <section class="control-group wide">
               <h3>
                 <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="3" y="6" width="18" height="12" rx="2" />
@@ -3825,11 +3826,15 @@
                 </svg>
                 Keyboard
               </h3>
-              
-              <div class="actions">
+
+              <div class="radio-row">
+                <span class="radio-state">
+                  <span class:online={keyboardEnabled} class="dot" aria-hidden="true"></span>
+                  {keyboardEnabled ? 'Keyboard is enabled' : 'Keyboard is disabled'}
+                </span>
                 <button
                   type="button"
-                  class="primary"
+                  class:primary={keyboardEnabled}
                   disabled={!selected.online || busy}
                   onclick={() => void setKeyboardEnabled(!keyboardEnabled)}
                 >
@@ -8713,6 +8718,10 @@
     }
 
     .control-group.wide {
+      grid-column: span 12;
+    }
+
+    .control-group.notifications {
       grid-column: span 12;
     }
 
