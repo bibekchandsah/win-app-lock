@@ -3713,7 +3713,7 @@
                 <div class="device-list">
                   {#each audioLists.speakers as device (device.id)}
                     <div class="device-item">
-                      <svg class="device-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <svg class="audio-device-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07" />
                       </svg>
                       <span class="device-name">{device.name}</span>
@@ -3742,7 +3742,7 @@
                 <div class="device-list">
                   {#each audioLists.microphones as device (device.id)}
                     <div class="device-item">
-                      <svg class="device-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <svg class="audio-device-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <rect x="9" y="2" width="6" height="12" rx="3" />
                         <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v4M8 23h8" />
                       </svg>
@@ -8788,7 +8788,7 @@
     border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
   }
 
-  .device-icon {
+  .audio-device-icon {
     width: 18px;
     height: 18px;
     flex: none;
