@@ -9584,19 +9584,37 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
+      /* Leave room for the fixed bottom navigation bar. */
+      padding-bottom: calc(96px + env(safe-area-inset-bottom));
     }
 
+    /* Fixed bottom navigation with horizontally scrolling pills. */
     .sidenav {
-      position: static;
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 60;
       flex-direction: row;
       align-items: center;
-      gap: 6px;
-      padding: 8px;
-      /* Big enough to scroll inside itself, never wide enough to scroll the page sideways. */
+      gap: 8px;
+      width: 100%;
       min-width: 0;
       max-width: 100%;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      border: 0;
+      border-top: 1px solid var(--border);
+      border-radius: 18px 18px 0 0;
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      box-shadow: 0 -10px 30px rgb(0 0 0 / 18%);
       overflow-x: auto;
+      overflow-y: hidden;
       scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+      scroll-snap-type: x proximity;
+      overscroll-behavior-x: contain;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
     }
 
     .sidenav::-webkit-scrollbar {
@@ -9608,6 +9626,7 @@
       align-items: center;
       gap: 8px;
       flex: none;
+      scroll-snap-align: start;
     }
 
     .device-picker .nav-title,
@@ -9617,28 +9636,65 @@
 
     .device-picker select {
       width: auto;
+      min-height: 40px;
       max-width: 170px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+      background-color: var(--surface-2);
+      font-size: 12.5px;
+      font-weight: 500;
     }
 
     .nav-group {
       flex-direction: row;
       align-items: center;
-      gap: 2px;
+      gap: 6px;
       flex: none;
+      scroll-snap-align: start;
     }
 
     .nav-group .nav-title {
       display: none;
     }
 
+    .nav-group + .nav-group {
+      padding-left: 8px;
+      border-left: 1px solid var(--border);
+    }
+
     .nav-group button {
+      justify-content: center;
       width: auto;
+      min-height: 40px;
+      padding: 0 14px;
       white-space: nowrap;
-      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-align: center;
+      scroll-snap-align: start;
+    }
+
+    .nav-group button:hover:not(:disabled) {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .nav-group button.active {
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      font-weight: 600;
+      box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 22%, transparent);
     }
 
     .nav-count {
-      display: none;
+      display: inline-flex;
+      margin-left: 4px;
     }
   }
 
