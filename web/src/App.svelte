@@ -9635,7 +9635,7 @@
       width: auto;
       min-height: 36px;
       max-width: 170px;
-      padding: 0 12px;
+      padding: 0 12px 0 18px;
       border-radius: 999px;
       border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
       background-color: var(--surface-2);
