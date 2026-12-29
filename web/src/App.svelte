@@ -9588,33 +9588,30 @@
       padding-bottom: calc(96px + env(safe-area-inset-bottom));
     }
 
-    /* Fixed bottom navigation with horizontally scrolling pills. */
+    /* Floating bottom navigation with horizontally scrolling pills. */
     .sidenav {
       position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      left: 10px;
+      right: 10px;
+      bottom: calc(10px + env(safe-area-inset-bottom));
       z-index: 60;
       flex-direction: row;
       align-items: center;
       gap: 8px;
-      width: 100%;
+      width: auto;
       min-width: 0;
-      max-width: 100%;
-      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-      border: 0;
-      border-top: 1px solid var(--border);
-      border-radius: 18px 18px 0 0;
-      background: color-mix(in srgb, var(--surface) 92%, transparent);
-      box-shadow: 0 -10px 30px rgb(0 0 0 / 18%);
+      max-width: none;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      background: var(--surface);
+      box-shadow: 0 10px 30px rgb(0 0 0 / 22%);
       overflow-x: auto;
       overflow-y: hidden;
       scrollbar-width: none;
       -webkit-overflow-scrolling: touch;
       scroll-snap-type: x proximity;
       overscroll-behavior-x: contain;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
     }
 
     .sidenav::-webkit-scrollbar {
@@ -9636,7 +9633,7 @@
 
     .device-picker select {
       width: auto;
-      min-height: 40px;
+      min-height: 36px;
       max-width: 170px;
       padding: 0 12px;
       border-radius: 999px;
@@ -9666,7 +9663,7 @@
     .nav-group button {
       justify-content: center;
       width: auto;
-      min-height: 40px;
+      min-height: 36px;
       padding: 0 14px;
       white-space: nowrap;
       border: 1px solid var(--border);
