@@ -231,7 +231,9 @@ public sealed partial class WindowIslandWindow : Window
         string? PrimaryId = null,
         string? IconUri = null,
         bool IsPinned = false,
-        bool IsRead = false);
+        bool IsRead = false,
+        bool CanReply = false,
+        string? ReplyPlaceholder = null);
     private readonly List<NotificationHistoryItem> _notificationHistory = new();
     private readonly HashSet<string> _collapsedNotificationApps = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> _notificationIconCache = new(StringComparer.OrdinalIgnoreCase);
@@ -735,7 +737,7 @@ public sealed partial class WindowIslandWindow : Window
             DispatcherQueue,
             onShow: OnShowCard,
             onClear: OnClearCard,
-            isHovered: () => _hoverInside,
+            isHovered: () => _hoverInside || _isReplyingToCard,
             canShow: () => _isShown && !_isQuiet && _compositor?.IsOpen != true && _compositor?.IsCommand != true);
 
         _volumeController = new IslandVolumeController();
@@ -2395,7 +2397,7 @@ public sealed partial class WindowIslandWindow : Window
             var elapsed = (DateTime.UtcNow - _hoverStateChangedAt).TotalMilliseconds;
             int openDelay = _settings.OpenDelayMs > 0 ? _settings.OpenDelayMs : IslandMotion.HoverOpenDelayMs;
             int closeDelay = _settings.CloseDelayMs > 0 ? _settings.CloseDelayMs : IslandMotion.HoverCloseDelayMs;
-            bool hasInteractiveCard = !string.IsNullOrEmpty(_eventQueue?.CurrentCard?.PrimaryActionLabel);
+            bool hasInteractiveCard = IsActiveCardInteractive;
             if (_hoverInside && !_compositor.IsOpen && !hasInteractiveCard && !_settings.ThroughMode && !IsMiniPlayerPillActive && elapsed >= openDelay)
             {
                 if (_eventQueue?.HasVisibleCard == true)
@@ -2639,7 +2641,7 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         bool shouldClickThrough = _settings.ThroughMode && !open && !isCommand &&
-            (!isCard || string.IsNullOrEmpty(_eventQueue?.CurrentCard?.PrimaryActionLabel));
+            (!isCard || !IsActiveCardInteractive);
         UpdateClickThroughStyle(shouldClickThrough);
     }
 
@@ -3331,12 +3333,88 @@ public sealed partial class WindowIslandWindow : Window
 
     private string? _activeCardKind;
     private string? _activeCardTagId;
+    private bool _isReplyingToCard;
+    private bool IsActiveCardInteractive =>
+        !string.IsNullOrEmpty(_eventQueue?.CurrentCard?.PrimaryActionLabel)
+        || _eventQueue?.CurrentCard?.Kind == "windows-toast"
+        || _isReplyingToCard;
+    private string _activeToastAppName = string.Empty;
+    private string? _activeToastPrimaryId;
+    private string _activeToastTitle = string.Empty;
+    private bool _activeToastCanReply;
+    private string? _activeToastReplyPlaceholder;
+    private float _activeCardBaseH;
+
+    private static bool IsReplyableMessagingApp(string? appName, string? primaryId)
+    {
+        string combined = $"{appName} {primaryId}";
+        if (string.IsNullOrWhiteSpace(combined)) return false;
+        return combined.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Telegram", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Discord", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Messenger", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Instagram", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Signal", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Slack", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Teams", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Viber", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Skype", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Messages", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, nuint dwExtraInfo);
+
+    private static void SendCtrlVKeystroke()
+    {
+        const byte VK_CONTROL = 0x11;
+        const byte VK_V = 0x56;
+        const uint KEYEVENTF_KEYUP = 0x0002;
+        keybd_event(VK_CONTROL, 0, 0, 0);
+        keybd_event(VK_V, 0, 0, 0);
+        keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0);
+        keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
+    }
+
+    private void SendNotificationReply(string appName, string? primaryId, string title, string replyText)
+    {
+        string trimmed = replyText.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return;
+        CopyTextToClipboard(trimmed);
+        TryActivateSourceApp(appName, primaryId, title);
+
+        nint islandHwnd = _hwnd;
+        _ = Task.Run(async () =>
+        {
+            // Wait for the source app to take foreground focus before pasting
+            bool focusedTarget = false;
+            for (int i = 0; i < 16; i++)
+            {
+                await Task.Delay(75);
+                nint fg = GetForegroundWindow();
+                if (fg != nint.Zero && fg != islandHwnd)
+                {
+                    focusedTarget = true;
+                    break;
+                }
+            }
+
+            if (!focusedTarget) return;
+
+            // Give the app's chat input a moment to settle, then paste via Ctrl+V
+            await Task.Delay(180);
+            try { SendCtrlVKeystroke(); } catch { }
+        });
+    }
 
     private void OnShowCard(WindowIslandCard card, bool animate)
     {
         var previousCardKind = _activeCardKind;
         _activeCardKind = card.Kind;
         _activeCardTagId = card.TagId;
+        if (CardReplyBar != null) CardReplyBar.Visibility = Visibility.Collapsed;
+        if (CardReplyBox != null) CardReplyBox.Text = string.Empty;
+        _isReplyingToCard = false;
         var accentColor = HexToColor(card.AccentHex);
         var cardAccentBrush = new SolidColorBrush(accentColor);
         CardIcon.FontFamily = card.Kind == "weather-rain"
@@ -3349,12 +3427,13 @@ public sealed partial class WindowIslandWindow : Window
             CardDownloadRing.Visibility = card.Kind == "download-progress" ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        bool hasActions = !string.IsNullOrEmpty(card.PrimaryActionLabel);
+        bool isToastCard = card.Kind == "windows-toast";
+        bool toastCanReply = isToastCard && _activeToastCanReply;
+        bool hasActions = !string.IsNullOrEmpty(card.PrimaryActionLabel) || toastCanReply;
 
         // Remote command results, scanned QR text, and Windows toast notifications can be long,
         // so they use the two-line layout with a wrapped scrollable body and dynamic height.
         bool isRemoteCard = card.Kind is "remote-command" or "remote-security";
-        bool isToastCard = card.Kind == "windows-toast";
         bool wrapDetail = isRemoteCard || card.Kind == "qr" || isToastCard;
         CardLayer.IsHitTestVisible = hasActions || isToastCard;
 
@@ -3403,6 +3482,10 @@ public sealed partial class WindowIslandWindow : Window
             }
             CardStackedTextPanel.Visibility = Visibility.Visible;
             CardActionPanel.Visibility = hasActions ? Visibility.Visible : Visibility.Collapsed;
+            if (CardReplyActionBtn != null)
+            {
+                CardReplyActionBtn.Visibility = toastCanReply ? Visibility.Visible : Visibility.Collapsed;
+            }
             if (hasActions)
             {
                 if (isMicWarnCard)
@@ -3413,6 +3496,11 @@ public sealed partial class WindowIslandWindow : Window
                     CardDismissActionIcon.Glyph = micMuted ? "\uE720" : "\uEC54";
                     CardDismissActionIcon.Foreground = new SolidColorBrush(ColorHelper.FromArgb(0xFF, 0x11, 0x11, 0x11));
                     ToolTipService.SetToolTip(CardDismissActionBtn, micMuted ? "Unmute microphone" : "Mute microphone system-wide");
+                }
+                else if (isToastCard && string.IsNullOrEmpty(card.PrimaryActionLabel))
+                {
+                    CardPrimaryActionBtn.Visibility = Visibility.Collapsed;
+                    CardDismissActionBtn.Visibility = Visibility.Collapsed;
                 }
                 else if (card.Kind == "auto-lock")
                 {
@@ -3473,6 +3561,7 @@ public sealed partial class WindowIslandWindow : Window
                 double titleH = string.IsNullOrEmpty(card.Title) ? 0 : 18;
                 double maxCardH = isToastCard ? 180.0 : 150.0;
                 _activeCardH = (float)Math.Max(58.0, Math.Min(maxCardH, titleH + detailH + 26.0));
+                _activeCardBaseH = _activeCardH;
                 CardLayer.Height = _activeCardH;
                 if (CardStackedDetailScroll != null)
                 {
@@ -3728,8 +3817,80 @@ public sealed partial class WindowIslandWindow : Window
         _eventQueue?.Clear();
     }
 
+    private void CardReplyActionBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeCardKind != "windows-toast" || CardReplyBar == null || CardReplyBox == null) return;
+        bool open = CardReplyBar.Visibility != Visibility.Visible;
+        if (open)
+        {
+            _isReplyingToCard = true;
+            CardReplyBox.PlaceholderText = !string.IsNullOrWhiteSpace(_activeToastReplyPlaceholder)
+                ? _activeToastReplyPlaceholder!
+                : (string.IsNullOrWhiteSpace(_activeToastTitle) ? "Write a reply..." : $"Reply to {_activeToastTitle}...");
+            CardReplyBar.Visibility = Visibility.Visible;
+            _activeCardH = _activeCardBaseH + 42f;
+            CardLayer.Height = _activeCardH;
+            _compositor?.AnimateToCard(_activeCardW, _activeCardH);
+            UpdateHitRegion(open: false, isCard: true);
+            DispatcherQueue.TryEnqueue(() => CardReplyBox.Focus(FocusState.Programmatic));
+        }
+        else
+        {
+            CollapseCardReplyBar();
+        }
+    }
+
+    private void CollapseCardReplyBar()
+    {
+        _isReplyingToCard = false;
+        if (CardReplyBar != null) CardReplyBar.Visibility = Visibility.Collapsed;
+        if (CardReplyBox != null) CardReplyBox.Text = string.Empty;
+        if (_activeCardBaseH > 0)
+        {
+            _activeCardH = _activeCardBaseH;
+            CardLayer.Height = _activeCardH;
+            _compositor?.AnimateToCard(_activeCardW, _activeCardH);
+        }
+    }
+
+    private void CardReplyCancelBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CollapseCardReplyBar();
+    }
+
+    private void CardReplySendBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (CardReplyBox == null) return;
+        string text = CardReplyBox.Text.Trim();
+        if (string.IsNullOrEmpty(text)) return;
+        string appName = _activeToastAppName;
+        string? primaryId = _activeToastPrimaryId;
+        string title = _activeToastTitle;
+        CollapseCardReplyBar();
+        SendNotificationReply(appName, primaryId, title, text);
+        _eventQueue?.Clear();
+    }
+
+    private void CardReplyBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            e.Handled = true;
+            CardReplySendBtn_Click(sender, new RoutedEventArgs());
+        }
+        else if (e.Key == Windows.System.VirtualKey.Escape)
+        {
+            e.Handled = true;
+            CollapseCardReplyBar();
+        }
+    }
+
     private void OnClearCard()
     {
+        _isReplyingToCard = false;
+        if (CardReplyBar != null) CardReplyBar.Visibility = Visibility.Collapsed;
+        if (CardReplyBox != null) CardReplyBox.Text = string.Empty;
+        if (CardReplyActionBtn != null) CardReplyActionBtn.Visibility = Visibility.Collapsed;
         CardLayer.IsHitTestVisible = false;
         _activeCardKind = null;
         _activeCardTagId = null;
@@ -10486,10 +10647,11 @@ public sealed partial class WindowIslandWindow : Window
             bool isPriority = MatchesPriorityKeyword(e.Title, e.Detail, effectiveApp);
             bool isMuted = IsAppInList(_settings.MutedNotificationApps, effectiveApp, e.PrimaryId);
 
+            bool canReply = e.CanReply || IsReplyableMessagingApp(effectiveApp, e.PrimaryId);
             bool markReadImmediately = _compositor?.IsOpen == true && _activeTab == TabIndexNotifications;
             var item = new NotificationHistoryItem(
                 Guid.NewGuid(), effectiveApp, e.Title, e.Detail, DateTime.Now, e.PrimaryId, e.IconUri,
-                IsPinned: false, IsRead: markReadImmediately);
+                IsPinned: false, IsRead: markReadImmediately, CanReply: canReply, ReplyPlaceholder: e.ReplyPlaceholder);
             _notificationHistory.Insert(0, item);
             PruneNotificationHistory();
             SaveNotificationHistory();
@@ -10506,6 +10668,11 @@ public sealed partial class WindowIslandWindow : Window
             if (!suppressPopup)
             {
                 _lastToastThumb = GetNotificationIcon(e.IconUri);
+                _activeToastAppName = effectiveApp;
+                _activeToastPrimaryId = e.PrimaryId;
+                _activeToastTitle = e.Title;
+                _activeToastCanReply = canReply;
+                _activeToastReplyPlaceholder = e.ReplyPlaceholder;
                 string? otp = TryExtractOtpCode(e.Title, e.Detail);
                 int stayMs = _settings.GetCardStayMs();
                 if (stayMs <= 0) stayMs = 4000;
@@ -11360,6 +11527,113 @@ public sealed partial class WindowIslandWindow : Window
             });
         };
 
+        bool showReply = item.CanReply || IsReplyableMessagingApp(item.AppName, item.PrimaryId);
+        Grid? replyBar = null;
+        if (showReply)
+        {
+            var replyBox = new TextBox
+            {
+                PlaceholderText = !string.IsNullOrWhiteSpace(item.ReplyPlaceholder)
+                    ? item.ReplyPlaceholder
+                    : $"Reply to {item.Title}...",
+                FontSize = 11,
+                Height = 26,
+                MinHeight = 26,
+                Padding = new Thickness(8, 3, 8, 3),
+                CornerRadius = new CornerRadius(13)
+            };
+            var sendBtn = new Button
+            {
+                Style = (Style)RootGrid.Resources["CardActionButtonStyle"],
+                Height = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                CornerRadius = new CornerRadius(13),
+                Content = new FontIcon { Glyph = "\uE724", FontSize = 11 }
+            };
+            ToolTipService.SetToolTip(sendBtn, "Auto-paste reply into app");
+            var cancelReplyBtn = new Button
+            {
+                Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                Width = 22,
+                Height = 22,
+                MinWidth = 22,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(11),
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 9.5, Foreground = new SolidColorBrush(AdaptiveInkColor(0x90)) }
+            };
+            ToolTipService.SetToolTip(cancelReplyBtn, "Cancel");
+
+            replyBar = new Grid
+            {
+                ColumnSpacing = 6,
+                Margin = new Thickness(0, 6, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            replyBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            replyBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            replyBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(replyBox, 0);
+            Grid.SetColumn(sendBtn, 1);
+            Grid.SetColumn(cancelReplyBtn, 2);
+            replyBar.Children.Add(replyBox);
+            replyBar.Children.Add(sendBtn);
+            replyBar.Children.Add(cancelReplyBtn);
+
+            void DoSendRowReply()
+            {
+                string txt = replyBox.Text.Trim();
+                if (string.IsNullOrEmpty(txt)) return;
+                replyBox.Text = string.Empty;
+                replyBar.Visibility = Visibility.Collapsed;
+                SendNotificationReply(item.AppName, item.PrimaryId, item.Title, txt);
+            }
+
+            sendBtn.Click += (_, _) => DoSendRowReply();
+            cancelReplyBtn.Click += (_, _) =>
+            {
+                replyBox.Text = string.Empty;
+                replyBar.Visibility = Visibility.Collapsed;
+            };
+            replyBox.KeyDown += (_, ke) =>
+            {
+                if (ke.Key == Windows.System.VirtualKey.Enter)
+                {
+                    ke.Handled = true;
+                    DoSendRowReply();
+                }
+                else if (ke.Key == Windows.System.VirtualKey.Escape)
+                {
+                    ke.Handled = true;
+                    replyBox.Text = string.Empty;
+                    replyBar.Visibility = Visibility.Collapsed;
+                }
+            };
+
+            var replyBtn = new Button
+            {
+                Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                Width = 22,
+                Height = 22,
+                MinWidth = 22,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(11),
+                Content = new FontIcon
+                {
+                    Glyph = "\uE97A",
+                    FontSize = 9.5,
+                    Foreground = new SolidColorBrush(AdaptiveInkColor(0x99))
+                }
+            };
+            ToolTipService.SetToolTip(replyBtn, "Reply (auto-pastes into app)");
+            replyBtn.Click += (_, _) =>
+            {
+                bool show = replyBar.Visibility != Visibility.Visible;
+                replyBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                if (show) DispatcherQueue.TryEnqueue(() => replyBox.Focus(FocusState.Programmatic));
+            };
+            actions.Children.Add(replyBtn);
+        }
+
         actions.Children.Add(copyBtn);
         actions.Children.Add(pinBtn);
         actions.Children.Add(dismissBtn);
@@ -11368,7 +11642,17 @@ public sealed partial class WindowIslandWindow : Window
         row.Children.Add(iconWrapper);
         row.Children.Add(textStack);
         row.Children.Add(actions);
-        card.Child = row;
+        if (replyBar != null)
+        {
+            var outer = new StackPanel();
+            outer.Children.Add(row);
+            outer.Children.Add(replyBar);
+            card.Child = outer;
+        }
+        else
+        {
+            card.Child = row;
+        }
 
         // Right-click menu for per-item & per-app actions
         var flyout = new MenuFlyout();

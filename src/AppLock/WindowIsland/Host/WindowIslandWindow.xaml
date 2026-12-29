@@ -851,7 +851,12 @@
               Height="38"
               Opacity="0"
               IsHitTestVisible="False">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <Grid x:Name="CardContentGrid"
+                  Grid.Row="0"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"
                   ColumnSpacing="10"
@@ -961,13 +966,23 @@
                            TextAlignment="Right"
                            VerticalAlignment="Center"
                            Visibility="Collapsed" />
-                <!-- Action buttons for interactive cards (Reminder / Timer) -->
+                <!-- Action buttons for interactive cards (Reminder / Timer / Toast Reply) -->
                 <StackPanel x:Name="CardActionPanel"
                             Grid.Column="4"
                             Orientation="Horizontal"
                             Spacing="8"
                             VerticalAlignment="Center"
                             Visibility="Collapsed">
+                    <Button x:Name="CardReplyActionBtn"
+                            Click="CardReplyActionBtn_Click"
+                            Style="{StaticResource TabButtonStyle}"
+                            Width="28" Height="28" MinWidth="28"
+                            Padding="0"
+                            CornerRadius="14"
+                            Visibility="Collapsed"
+                            ToolTipService.ToolTip="Reply (auto-pastes into app)">
+                        <FontIcon Glyph="&#xE97A;" FontSize="12" Foreground="{ThemeResource IslandTextPrimary}" />
+                    </Button>
                     <Button x:Name="CardPrimaryActionBtn"
                             Content="+10 min"
                             Click="CardPrimaryActionBtn_Click"
@@ -981,6 +996,47 @@
                         <FontIcon x:Name="CardDismissActionIcon" Glyph="&#xE73E;" FontSize="12" Foreground="{ThemeResource IslandPlayBtnFg}" />
                     </Button>
                 </StackPanel>
+            </Grid>
+            <!-- Inline Quick Reply Bar for Notification Event Card -->
+            <Grid x:Name="CardReplyBar"
+                  Grid.Row="1"
+                  ColumnSpacing="6"
+                  Padding="14,2,14,10"
+                  Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="CardReplyBox"
+                         Grid.Column="0"
+                         PlaceholderText="Write a reply..."
+                         FontSize="11.5"
+                         Height="28"
+                         MinHeight="28"
+                         Padding="8,4,8,4"
+                         CornerRadius="14"
+                         KeyDown="CardReplyBox_KeyDown" />
+                <Button x:Name="CardReplySendBtn"
+                        Grid.Column="1"
+                        Click="CardReplySendBtn_Click"
+                        Style="{StaticResource CardActionButtonStyle}"
+                        Height="28"
+                        Padding="10,0,10,0"
+                        CornerRadius="14"
+                        ToolTipService.ToolTip="Auto-paste reply into app">
+                    <FontIcon Glyph="&#xE724;" FontSize="11.5" />
+                </Button>
+                <Button x:Name="CardReplyCancelBtn"
+                        Grid.Column="2"
+                        Click="CardReplyCancelBtn_Click"
+                        Style="{StaticResource TabButtonStyle}"
+                        Width="26" Height="26" MinWidth="26"
+                        Padding="0"
+                        CornerRadius="13"
+                        ToolTipService.ToolTip="Cancel">
+                    <FontIcon Glyph="&#xE711;" FontSize="10" Foreground="{ThemeResource IslandTextSecondary}" />
+                </Button>
             </Grid>
         </Grid>
 

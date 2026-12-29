@@ -15,14 +15,18 @@ public sealed class WindowsToastArgs(
     string title,
     string detail,
     string primaryId = "",
-    string? iconUri = null) : EventArgs
+    string? iconUri = null,
+    bool canReply = false,
+    string? replyPlaceholder = null) : EventArgs
 {
-    public long    Order     { get; } = order;
-    public string  AppName   { get; } = appName;
-    public string  Title     { get; } = title;
-    public string  Detail    { get; } = detail;
-    public string  PrimaryId { get; } = primaryId;
-    public string? IconUri   { get; } = iconUri;
+    public long    Order            { get; } = order;
+    public string  AppName          { get; } = appName;
+    public string  Title            { get; } = title;
+    public string  Detail           { get; } = detail;
+    public string  PrimaryId        { get; } = primaryId;
+    public string? IconUri          { get; } = iconUri;
+    public bool    CanReply         { get; } = canReply;
+    public string? ReplyPlaceholder { get; } = replyPlaceholder;
 }
 
 /// <summary>
@@ -238,7 +242,7 @@ public sealed class WindowsToastDbWatcher : IDisposable
                     if (primaryId.Contains("AppLock", StringComparison.OrdinalIgnoreCase))
                         continue;
 
-                    var (title, detail, xmlIconUri) = ParseToastXml(payload);
+                    var (title, detail, xmlIconUri, canReply, replyPlaceholder) = ParseToastXml(payload);
                     string appName = FriendlyAppName(primaryId);
 
                     if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(detail))
@@ -260,7 +264,7 @@ public sealed class WindowsToastDbWatcher : IDisposable
                     }
 
                     pending ??= new List<WindowsToastArgs>();
-                    pending.Add(new WindowsToastArgs(order, appName, title, detail, primaryId, xmlIconUri));
+                    pending.Add(new WindowsToastArgs(order, appName, title, detail, primaryId, xmlIconUri, canReply, replyPlaceholder));
                 }
             }
 
@@ -316,15 +320,15 @@ public sealed class WindowsToastDbWatcher : IDisposable
         }
     }
 
-    private static (string Title, string Detail, string? IconUri) ParseToastXml(string xml)
+    private static (string Title, string Detail, string? IconUri, bool CanReply, string? ReplyPlaceholder) ParseToastXml(string xml)
     {
-        if (string.IsNullOrWhiteSpace(xml)) return (string.Empty, string.Empty, null);
+        if (string.IsNullOrWhiteSpace(xml)) return (string.Empty, string.Empty, null, false, null);
         try
         {
             // Strip any leading NULs or BOMs before parsing.
             string cleaned = xml.Trim('\0', '\uFEFF', ' ', '\r', '\n', '\t');
             int start = cleaned.IndexOf('<');
-            if (start < 0) return (string.Empty, string.Empty, null);
+            if (start < 0) return (string.Empty, string.Empty, null, false, null);
             if (start > 0) cleaned = cleaned[start..];
 
             var doc = XDocument.Parse(cleaned);
@@ -335,6 +339,22 @@ public sealed class WindowsToastDbWatcher : IDisposable
                     continue;
                 string value = el.Value.Trim();
                 if (value.Length > 0) texts.Add(value);
+            }
+
+            bool canReply = false;
+            string? replyPlaceholder = null;
+            foreach (var el in doc.Descendants())
+            {
+                if (!string.Equals(el.Name.LocalName, "input", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string? inputType = el.Attribute("type")?.Value?.Trim();
+                if (string.Equals(inputType, "text", StringComparison.OrdinalIgnoreCase))
+                {
+                    canReply = true;
+                    string? ph = el.Attribute("placeHolderContent")?.Value?.Trim();
+                    if (!string.IsNullOrWhiteSpace(ph)) replyPlaceholder = ph;
+                    break;
+                }
             }
 
             string? iconUri = null;
@@ -360,14 +380,14 @@ public sealed class WindowsToastDbWatcher : IDisposable
             }
             iconUri ??= fallbackImg;
 
-            if (texts.Count == 0) return (string.Empty, string.Empty, iconUri);
+            if (texts.Count == 0) return (string.Empty, string.Empty, iconUri, canReply, replyPlaceholder);
             string title = texts[0];
             string detail = texts.Count > 1 ? string.Join("\n", texts.GetRange(1, texts.Count - 1)) : string.Empty;
-            return (title, detail, iconUri);
+            return (title, detail, iconUri, canReply, replyPlaceholder);
         }
         catch
         {
-            return (string.Empty, string.Empty, null);
+            return (string.Empty, string.Empty, null, false, null);
         }
     }
 
