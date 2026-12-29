@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using AppLock.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,10 +19,11 @@ public sealed partial class VerifyAdminPasswordDialog : ContentDialog
         InitializeComponent();
 
         ApplyTheme();
-        Loaded += (s, e) =>
+        Loaded += async (s, e) =>
         {
             ApplyTheme();
             PasswordBox.Focus(FocusState.Programmatic);
+            await ShowHelloIfAvailableAsync();
         };
     }
 
@@ -41,6 +43,51 @@ public sealed partial class VerifyAdminPasswordDialog : ContentDialog
     {
         args.Cancel = true;
         ValidateAndVerify();
+    }
+
+    /// <summary>Shows the Windows Hello button only when the setting is on and Hello is ready.</summary>
+    private async Task ShowHelloIfAvailableAsync()
+    {
+        if (!ServiceContainer.Settings.WindowsHelloEnabled) return;
+
+        try
+        {
+            if (await ServiceContainer.HelloService.IsAvailableAsync())
+                HelloButton.Visibility = Visibility.Visible;
+        }
+        catch
+        {
+            // No Hello on this PC: the password still works.
+        }
+    }
+
+    private async void HelloButton_Click(object sender, RoutedEventArgs e)
+    {
+        ErrorText.Visibility = Visibility.Collapsed;
+        HelloButton.IsEnabled = false;
+
+        try
+        {
+            if (await ServiceContainer.HelloService.RequestVerificationAsync("Verify your identity"))
+            {
+                IsVerified = true;
+                Hide();
+            }
+            else
+            {
+                ErrorText.Text = "Windows Hello verification was cancelled or failed.";
+                ErrorText.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorText.Text = "Windows Hello is unavailable. Please use your password. " + ex.Message;
+            ErrorText.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            HelloButton.IsEnabled = true;
+        }
     }
 
     private void PasswordBox_KeyDown(object sender, KeyRoutedEventArgs e)

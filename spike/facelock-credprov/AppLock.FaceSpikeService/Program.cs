@@ -701,16 +701,19 @@ internal static class Program
     }
 
     /// <summary>
-    /// AppLock asks for a remote unlock of the locked PC. Only the installed AppLock.exe in the
-    /// active console session may ask. The request is one-shot and lasts 20 seconds; the lock-screen
-    /// tile then takes the saved Face Unlock sign-in once.
+    /// AppLock asks for a remote unlock of the locked PC. Any AppLock.exe in the active console
+    /// session may ask, wherever the user installed it. The request is one-shot and lasts 20 seconds;
+    /// the lock-screen tile then takes the saved Face Unlock sign-in once.
     /// </summary>
     private static async Task HandleRemoteUnlockRequestAsync(NamedPipeServerStream server, string clientPath, uint clientPid)
     {
-        string appLockExe = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AppLock", "AppLock.exe");
+        bool isAppLock = false;
+        try
+        {
+            isAppLock = Path.GetFileName(clientPath).Equals("AppLock.exe", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { }
 
-        bool isAppLock = clientPath.Equals(appLockExe, StringComparison.OrdinalIgnoreCase);
         bool inConsoleSession = false;
         try
         {
@@ -722,7 +725,7 @@ internal static class Program
         if (!isAppLock || !inConsoleSession)
         {
             await RespondAsync(server, "DENY\nOnly AppLock can ask for a remote unlock.\n");
-            Log($"remote unlock refused: client={clientPath} is not the installed AppLock in the console session");
+            Log($"remote unlock refused: client={clientPath} is not AppLock in the console session");
             return;
         }
 

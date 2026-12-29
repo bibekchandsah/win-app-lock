@@ -717,9 +717,9 @@
         </p>
       {:else if escrowState === 'not-enrolled'}
         <p class="muted">
-          This account has not enabled admin access yet. The owner must open the normal dashboard and
-          unlock it once with their Sync passphrase. After that, the admin key opens this account without
-          a passphrase.
+          This account has no admin key slot yet. The linked PC adds it automatically when Sync
+          encryption is set up or on the next signed-in start. After that, the admin key opens this
+          account without a passphrase.
         </p>
       {:else if escrowState === 'no-admin-key'}
         <p class="muted">The admin key is not set up in the database yet.</p>

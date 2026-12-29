@@ -898,6 +898,7 @@ public static class ServiceContainer
         {
             SyncEngine.Start(account.Uid, SyncDevice.DeviceId);
             SyncCommands.Start(account.Uid, SyncDevice.DeviceId);
+            EnsureAdminSlot(account.Uid);
             StartContentSync(account.Uid);
             GitHubUploads.Start(account.Uid, GitHubUploadPaths.DeviceFolder(SyncDevice.DeviceName, Environment.UserName));
             IpInfoService.Start(CreateRtdb(), account.Uid, SyncDevice.DeviceId);
@@ -910,6 +911,40 @@ public static class ServiceContainer
             _gitHubUploads?.Stop();
             _ipInfoService?.Stop();
         }
+    }
+
+    private static string? _adminSlotCheckedUid;
+
+    /// <summary>
+    /// Existing accounts may have set up Sync before this PC published the admin slot. On the next
+    /// signed-in start the PC adds it once, so the admin can open every account without the owner
+    /// unlocking the web dashboard.
+    /// </summary>
+    private static void EnsureAdminSlot(string uid)
+    {
+        if (_adminSlotCheckedUid == uid) return;
+        _adminSlotCheckedUid = uid;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (!HasMasterKey) return;
+
+                var rtdb = CreateRtdb();
+                var existing = await rtdb.GetAsync(
+                    AppLock.Sync.Crypto.SyncKeyPublisher.AdminSlotPath(uid)).ConfigureAwait(false);
+                if (existing is not null) return;
+
+                await AppLock.Sync.Crypto.SyncKeyPublisher.PublishAdminSlotAsync(
+                    rtdb, uid, SyncCrypto.EnsureMasterKey()).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best effort; the next signed-in start tries again.
+                _adminSlotCheckedUid = null;
+            }
+        });
     }
 
     private static IpInfoService? _ipInfoService;
@@ -1778,8 +1813,19 @@ public static class ServiceContainer
         try
         {
             var setup = SyncCrypto.CreateSetup(account.Uid, passphrase, out var recoveryKey);
-            await AppLock.Sync.Crypto.SyncKeyPublisher.PublishAsync(CreateRtdb(), account.Uid, setup)
+            var rtdb = CreateRtdb();
+            await AppLock.Sync.Crypto.SyncKeyPublisher.PublishAsync(rtdb, account.Uid, setup)
                 .ConfigureAwait(false);
+            try
+            {
+                await AppLock.Sync.Crypto.SyncKeyPublisher.PublishAdminSlotAsync(
+                        rtdb, account.Uid, SyncCrypto.EnsureMasterKey())
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // The passphrase setup already worked; the admin slot is added on the next start.
+            }
 
             return (true, "Sync encryption is on. The dashboard can now unlock with this passphrase.", recoveryKey);
         }
