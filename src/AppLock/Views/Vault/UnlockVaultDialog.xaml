@@ -9,86 +9,188 @@
     CornerRadius="8"
     PrimaryButtonClick="UnlockButton_Click">
 
-    <StackPanel Spacing="16" MinWidth="340" MaxWidth="440">
+    <StackPanel Spacing="12" MinWidth="400" MaxWidth="460" Padding="0,2,0,0">
 
-        <!-- Vault name -->
-        <StackPanel Orientation="Horizontal" Spacing="10">
-            <FontIcon Glyph="&#xF540;" FontFamily="Segoe Fluent Icons"
-                      FontSize="28"
-                      Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
-            <TextBlock x:Name="VaultNameText"
-                       VerticalAlignment="Center"
-                       FontSize="17"
-                       FontWeight="SemiBold"
-                       TextWrapping="Wrap"/>
-        </StackPanel>
+        <!-- Vault identity card -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14,12">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-        <!-- Windows Hello button (shown when enrolled) -->
+                <Border Grid.Column="0"
+                        Width="40" Height="40"
+                        CornerRadius="8"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xF540;"
+                              FontFamily="Segoe Fluent Icons"
+                              FontSize="19"
+                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock x:Name="VaultNameText"
+                               FontSize="15.5"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                               TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="VaultPathText"
+                               FontSize="11.5"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                               TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+
+                <Border Grid.Column="2"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="7,3"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon Glyph="&#xE72E;" FontFamily="Segoe Fluent Icons" FontSize="11"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="Locked" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Windows Hello quick unlock (shown when enrolled) -->
         <Button x:Name="HelloButton"
                 HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
                 Visibility="Collapsed"
                 Click="HelloButton_Click"
-                CornerRadius="4">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <FontIcon Glyph="&#xE77B;" FontFamily="Segoe Fluent Icons" FontSize="20"/>
-                <TextBlock Text="Use Windows Hello" VerticalAlignment="Center"/>
-            </StackPanel>
+                Padding="14,10"
+                CornerRadius="8">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <FontIcon Grid.Column="0"
+                          Glyph="&#xE928;"
+                          FontFamily="Segoe Fluent Icons"
+                          FontSize="18"
+                          Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                          VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                    <TextBlock Text="Unlock with Windows Hello"
+                               FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Use your PIN, fingerprint, or face"
+                               FontSize="11"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <FontIcon Grid.Column="2"
+                          Glyph="&#xE76C;"
+                          FontFamily="Segoe Fluent Icons"
+                          FontSize="12"
+                          Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                          VerticalAlignment="Center"/>
+            </Grid>
         </Button>
 
-        <!-- Password panel -->
-        <StackPanel x:Name="PasswordPanel" Spacing="12" Visibility="Visible">
-            <PasswordBox x:Name="PasswordBox"
-                         Header="Vault password"
-                         PlaceholderText="Enter your vault password"
-                         PasswordRevealMode="Peek"
-                         CornerRadius="4"
-                         KeyDown="PasswordBox_KeyDown"/>
+        <!-- Authentication card -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,14">
+            <Grid>
+                <!-- Password panel -->
+                <StackPanel x:Name="PasswordPanel" Spacing="8" Visibility="Visible">
+                    <PasswordBox x:Name="PasswordBox"
+                                 Header="Vault password"
+                                 PlaceholderText="Enter your vault password"
+                                 PasswordRevealMode="Peek"
+                                 CornerRadius="4"
+                                 KeyDown="PasswordBox_KeyDown"/>
 
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                <HyperlinkButton Content="Use recovery key instead"
-                                 Click="UseRecoveryKeyButton_Click"
-                                 FontSize="12"/>
-            </StackPanel>
-        </StackPanel>
+                    <HyperlinkButton Content="Use recovery key instead"
+                                     Click="UseRecoveryKeyButton_Click"
+                                     FontSize="12"
+                                     Padding="0,2"
+                                     HorizontalAlignment="Right"/>
+                </StackPanel>
 
-        <!-- Recovery key panel -->
-        <StackPanel x:Name="RecoveryKeyPanel" Spacing="12" Visibility="Collapsed">
-            <InfoBar Severity="Warning" IsOpen="True" IsClosable="False"
-                     Message="Recovery key unlock — make sure you have saved your key safely."
-                     CornerRadius="4"/>
-            <TextBox x:Name="RecoveryKeyBox"
-                     Header="Recovery key (8 groups of 5 characters, e.g. ABCDE-12345-…)"
-                     PlaceholderText="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
-                     FontFamily="Cascadia Code, Consolas, Courier New"
-                     CharacterSpacing="40"
-                     CornerRadius="4"
-                     TextChanged="RecoveryKeyBox_TextChanged"/>
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                <HyperlinkButton Content="Use password instead"
-                                 Click="UsePasswordButton_Click"
-                                 FontSize="12"/>
-            </StackPanel>
-        </StackPanel>
+                <!-- Recovery key panel -->
+                <StackPanel x:Name="RecoveryKeyPanel" Spacing="10" Visibility="Collapsed">
+                    <InfoBar Severity="Warning"
+                             IsOpen="True"
+                             IsClosable="False"
+                             Message="Recovery key unlock — enter all 8 groups saved during setup."
+                             CornerRadius="6"/>
+                    <TextBox x:Name="RecoveryKeyBox"
+                             Header="Recovery key"
+                             PlaceholderText="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+                             FontFamily="Cascadia Code, Consolas, Courier New"
+                             CharacterSpacing="40"
+                             CornerRadius="4"
+                             TextChanged="RecoveryKeyBox_TextChanged"/>
+                    <HyperlinkButton Content="Use password instead"
+                                     Click="UsePasswordButton_Click"
+                                     FontSize="12"
+                                     Padding="0,2"
+                                     HorizontalAlignment="Right"/>
+                </StackPanel>
+            </Grid>
+        </Border>
 
-        <!-- Keep unlocked selector -->
-        <ComboBox x:Name="KeepUnlockedBox"
-                  Header="Keep unlocked for"
-                  HorizontalAlignment="Stretch"
-                  CornerRadius="4"
-                  SelectedIndex="0">
-            <ComboBoxItem Content="Use global setting"/>
-            <ComboBoxItem Content="Until I lock it"/>
-            <ComboBoxItem Content="5 minutes"/>
-            <ComboBoxItem Content="15 minutes"/>
-            <ComboBoxItem Content="30 minutes"/>
-        </ComboBox>
+        <!-- Session auto-lock card -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,10">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                    <TextBlock Text="Keep unlocked for"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="Auto-lock timeout for this session."
+                               FontSize="11.5"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                </StackPanel>
+                <ComboBox x:Name="KeepUnlockedBox"
+                          Grid.Column="1"
+                          MinWidth="156"
+                          VerticalAlignment="Center"
+                          CornerRadius="4"
+                          SelectedIndex="0">
+                    <ComboBoxItem Content="Use global setting"/>
+                    <ComboBoxItem Content="Until I lock it"/>
+                    <ComboBoxItem Content="5 minutes"/>
+                    <ComboBoxItem Content="15 minutes"/>
+                    <ComboBoxItem Content="30 minutes"/>
+                </ComboBox>
+            </Grid>
+        </Border>
 
         <!-- Lock conflict warning & take over button -->
         <InfoBar x:Name="ConflictInfoBar"
                  Severity="Warning"
                  IsOpen="False"
                  IsClosable="True"
-                 CornerRadius="4">
+                 CornerRadius="6">
             <InfoBar.ActionButton>
                 <Button Content="Take over lock"
                         Click="TakeOverButton_Click"
@@ -101,24 +203,33 @@
                  Severity="Warning"
                  IsOpen="False"
                  IsClosable="False"
-                 CornerRadius="4"/>
+                 CornerRadius="6"/>
 
         <!-- Error text -->
         <TextBlock x:Name="ErrorText"
                    Foreground="{ThemeResource SystemErrorTextColor}"
                    Visibility="Collapsed"
                    TextWrapping="Wrap"
-                   FontSize="12"/>
+                   FontSize="12"
+                   Margin="2,0,0,0"/>
 
-        <!-- Progress ring (shown while unlocking) -->
-        <StackPanel x:Name="UnlockingPanel"
-                    Orientation="Horizontal"
-                    Spacing="12"
-                    Visibility="Collapsed"
-                    HorizontalAlignment="Center">
-            <ProgressRing IsActive="True" Width="20" Height="20"/>
-            <TextBlock Text="Unlocking…" VerticalAlignment="Center"/>
-        </StackPanel>
+        <!-- Progress pill (shown while unlocking) -->
+        <Border x:Name="UnlockingPanel"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Padding="14,6">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <ProgressRing IsActive="True" Width="16" Height="16"/>
+                <TextBlock Text="Unlocking vault…"
+                           FontSize="12.5"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+        </Border>
 
     </StackPanel>
 </ContentDialog>

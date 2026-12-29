@@ -24,6 +24,8 @@ public sealed partial class UnlockVaultDialog : ContentDialog
         _registration = registration;
         InitializeComponent();
         VaultNameText.Text = registration.Name;
+        VaultPathText.Text = string.IsNullOrEmpty(registration.Path) ? "Encrypted folder" : registration.Path;
+        ToolTipService.SetToolTip(VaultPathText, registration.Path);
 
         KeepUnlockedBox.SelectedIndex = registration.AutoLockMinutes switch
         {
