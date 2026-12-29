@@ -3386,7 +3386,11 @@ public sealed partial class WindowIslandWindow : Window
         _ = Task.Run(async () =>
         {
             // Option 1: Try submitting directly into the Windows toast / Notification Center inline reply box.
-            bool sentInline = await ToastReplyAutomation.TrySendInlineReplyAsync(appName, title, trimmed);
+            bool sentInline = await ToastReplyAutomation.TrySendInlineReplyAsync(
+                appName,
+                title,
+                trimmed,
+                allowOpenNotificationCenter: _settings.NotificationsReplyUseActionCenter);
             if (sentInline) return;
 
             // Option 2 fallback: Activate the source app and auto-paste via Ctrl+V.
@@ -10758,6 +10762,12 @@ public sealed partial class WindowIslandWindow : Window
         RefreshNotificationsTabUI();
     }
 
+    private void NotificationsMenuInlineReply_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.NotificationsReplyUseActionCenter = NotificationsMenuInlineReplyItem?.IsChecked == true;
+        try { ServiceContainer.SettingsStore?.Save(ServiceContainer.Settings); } catch { }
+    }
+
     private void NotificationsScrollViewer_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         if (NotificationsScrollViewer == null) return;
@@ -10920,6 +10930,8 @@ public sealed partial class WindowIslandWindow : Window
 
         if (NotificationsMenuCategorizeItem != null)
             NotificationsMenuCategorizeItem.IsChecked = _settings.NotificationsGroupByApp;
+        if (NotificationsMenuInlineReplyItem != null)
+            NotificationsMenuInlineReplyItem.IsChecked = _settings.NotificationsReplyUseActionCenter;
         UpdateNotificationFilterChipsVisibility();
         UpdateNotificationFilterChipVisuals();
 

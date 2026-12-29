@@ -37,6 +37,12 @@ public static class ToastReplyAutomation
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, nuint dwExtraInfo);
 
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint hWnd);
+
     [ComImport, Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IUIAutomation
     {
@@ -106,6 +112,9 @@ public static class ToastReplyAutomation
         [PreserveSig] int get_CurrentIsEnabled(out int retVal);
         [PreserveSig] int get_CurrentAutomationId([MarshalAs(UnmanagedType.BStr)] out string retVal);
         [PreserveSig] int get_CurrentClassName([MarshalAs(UnmanagedType.BStr)] out string retVal);
+        [PreserveSig] int get_CurrentProviderDescription([MarshalAs(UnmanagedType.BStr)] out string retVal);
+        [PreserveSig] int get_CurrentIsPassword(out int retVal);
+        [PreserveSig] int get_CurrentNativeWindowHandle(out nint retVal);
     }
 
     [ComImport, Guid("A94CD8B1-0844-4CD6-9D2D-640537AB39E9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -147,8 +156,13 @@ public static class ToastReplyAutomation
     /// <summary>
     /// Attempts to inject <paramref name="replyText"/> and press Send in the matching Windows
     /// toast banner or Notification Center item. Returns true if the reply was submitted.
+    /// Restores the user's previous foreground window once complete.
     /// </summary>
-    public static Task<bool> TrySendInlineReplyAsync(string appName, string title, string replyText)
+    public static Task<bool> TrySendInlineReplyAsync(
+        string appName,
+        string title,
+        string replyText,
+        bool allowOpenNotificationCenter = true)
     {
         if (string.IsNullOrWhiteSpace(replyText)) return Task.FromResult(false);
 
@@ -156,6 +170,7 @@ public static class ToastReplyAutomation
         {
             object? uiaObj = null;
             bool openedCenter = false;
+            nint prevForeground = GetForegroundWindow();
             try
             {
                 var uiaType = Type.GetTypeFromCLSID(CLSID_CUIAutomation);
@@ -165,28 +180,33 @@ public static class ToastReplyAutomation
 
                 if (uia.GetRootElement(out var root) != 0 || root == null) return false;
 
-                // 1. First try any already-visible toast banner or open Notification Center.
+                // 1. First try any already-visible toast banner or already-open Notification Center.
                 if (TryReplyInVisibleNotifications(uia, root, appName, title, replyText))
                     return true;
+
+                // Respect user preference to never pop open Notification Center.
+                if (!allowOpenNotificationCenter)
+                    return false;
 
                 // 2. Open Notification Center briefly (Win+N) to reach a notification whose banner dismissed.
                 openedCenter = true;
                 SendWinN();
 
-                for (int i = 0; i < 6; i++)
+                for (int i = 0; i < 14; i++)
                 {
-                    await Task.Delay(200);
+                    await Task.Delay(50);
                     if (TryReplyInVisibleNotifications(uia, root, appName, title, replyText))
                     {
-                        await Task.Delay(120);
+                        await Task.Delay(80);
                         SendEscape();
+                        await Task.Delay(60);
                         return true;
                     }
                 }
 
                 // Nothing matched — close Notification Center so the fallback can focus the app cleanly.
                 SendEscape();
-                await Task.Delay(100);
+                await Task.Delay(60);
                 return false;
             }
             catch
@@ -199,6 +219,11 @@ public static class ToastReplyAutomation
             }
             finally
             {
+                if (openedCenter && prevForeground != nint.Zero)
+                {
+                    try { SetForegroundWindow(prevForeground); } catch { }
+                }
+
                 if (uiaObj != null)
                 {
                     try { Marshal.ReleaseComObject(uiaObj); } catch { }
@@ -238,7 +263,6 @@ public static class ToastReplyAutomation
 
             if (!isNotifWindow) continue;
 
-            // Only inspect Shell_TrayWnd / CoreWindow if they contain notification UI
             if (TryReplyInsideContainer(uia, win, appName, title, replyText))
                 return true;
         }

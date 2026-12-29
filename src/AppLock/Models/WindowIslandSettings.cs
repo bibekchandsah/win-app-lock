@@ -299,6 +299,9 @@ public sealed class WindowIslandSettings
     /// <summary>Auto-detect OTP/verification codes in toast notifications and offer a Copy code button.</summary>
     public bool NotificationsAutoDetectOtp { get; set; } = true;
 
+    /// <summary>Briefly open Windows Notification Center (Win+N) to submit inline replies when a toast banner has already dismissed.</summary>
+    public bool NotificationsReplyUseActionCenter { get; set; } = true;
+
     /// <summary>Automatically enable DND during the configured schedule window.</summary>
     public bool NotificationsDndScheduleEnabled { get; set; } = false;
 

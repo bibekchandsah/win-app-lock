@@ -5351,6 +5351,13 @@
                                                     <FontIcon Glyph="&#xE71D;" />
                                                 </ToggleMenuFlyoutItem.Icon>
                                             </ToggleMenuFlyoutItem>
+                                            <ToggleMenuFlyoutItem x:Name="NotificationsMenuInlineReplyItem"
+                                                                  Text="Use Notification Center for replies"
+                                                                  Click="NotificationsMenuInlineReply_Click">
+                                                <ToggleMenuFlyoutItem.Icon>
+                                                    <FontIcon Glyph="&#xE97A;" />
+                                                </ToggleMenuFlyoutItem.Icon>
+                                            </ToggleMenuFlyoutItem>
                                         </MenuFlyout>
                                     </Button.Flyout>
                                 </Button>
