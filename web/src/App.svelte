@@ -4266,7 +4266,7 @@
                 {#if !selectedNoteId && keys}
                   <div class="content-search">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input type="search" placeholder="Search notes…" bind:value={noteSearch} />
+                    <input type="search" spellcheck="false" autocomplete="off" placeholder="Search notes…" bind:value={noteSearch} />
                   </div>
                 {/if}
                 <button type="button" class="icon-btn" title="Refresh" onclick={() => void refreshContent()}>
@@ -4399,7 +4399,7 @@
               {#if keys}
                 <div class="content-search">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                  <input type="search" placeholder="Search reminders…" bind:value={reminderSearch} />
+                  <input type="search" spellcheck="false" autocomplete="off" placeholder="Search reminders…" bind:value={reminderSearch} />
                 </div>
               {/if}
             </div>
@@ -4475,7 +4475,7 @@
                 <div class="content-section-controls">
                   <div class="content-search">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input type="search" placeholder="Search clipboard…" bind:value={clipboardSearch} />
+                    <input type="search" spellcheck="false" autocomplete="off" placeholder="Search clipboard…" bind:value={clipboardSearch} />
                   </div>
                   <label class="keep-control" for="clipboard-limit">
                     <span class="keep-label">Keep</span>
@@ -4544,7 +4544,7 @@
                     <button type="button" class="pill-btn" class:active={notifFilter === 'pinned'} onclick={() => (notifFilter = 'pinned')}>Pinned</button>
                   </div>
                   <input
-                    type="search"
+                    type="search" spellcheck="false" autocomplete="off"
                     class="content-search"
                     placeholder="Search notifications…"
                     bind:value={notifSearch}
@@ -4680,7 +4680,7 @@
                 <div class="content-section-controls">
                   <div class="content-search">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input type="search" placeholder="Search apps…" bind:value={runningAppsSearch} maxlength="100" aria-label="Search running apps" />
+                    <input type="search" spellcheck="false" autocomplete="off" placeholder="Search apps…" bind:value={runningAppsSearch} maxlength="100" aria-label="Search running apps" />
                   </div>
                   <select class="sort-select" bind:value={runningAppsSort}>
                     <option value="name">Sort by name</option>
@@ -4773,7 +4773,7 @@
                 <div class="content-section-controls">
                   <div class="content-search">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input type="search" placeholder="Search protected apps…" bind:value={protectedAppsSearch} maxlength="100" aria-label="Search protected apps" />
+                    <input type="search" spellcheck="false" autocomplete="off" placeholder="Search protected apps…" bind:value={protectedAppsSearch} maxlength="100" aria-label="Search protected apps" />
                   </div>
                   <select class="sort-select" bind:value={protectedAppsSort}>
                     <option value="name">Sort by name</option>
@@ -4848,7 +4848,7 @@
                   {#if webLists.block.length > 0}
                     <div class="content-search list-search">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                      <input type="search" placeholder="Search blocked…" bind:value={webBlockSearch} maxlength="100" aria-label="Search blocked domains" />
+                      <input type="search" spellcheck="false" autocomplete="off" placeholder="Search blocked…" bind:value={webBlockSearch} maxlength="100" aria-label="Search blocked domains" />
                     </div>
                   {/if}
                   <div class="domain-list scrollable-list">
@@ -4879,7 +4879,7 @@
                   {#if webLists.allow.length > 0}
                     <div class="content-search list-search">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                      <input type="search" placeholder="Search allowed…" bind:value={webAllowSearch} maxlength="100" aria-label="Search allowed domains" />
+                      <input type="search" spellcheck="false" autocomplete="off" placeholder="Search allowed…" bind:value={webAllowSearch} maxlength="100" aria-label="Search allowed domains" />
                     </div>
                   {/if}
                   <div class="domain-list scrollable-list">
@@ -4947,7 +4947,7 @@
                     <div class="panel-tools">
                       <div class="content-search list-search">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        <input type="search" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" aria-label="Search LAN devices" />
+                        <input type="search" spellcheck="false" autocomplete="off" placeholder="Search devices…" bind:value={lanDevicesSearch} maxlength="100" aria-label="Search LAN devices" />
                       </div>
                       <select class="sort-select-sm" bind:value={lanDevicesSort} aria-label="Sort LAN devices">
                         <option value="name">Name</option>
@@ -5006,7 +5006,7 @@
                     <div class="panel-tools">
                       <div class="content-search list-search">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        <input type="search" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" aria-label="Search listening ports" />
+                        <input type="search" spellcheck="false" autocomplete="off" placeholder="Search ports…" bind:value={listeningPortsSearch} maxlength="100" aria-label="Search listening ports" />
                       </div>
                     </div>
                   {/if}
@@ -5063,7 +5063,7 @@
                     <div class="panel-tools">
                       <div class="content-search list-search">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        <input type="search" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" aria-label="Search screen time apps" />
+                        <input type="search" spellcheck="false" autocomplete="off" placeholder="Search apps…" bind:value={screenTimeSearch} maxlength="100" aria-label="Search screen time apps" />
                       </div>
                       <select class="sort-select-sm" bind:value={screenTimeSort} aria-label="Sort by app or duration">
                         <option value="duration">Duration</option>
@@ -5121,7 +5121,7 @@
                   {#if drives.length > 0}
                     <div class="content-search list-search">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                      <input type="search" placeholder="Search drives…" bind:value={drivesSearch} maxlength="100" aria-label="Search drives" />
+                      <input type="search" spellcheck="false" autocomplete="off" placeholder="Search drives…" bind:value={drivesSearch} maxlength="100" aria-label="Search drives" />
                     </div>
                   {/if}
                   <div class="apps-list scrollable-list">
@@ -5159,7 +5159,7 @@
                   {#if savedWifi.length > 0}
                     <div class="content-search list-search">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                      <input type="search" placeholder="Search networks…" bind:value={savedWifiSearch} maxlength="100" aria-label="Search saved Wi-Fi networks" />
+                      <input type="search" spellcheck="false" autocomplete="off" placeholder="Search networks…" bind:value={savedWifiSearch} maxlength="100" aria-label="Search saved Wi-Fi networks" />
                     </div>
                   {/if}
                   {#if wifiReadError}
@@ -7359,8 +7359,11 @@
     display: flex;
     gap: 8px;
     align-items: center;
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--border);
+    margin: 14px 14px 0;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
     flex-wrap: wrap;
   }
 
@@ -7376,32 +7379,51 @@
   /* Fields and their button share the rounded edge and the same height. */
   .reminder-add-row input,
   .reminder-add-row button {
-    border-radius: 10px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 9px;
+    font-size: 13px;
+  }
+
+  .reminder-add-row input {
+    background: var(--surface);
+    transition: border-color 0.15s ease;
+  }
+
+  .reminder-add-row input:focus {
+    border-color: var(--accent);
+    outline: none;
   }
 
   .reminder-add-row button {
-    align-self: stretch;
-    height: auto;
+    padding: 0 18px;
+    font-weight: 600;
   }
 
   .reminder-list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    background: var(--border);
+    gap: 10px;
+    padding: 14px;
+    background: transparent;
   }
 
   .reminder-item {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 12px;
-    padding: 12px 16px;
-    background: var(--surface);
-    transition: background 0.15s ease;
+    padding: 11px 12px 11px 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   }
 
   .reminder-item:hover {
     background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 12%, transparent);
   }
 
   .reminder-done .reminder-title {
@@ -7413,11 +7435,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     padding: 0;
     flex: none;
-    border: 1.5px solid var(--border);
+    border: 1.5px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
     border-radius: 50%;
     background: transparent;
     color: var(--text-muted);
@@ -7425,7 +7447,13 @@
     transition: all 0.15s ease;
   }
 
-  .reminder-done .reminder-check {
+  .reminder-check:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .reminder-done .reminder-check,
+  .reminder-done .reminder-check:hover {
     background: var(--accent);
     border-color: var(--accent);
     color: white;
@@ -7460,11 +7488,14 @@
   }
 
   .reminder-item .icon-btn {
-    opacity: 0;
+    width: 32px;
+    height: 32px;
+    opacity: 0.45;
     transition: opacity 0.15s ease;
   }
 
-  .reminder-item:hover .icon-btn {
+  .reminder-item:hover .icon-btn,
+  .reminder-item .icon-btn:focus-visible {
     opacity: 1;
   }
 
