@@ -339,6 +339,7 @@
   const isAnyBusy = $derived(busy || socialLoginBusy !== null);
   let accountMenuOpen = $state(false);
   let accountMenuElement = $state<HTMLDivElement | null>(null);
+  let navSections = $state({ pc: true, account: true });
   let devices = $state<Record<string, DeviceRecord>>({});
   let now = $state(Date.now());
   let selectedId = $state<string | null>(null);
@@ -2709,38 +2710,61 @@
       </div>
 
       <nav class="nav-group" aria-label="This PC">
-        <span class="nav-title">This PC</span>
-        {#each pcNav as item (item.id)}
-          <button
-            type="button"
-            class:active={section === item.id}
-            aria-current={section === item.id ? 'page' : undefined}
-            disabled={!selected}
-            onclick={() => (section = item.id)}
-          >
-            {item.label}
-          </button>
-        {/each}
+        <button
+          type="button"
+          class="nav-title nav-toggle"
+          aria-expanded={navSections.pc}
+          onclick={() => (navSections.pc = !navSections.pc)}
+        >
+          <span>This PC</span>
+          <svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+        </button>
+        {#if navSections.pc}
+          {#each pcNav as item (item.id)}
+            <button
+              type="button"
+              class="nav-item"
+              class:active={section === item.id}
+              aria-current={section === item.id ? 'page' : undefined}
+              disabled={!selected}
+              onclick={() => (section = item.id)}
+            >
+              {item.label}
+            </button>
+          {/each}
+        {/if}
       </nav>
 
       <nav class="nav-group" aria-label="Account">
-        <span class="nav-title">Account</span>
         <button
           type="button"
-          class:active={section === 'devices'}
-          aria-current={section === 'devices' ? 'page' : undefined}
-          onclick={() => (section = 'devices')}
+          class="nav-title nav-toggle"
+          aria-expanded={navSections.account}
+          onclick={() => (navSections.account = !navSections.account)}
         >
-          My PCs <span class="nav-count">{summaries.length}</span>
+          <span>Account</span>
+          <svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
         </button>
-        <button
-          type="button"
-          class:active={section === 'account'}
-          aria-current={section === 'account' ? 'page' : undefined}
-          onclick={() => (section = 'account')}
-        >
-          Account &amp; security
-        </button>
+        {#if navSections.account}
+          <button
+            type="button"
+            class="nav-item"
+            class:active={section === 'devices'}
+            aria-current={section === 'devices' ? 'page' : undefined}
+            onclick={() => (section = 'devices')}
+          >
+            My PCs <span class="nav-count">{summaries.length}</span>
+          </button>
+          <button
+            type="button"
+            class="nav-item"
+            class:active={section === 'account'}
+            aria-current={section === 'account' ? 'page' : undefined}
+            onclick={() => (section = 'account')}
+          >
+            Account &amp; security
+          </button>
+        {/if}
       </nav>
 
     </aside>
@@ -5556,7 +5580,7 @@
     scrollbar-width: thin;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
     padding: 12px;
     border: 1px solid var(--border);
     border-radius: 16px;
@@ -5571,11 +5595,58 @@
   }
 
   .nav-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
     padding: 2px 8px 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-family: inherit;
     font-size: 10.5px;
     text-transform: uppercase;
     letter-spacing: 0.12em;
     color: var(--text-muted);
+    text-align: left;
+    user-select: none;
+  }
+
+  .device-picker + .nav-group,
+  .nav-group + .nav-group {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .nav-toggle {
+    cursor: pointer;
+    transition: color 0.15s ease;
+  }
+
+  .nav-toggle:hover {
+    color: var(--text);
+  }
+
+  .nav-chevron {
+    width: 12px;
+    height: 12px;
+    margin-left: auto;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.7;
+    transition: transform 0.15s ease;
+  }
+
+  .nav-toggle[aria-expanded='false'] .nav-chevron {
+    transform: rotate(-90deg);
+  }
+
+  .nav-toggle[aria-expanded='false'] {
+    padding-bottom: 2px;
   }
 
   .device-picker select {
@@ -5593,7 +5664,7 @@
     padding: 4px 8px 0;
   }
 
-  .nav-group button {
+  .nav-group .nav-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -5609,18 +5680,18 @@
     cursor: pointer;
   }
 
-  .nav-group button:hover:not(:disabled) {
+  .nav-group .nav-item:hover:not(:disabled) {
     background: var(--surface-hover);
     color: var(--text);
   }
 
-  .nav-group button.active {
+  .nav-group .nav-item.active {
     background: var(--accent-soft);
     color: var(--accent-strong);
     font-weight: 600;
   }
 
-  .nav-group button:disabled {
+  .nav-group .nav-item:disabled {
     opacity: 0.45;
     cursor: default;
   }
@@ -5641,7 +5712,7 @@
     line-height: 1;
   }
 
-  .nav-group button.active .nav-count {
+  .nav-group .nav-item.active .nav-count {
     background: color-mix(in srgb, var(--accent) 18%, var(--surface));
     border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
     color: var(--accent-strong);
@@ -9819,12 +9890,19 @@
       display: none;
     }
 
+    .device-picker + .nav-group {
+      padding-top: 0;
+      border-top: 0;
+    }
+
     .nav-group + .nav-group {
+      padding-top: 0;
       padding-left: 8px;
+      border-top: 0;
       border-left: 1px solid var(--border);
     }
 
-    .nav-group button {
+    .nav-group .nav-item {
       justify-content: center;
       width: auto;
       min-height: 36px;
@@ -9840,12 +9918,12 @@
       scroll-snap-align: start;
     }
 
-    .nav-group button:hover:not(:disabled) {
+    .nav-group .nav-item:hover:not(:disabled) {
       background: var(--surface-hover);
       color: var(--text);
     }
 
-    .nav-group button.active {
+    .nav-group .nav-item.active {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
       background: var(--accent-soft);
       color: var(--accent-strong);
