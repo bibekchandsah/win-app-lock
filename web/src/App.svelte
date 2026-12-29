@@ -3270,23 +3270,23 @@
             
             {#if selected.ip}
               <div class="network-basic">
-                <div class="switch-rows">
-                  <p class="switch-row">
-                    <span class="switch-name">Public IP</span>
-                    <span class="switch-value mono-value">{selected.ip}</span>
-                  </p>
-                  <p class="switch-row">
-                    <span class="switch-name">Place</span>
-                    <span class="switch-value">{selected.ipLocation || '—'}</span>
-                  </p>
-                  <p class="switch-row">
-                    <span class="switch-name">Provider</span>
-                    <span class="switch-value">{selected.ipOrg || '—'}</span>
-                  </p>
-                  <p class="switch-row">
-                    <span class="switch-name">Time zone</span>
-                    <span class="switch-value">{selected.ipTimezone || '—'}</span>
-                  </p>
+                <div class="network-stats">
+                  <div class="network-stat">
+                    <span class="network-stat-label">Public IP</span>
+                    <span class="network-stat-value mono-value">{selected.ip}</span>
+                  </div>
+                  <div class="network-stat">
+                    <span class="network-stat-label">Place</span>
+                    <span class="network-stat-value">{selected.ipLocation || '—'}</span>
+                  </div>
+                  <div class="network-stat">
+                    <span class="network-stat-label">Provider</span>
+                    <span class="network-stat-value">{selected.ipOrg || '—'}</span>
+                  </div>
+                  <div class="network-stat">
+                    <span class="network-stat-label">Time zone</span>
+                    <span class="network-stat-value">{selected.ipTimezone || '—'}</span>
+                  </div>
                 </div>
               </div>
               
@@ -3299,12 +3299,12 @@
                     </svg>
                   </summary>
                   <div class="network-details-content">
-                    <div class="switch-rows network-details-grid">
+                    <div class="network-details-grid">
                       {#each describeIpDetails(selected.ipDetails) as row}
-                        <p class="switch-row">
-                          <span class="switch-name">{row.label}</span>
-                          <span class="switch-value">{row.value}</span>
-                        </p>
+                        <div class="network-detail" class:wide={row.value.length > 42}>
+                          <span class="network-detail-label">{row.label}</span>
+                          <span class="network-detail-value">{row.value}</span>
+                        </div>
                       {/each}
                     </div>
                   </div>
@@ -5644,6 +5644,8 @@
     position: sticky;
     top: 0;
     z-index: 50;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
 
   .topbar-sticky .topbar {
@@ -8228,6 +8230,38 @@
     margin-bottom: 0;
   }
 
+  .network-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+  }
+
+  .network-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .network-stat-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
+  .network-stat-value {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
   .network-details-collapsible {
     margin-top: 20px;
     padding-top: 20px;
@@ -8301,8 +8335,39 @@
 
   .network-details-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 10px 24px;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px;
+  }
+
+  .network-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .network-detail.wide {
+    grid-column: span 2;
+  }
+
+  .network-detail-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+
+  .network-detail-value {
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.5;
+    color: var(--text);
+    overflow-wrap: anywhere;
   }
 
   @media (min-width: 1024px) {
@@ -8318,6 +8383,10 @@
     
     .network-details-grid {
       grid-template-columns: 1fr;
+    }
+
+    .network-detail.wide {
+      grid-column: auto;
     }
     
     .compact-button {
