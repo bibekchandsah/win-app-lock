@@ -7013,6 +7013,16 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
+  }
+
+  .content-section-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+    flex: none;
+    white-space: nowrap;
   }
 
   .icon-btn {
@@ -7118,29 +7128,36 @@
   .note-list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    background: var(--border);
+    gap: 10px;
+    padding: 14px;
+    background: transparent;
   }
 
   .note-card {
     display: flex;
     align-items: stretch;
     gap: 0;
-    background: var(--surface);
-    transition: background 0.15s ease;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   }
 
   .note-card:hover {
     background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 12%, transparent);
   }
 
   .note-card-body {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
-    padding: 14px 16px;
+    gap: 5px;
+    padding: 12px 14px;
     background: transparent;
     border: none;
     cursor: pointer;
@@ -7150,24 +7167,33 @@
   }
 
   .note-card-title {
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 13.5px;
+    font-weight: 650;
     color: var(--text);
+    overflow-wrap: anywhere;
   }
 
   .note-card-preview {
-    font-size: 12.5px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 12px;
     color: var(--text-muted);
-    line-height: 1.4;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 
   .note-card .icon-btn {
+    width: 32px;
+    height: 32px;
     margin: auto 10px;
-    opacity: 0;
+    opacity: 0.55;
     transition: opacity 0.15s ease;
   }
 
-  .note-card:hover .icon-btn {
+  .note-card:hover .icon-btn,
+  .note-card .icon-btn:focus-visible {
     opacity: 1;
   }
 
@@ -7504,13 +7530,10 @@
   .scrollable-list {
     max-height: 320px;
     overflow-y: auto;
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--accent) 65%, var(--text-muted)) transparent;
   }
 
   .scrollable-list::-webkit-scrollbar {
-    width: 6px;
+    width: 8px;
   }
 
   .scrollable-list::-webkit-scrollbar-track {
@@ -7518,12 +7541,22 @@
   }
 
   .scrollable-list::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--accent) 55%, var(--text-muted));
+    background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+    border: 2px solid transparent;
+    background-clip: padding-box;
     border-radius: 999px;
   }
 
   .scrollable-list::-webkit-scrollbar-thumb:hover {
-    background: var(--accent);
+    background: color-mix(in srgb, var(--accent) 75%, var(--text-muted));
+    background-clip: padding-box;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .scrollable-list {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--text-muted) 45%, transparent) transparent;
+    }
   }
 
   /* Search bar */
