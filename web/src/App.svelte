@@ -9601,8 +9601,7 @@
       width: auto;
       min-width: 0;
       max-width: none;
-      padding: 8px 14px;
-      scroll-padding-inline: 14px;
+      padding: 8px;
       border: 1px solid var(--border);
       border-radius: 28px;
       background: var(--surface);
