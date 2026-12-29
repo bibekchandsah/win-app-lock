@@ -4,7 +4,6 @@ import { getDatabase, ServerValue } from 'firebase-admin/database';
 import { logger } from 'firebase-functions';
 import { onValueCreated } from 'firebase-functions/v2/database';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import { defineSecret } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import webpush from 'web-push';
 import { COMMAND_GRACE_MS, planCleanup, RESULT_TTL_MS, REVOKED_SESSION_TTL_MS, SESSION_STALE_MS } from './cleanup.js';
@@ -13,9 +12,6 @@ import { commandNotification, parsePushRows } from './push.js';
 initializeApp();
 
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
-
-const pushPublicKey = defineSecret('WEB_PUSH_PUBLIC_KEY');
-const pushPrivateKey = defineSecret('WEB_PUSH_PRIVATE_KEY');
 
 /** The scheduled function reads at most this many accounts per run, to bound its runtime and cost. */
 const USERS_PER_RUN = 200;
@@ -76,7 +72,6 @@ export const notifyCommandResult = onValueCreated(
   {
     ref: '/users/{uid}/devices/{deviceId}/audit/{id}',
     region: 'us-central1',
-    secrets: [pushPublicKey, pushPrivateKey],
     memory: '256MiB',
     maxInstances: 5,
   },
@@ -106,11 +101,11 @@ export const notifyCommandResult = onValueCreated(
     if (subscriptions.length === 0) return;
 
     const subject = process.env.WEB_PUSH_SUBJECT ?? '';
-    const publicKey = pushPublicKey.value();
-    const privateKey = pushPrivateKey.value();
+    const publicKey = process.env.WEB_PUSH_PUBLIC_KEY ?? '';
+    const privateKey = process.env.WEB_PUSH_PRIVATE_KEY ?? '';
 
     if (subject.length === 0 || publicKey.length === 0 || privateKey.length === 0) {
-      logger.warn('push: WEB_PUSH_SUBJECT or the VAPID secrets are not set; skipping');
+      logger.warn('push: WEB_PUSH_SUBJECT or the VAPID keys are not set; skipping');
       return;
     }
 

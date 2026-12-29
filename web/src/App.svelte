@@ -5234,8 +5234,8 @@
             </p>
             {#if !pushKey}
               <p class="hint">
-                This build has no <code>VITE_WEB_PUSH_PUBLIC_KEY</code>. Set it and the matching VAPID
-                secrets for Cloud Functions to turn alerts on.
+                Alerts are not set up in this build. Add <code>VITE_WEB_PUSH_PUBLIC_KEY</code> to the
+                web env file and rebuild.
               </p>
             {:else if !pushSupported}
               <p class="hint">This browser does not support Web Push.</p>

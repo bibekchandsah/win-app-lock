@@ -60,20 +60,19 @@ second service worker at the same scope.
    npx web-push generate-vapid-keys
    ```
 
-2. Store the **private** key as a Functions secret and the **public** key as a Functions secret too
-   (the browser receives the public key through the web build):
-
-   ```bash
-   npx firebase functions:secrets:set WEB_PUSH_PRIVATE_KEY
-   npx firebase functions:secrets:set WEB_PUSH_PUBLIC_KEY
-   ```
-
-3. Set the VAPID subject in `firebase/functions/.env` (copied from `.env.example`; the file is
-   git-ignored). Use a `mailto:` address or an `https:` URL you control:
+2. Put both keys and the VAPID subject in `firebase/functions/.env` (copied from `.env.example`;
+   the file is git-ignored and is deployed with the functions). Use a `mailto:` address or an
+   `https:` URL you control:
 
    ```
    WEB_PUSH_SUBJECT=mailto:you@example.com
+   WEB_PUSH_PUBLIC_KEY=<public key>
+   WEB_PUSH_PRIVATE_KEY=<private key>
    ```
+
+   These plain function environment variables work without Secret Manager. If you prefer Secret
+   Manager on Blaze, set the two keys with `firebase functions:secrets:set` and switch the
+   `notifyCommandResult` handler back to `defineSecret`.
 
 4. Put the **public** key in `web/.env.local` and rebuild:
 
@@ -84,7 +83,7 @@ second service worker at the same scope.
 5. Deploy functions and Hosting. In **Account & security → Alerts in this browser**, the user grants
    notification permission; the subscription is stored at `users/{uid}/pushSubscriptions/{id}`.
 
-Without `WEB_PUSH_SUBJECT` or the secrets, the function logs a warning and skips sending; without the
+Without `WEB_PUSH_SUBJECT` or the VAPID keys, the function logs a warning and skips sending; without the
 web key, the panel explains that the build is not configured. Nothing crashes and no alert is faked.
 
 Payload policy: the notification body is `status — message` truncated to 200 characters. The message
