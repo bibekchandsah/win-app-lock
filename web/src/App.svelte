@@ -2462,8 +2462,8 @@
   }
 </script>
 
-<div class="shell" class:with-nav={Boolean(user && user.emailVerified && config.configured && ready)}>
-  <header class="topbar">
+<header class="topbar-sticky">
+  <div class="topbar">
     <div class="brand">
       <span class="brand-dot" aria-hidden="true"></span>
       <span class="brand-name">AppLock Sync</span>
@@ -2687,8 +2687,10 @@
         {/if}
       </div>
     </div>
-  </header>
+  </div>
+</header>
 
+<div class="shell" class:with-nav={Boolean(user && user.emailVerified && config.configured && ready)}>
   {#if user && user.emailVerified && config.configured && ready}
     <aside class="sidenav">
       <div class="device-picker">
@@ -5520,17 +5522,12 @@
   .shell.with-nav {
     display: grid;
     grid-template-columns: 232px minmax(0, 1fr);
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: 1fr auto;
     grid-template-areas:
-      'header header'
       'nav main'
       'footer footer';
     column-gap: 24px;
     row-gap: 18px;
-  }
-
-  .shell.with-nav .topbar {
-    grid-area: header;
   }
 
   .shell.with-nav main {
@@ -5641,6 +5638,22 @@
     background: color-mix(in srgb, var(--accent) 18%, var(--surface));
     border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
     color: var(--accent-strong);
+  }
+
+  .topbar-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .topbar-sticky .topbar {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 14px clamp(16px, 3vw, 40px);
   }
 
   .topbar {
