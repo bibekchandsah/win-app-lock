@@ -7567,6 +7567,7 @@
 
   .scrollable-list {
     max-height: 320px;
+    overflow-x: hidden;
     overflow-y: auto;
   }
 
@@ -9940,6 +9941,8 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    width: 100%;
+    min-width: 0;
     padding: 14px;
     background: transparent;
   }
@@ -9949,6 +9952,7 @@
     flex: none;
     align-items: center;
     gap: 12px;
+    min-width: 0;
     padding: 11px 12px 11px 14px;
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -9999,15 +10003,19 @@
   }
 
   .apps-name {
+    max-width: 100%;
     font-size: 13.5px;
     font-weight: 600;
     color: var(--text);
+    overflow-wrap: anywhere;
   }
 
   .apps-detail {
+    max-width: 100%;
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-muted);
+    overflow-wrap: anywhere;
   }
 
   /* Network devices: name first, the IP as a quiet mono chip, status on the right. */
