@@ -3223,6 +3223,30 @@
             <div class="battery">
               <span class="stat-label">Battery</span>
               <div class="battery-head">
+                <span
+                  class="battery-glyph"
+                  class:plugged={live.battery.charging || live.battery.pluggedIn}
+                  class:low={live.battery.percent <= 15 && !live.battery.charging && !live.battery.pluggedIn}
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 34 20">
+                    <rect class="battery-shell" x="1.5" y="1.5" width="28" height="17" rx="4" />
+                    <rect class="battery-tip" x="31" y="6.5" width="2.5" height="7" rx="1" />
+                    {#if live.battery.percent > 0}
+                      <rect
+                        class="battery-fill"
+                        x="4"
+                        y="4"
+                        width={Math.max(1, (Math.min(100, Math.max(0, live.battery.percent)) / 100) * 23)}
+                        height="12"
+                        rx="2"
+                      />
+                    {/if}
+                    {#if live.battery.charging}
+                      <path class="battery-bolt" d="M17.5 4.4l-4.4 6.2h3.1l-1.1 5 4.5-6.5h-3.1z" />
+                    {/if}
+                  </svg>
+                </span>
                 <span class="stat-value">{live.battery.percent}<span class="stat-unit">%</span></span>
                 <span class:on={live.battery.charging || live.battery.pluggedIn} class="state-chip">
                   {live.battery.charging ? 'Charging' : live.battery.pluggedIn ? 'Plugged in' : 'On battery'}
@@ -8363,9 +8387,51 @@
 
   .battery-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 12px;
     flex-wrap: wrap;
+  }
+
+  .battery-glyph {
+    display: inline-flex;
+    width: 36px;
+    height: 22px;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .battery-glyph svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .battery-glyph .battery-fill {
+    fill: var(--accent);
+    stroke: none;
+    transition: width 0.25s ease, fill 0.2s ease;
+  }
+
+  .battery-glyph.plugged .battery-fill {
+    fill: #2fbf71;
+  }
+
+  .battery-glyph.low .battery-fill {
+    fill: #d64545;
+  }
+
+  .battery-glyph .battery-tip {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .battery-glyph .battery-bolt {
+    fill: var(--surface-2);
+    stroke: none;
   }
 
   .stat-unit {
