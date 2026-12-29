@@ -3616,7 +3616,7 @@
               </div>
             </section>
 
-            <section class="control-group">
+            <section class="control-group microphone">
               <h3>
                 <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -3665,6 +3665,43 @@
                 >
                   {remoteDnd ? 'Turn DND off' : 'Turn DND on'}
                 </button>
+              </div>
+            </section>
+
+            <section class="control-group keyboard">
+              <h3>
+                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="6" width="18" height="12" rx="2" />
+                  <path d="M7 10h.01M11 10h.01M15 10h.01M19 10h.01M7 14h10" />
+                </svg>
+                Keyboard
+              </h3>
+
+              <div class="radio-row">
+                <span class="radio-state">
+                  <span class:online={keyboardEnabled} class="dot" aria-hidden="true"></span>
+                  {keyboardEnabled ? 'Keyboard is enabled' : 'Keyboard is disabled'}
+                </span>
+                <button
+                  type="button"
+                  class:primary={keyboardEnabled}
+                  disabled={!selected.online || busy}
+                  onclick={() => void setKeyboardEnabled(!keyboardEnabled)}
+                >
+                  {keyboardEnabled ? 'Disable' : 'Enable'}
+                </button>
+              </div>
+
+              <div class="remote-row">
+                <label class="field" for="remote-keyboard">Auto re-enable after (minutes, 0 = never)</label>
+                <input
+                  id="remote-keyboard"
+                  type="number"
+                  min="0"
+                  max="1440"
+                  step="5"
+                  bind:value={keyboardMinutesInput}
+                />
               </div>
             </section>
 
@@ -3815,43 +3852,6 @@
                     Clear schedule
                   </button>
                 </div>
-              </div>
-            </section>
-
-            <section class="control-group wide">
-              <h3>
-                <svg class="group-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="6" width="18" height="12" rx="2" />
-                  <path d="M7 10h.01M11 10h.01M15 10h.01M19 10h.01M7 14h10" />
-                </svg>
-                Keyboard
-              </h3>
-
-              <div class="radio-row">
-                <span class="radio-state">
-                  <span class:online={keyboardEnabled} class="dot" aria-hidden="true"></span>
-                  {keyboardEnabled ? 'Keyboard is enabled' : 'Keyboard is disabled'}
-                </span>
-                <button
-                  type="button"
-                  class:primary={keyboardEnabled}
-                  disabled={!selected.online || busy}
-                  onclick={() => void setKeyboardEnabled(!keyboardEnabled)}
-                >
-                  {keyboardEnabled ? 'Disable' : 'Enable'}
-                </button>
-              </div>
-
-              <div class="remote-row">
-                <label class="field" for="remote-keyboard">Auto re-enable after (minutes, 0 = never)</label>
-                <input
-                  id="remote-keyboard"
-                  type="number"
-                  min="0"
-                  max="1440"
-                  step="5"
-                  bind:value={keyboardMinutesInput}
-                />
               </div>
             </section>
 
@@ -8721,9 +8721,6 @@
       grid-column: span 12;
     }
 
-    .control-group.notifications {
-      grid-column: span 12;
-    }
 
     .control-group.compact {
       grid-column: span 3;
@@ -8745,6 +8742,10 @@
 
     .control-group.compact {
       grid-column: span 1;
+    }
+
+    .control-group.microphone {
+      grid-column: span 2;
     }
   }
 
