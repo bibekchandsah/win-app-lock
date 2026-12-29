@@ -535,8 +535,16 @@ void FrameCompositor::DrawTextLayer(const WatermarkLayerConfig& layer, float ax,
 
     int col = layer.anchor % 3;
     int row = layer.anchor / 3;
-    float drawX = ax - (col == 0 ? 0.0f : (col == 1 ? boxW * 0.5f : boxW));
-    float drawY = ay - (row == 0 ? 0.0f : (row == 1 ? boxH * 0.5f : boxH));
+    float padX = layer.pillEnabled ? (layer.pillPadding * ((float)_height / 720.0f)) : 0.0f;
+    float padY = layer.pillEnabled ? (padX * 0.6f) : 0.0f;
+    float totalW = boxW + padX * 2.0f;
+    float totalH = boxH + padY * 2.0f;
+    float drawX = (col == 0)
+        ? (padX + (std::clamp(layer.xPercent, 0.0f, 100.0f) / 100.0f) * std::max(0.0f, (float)_width - totalW))
+        : (ax - (col == 1 ? boxW * 0.5f : boxW));
+    float drawY = (row == 0)
+        ? (padY + (std::clamp(layer.yPercent, 0.0f, 100.0f) / 100.0f) * std::max(0.0f, (float)_height - totalH))
+        : (ay - (row == 1 ? boxH * 0.5f : boxH));
 
     D2D1::Matrix3x2F prev;
     _d2dCtx->GetTransform(&prev);
@@ -586,8 +594,12 @@ void FrameCompositor::DrawImageLayer(const WatermarkLayerConfig& layer, float ax
 
     int col = layer.anchor % 3;
     int row = layer.anchor / 3;
-    float drawX = ax - (col == 0 ? 0.0f : (col == 1 ? w * 0.5f : w));
-    float drawY = ay - (row == 0 ? 0.0f : (row == 1 ? h * 0.5f : h));
+    float drawX = (col == 0)
+        ? ((std::clamp(layer.xPercent, 0.0f, 100.0f) / 100.0f) * std::max(0.0f, (float)_width - w))
+        : (ax - (col == 1 ? w * 0.5f : w));
+    float drawY = (row == 0)
+        ? ((std::clamp(layer.yPercent, 0.0f, 100.0f) / 100.0f) * std::max(0.0f, (float)_height - h))
+        : (ay - (row == 1 ? h * 0.5f : h));
 
     D2D1::Matrix3x2F prev;
     _d2dCtx->GetTransform(&prev);
@@ -644,8 +656,12 @@ void FrameCompositor::DrawCameraLayer(const WatermarkLayerConfig& layer, float a
 
     int col = layer.anchor % 3;
     int row = layer.anchor / 3;
-    float drawX = ax - (col == 0 ? 0.0f : (col == 1 ? w * 0.5f : w));
-    float drawY = ay - (row == 0 ? 0.0f : (row == 1 ? h * 0.5f : h));
+    float drawX = (col == 0)
+        ? ((std::clamp(layer.xPercent, 0.0f, 100.0f) / 100.0f) * std::max(0.0f, (float)_width - w))
+        : (ax - (col == 1 ? w * 0.5f : w));
+    float drawY = (row == 0)
+        ? ((std::clamp(layer.yPercent, 0.0f, 100.0f) / 100.0f) * std::max(0.0f, (float)_height - h))
+        : (ay - (row == 1 ? h * 0.5f : h));
 
     D2D1::Matrix3x2F prev;
     _d2dCtx->GetTransform(&prev);

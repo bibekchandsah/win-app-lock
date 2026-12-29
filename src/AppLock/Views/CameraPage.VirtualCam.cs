@@ -1431,10 +1431,15 @@ public sealed partial class CameraPage
                 Tag = layer
             };
 
-            double px = (layer.XPercent / 100.0) * w;
-            double py = (layer.YPercent / 100.0) * h;
-            Canvas.SetLeft(itemBorder, Math.Clamp(px, 0, Math.Max(0, w - 40)));
-            Canvas.SetTop(itemBorder, Math.Clamp(py, 0, Math.Max(0, h - 20)));
+            itemBorder.Measure(new Windows.Foundation.Size(w, h));
+            double itemW = !double.IsNaN(itemBorder.Width) ? itemBorder.Width : itemBorder.DesiredSize.Width;
+            double itemH = !double.IsNaN(itemBorder.Height) ? itemBorder.Height : itemBorder.DesiredSize.Height;
+            double maxLeft = Math.Max(0, w - itemW);
+            double maxTop = Math.Max(0, h - itemH);
+            double px = (Math.Clamp(layer.XPercent, 0, 100) / 100.0) * maxLeft;
+            double py = (Math.Clamp(layer.YPercent, 0, 100) / 100.0) * maxTop;
+            Canvas.SetLeft(itemBorder, px);
+            Canvas.SetTop(itemBorder, py);
 
             itemBorder.PointerPressed += WatermarkItem_PointerPressed;
 
@@ -1499,13 +1504,20 @@ public sealed partial class CameraPage
         if (w <= 10 || h <= 10) return;
 
         var pos = e.GetCurrentPoint(WatermarkEditorCanvas).Position;
-        double nx = Math.Clamp(_watermarkStartX + ((pos.X - _watermarkDragStart.X) / w) * 100.0, 0, 95);
-        double ny = Math.Clamp(_watermarkStartY + ((pos.Y - _watermarkDragStart.Y) / h) * 100.0, 0, 95);
+        double itemW = _draggingBorder.ActualWidth > 0 ? _draggingBorder.ActualWidth : (!double.IsNaN(_draggingBorder.Width) ? _draggingBorder.Width : 0);
+        double itemH = _draggingBorder.ActualHeight > 0 ? _draggingBorder.ActualHeight : (!double.IsNaN(_draggingBorder.Height) ? _draggingBorder.Height : 0);
+        double maxLeft = Math.Max(0, w - itemW);
+        double maxTop = Math.Max(0, h - itemH);
+        double travelX = maxLeft > 1 ? maxLeft : 1;
+        double travelY = maxTop > 1 ? maxTop : 1;
+
+        double nx = Math.Clamp(_watermarkStartX + ((pos.X - _watermarkDragStart.X) / travelX) * 100.0, 0, 100);
+        double ny = Math.Clamp(_watermarkStartY + ((pos.Y - _watermarkDragStart.Y) / travelY) * 100.0, 0, 100);
 
         bool altDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         if (!altDown)
         {
-            double[] snaps = [4, 33.3, 50, 66.6, 92];
+            double[] snaps = [0, 4, 33.3, 50, 66.6, 96, 100];
             foreach (double s in snaps)
             {
                 if (Math.Abs(nx - s) < 2.0) { nx = s; break; }
@@ -1529,10 +1541,8 @@ public sealed partial class CameraPage
             if (_draggingBorder == null) return;
         }
 
-        double maxLeft = Math.Max(0, w - Math.Max(40, _draggingBorder.ActualWidth));
-        double maxTop = Math.Max(0, h - Math.Max(20, _draggingBorder.ActualHeight));
-        Canvas.SetLeft(_draggingBorder, Math.Clamp((rx / 100.0) * w, 0, maxLeft));
-        Canvas.SetTop(_draggingBorder, Math.Clamp((ry / 100.0) * h, 0, maxTop));
+        Canvas.SetLeft(_draggingBorder, (rx / 100.0) * maxLeft);
+        Canvas.SetTop(_draggingBorder, (ry / 100.0) * maxTop);
 
         _isLoadingVirtualCamUi = true;
         try
@@ -1571,9 +1581,9 @@ public sealed partial class CameraPage
         switch (e.Key)
         {
             case VirtualKey.Left: _selectedWatermarkLayer.XPercent = Math.Max(0, _selectedWatermarkLayer.XPercent - step); break;
-            case VirtualKey.Right: _selectedWatermarkLayer.XPercent = Math.Min(95, _selectedWatermarkLayer.XPercent + step); break;
+            case VirtualKey.Right: _selectedWatermarkLayer.XPercent = Math.Min(100, _selectedWatermarkLayer.XPercent + step); break;
             case VirtualKey.Up: _selectedWatermarkLayer.YPercent = Math.Max(0, _selectedWatermarkLayer.YPercent - step); break;
-            case VirtualKey.Down: _selectedWatermarkLayer.YPercent = Math.Min(95, _selectedWatermarkLayer.YPercent + step); break;
+            case VirtualKey.Down: _selectedWatermarkLayer.YPercent = Math.Min(100, _selectedWatermarkLayer.YPercent + step); break;
             default: return;
         }
         e.Handled = true;
