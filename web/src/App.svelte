@@ -4477,18 +4477,20 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     <input type="search" placeholder="Search clipboard…" bind:value={clipboardSearch} />
                   </div>
-                  <label class="field" for="clipboard-limit">Keep</label>
-                  <input
-                    id="clipboard-limit"
-                    class="limit-input"
-                    type="number"
-                    min="1"
-                    max="200"
-                    step="1"
-                    bind:value={clipLimitInput}
-                    aria-label="Clipboard history size"
-                  />
-                  <button type="button" disabled={!selected.online || busy} onclick={() => void applyClipboardLimit()}>
+                  <label class="keep-control" for="clipboard-limit">
+                    <span class="keep-label">Keep</span>
+                    <input
+                      id="clipboard-limit"
+                      class="limit-input"
+                      type="number"
+                      min="1"
+                      max="200"
+                      step="1"
+                      bind:value={clipLimitInput}
+                      aria-label="Clipboard history size"
+                    />
+                  </label>
+                  <button type="button" class="primary" disabled={!selected.online || busy} onclick={() => void applyClipboardLimit()}>
                     Apply
                   </button>
                 </div>
@@ -7573,8 +7575,8 @@
     padding: 0 10px;
     height: 34px;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
+    border-radius: 10px;
+    background: var(--surface-2);
     min-width: 0;
     width: 180px;
     transition: border-color 0.15s ease;
@@ -10468,7 +10470,23 @@
     gap: 8px;
   }
 
-  .content-section-controls .field {
+  .keep-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 4px 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+    transition: border-color 0.15s ease;
+  }
+
+  .keep-control:focus-within {
+    border-color: var(--accent);
+  }
+
+  .keep-label {
     font-size: 12px;
     color: var(--text-muted);
     white-space: nowrap;
@@ -10861,25 +10879,34 @@
     cursor: not-allowed;
   }
 
-  .limit-input {
-    width: 72px !important;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 8px;
+  .keep-control .limit-input {
+    width: 48px !important;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
     text-align: center;
+    font-size: 13px;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+
+  .keep-control .limit-input:focus-visible {
+    outline: none;
   }
 
   /* The header control row is one height: search field, size box and its Apply button. */
   .content-section-controls > button {
     height: 34px;
-    padding: 0 14px;
-    border-radius: 8px;
+    padding: 0 16px;
+    border-radius: 10px;
   }
 
   .content-section-controls > .sort-select {
     height: 34px;
     padding: 0 10px;
+    border-radius: 10px;
   }
 
   /* PC info: one fixed-height card per PC Checker group. A long group scrolls inside its own card,
