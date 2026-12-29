@@ -5543,8 +5543,13 @@
 
   .sidenav {
     grid-area: nav;
-    /* Runs the full height of the page column so it lines up with the cards. */
-    align-self: stretch;
+    /* Stays in view while the main content scrolls; long menus scroll inside the sidebar. */
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    scrollbar-width: thin;
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -9587,9 +9592,11 @@
     /* Floating bottom navigation with horizontally scrolling pills. */
     .sidenav {
       position: fixed;
+      top: auto;
       left: 10px;
       right: 10px;
       bottom: calc(10px + env(safe-area-inset-bottom));
+      max-height: none;
       z-index: 60;
       flex-direction: row;
       align-items: center;
