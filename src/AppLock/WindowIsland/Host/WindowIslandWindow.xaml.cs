@@ -3381,12 +3381,17 @@ public sealed partial class WindowIslandWindow : Window
         string trimmed = replyText.Trim();
         if (string.IsNullOrEmpty(trimmed)) return;
         CopyTextToClipboard(trimmed);
-        TryActivateSourceApp(appName, primaryId, title);
 
         nint islandHwnd = _hwnd;
         _ = Task.Run(async () =>
         {
-            // Wait for the source app to take foreground focus before pasting
+            // Option 1: Try submitting directly into the Windows toast / Notification Center inline reply box.
+            bool sentInline = await ToastReplyAutomation.TrySendInlineReplyAsync(appName, title, trimmed);
+            if (sentInline) return;
+
+            // Option 2 fallback: Activate the source app and auto-paste via Ctrl+V.
+            DispatcherQueue.TryEnqueue(() => TryActivateSourceApp(appName, primaryId, title));
+
             bool focusedTarget = false;
             for (int i = 0; i < 16; i++)
             {
@@ -3401,7 +3406,6 @@ public sealed partial class WindowIslandWindow : Window
 
             if (!focusedTarget) return;
 
-            // Give the app's chat input a moment to settle, then paste via Ctrl+V
             await Task.Delay(180);
             try { SendCtrlVKeystroke(); } catch { }
         });
