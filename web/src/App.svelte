@@ -7649,7 +7649,7 @@
   /* A search field that fills its column above a list. */
   .content-search.list-search {
     width: auto;
-    margin: 12px 20px;
+    margin: 12px 14px;
   }
 
   /* Note edit footer — close + save side by side */
@@ -9939,21 +9939,27 @@
   .apps-list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    background: var(--border);
+    gap: 10px;
+    padding: 14px;
+    background: transparent;
   }
 
   .apps-row {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 12px;
-    padding: 14px 20px;
-    background: var(--surface);
-    transition: background 0.15s ease;
+    padding: 11px 12px 11px 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   }
 
   .apps-row:hover {
     background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 12%, transparent);
   }
 
   .apps-row.vertical {
@@ -10007,7 +10013,7 @@
   /* Network devices: name first, the IP as a quiet mono chip, status on the right. */
   .device-row {
     gap: 12px;
-    padding: 11px 16px;
+    padding: 12px 12px 12px 14px;
   }
 
   .device-row:hover {
@@ -10081,7 +10087,7 @@
   /* Listening ports: protocol and number as one quiet block, then the process and its reach. */
   .port-row {
     gap: 14px;
-    padding: 10px 16px;
+    padding: 11px 12px 11px 14px;
   }
 
   .port-row:hover {
@@ -10119,15 +10125,29 @@
 
   .apps-add-row {
     display: flex;
+    align-items: center;
     gap: 8px;
-    padding: 14px 20px;
-    border-bottom: 1px solid var(--border);
+    margin: 14px 14px 0;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
   }
 
   .apps-add-input {
     flex: 1;
     min-width: 120px;
-    border-radius: 10px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 9px;
+    background: var(--surface);
+    font-size: 13px;
+    transition: border-color 0.15s ease;
+  }
+
+  .apps-add-input:focus {
+    border-color: var(--accent);
+    outline: none;
   }
 
   /* The Wi-Fi password button sits at the far end of its row, not next to the name. */
@@ -10153,9 +10173,12 @@
 
   /* The add button lines up with the field beside it instead of sitting short. */
   .apps-add-row .footer-btn {
-    height: auto;
-    align-self: stretch;
-    border-radius: 10px;
+    height: 36px;
+    flex: none;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
   }
 
   .footer-btn.danger-text {
@@ -10187,11 +10210,20 @@
     overflow: hidden;
   }
 
+  .webfilter-col .apps-add-row {
+    margin: 10px 10px 0;
+    padding: 8px;
+  }
+
+  .webfilter-col .content-search.list-search {
+    margin: 10px 10px 0;
+  }
+
   .webfilter-col-header {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 20px;
+    padding: 12px 14px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
@@ -10215,21 +10247,26 @@
   .domain-list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    background: var(--border);
+    gap: 8px;
+    padding: 12px;
+    background: transparent;
   }
 
   .domain-row {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 8px;
-    padding: 11px 20px;
-    background: var(--surface);
-    transition: background 0.15s ease;
+    padding: 8px 8px 8px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: background 0.15s ease, border-color 0.15s ease;
   }
 
   .domain-row:hover {
     background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   }
 
   .domain-name {
@@ -10243,11 +10280,14 @@
   }
 
   .domain-row .icon-btn {
-    opacity: 0;
+    width: 30px;
+    height: 30px;
+    opacity: 0.5;
     transition: opacity 0.15s ease;
   }
 
-  .domain-row:hover .icon-btn {
+  .domain-row:hover .icon-btn,
+  .domain-row .icon-btn:focus-visible {
     opacity: 1;
   }
 
@@ -10335,7 +10375,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 20px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--border);
   }
 
@@ -10363,7 +10403,7 @@
   }
 
   .sub-label {
-    padding: 12px 20px;
+    padding: 12px 14px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
@@ -10436,7 +10476,7 @@
   /* BitLocker drives: letter badge, volume name, state, and the action kept to one line. */
   .drive-row {
     gap: 10px;
-    padding: 12px 16px;
+    padding: 12px 12px 12px 14px;
   }
 
   .drive-badge {
@@ -10470,7 +10510,8 @@
     display: flex;
     gap: 6px;
     padding: 10px;
-    background: var(--surface-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: 8px;
   }
 
@@ -10547,10 +10588,11 @@
   }
 
   .sort-select-sm {
-    padding: 4px 8px;
+    height: 34px;
+    padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface);
+    border-radius: 10px;
+    background: var(--surface-2);
     color: var(--text);
     font-size: 12px;
     font-weight: 500;
@@ -10760,6 +10802,7 @@
 
     .apps-add-row {
       flex-direction: column;
+      align-items: stretch;
     }
 
     .apps-add-input {
@@ -10900,6 +10943,86 @@
       flex: none;
       min-width: 76px;
       padding: 0 14px;
+    }
+
+    .apps-list {
+      padding: 12px;
+      gap: 8px;
+    }
+
+    .apps-row {
+      padding: 10px 10px 10px 12px;
+    }
+
+    .drive-row {
+      padding: 10px 10px 10px 12px;
+    }
+
+    .apps-list.scrollable-list.tall-list {
+      max-height: 320px;
+    }
+
+    .domain-list {
+      padding: 10px;
+      gap: 8px;
+    }
+
+    .webfilter-cols,
+    .two-col-grid {
+      gap: 12px;
+      padding: 12px;
+    }
+
+    .apps-add-row,
+    .webfilter-col .apps-add-row {
+      margin: 12px 12px 0;
+      padding: 8px;
+    }
+
+    .webfilter-col .apps-add-row {
+      margin: 10px 10px 0;
+    }
+
+    .apps-add-input {
+      height: 40px;
+      padding: 0 12px;
+      font-size: 16px;
+    }
+
+    .apps-add-row .footer-btn {
+      height: 40px;
+      font-size: 14px;
+    }
+
+    .content-search.list-search,
+    .webfilter-col .content-search.list-search {
+      margin: 12px 12px 0;
+      height: 40px;
+    }
+
+    .webfilter-col .content-search.list-search {
+      margin: 10px 10px 0;
+    }
+
+    .panel-tools {
+      padding: 12px;
+    }
+
+    .panel-tools .sort-select-sm {
+      height: 40px;
+      padding: 0 12px;
+    }
+
+    .sub-label {
+      padding: 12px;
+    }
+
+    .list-note {
+      padding: 10px 12px;
+    }
+
+    .content-empty.compact {
+      padding: 18px 12px;
     }
 
     .apps-name {
