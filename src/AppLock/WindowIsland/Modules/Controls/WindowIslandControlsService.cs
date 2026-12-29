@@ -1019,6 +1019,206 @@ public sealed class WindowIslandControlsService
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IDisposable> _activeAudioConnections = new(StringComparer.OrdinalIgnoreCase);
 
+    // Windows-native Bluetooth audio reconnect/disconnect (same mechanism used by Windows Settings / Action Center)
+    private static readonly Guid CLSID_MMDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
+    private static readonly Guid IID_IDeviceTopology      = new("2A07407E-6497-4A18-9787-32F79BD0D98F");
+    private static readonly Guid IID_IKsControl           = new("28F54685-06FD-11D2-B27A-00A0C9223196");
+    private static readonly Guid KSPROPSETID_BtAudio      = new("7FA06C40-B8F6-4C7E-8556-E8C33A12E54D");
+    private const uint KSPROPERTY_ONESHOT_RECONNECT       = 0;
+    private const uint KSPROPERTY_ONESHOT_DISCONNECT      = 1;
+    private const uint KSPROPERTY_TYPE_GET                = 0x00000001;
+    private const uint CLSCTX_ALL                         = 0x17;
+    private const int  DEVICE_STATE_ACTIVE                = 0x00000001;
+    private const int  DEVICE_STATE_UNPLUGGED             = 0x00000008;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KSPROPERTY
+    {
+        public Guid Set;
+        public uint Id;
+        public uint Flags;
+    }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IBtMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IBtMMDeviceCollection ppDevices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IBtMMDevice ppEndpoint);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string pwstrId, out IBtMMDevice ppDevice);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IBtMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint pcDevices);
+        [PreserveSig] int Item(uint nDevice, out IBtMMDevice ppDevice);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IBtMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, uint dwClsCtx, nint pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        [PreserveSig] int OpenPropertyStore(int stgmAccess, out nint ppProperties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
+        [PreserveSig] int GetState(out uint pdwState);
+    }
+
+    [ComImport, Guid("2A07407E-6497-4A18-9787-32F79BD0D98F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IBtDeviceTopology
+    {
+        [PreserveSig] int GetConnectorCount(out uint pCount);
+        [PreserveSig] int GetConnector(uint nIndex, out IBtConnector ppConnector);
+        [PreserveSig] int GetSubunitCount(out uint pCount);
+        [PreserveSig] int GetSubunit(uint nIndex, out nint ppSubunit);
+        [PreserveSig] int GetPartById(uint nId, out nint ppPart);
+        [PreserveSig] int GetDeviceId([MarshalAs(UnmanagedType.LPWStr)] out string ppwstrDeviceId);
+    }
+
+    [ComImport, Guid("9C2C4058-23F5-41DE-877A-DF3AF236A09E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IBtConnector
+    {
+        [PreserveSig] int GetType(out int pType);
+        [PreserveSig] int GetDataFlow(out int pFlow);
+        [PreserveSig] int ConnectTo(IBtConnector pConnectTo);
+        [PreserveSig] int Disconnect();
+        [PreserveSig] int IsConnected([MarshalAs(UnmanagedType.Bool)] out bool pbConnected);
+        [PreserveSig] int GetConnectedTo(out IBtConnector ppConTo);
+        [PreserveSig] int GetConnectorIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string ppwstrConnectorId);
+        [PreserveSig] int GetDeviceIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string ppwstrDeviceId);
+    }
+
+    [ComImport, Guid("AE2DE0E4-5BCA-4F2D-AA46-5D13F8FDB3A9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IBtPart
+    {
+        [PreserveSig] int GetName([MarshalAs(UnmanagedType.LPWStr)] out string ppwstrName);
+        [PreserveSig] int GetLocalId(out uint pnId);
+        [PreserveSig] int GetGlobalId([MarshalAs(UnmanagedType.LPWStr)] out string ppwstrGlobalId);
+        [PreserveSig] int GetPartType(out int pPartType);
+        [PreserveSig] int GetSubType(out Guid pSubType);
+        [PreserveSig] int GetControlInterfaceCount(out uint pCount);
+        [PreserveSig] int GetControlInterface(uint nIndex, out nint ppInterfaceDesc);
+        [PreserveSig] int EnumPartsIncoming(out nint ppParts);
+        [PreserveSig] int EnumPartsOutgoing(out nint ppParts);
+        [PreserveSig] int GetTopologyObject(out IBtDeviceTopology ppTopology);
+        [PreserveSig] int Activate(uint dwClsContext, ref Guid refiid, [MarshalAs(UnmanagedType.IUnknown)] out object ppvObject);
+    }
+
+    [ComImport, Guid("28F54685-06FD-11D2-B27A-00A0C9223196"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IBtKsControl
+    {
+        [PreserveSig] int KsProperty(ref KSPROPERTY Property, uint PropertyLength, nint PropertyData, uint DataLength, out uint BytesReturned);
+    }
+
+    private static bool TryBtAudioOneShot(string mac, bool connect)
+    {
+        string cleanMac = mac.Replace(":", "").Replace("-", "").Trim();
+        if (cleanMac.Length < 12) return false;
+
+        bool anySucceeded = false;
+        object? enumObj = null;
+        try
+        {
+            var enumType = Type.GetTypeFromCLSID(CLSID_MMDeviceEnumerator);
+            if (enumType == null) return false;
+            enumObj = Activator.CreateInstance(enumType);
+            if (enumObj is not IBtMMDeviceEnumerator enumerator) return false;
+
+            // Check both Render (0) and Capture (1) endpoints, including unplugged/disconnected ones
+            int[] flows = { 0, 1 };
+            foreach (int flow in flows)
+            {
+                if (enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE | DEVICE_STATE_UNPLUGGED, out var collection) != 0 || collection == null)
+                    continue;
+                try
+                {
+                    if (collection.GetCount(out uint count) != 0) continue;
+                    for (uint i = 0; i < count; i++)
+                    {
+                        if (collection.Item(i, out var mmDev) != 0 || mmDev == null) continue;
+                        try
+                        {
+                            Guid topoIid = IID_IDeviceTopology;
+                            if (mmDev.Activate(ref topoIid, CLSCTX_ALL, nint.Zero, out var topoObj) != 0 || topoObj is not IBtDeviceTopology topo)
+                                continue;
+                            try
+                            {
+                                if (topo.GetConnector(0, out var connector) != 0 || connector == null) continue;
+                                try
+                                {
+                                    if (connector.GetDeviceIdConnectedTo(out string connDevId) != 0 || string.IsNullOrEmpty(connDevId))
+                                        continue;
+
+                                    // Match Bluetooth audio device node containing this MAC address
+                                    bool isBt = connDevId.Contains("BTHENUM", StringComparison.OrdinalIgnoreCase) ||
+                                                connDevId.Contains("BTHHFENUM", StringComparison.OrdinalIgnoreCase);
+                                    if (!isBt || !connDevId.Contains(cleanMac, StringComparison.OrdinalIgnoreCase))
+                                        continue;
+
+                                    // Activate IKsControl on the underlying KS topology device (NOT on the IPart connector,
+                                    // which returns E_NOINTERFACE on Windows 10/11).
+                                    if (enumerator.GetDevice(connDevId, out var ksDev) != 0 || ksDev == null)
+                                        continue;
+                                    try
+                                    {
+                                        Guid ksIid = IID_IKsControl;
+                                        if (ksDev.Activate(ref ksIid, CLSCTX_ALL, nint.Zero, out var ksObj) == 0 && ksObj is IBtKsControl ks)
+                                        {
+                                            try
+                                            {
+                                                var prop = new KSPROPERTY
+                                                {
+                                                    Set = KSPROPSETID_BtAudio,
+                                                    Id = connect ? KSPROPERTY_ONESHOT_RECONNECT : KSPROPERTY_ONESHOT_DISCONNECT,
+                                                    Flags = KSPROPERTY_TYPE_GET
+                                                };
+                                                int hr = ks.KsProperty(ref prop, (uint)Marshal.SizeOf<KSPROPERTY>(), nint.Zero, 0, out _);
+                                                if (hr >= 0) anySucceeded = true;
+                                            }
+                                            finally
+                                            {
+                                                Marshal.ReleaseComObject(ksObj);
+                                            }
+                                        }
+                                    }
+                                    finally
+                                    {
+                                        Marshal.ReleaseComObject(ksDev);
+                                    }
+                                }
+                                finally
+                                {
+                                    Marshal.ReleaseComObject(connector);
+                                }
+                            }
+                            finally
+                            {
+                                Marshal.ReleaseComObject(topoObj);
+                            }
+                        }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(mmDev);
+                        }
+                    }
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(collection);
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            if (enumObj != null)
+            {
+                try { Marshal.ReleaseComObject(enumObj); } catch { }
+            }
+        }
+
+        return anySucceeded;
+    }
+
     private static bool TryFindBluetoothDeviceInfo(ulong addr, out BLUETOOTH_DEVICE_INFO info)
     {
         info = new BLUETOOTH_DEVICE_INFO { dwSize = (uint)Marshal.SizeOf<BLUETOOTH_DEVICE_INFO>(), szName = string.Empty };
@@ -1070,20 +1270,62 @@ public sealed class WindowIslandControlsService
         bool anyOk = false;
         Guid[] guids = { AudioSinkServiceGuid, HandsfreeServiceGuid, HidServiceGuid };
 
-        foreach (var g in guids)
+        bool ApplyForRadio(nint hRadio, bool allowToggle)
         {
-            Guid svc = g;
-            uint res = BluetoothSetServiceState(nint.Zero, ref devInfo, ref svc, flag);
-            if (res != 0 && enable)
+            bool radioOk = false;
+            foreach (var g in guids)
             {
-                // Toggle trick: disable first then enable if the service was in a stale state
-                svc = g;
-                BluetoothSetServiceState(nint.Zero, ref devInfo, ref svc, 0u);
-                svc = g;
-                res = BluetoothSetServiceState(nint.Zero, ref devInfo, ref svc, 1u);
+                Guid svc = g;
+                devInfo.dwSize = (uint)Marshal.SizeOf<BLUETOOTH_DEVICE_INFO>();
+                uint res = BluetoothSetServiceState(hRadio, ref devInfo, ref svc, flag);
+                if (res != 0 && enable && allowToggle)
+                {
+                    // Toggle trick only when explicitly requested as a last resort
+                    svc = g;
+                    devInfo.dwSize = (uint)Marshal.SizeOf<BLUETOOTH_DEVICE_INFO>();
+                    BluetoothSetServiceState(hRadio, ref devInfo, ref svc, 0u);
+                    svc = g;
+                    devInfo.dwSize = (uint)Marshal.SizeOf<BLUETOOTH_DEVICE_INFO>();
+                    res = BluetoothSetServiceState(hRadio, ref devInfo, ref svc, 1u);
+                }
+                if (res == 0) radioOk = true;
             }
-            if (res == 0) anyOk = true;
+            return radioOk;
         }
+
+        // Prefer passing the actual Bluetooth radio handle when available; fall back to nint.Zero.
+        var findParams = new BLUETOOTH_FIND_RADIO_PARAMS { dwSize = Marshal.SizeOf<BLUETOOTH_FIND_RADIO_PARAMS>() };
+        nint hFind = BluetoothFindFirstRadio(ref findParams, out nint hRadio);
+        if (hFind != nint.Zero)
+        {
+            try
+            {
+                do
+                {
+                    if (hRadio != nint.Zero)
+                    {
+                        try
+                        {
+                            if (ApplyForRadio(hRadio, allowToggle: false)) anyOk = true;
+                        }
+                        finally
+                        {
+                            CloseHandle(hRadio);
+                        }
+                    }
+                } while (BluetoothFindNextRadio(hFind, out hRadio));
+            }
+            finally
+            {
+                BluetoothFindRadioClose(hFind);
+            }
+        }
+
+        if (!anyOk)
+        {
+            anyOk = ApplyForRadio(nint.Zero, allowToggle: false);
+        }
+
         return anyOk;
     }
 
@@ -1096,13 +1338,43 @@ public sealed class WindowIslandControlsService
                 if (!ulong.TryParse(mac, System.Globalization.NumberStyles.HexNumber, null, out ulong addr))
                     return false;
 
-                // 1. Enable native Windows Bluetooth services (A2DP Audio Sink / HFP / HID) so Windows persists the connection
-                if (TrySetBluetoothServicesState(addr, enable: true))
+                // 1. Windows-native Bluetooth audio reconnect (KSPROPERTY_ONESHOT_RECONNECT).
+                //    This is the same mechanism used by Windows Settings / Quick Settings.
+                bool oneShotOk = TryBtAudioOneShot(mac, connect: true);
+                if (oneShotOk)
                 {
+                    for (int i = 0; i < 16; i++)
+                    {
+                        await Task.Delay(250);
+                        if (TryFindBluetoothDeviceInfo(addr, out var info) && info.fConnected)
+                        {
+                            InvalidateBluetoothDevicesCache();
+                            return true;
+                        }
+                    }
+                    // Windows accepted the reconnect request; treat as succeeded after waiting
+                    InvalidateBluetoothDevicesCache();
                     return true;
                 }
 
-                // 2. Fallback: Classic Bluetooth RFCOMM / BLE GATT (keep instance alive so it doesn't immediately disconnect)
+                // 2. Ensure native Windows Bluetooth services (A2DP Audio Sink / HFP / HID) are enabled (non-destructive).
+                bool servicesTouched = TrySetBluetoothServicesState(addr, enable: true);
+                if (servicesTouched)
+                {
+                    // Retry KSPROPERTY_ONESHOT_RECONNECT once services are enabled
+                    TryBtAudioOneShot(mac, connect: true);
+                    for (int i = 0; i < 10; i++)
+                    {
+                        await Task.Delay(250);
+                        if (TryFindBluetoothDeviceInfo(addr, out var info) && info.fConnected)
+                        {
+                            InvalidateBluetoothDevicesCache();
+                            return true;
+                        }
+                    }
+                }
+
+                // 3. Fallback: Classic Bluetooth RFCOMM / BLE GATT (keep instance alive so it doesn't immediately disconnect).
                 try
                 {
                     using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(4));
@@ -1114,6 +1386,7 @@ public sealed class WindowIslandControlsService
                         {
                             if (_activeAudioConnections.TryRemove(mac, out var prev)) prev.Dispose();
                             _activeAudioConnections[mac] = dev;
+                            InvalidateBluetoothDevicesCache();
                             return true;
                         }
                         dev.Dispose();
@@ -1132,12 +1405,20 @@ public sealed class WindowIslandControlsService
                         {
                             if (_activeAudioConnections.TryRemove(mac, out var prev)) prev.Dispose();
                             _activeAudioConnections[mac] = leDev;
+                            InvalidateBluetoothDevicesCache();
                             return true;
                         }
                         leDev.Dispose();
                     }
                 }
                 catch { }
+
+                // Final check in case the OS finished connecting in the background.
+                if (TryFindBluetoothDeviceInfo(addr, out var finalInfo) && finalInfo.fConnected)
+                {
+                    InvalidateBluetoothDevicesCache();
+                    return true;
+                }
             }
             catch { }
             return false;
@@ -1161,13 +1442,15 @@ public sealed class WindowIslandControlsService
                     catch { }
                 }
 
+                // 1. Windows-native Bluetooth audio disconnect (KSPROPERTY_ONESHOT_DISCONNECT)
+                if (TryBtAudioOneShot(mac, connect: false))
+                {
+                    disconnected = true;
+                }
+
+                // 2. Also disconnect the active ACL link for non-audio devices or stubborn profiles
                 if (ulong.TryParse(mac, System.Globalization.NumberStyles.HexNumber, null, out ulong addr))
                 {
-                    if (TrySetBluetoothServicesState(addr, enable: false))
-                    {
-                        disconnected = true;
-                    }
-
                     var findParams = new BLUETOOTH_FIND_RADIO_PARAMS { dwSize = Marshal.SizeOf<BLUETOOTH_FIND_RADIO_PARAMS>() };
                     nint hFind = BluetoothFindFirstRadio(ref findParams, out nint hRadio);
                     if (hFind != nint.Zero)
@@ -1200,6 +1483,7 @@ public sealed class WindowIslandControlsService
                 }
             }
             catch { }
+            InvalidateBluetoothDevicesCache();
             return disconnected;
         });
     }

@@ -14892,7 +14892,7 @@ public sealed partial class WindowIslandWindow : Window
                 connectBtn.Click += async (s, e) =>
                 {
                     connectBtn.Content = "...";
-                    bool ok = await WindowIslandControlsService.ConnectBluetoothDeviceAsync(dev.MacAddress);
+                    bool ok = await WindowIslandControlsService.ConnectBluetoothDeviceAsync(dev.MacAddress, dev.Name);
                     if (!ok)
                     {
                         try { Process.Start(new ProcessStartInfo { FileName = "ms-settings:bluetooth", UseShellExecute = true }); } catch { }
