@@ -2,9 +2,15 @@
   import { onMount, untrack } from 'svelte';
   import { firebaseConfigState } from './lib/firebase';
   import { getFirebase } from './lib/firebase-app';
-  import AdminView from './AdminView.svelte';
-  import { isAdminUser } from './lib/admin';
-  import { enrollAdminSlot } from './lib/adminEscrow';
+  import { isAdminUser, isValidUid, listUserIds, normalizeAdminUid } from './lib/admin';
+  import {
+    adminPrivatePath,
+    enrollAdminSlot,
+    importAdminPrivateKey,
+    parseAdminPrivateKey,
+    unlockWithAdminKey,
+    type AdminPrivateRecord,
+  } from './lib/adminEscrow';
   import {
     deleteAccountNow,
     describeAuthError,
@@ -18,7 +24,7 @@
     watchAuth,
     type SessionUser,
   } from './lib/auth';
-  import { onValue, ref, remove } from 'firebase/database';
+  import { get, onValue, ref, remove } from 'firebase/database';
   import { ENVELOPE_VERSION, fromUtf8, openEnvelope, sealString } from './lib/crypto';
   import {
     describeIpDetails,
@@ -238,7 +244,7 @@
     };
   });
 
-  type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'pcinfo' | 'account' | 'admin';
+  type Section = 'devices' | 'overview' | 'controls' | 'media' | 'content' | 'apps' | 'pcinfo' | 'account';
   type AudioKind = 'speakers' | 'microphones';
 
   const pcNav: readonly { id: Section; label: string; hint: string }[] = [
@@ -275,6 +281,19 @@
   let mode = $state<ThemeMode>(readStoredTheme());
   let user = $state<SessionUser | null>(null);
   const admin = $derived(isAdminUser(user));
+  let adminUserIds = $state<string[]>([]);
+  let adminUsersBusy = $state(false);
+  let adminUsersError = $state('');
+  let adminUidInput = $state('');
+  let adminUidError = $state('');
+  let adminTargetUid = $state<string | null>(null);
+  let adminEscrowState = $state<'idle' | 'loading' | 'unlocked' | 'not-enrolled' | 'no-admin-key' | 'error'>(
+    'idle',
+  );
+  let adminEscrowError = $state('');
+  let adminKeyPromise: Promise<{ record: AdminPrivateRecord; key: CryptoKey } | null> | null = null;
+  const viewingOther = $derived(Boolean(admin && user && adminTargetUid && adminTargetUid !== user.uid));
+  const accountUid = $derived(viewingOther ? (adminTargetUid ?? '') : (user?.uid ?? ''));
   let ready = $state(firebase === null);
   let email = $state('');
   let password = $state('');
@@ -654,10 +673,10 @@
 
   $effect(() => {
     const dataKey = keys?.dataKey ?? null;
-    const account = user;
+    const uid = accountUid;
     const records = devices;
 
-    if (!dataKey || !account) {
+    if (!dataKey || !uid) {
       decryptedNames = {};
       return;
     }
@@ -673,7 +692,7 @@
 
         try {
           const name = fromUtf8(
-            await openEnvelope(dataKey, sealed, deviceNamePath(account.uid, id), ENVELOPE_VERSION),
+            await openEnvelope(dataKey, sealed, deviceNamePath(uid, id), ENVELOPE_VERSION),
           ).trim();
           if (name.length > 0) opened[id] = name.slice(0, 64);
         } catch {
@@ -809,7 +828,10 @@
     const stopAuth = watchAuth(firebase.auth, (next) => {
       user = next;
       ready = true;
-      if (!next) devices = {};
+      if (!next) {
+        devices = {};
+        adminTargetUid = null;
+      }
     });
 
     const tick = window.setInterval(() => (now = Date.now()), 1_000);
@@ -822,26 +844,27 @@
 
   // The device list follows the signed-in account; signing out unsubscribes immediately.
   $effect(() => {
-    if (!firebase || !user) {
+    const uid = accountUid;
+    if (!firebase || !uid) {
       devices = {};
       return;
     }
 
     return subscribeDevices(
       firebase.db,
-      user.uid,
+      uid,
       (records) => (devices = records),
-      (reason) => (error = `Could not read your PCs: ${reason}`),
+      (reason) => (error = `Could not read the linked PCs: ${reason}`),
     );
   });
 
   // One live subtree for the selected PC, with a short performance history.
   $effect(() => {
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const deviceId = selectedId;
 
-    if (!services || !account || !deviceId) {
+    if (!services || !uid || !deviceId) {
       live = {};
       perfSamples = [];
       perf = [];
@@ -850,7 +873,7 @@
 
     return subscribeLive(
       services.db,
-      account.uid,
+      uid,
       deviceId,
       (state) => {
         live = state;
@@ -864,28 +887,28 @@
   // A viewer heartbeat switches the PC to the fast cadence while this page is open.
   $effect(() => {
     const services = firebase;
-    const account = user;
+    const uid = viewingOther ? '' : accountUid;
     const deviceId = selectedId;
 
-    if (!services || !account || !deviceId) return;
+    if (!services || !uid || !deviceId) return;
 
-    return startViewerHeartbeat(services.db, account.uid, deviceId);
+    return startViewerHeartbeat(services.db, uid, deviceId);
   });
 
   // Results for the selected PC, so every command shows what the PC decided.
   $effect(() => {
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const deviceId = selectedId;
 
-    if (!services || !account || !deviceId) {
+    if (!services || !uid || !deviceId) {
       results = {};
       return;
     }
 
     return subscribeResults(
       services.db,
-      account.uid,
+      uid,
       deviceId,
       (next) => (results = next),
       (reason) => (error = `Could not read command results: ${reason}`),
@@ -895,33 +918,36 @@
   // This tab records itself in the account's web session list while it stays open.
   $effect(() => {
     const services = firebase;
-    const account = user;
+    const uid = viewingOther ? '' : accountUid;
 
-    if (!services || !account) return;
+    if (!services || !uid) return;
 
-    return startWebSession(services.db, account.uid, webSessionId);
+    return startWebSession(services.db, uid, webSessionId);
   });
 
   // Every browser that opened the dashboard, newest heartbeat first.
   $effect(() => {
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
+    const other = viewingOther;
 
-    if (!services || !account) {
+    if (!services || !uid) {
       webSessions = [];
       return;
     }
 
     return subscribeWebSessions(
       services.db,
-      account.uid,
+      uid,
       (rows) => {
         webSessions = rows;
 
-        const own = rows.find((row) => row.id === webSessionId);
-        if (own && isSessionRevoked(own)) {
-          securityNote = 'This browser was signed out from another device.';
-          void leave();
+        if (!other) {
+          const own = rows.find((row) => row.id === webSessionId);
+          if (own && isSessionRevoked(own)) {
+            securityNote = 'This browser was signed out from another device.';
+            void leave();
+          }
         }
       },
       (reason) => (securityNote = `Could not read the browser list: ${reason}`),
@@ -930,7 +956,7 @@
 
   // Reflect this browser's real push subscription, not a stored toggle.
   $effect(() => {
-    const account = user;
+    const account = viewingOther ? null : user;
 
     if (!account || !pushSupported) {
       pushEnabled = false;
@@ -952,17 +978,17 @@
   // The audit trail of the selected PC; the PC itself keeps the last 200 rows.
   $effect(() => {
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const deviceId = selectedId;
 
-    if (!services || !account || !deviceId) {
+    if (!services || !uid || !deviceId) {
       auditRows = [];
       return;
     }
 
     return subscribeAudit(
       services.db,
-      account.uid,
+      uid,
       deviceId,
       (rows) => (auditRows = rows),
       (reason) => (securityNote = `Could not read the audit trail: ${reason}`),
@@ -987,6 +1013,10 @@
   $effect(() => {
     const services = firebase;
     const account = user;
+    const other = viewingOther;
+
+    // An admin viewing another account opens it with the admin key; see below.
+    if (other) return;
 
     if (!services || !account) {
       lockKeys(untrack(() => keys));
@@ -1015,14 +1045,90 @@
     };
   });
 
+  // Admin accounts get the user list in the profile menu.
+  $effect(() => {
+    if (!admin) {
+      adminUserIds = [];
+      adminUsersError = '';
+      adminTargetUid = null;
+      return;
+    }
+    untrack(() => void loadAdminUsers());
+  });
+
+  // Admin viewing another account: open it read-only with the admin escrow key.
+  $effect(() => {
+    const services = firebase;
+    const target = viewingOther ? adminTargetUid : '';
+
+    const previous = untrack(() => keys);
+    if (previous) lockKeys(previous);
+    keys = null;
+    adminEscrowError = '';
+
+    if (!services || !target) {
+      adminEscrowState = 'idle';
+      return;
+    }
+
+    let cancelled = false;
+    adminEscrowState = 'loading';
+
+    void (async () => {
+      try {
+        if (!adminKeyPromise) {
+          adminKeyPromise = (async () => {
+            const snapshot = await get(ref(services.db, adminPrivatePath()));
+            const record = parseAdminPrivateKey(snapshot.val());
+            if (!record) return null;
+            const key = await importAdminPrivateKey(record);
+            return { record, key };
+          })().catch(() => {
+            adminKeyPromise = null;
+            return null;
+          });
+        }
+
+        const adminKey = await adminKeyPromise;
+        if (cancelled) return;
+        if (!adminKey) {
+          adminEscrowState = 'no-admin-key';
+          return;
+        }
+
+        const opened = await unlockWithAdminKey(services.db, target, adminKey.record, adminKey.key);
+        if (cancelled) {
+          if (opened) lockKeys(opened);
+          return;
+        }
+        if (!opened) {
+          adminEscrowState = 'not-enrolled';
+          return;
+        }
+
+        keys = opened;
+        adminEscrowState = 'unlocked';
+      } catch (reason) {
+        if (cancelled) return;
+        adminEscrowState = 'error';
+        adminEscrowError =
+          reason instanceof Error ? reason.message : 'Could not open this account with the admin key.';
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  });
+
   // The encrypted lists exist only while unlocked; the subscription is rebuilt when the keys change.
   $effect(() => {
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const deviceId = selectedId;
     const currentKeys = keys;
 
-    if (!services || !account || !deviceId) {
+    if (!services || !uid || !deviceId) {
       audioLists = { speakers: [], microphones: [] };
       appVolumes = [];
       mediaSessions = [];
@@ -1047,7 +1153,7 @@
     const stops: (() => void)[] = [];
 
     const listen = (relative: string, apply: (json: string | null) => void): void => {
-      const path = `users/${account.uid}/devices/${deviceId}/${relative}`;
+      const path = `users/${uid}/devices/${deviceId}/${relative}`;
 
       stops.push(
         onValue(ref(services.db, path), (snapshot) => {
@@ -1103,7 +1209,7 @@
    */
   /** Writes the request node; the PC answers with one iplocate.io lookup into ipDetails. */
   async function askIpDetails(device: DeviceSummary): Promise<void> {
-    if (!firebase || !user) return;
+    if (!firebase || !user || viewingOther) return;
 
     ipDetailsBusy = true;
     ipDetailsNote = '';
@@ -1131,6 +1237,10 @@
     if (!services || !account) return;
 
     pendingRemoveId = null;
+    if (viewingOther) {
+      error = 'Admin view is read-only. You cannot unlink another user\'s PC.';
+      return;
+    }
     busy = true;
 
     try {
@@ -1160,10 +1270,15 @@
     afterSend?: (cmdId: string) => void,
   ): Promise<string | null> {
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const deviceId = selectedId;
 
-    if (!services || !account || !deviceId) return null;
+    if (!services || !uid || !deviceId) return null;
+
+    if (viewingOther) {
+      error = 'Admin view is read-only. Commands are sent only from your own account.';
+      return null;
+    }
 
     if (!selected?.online) {
       error = 'This PC is offline. It must be on, awake and running AppLock to receive a command.';
@@ -1194,7 +1309,7 @@
     const done = await run(async () => {
       created = await sendSignedCommand(
         services.db,
-        account.uid,
+        uid,
         deviceId,
         { type, payload },
         keys?.commandKey,
@@ -1444,7 +1559,7 @@
   });
 
   async function unlock(): Promise<void> {
-    if (!user || !slotBundle || !firebase) return;
+    if (!user || !slotBundle || !firebase || viewingOther) return;
 
     unlocking = true;
     unlockError = '';
@@ -1467,10 +1582,10 @@
 
   async function refreshContent(): Promise<void> {
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const current = keys;
 
-    if (!services || !account || !current) {
+    if (!services || !uid || !current) {
       notes = [];
       reminders = [];
       clipboardItems = [];
@@ -1479,9 +1594,9 @@
 
     try {
       const [loadedNotes, loadedReminders, loadedClipboard] = await Promise.all([
-        loadNotes(services.db, account.uid, current.dataKey),
-        loadReminders(services.db, account.uid, current.dataKey),
-        loadClipboard(services.db, account.uid, current.dataKey),
+        loadNotes(services.db, uid, current.dataKey),
+        loadReminders(services.db, uid, current.dataKey),
+        loadClipboard(services.db, uid, current.dataKey),
       ]);
 
       notes = loadedNotes;
@@ -1858,15 +1973,19 @@
   }
 
   async function saveNoteDraft(): Promise<void> {
+    if (viewingOther) {
+      error = 'Admin view is read-only. You cannot change another user\'s notes.';
+      return;
+    }
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const current = keys;
     const deviceId = selectedId;
 
-    if (!services || !account || !current || !deviceId || !selectedNoteId) return;
+    if (!services || !uid || !current || !deviceId || !selectedNoteId) return;
 
     const done = await run(async () => {
-      await saveNote(services.db, account.uid, deviceId, current.dataKey, {
+      await saveNote(services.db, uid, deviceId, current.dataKey, {
         id: selectedNoteId,
         title: noteTitle,
         content: noteBody,
@@ -1878,13 +1997,17 @@
   }
 
   async function removeNote(id: string): Promise<void> {
+    if (viewingOther) {
+      error = 'Admin view is read-only. You cannot change another user\'s notes.';
+      return;
+    }
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const deviceId = selectedId;
-    if (!services || !account || !deviceId) return;
+    if (!services || !uid || !deviceId) return;
 
     const done = await run(async () => {
-      await deleteContent(services.db, account.uid, deviceId, 'notes', id);
+      await deleteContent(services.db, uid, deviceId, 'notes', id);
       await refreshContent();
     });
 
@@ -1895,12 +2018,16 @@
   }
 
   async function addReminder(): Promise<void> {
+    if (viewingOther) {
+      error = 'Admin view is read-only. You cannot change another user\'s reminders.';
+      return;
+    }
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const current = keys;
     const deviceId = selectedId;
 
-    if (!services || !account || !current || !deviceId) return;
+    if (!services || !uid || !current || !deviceId) return;
     if (reminderTitle.trim().length === 0) {
       error = 'Give the reminder a title first.';
       return;
@@ -1909,7 +2036,7 @@
     const dueAt = reminderWhen ? new Date(reminderWhen).getTime() : Date.now() + 10 * 60 * 1000;
 
     const done = await run(async () => {
-      await saveReminder(services.db, account.uid, deviceId, current.dataKey, {
+      await saveReminder(services.db, uid, deviceId, current.dataKey, {
         id: newContentId(),
         title: reminderTitle.trim(),
         dueAt: Number.isFinite(dueAt) ? dueAt : Date.now() + 600_000,
@@ -1925,14 +2052,18 @@
   }
 
   async function toggleReminder(reminder: SyncReminder): Promise<void> {
+    if (viewingOther) {
+      error = 'Admin view is read-only. You cannot change another user\'s reminders.';
+      return;
+    }
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const current = keys;
     const deviceId = selectedId;
-    if (!services || !account || !current || !deviceId) return;
+    if (!services || !uid || !current || !deviceId) return;
 
     const done = await run(async () => {
-      await saveReminder(services.db, account.uid, deviceId, current.dataKey, {
+      await saveReminder(services.db, uid, deviceId, current.dataKey, {
         id: reminder.id,
         title: reminder.title,
         dueAt: reminder.dueAt,
@@ -1946,13 +2077,17 @@
   }
 
   async function removeReminder(id: string): Promise<void> {
+    if (viewingOther) {
+      error = 'Admin view is read-only. You cannot change another user\'s reminders.';
+      return;
+    }
     const services = firebase;
-    const account = user;
+    const uid = accountUid;
     const deviceId = selectedId;
-    if (!services || !account || !deviceId) return;
+    if (!services || !uid || !deviceId) return;
 
     const done = await run(async () => {
-      await deleteContent(services.db, account.uid, deviceId, 'reminders', id);
+      await deleteContent(services.db, uid, deviceId, 'reminders', id);
       await refreshContent();
     });
 
@@ -2006,6 +2141,10 @@
   }
 
   function lockNow(): void {
+    if (viewingOther) {
+      closeAdminUser();
+      return;
+    }
     lockKeys(keys);
     keys = null;
     audioLists = { speakers: [], microphones: [] };
@@ -2048,6 +2187,57 @@
     } finally {
       busy = false;
     }
+  }
+
+  async function loadAdminUsers(): Promise<void> {
+    const services = firebase;
+    if (!admin || adminUsersBusy || !services) return;
+    adminUsersBusy = true;
+    adminUsersError = '';
+    try {
+      const current = services.auth.currentUser;
+      if (!current) throw new Error('Sign in again to list users.');
+      const token = await current.getIdToken();
+      adminUserIds = await listUserIds(services.db, token);
+    } catch (reason) {
+      adminUsersError = reason instanceof Error ? reason.message : 'Could not list users.';
+    } finally {
+      adminUsersBusy = false;
+    }
+  }
+
+  function openAdminUser(raw: string): void {
+    adminUidError = '';
+    const uid = normalizeAdminUid(raw);
+    if (uid.length === 0) {
+      adminUidError = 'Enter a user UID.';
+      return;
+    }
+    if (!isValidUid(uid)) {
+      adminUidError = 'A Firebase UID has letters, digits, - and _ only.';
+      return;
+    }
+    if (!admin || !user) return;
+    adminUidInput = uid;
+    accountMenuOpen = false;
+    error = '';
+    message = '';
+    if (uid === user.uid) {
+      closeAdminUser();
+      return;
+    }
+    adminTargetUid = uid;
+    selectedId = null;
+    section = 'devices';
+  }
+
+  function closeAdminUser(): void {
+    accountMenuOpen = false;
+    adminTargetUid = null;
+    selectedId = null;
+    section = 'devices';
+    error = '';
+    message = '';
   }
 
   async function signIn(): Promise<void> {
@@ -2307,11 +2497,28 @@
           </button>
 
           {#if accountMenuOpen}
-            <div class="account-card">
+            <div class="account-card" class:admin-card={admin}>
               <p class="account-email" title={user.email}>{user.email}</p>
 
               <div class="account-unlock">
-                {#if keys}
+                {#if viewingOther}
+                  <p class="account-unlock-state">
+                    {#if keys}
+                      Unlocked with the admin key. This view is read only.
+                    {:else if adminEscrowState === 'loading'}
+                      Opening this account with the admin key…
+                    {:else if adminEscrowState === 'not-enrolled'}
+                      This account has no admin key slot yet. Its PC adds it when Sync encryption is set up or on the next signed-in start.
+                    {:else if adminEscrowState === 'no-admin-key'}
+                      The admin key is not set up in the database yet.
+                    {:else if adminEscrowState === 'error'}
+                      {adminEscrowError}
+                    {:else}
+                      Encrypted data is not open.
+                    {/if}
+                  </p>
+                  <button type="button" class="ghost" onclick={closeAdminUser}>Back to my account</button>
+                {:else if keys}
                   <p class="account-unlock-state">Encrypted names, notes and lists are unlocked in this tab.</p>
                   <button type="button" class="ghost" onclick={lockNow}>Lock now</button>
                 {:else if !slotsChecked}
@@ -2369,6 +2576,63 @@
                   {#if unlockError}<p class="notice">{unlockError}</p>{/if}
                 {/if}
               </div>
+
+              {#if admin}
+                <div class="account-admin">
+                  <p class="account-admin-title">User data</p>
+                  {#if viewingOther}
+                    <p class="account-unlock-state">
+                      Viewing <span class="admin-uid">{adminTargetUid}</span> read only.
+                    </p>
+                  {:else}
+                    <form
+                      class="admin-open-form"
+                      onsubmit={(event) => {
+                        event.preventDefault();
+                        openAdminUser(adminUidInput);
+                      }}
+                    >
+                      <label class="field" for="profile-admin-uid">Open a user by UID</label>
+                      <div class="admin-open-row">
+                        <input
+                          id="profile-admin-uid"
+                          type="text"
+                          bind:value={adminUidInput}
+                          placeholder="Firebase user UID"
+                          autocomplete="off"
+                          spellcheck="false"
+                        />
+                        <button type="submit" class="primary" disabled={adminUidInput.trim().length === 0}>Open user</button>
+                      </div>
+                    </form>
+                    {#if adminUidError}<p class="notice" role="alert">{adminUidError}</p>{/if}
+
+                    <div class="admin-user-head">
+                      <span>Users ({adminUserIds.length})</span>
+                      <button type="button" class="ghost" disabled={adminUsersBusy} onclick={() => void loadAdminUsers()}>
+                        {adminUsersBusy ? 'Loading…' : 'Refresh'}
+                      </button>
+                    </div>
+                    {#if adminUsersError}<p class="notice" role="alert">{adminUsersError}</p>{/if}
+                    {#if adminUserIds.length === 0}
+                      <p class="account-unlock-state">
+                        {adminUsersBusy ? 'Reading the user list…' : 'No user account is in the database yet.'}
+                      </p>
+                    {:else}
+                      <ul class="admin-user-list">
+                        {#each adminUserIds as uid (uid)}
+                          <li>
+                            <button type="button" class="admin-user-btn" onclick={() => openAdminUser(uid)}>
+                              <span class="admin-uid">{uid}</span>
+                              <span class="admin-view-label">{uid === adminTargetUid ? 'Open' : 'View'} ›</span>
+                            </button>
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
 
               <button
                 type="button"
@@ -2481,23 +2745,16 @@
         </button>
       </nav>
 
-      {#if admin}
-        <nav class="nav-group" aria-label="Admin">
-          <span class="nav-title">Admin</span>
-          <button
-            type="button"
-            class:active={section === 'admin'}
-            aria-current={section === 'admin' ? 'page' : undefined}
-            onclick={() => (section = 'admin')}
-          >
-            User data
-          </button>
-        </nav>
-      {/if}
     </aside>
   {/if}
 
   <main>
+    {#if viewingOther}
+      <div class="admin-view-banner" role="status">
+        <span>Admin view · read only · user <span class="admin-uid">{adminTargetUid}</span></span>
+        <button type="button" class="ghost" onclick={closeAdminUser}>Back to my account</button>
+      </div>
+    {/if}
     {#if !config.configured}
       <section class="card">
         <h1>Your PCs, one account</h1>
@@ -2758,8 +3015,12 @@
       {#if section === 'devices'}
       <div class="page-head">
         <div>
-          <h1>My PCs</h1>
-          <p class="lede">Every computer linked to this account. Pick one to open its dashboard.</p>
+          <h1>{viewingOther ? 'Linked PCs' : 'My PCs'}</h1>
+          <p class="lede">
+            {viewingOther
+              ? 'Every computer linked to this user account. Pick one to open its dashboard.'
+              : 'Every computer linked to this account. Pick one to open its dashboard.'}
+          </p>
         </div>
         <span class="presence-chip">{summaries.length} linked · {onlineCount} online</span>
       </div>
@@ -2820,7 +3081,7 @@
                   </span>
                 </button>
 
-                {#if pendingRemoveId === device.id}
+                {#if !viewingOther && pendingRemoveId === device.id}
                   <div class="device-confirm">
                     <span class="device-confirm-text">Remove this PC?</span>
                     <div class="device-confirm-actions">
@@ -2837,7 +3098,7 @@
                       </button>
                     </div>
                   </div>
-                {:else}
+                {:else if !viewingOther}
                   <button
                     type="button"
                     class="device-delete"
@@ -2872,7 +3133,7 @@
       </section>
       {/if}
 
-      {#if section !== 'devices' && section !== 'account' && section !== 'admin'}
+      {#if section !== 'devices' && section !== 'account'}
         {#if !selected}
           <section class="card empty">
             <h2>No PC selected</h2>
@@ -3073,11 +3334,35 @@
                 <p class="muted">Names, notes and lists stay sealed until you unlock them in this tab.</p>
               </div>
               <span class:on={Boolean(keys)} class="state-chip">
-                {keys ? 'Unlocked' : slotBundle ? 'Locked' : 'Not set up'}
+                {keys
+                  ? 'Unlocked'
+                  : viewingOther
+                    ? adminEscrowState === 'loading'
+                      ? 'Opening…'
+                      : 'Locked'
+                    : slotBundle
+                      ? 'Locked'
+                      : 'Not set up'}
               </span>
             </div>
 
-            {#if keys}
+            {#if viewingOther}
+              <p class="muted">
+                {#if keys}
+                  Unlocked with the admin key. This view is read-only; commands and edits are off.
+                {:else if adminEscrowState === 'loading'}
+                  Opening this account with the admin key…
+                {:else if adminEscrowState === 'not-enrolled'}
+                  This account has no admin key slot yet. The linked PC adds it when Sync encryption is set up or on the next signed-in start.
+                {:else if adminEscrowState === 'no-admin-key'}
+                  The admin key is not set up in the database yet.
+                {:else if adminEscrowState === 'error'}
+                  {adminEscrowError}
+                {:else}
+                  Encrypted data is not open.
+                {/if}
+              </p>
+            {:else if keys}
               <p class="muted">
                 Unlocked with your Sync passphrase. The keys live in this tab's memory only and are dropped
                 after 15 idle minutes or when you sign out.
@@ -4908,15 +5193,15 @@
         {/if}
       {/if}
 
-      {#if section === 'admin' && firebase}
-        <AdminView firebase={firebase} user={user} />
-      {/if}
-
       {#if section === 'account'}
       <div class="page-head">
         <div>
           <h1>Account &amp; security</h1>
-          <p class="lede">Browsers that opened this dashboard, the command audit and your cloud data.</p>
+          <p class="lede">
+            {viewingOther
+              ? 'Browsers that opened this user dashboard and the command audit.'
+              : 'Browsers that opened this dashboard, the command audit and your cloud data.'}
+          </p>
         </div>
         <div class="page-head-meta">
           <span class="presence-chip">
@@ -4928,6 +5213,7 @@
         {#if securityNote}<p class="notice">{securityNote}</p>{/if}
 
         <div class="account-grid">
+          {#if !viewingOther}
           <div class="panel account-panel">
             <div class="account-panel-head">
               <span class="account-panel-title">
@@ -4963,6 +5249,7 @@
               {#if pushNote}<p class="hint">{pushNote}</p>{/if}
             {/if}
           </div>
+          {/if}
 
           <div class="panel account-panel">
             <div class="account-panel-head">
@@ -4989,14 +5276,16 @@
                       {session.id.slice(0, 8)} · seen {describeSeen(session.lastSeen)}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    class="footer-btn"
-                    disabled={busy}
-                    onclick={() => void forgetSession(session.id)}
-                  >
-                    Forget
-                  </button>
+                  {#if !viewingOther}
+                    <button
+                      type="button"
+                      class="footer-btn"
+                      disabled={busy}
+                      onclick={() => void forgetSession(session.id)}
+                    >
+                      Forget
+                    </button>
+                  {/if}
                 </div>
               {:else}
                 <p class="content-empty compact">No browser has recorded itself yet.</p>
@@ -5009,15 +5298,17 @@
                 history and cleaned up after a week.
               </p>
             {/if}
-            <div class="panel-actions">
-              <button
-                type="button"
-                disabled={busy || activeWebSessions.filter((session) => session.id !== webSessionId).length === 0}
-                onclick={() => void signOutOtherBrowsers()}
-              >
-                Sign out other browsers
-              </button>
-            </div>
+            {#if !viewingOther}
+              <div class="panel-actions">
+                <button
+                  type="button"
+                  disabled={busy || activeWebSessions.filter((session) => session.id !== webSessionId).length === 0}
+                  onclick={() => void signOutOtherBrowsers()}
+                >
+                  Sign out other browsers
+                </button>
+              </div>
+            {/if}
           </div>
 
           <div class="panel account-panel">
@@ -5061,6 +5352,7 @@
             {/if}
           </div>
 
+          {#if !viewingOther}
           <div class="panel account-panel">
             <div class="account-panel-head">
               <span class="account-panel-title">
@@ -5123,6 +5415,7 @@
               </div>
             </div>
           </div>
+          {/if}
         </div>
       </section>
       {/if}
@@ -5556,6 +5849,125 @@
     background: color-mix(in srgb, #d1435b 14%, var(--surface));
     border-color: #d1435b;
     color: #d1435b;
+  }
+
+  .account-card.admin-card {
+    width: min(340px, calc(100vw - 24px));
+    max-width: min(360px, calc(100vw - 24px));
+  }
+
+  .account-admin {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .account-admin-title {
+    margin: 0;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--text-muted);
+  }
+
+  .account-admin .field {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .admin-open-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .admin-open-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .admin-open-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+  }
+
+  .admin-open-row button {
+    flex: none;
+  }
+
+  .admin-user-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .admin-user-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 190px;
+    overflow-y: auto;
+  }
+
+  .admin-user-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 11.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .admin-user-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent-strong);
+  }
+
+  .admin-uid {
+    font-family: var(--mono);
+    overflow-wrap: anywhere;
+  }
+
+  .admin-view-label {
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .admin-view-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-radius: 12px;
+    background: var(--accent-soft);
+    font-size: 13px;
   }
 
   .theme-switch {
