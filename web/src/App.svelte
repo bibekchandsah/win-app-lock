@@ -5612,10 +5612,11 @@
     border-radius: 8px;
     background: transparent;
     font-family: inherit;
-    font-size: 10.5px;
+    font-size: 13.5px;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--text-muted);
+    letter-spacing: 0.04em;
+    color: var(--text);
     text-align: left;
     user-select: none;
   }
