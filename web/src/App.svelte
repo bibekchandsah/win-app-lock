@@ -340,6 +340,7 @@
   let accountMenuOpen = $state(false);
   let accountMenuElement = $state<HTMLDivElement | null>(null);
   let navSections = $state({ pc: true, account: true });
+  let scrolledDown = $state(false);
   let devices = $state<Record<string, DeviceRecord>>({});
   let now = $state(Date.now());
   let selectedId = $state<string | null>(null);
@@ -994,6 +995,14 @@
       (rows) => (auditRows = rows),
       (reason) => (securityNote = `Could not read the audit trail: ${reason}`),
     );
+  });
+
+  // The topbar shows the selected PC status once the page head has scrolled away.
+  $effect(() => {
+    const onScroll = () => (scrolledDown = window.scrollY > 120);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   });
 
   // Success notes are toasts: they clear themselves, and a new one restarts the clock.
@@ -2479,6 +2488,13 @@
     </div>
 
     <div class="topbar-right">
+      {#if user && selected && scrolledDown && section !== 'devices' && section !== 'account'}
+        <span class="topbar-status" class:online={selected.online} role="status">
+          <span class="dot" class:online={selected.online} aria-hidden="true"></span>
+          <span class="topbar-status-name">{selected.name}</span>
+          <span class="topbar-status-label">{selected.online ? 'Online' : 'Offline'}</span>
+        </span>
+      {/if}
       {#if user}
         <div class="account-menu" bind:this={accountMenuElement}>
           <button
@@ -5754,6 +5770,47 @@
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
+  }
+
+  .topbar-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    max-width: 280px;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 12px;
+    white-space: nowrap;
+    animation: fadeIn 0.2s ease;
+  }
+
+  .topbar-status .dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .topbar-status .dot.online {
+    box-shadow: 0 0 0 3px color-mix(in srgb, #2fbf71 22%, transparent);
+  }
+
+  .topbar-status-name {
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .topbar-status-label {
+    color: var(--text-muted);
+  }
+
+  .topbar-status.online .topbar-status-label {
+    color: color-mix(in srgb, #2fbf71 70%, var(--text));
+    font-weight: 600;
   }
 
   .brand {
@@ -9977,6 +10034,24 @@
 
     .topbar {
       align-items: flex-start;
+    }
+
+    .brand-tag {
+      display: none;
+    }
+
+    .topbar-right {
+      gap: 8px;
+    }
+
+    .topbar-status {
+      gap: 5px;
+      padding: 5px 9px;
+      font-size: 11.5px;
+    }
+
+    .topbar-status-name {
+      display: none;
     }
 
     .device {
