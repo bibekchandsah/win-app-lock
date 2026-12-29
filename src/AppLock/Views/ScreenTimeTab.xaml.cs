@@ -325,6 +325,100 @@ public sealed partial class ScreenTimeTab : UserControl
         panel.Children.Add(MakeSettingRow("Limit warnings", "Notify before you reach a daily app limit.", warnings));
         panel.Children.Add(MakeSettingRow("Start AppLock with Windows", "Keep tracking available after you sign in.", startWithWindows));
 
+        // Excluded apps section (view & restore apps excluded from tracking)
+        panel.Children.Add(MakeSectionHeader("EXCLUDED APPS"));
+        var excludedPanel = new StackPanel { Spacing = 6 };
+        var storedAppLookup = ServiceContainer.ScreenTimeService.Store
+            .GetApps()
+            .ToDictionary(a => a.AppKey, a => a.DisplayName, StringComparer.OrdinalIgnoreCase);
+
+        void RebuildExcludedList()
+        {
+            excludedPanel.Children.Clear();
+            if (settings.ExcludedAppKeys.Count == 0)
+            {
+                excludedPanel.Children.Add(new Border
+                {
+                    Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+                    BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(14, 10, 14, 10),
+                    Child = new TextBlock
+                    {
+                        Text = "No excluded apps. Use the three-dot menu on any app row to exclude it from tracking.",
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = UsagePalette.SecondaryText
+                    }
+                });
+                return;
+            }
+
+            foreach (string key in settings.ExcludedAppKeys.ToList())
+            {
+                string displayName = storedAppLookup.TryGetValue(key, out var name) && !string.IsNullOrWhiteSpace(name)
+                    ? name
+                    : key;
+
+                var rowGrid = new Grid { ColumnSpacing = 12 };
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var info = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                info.Children.Add(new TextBlock
+                {
+                    Text = displayName,
+                    FontSize = 13,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                if (!string.Equals(displayName, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    info.Children.Add(new TextBlock
+                    {
+                        Text = key,
+                        FontSize = 11,
+                        Foreground = UsagePalette.SecondaryText,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                }
+                Grid.SetColumn(info, 0);
+                rowGrid.Children.Add(info);
+
+                var restoreBtn = new Button
+                {
+                    Content = "Track again",
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(10, 4, 10, 4),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                string capturedKey = key;
+                restoreBtn.Click += (_, _) =>
+                {
+                    settings.ExcludedAppKeys.RemoveAll(k => string.Equals(k, capturedKey, StringComparison.OrdinalIgnoreCase));
+                    ServiceContainer.ScreenTimeService.Save();
+                    RebuildExcludedList();
+                    RefreshView();
+                };
+                Grid.SetColumn(restoreBtn, 1);
+                rowGrid.Children.Add(restoreBtn);
+
+                excludedPanel.Children.Add(new Border
+                {
+                    Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+                    BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(14, 9, 14, 9),
+                    Child = rowGrid
+                });
+            }
+        }
+
+        RebuildExcludedList();
+        panel.Children.Add(excludedPanel);
+
         panel.Children.Add(note);
 
         var dialog = new ContentDialog
@@ -958,6 +1052,173 @@ public sealed partial class ScreenTimeTab : UserControl
 
         ServiceContainer.ScreenTimeService.Save();
         RefreshView();
+    }
+
+    private async void MostUsedInfoButton_Click(object sender, RoutedEventArgs e)
+    {
+        var range = new UsageRange(ViewModel.RangeKind, ViewModel.AnchorDate);
+        var settings = ViewModel.Settings;
+        var titles = ServiceContainer.ScreenTimeService.Store
+            .GetTopWindowTitlesAllApps(range.From, range.To, settings.ExcludedAppKeys, limit: 25);
+
+        var cardBg = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+        var cardBorder = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
+        var subtleBg = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        var accentBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+
+        var root = new StackPanel { Spacing = 10, MinWidth = 460, MaxWidth = 540 };
+        root.Children.Add(new TextBlock
+        {
+            Text = $"Top window titles across all apps · {range.Title}",
+            FontSize = 12.5,
+            Foreground = UsagePalette.SecondaryText,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        if (!settings.RememberWindowTitles)
+        {
+            root.Children.Add(new InfoBar
+            {
+                Severity = InfoBarSeverity.Informational,
+                IsOpen = true,
+                IsClosable = false,
+                Title = "Window title recording is off",
+                Message = "Enable 'Remember window titles' in Screen Time settings to collect new titles."
+            });
+        }
+
+        if (titles.Count == 0)
+        {
+            root.Children.Add(new Border
+            {
+                Background = cardBg,
+                BorderBrush = cardBorder,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(16, 20, 16, 20),
+                Child = new TextBlock
+                {
+                    Text = "No window titles recorded for this period yet.",
+                    FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = UsagePalette.SecondaryText
+                }
+            });
+        }
+        else
+        {
+            long maxSeconds = Math.Max(1, titles[0].Seconds);
+            var listStack = new StackPanel { Spacing = 6 };
+
+            foreach (var t in titles)
+            {
+                string cleanTitle = CleanWindowTitleForDisplay(t.Title);
+                var rowStack = new StackPanel { Spacing = 5 };
+
+                var topLine = new Grid { ColumnSpacing = 10 };
+                topLine.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                topLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var titleText = new TextBlock
+                {
+                    Text = cleanTitle,
+                    FontSize = 13,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                ToolTipService.SetToolTip(titleText, t.Title);
+                Grid.SetColumn(titleText, 0);
+                topLine.Children.Add(titleText);
+
+                var statsText = new TextBlock
+                {
+                    Text = UsageFormat.Duration(t.Seconds),
+                    FontSize = 12,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = UsagePalette.SecondaryText,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(statsText, 1);
+                topLine.Children.Add(statsText);
+
+                var metaLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                metaLine.Children.Add(new Border
+                {
+                    Background = subtleBg,
+                    BorderBrush = cardBorder,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Child = new TextBlock
+                    {
+                        Text = t.DisplayName,
+                        FontSize = 11,
+                        Foreground = UsagePalette.SecondaryText
+                    }
+                });
+                metaLine.Children.Add(new TextBlock
+                {
+                    Text = $"{t.Opens} {(t.Opens == 1 ? "open" : "opens")}",
+                    FontSize = 11,
+                    Foreground = UsagePalette.SecondaryText,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                var barTrack = new Grid
+                {
+                    Height = 3,
+                    Margin = new Thickness(0, 2, 0, 0)
+                };
+                barTrack.Children.Add(new Border
+                {
+                    Background = subtleBg,
+                    CornerRadius = new CornerRadius(2)
+                });
+                var barFill = new ProgressBar
+                {
+                    Minimum = 0,
+                    Maximum = maxSeconds,
+                    Value = t.Seconds,
+                    Height = 3,
+                    Foreground = accentBrush,
+                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent)
+                };
+                barTrack.Children.Add(barFill);
+
+                rowStack.Children.Add(topLine);
+                rowStack.Children.Add(metaLine);
+                rowStack.Children.Add(barTrack);
+
+                listStack.Children.Add(new Border
+                {
+                    Background = cardBg,
+                    BorderBrush = cardBorder,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(12, 9, 12, 9),
+                    Child = rowStack
+                });
+            }
+
+            root.Children.Add(new ScrollViewer
+            {
+                Content = listStack,
+                MaxHeight = 420,
+                Padding = new Thickness(0, 0, 10, 0),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            });
+        }
+
+        var dlg = new ContentDialog
+        {
+            Title = "Top window titles",
+            Content = root,
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+            RequestedTheme = ServiceContainer.CurrentTheme
+        };
+        await dlg.ShowAsync();
     }
 
     private void ExcludeFromTracking(AppUsageRowViewModel row)

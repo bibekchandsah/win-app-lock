@@ -601,6 +601,62 @@ public sealed class ScreenTimeStore : IAsyncDisposable
         return rows;
     }
 
+    public sealed record GlobalWindowTitleRow(string AppKey, string DisplayName, string Title, long Seconds, int Opens);
+
+    /// <summary>Returns the top recorded window titles across all apps inside the given date range.</summary>
+    public IReadOnlyList<GlobalWindowTitleRow> GetTopWindowTitlesAllApps(
+        DateOnly from,
+        DateOnly to,
+        IReadOnlyCollection<string>? excludedAppKeys = null,
+        int limit = 25)
+    {
+        var rows = new List<GlobalWindowTitleRow>();
+        EnsureInitialized();
+        Flush();
+
+        var excluded = excludedAppKeys != null && excludedAppKeys.Count > 0
+            ? new HashSet<string>(excludedAppKeys, StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT a.app_key, a.display_name, w.title, SUM(w.seconds) AS total, SUM(w.opens) AS opens
+            FROM window_title w
+            JOIN app a ON a.id = w.app_id
+            WHERE w.day BETWEEN $from AND $to
+            GROUP BY a.app_key, a.display_name, w.title
+            HAVING total > 0
+            ORDER BY total DESC
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        // Over-fetch slightly so filtering excluded keys still returns up to `limit`.
+        int fetchLimit = excluded != null ? Math.Clamp(limit * 3, limit, 200) : Math.Clamp(limit, 1, 100);
+        command.Parameters.AddWithValue("$limit", fetchLimit);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string appKey = reader.GetString(0);
+            if (excluded != null && excluded.Contains(appKey))
+                continue;
+
+            rows.Add(new GlobalWindowTitleRow(
+                appKey,
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt64(3),
+                reader.GetInt32(4)));
+
+            if (rows.Count >= limit)
+                break;
+        }
+
+        return rows;
+    }
+
     /// <summary>Deletes stored window titles when the user turns title recording off.</summary>
     public void ClearTitles()
     {

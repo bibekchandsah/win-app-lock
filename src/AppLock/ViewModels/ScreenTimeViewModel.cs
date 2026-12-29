@@ -44,6 +44,8 @@ public sealed partial class ScreenTimeViewModel : ObservableObject
     [ObservableProperty] private string _mostUsedTime = string.Empty;
     [ObservableProperty] private int _mostUsedColorIndex;
     [ObservableProperty] private ImageSource? _mostUsedIcon;
+    [ObservableProperty] private bool _hasMostUsed;
+    public AppUsageRowViewModel? MostUsedRow { get; private set; }
     [ObservableProperty] private bool _hasData;
     [ObservableProperty] private bool _showAllButton;
     [ObservableProperty] private string _showAllText = string.Empty;
@@ -135,7 +137,10 @@ public sealed partial class ScreenTimeViewModel : ObservableObject
         IsChartView = !IsMonthView;
         CanGoNext = range.CanGoNext(today);
 
-        var rows = _store.GetAppUsage(range.From, range.To);
+        var excludedKeys = new HashSet<string>(settings.ExcludedAppKeys, StringComparer.OrdinalIgnoreCase);
+        var rows = _store.GetAppUsage(range.From, range.To)
+            .Where(r => !excludedKeys.Contains(r.AppKey))
+            .ToList();
         var storedApps = _store.GetApps().ToDictionary(a => a.AppKey, StringComparer.OrdinalIgnoreCase);
         var icons = _store.GetAppIcons(rows.Select(r => r.AppKey));
         var rules = _lockManager.GetAllRules();
@@ -183,6 +188,8 @@ public sealed partial class ScreenTimeViewModel : ObservableObject
         }
 
         var mostUsed = visible.FirstOrDefault();
+        MostUsedRow = mostUsed;
+        HasMostUsed = mostUsed != null;
         MostUsedName = mostUsed?.DisplayName ?? "—";
         MostUsedTime = mostUsed != null ? UsageFormat.Duration(mostUsed.Seconds) : string.Empty;
         MostUsedColorIndex = mostUsed?.ColorIndex ?? 0;
