@@ -2710,7 +2710,7 @@
         >
           <option value="">Choose a PC…</option>
           {#each summaries as device (device.id)}
-            <option value={device.id}>{device.name}{device.online ? ' · online' : ''}</option>
+            <option value={device.id}>{device.name}</option>
           {/each}
         </select>
         {#if selected}<span class="presence">{selected.presenceLabel}</span>{/if}
@@ -5662,7 +5662,7 @@
     font: inherit;
     font-size: 13px;
     max-width: 100%;
-    padding: 8px 32px 8px 12px;
+    padding: 8px 28px 8px 12px;
     border-radius: 9px;
     border: 1px solid var(--border);
     background: var(--surface-2);
@@ -9881,7 +9881,7 @@
       width: auto;
       min-height: 36px;
       max-width: 170px;
-      padding: 0 30px 0 18px;
+      padding: 0 26px 0 18px;
       border-radius: 999px;
       border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
       background-color: var(--surface-2);
