@@ -10895,7 +10895,11 @@
     }
 
     .content-section-controls > .sort-select {
+      flex: 1 1 100%;
+      width: 100%;
       height: 40px;
+      padding: 0 12px;
+      font-size: 16px;
     }
 
     .note-list,
