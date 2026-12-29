@@ -1003,6 +1003,13 @@
     return () => clearTimeout(timer);
   });
 
+  // Error notes use the same toast stack and clear themselves after a little longer.
+  $effect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => (error = ''), 8000);
+    return () => clearTimeout(timer);
+  });
+
   // A device that was unlinked while selected simply closes its panel.
   $effect(() => {
     if (selectedId && !summaries.some((device) => device.id === selectedId)) selectedId = null;
@@ -3315,7 +3322,7 @@
               </div>
               
               {#if selected.ipDetails}
-                <details class="network-details-collapsible" open>
+                <details class="network-details-collapsible">
                   <summary class="network-details-toggle">
                     <span class="network-details-title">Full IP details</span>
                     <svg class="toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -5450,16 +5457,6 @@
       {/if}
     {/if}
 
-    {#if error}
-      <p class="banner error" role="alert">
-        <svg class="banner-icon" viewBox="0 0 20 20" aria-hidden="true">
-          <circle cx="10" cy="10" r="8" />
-          <path d="M10 5.8v4.6" />
-          <path d="M10 13.6v.1" />
-        </svg>
-        <span>{error}</span>
-      </p>
-    {/if}
   </main>
 
   <footer class="foot">
@@ -5467,8 +5464,19 @@
     <span>Owner-only database rules · email verified · AES-256-GCM content</span>
   </footer>
 
-  {#if message || acknowledgements.length > 0}
+  {#if message || error || acknowledgements.length > 0}
     <div class="toast-stack" aria-live="polite">
+      {#if error}
+        <div class="toast toast-error" role="alert">
+          <svg class="toast-icon" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" />
+            <path d="M10 5.8v4.6" />
+            <path d="M10 13.6v.1" />
+          </svg>
+          <span>{error}</span>
+          <button type="button" class="toast-close" aria-label="Dismiss" onclick={() => (error = '')}>×</button>
+        </div>
+      {/if}
       {#each acknowledgements as ack (ack.id)}
         <div class="toast" class:toast-error={ack.kind === 'error'} role="status">
           <svg class="toast-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -9599,7 +9607,7 @@
     color: color-mix(in srgb, #d64545 55%, var(--text));
   }
 
-  /* Success notes float as a toast instead of taking a line of the page. */
+  /* Success and error notes float as a toast instead of taking a line of the page. */
   .toast-stack {
     position: fixed;
     right: 20px;
@@ -9888,6 +9896,13 @@
 
     .nav-group .nav-title {
       display: none;
+    }
+
+    .toast-stack {
+      left: 12px;
+      right: 12px;
+      bottom: calc(84px + env(safe-area-inset-bottom));
+      max-width: none;
     }
 
     .device-picker + .nav-group {
