@@ -9901,6 +9901,20 @@
       display: none;
     }
 
+    /* Below the topbar the account card spans the screen, so nothing is cut off at the sides. */
+    .account-card,
+    .account-card.admin-card {
+      position: fixed;
+      top: calc(100% + 8px);
+      left: 12px;
+      right: 12px;
+      width: auto;
+      min-width: 0;
+      max-width: none;
+      max-height: calc(100dvh - 88px);
+      overflow-y: auto;
+    }
+
     .toast-stack {
       left: 12px;
       right: 12px;
