@@ -144,6 +144,11 @@ public sealed class TabGroupManager
 
         foreach (var w in list)
         {
+            if (!TabGroupRulesEngine.CanGroupWindow(ServiceContainer.Settings.TabGroups, w.ProcessName, w.ClassName, out string blockedReason))
+            {
+                logs.Add($"{w.ProcessName}: skipped ({blockedReason})");
+                continue;
+            }
             var res = host.AddWindow(w.Handle);
             logs.Add($"{w.ProcessName}: {res.Message}");
         }

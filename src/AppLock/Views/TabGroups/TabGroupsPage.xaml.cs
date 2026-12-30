@@ -38,6 +38,7 @@ public sealed partial class TabGroupsPage : Page
         LoadGroupingSettings();
         LoadAppearanceSettings();
         LoadTaskbarHotkeySettings();
+        LoadRulesSettings();
         RefreshWindows();
         RefreshUiState();
     }
@@ -168,6 +169,135 @@ public sealed partial class TabGroupsPage : Page
         var (ok, msg) = TabGroupsHotkeyService.CheckHotkeyConflict(RenameHotkeyBox.Text?.Trim());
         RenameHotkeyStatusText.Text = msg;
         AppendLog($"Rename hotkey check ({(ok ? "OK" : "CONFLICT")}): {msg}");
+    }
+
+    private void LoadRulesSettings()
+    {
+        _syncingSettings = true;
+        try
+        {
+            var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+            TabGroupRulesEngine.EnsureDefaultBlockList(s);
+            AutoGroupIdenticalToggle.IsOn = s.AutoGroupIdenticalWindows;
+            GroupOnModifierToggle.IsOn = s.GroupNewWindowsOnModifierKey;
+            AllowListModeToggle.IsOn = s.AllowListModeEnabled;
+            AllowBlankRulesToggle.IsOn = s.AllowBlankCatchAllRules;
+            BlockedAppsBox.Text = string.Join(", ", s.BlockedAppIds);
+            AllowedAppsBox.Text = string.Join(", ", s.AllowedAppIdsOnly);
+            RenderSavedGroups();
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+    }
+
+    private void RulesSetting_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncingSettings) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        s.AutoGroupIdenticalWindows = AutoGroupIdenticalToggle.IsOn;
+        s.GroupNewWindowsOnModifierKey = GroupOnModifierToggle.IsOn;
+        s.AllowListModeEnabled = AllowListModeToggle.IsOn;
+        s.AllowBlankCatchAllRules = AllowBlankRulesToggle.IsOn;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+    }
+
+    private void SaveListsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        s.BlockedAppIds = ParseCsv(BlockedAppsBox.Text);
+        s.AllowedAppIdsOnly = ParseCsv(AllowedAppsBox.Text);
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        AppendLog($"Saved lists: {s.BlockedAppIds.Count} blocked, {s.AllowedAppIdsOnly.Count} allowed.");
+    }
+
+    private void SaveActiveGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var groups = TabGroupManager.Shared.GetActiveGroups();
+        if (groups.Count == 0)
+        {
+            AppendLog("No active tab group to save.");
+            return;
+        }
+
+        var saved = GroupPersistenceService.SaveGroup(groups[0], SaveGroupNameBox.Text);
+        if (saved == null)
+        {
+            AppendLog("Could not capture executable paths for the active group.");
+            return;
+        }
+
+        SaveGroupNameBox.Text = string.Empty;
+        RenderSavedGroups();
+        AppendLog($"Saved group '{saved.Name}' ({saved.Members.Count} app(s)).");
+    }
+
+    private void RenderSavedGroups()
+    {
+        SavedGroupsPanel.Children.Clear();
+        var list = AppLock.Services.ServiceContainer.Settings.TabGroups.SavedGroups;
+        if (list.Count == 0)
+        {
+            SavedGroupsPanel.Children.Add(new TextBlock
+            {
+                Text = "No saved groups yet.",
+                FontSize = 11,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+            });
+            return;
+        }
+
+        foreach (var g in list)
+        {
+            var group = g;
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var title = new TextBlock
+            {
+                Text = $"{group.Name} ({group.Members.Count} app(s))",
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(title, 0);
+
+            var launchBtn = new Button { Content = "Relaunch" };
+            launchBtn.Click += (_, _) =>
+            {
+                var logs = GroupPersistenceService.RelaunchSavedGroup(group);
+                foreach (var line in logs) AppendLog(line);
+            };
+            Grid.SetColumn(launchBtn, 1);
+
+            var removeBtn = new Button { Content = "Remove" };
+            removeBtn.Click += (_, _) =>
+            {
+                AppLock.Services.ServiceContainer.Settings.TabGroups.SavedGroups.Remove(group);
+                AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+                RenderSavedGroups();
+            };
+            Grid.SetColumn(removeBtn, 2);
+
+            row.Children.Add(title);
+            row.Children.Add(launchBtn);
+            row.Children.Add(removeBtn);
+            SavedGroupsPanel.Children.Add(row);
+        }
+    }
+
+    private static List<string> ParseCsv(string? input)
+    {
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(input)) return list;
+        foreach (var part in input.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!string.IsNullOrWhiteSpace(part))
+                list.Add(part);
+        }
+        return list;
     }
 
     private void RenderAccentColors()

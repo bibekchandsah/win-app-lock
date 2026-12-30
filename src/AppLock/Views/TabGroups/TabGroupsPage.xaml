@@ -368,6 +368,61 @@
                 </StackPanel>
             </Border>
 
+            <!-- Rules, Block/Allow List & Saved Groups Card (Milestone 7) -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="18">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Rules, block/allow list &amp; saved groups"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+
+                    <ToggleSwitch x:Name="AutoGroupIdenticalToggle"
+                                  Header="Automatically group identical windows (same app + class)"
+                                  Toggled="RulesSetting_Toggled"/>
+                    <ToggleSwitch x:Name="GroupOnModifierToggle"
+                                  Header="Group newly opened windows when Ctrl is held"
+                                  Toggled="RulesSetting_Toggled"/>
+                    <ToggleSwitch x:Name="AllowListModeToggle"
+                                  Header="Only allow specified applications to be grouped (allow-list mode)"
+                                  Toggled="RulesSetting_Toggled"/>
+                    <ToggleSwitch x:Name="AllowBlankRulesToggle"
+                                  Header="Allow blank catch-all rules that group everything (off by default)"
+                                  Toggled="RulesSetting_Toggled"/>
+
+                    <TextBox x:Name="BlockedAppsBox"
+                             Header="Blocked apps (comma-separated process names)"
+                             TextWrapping="Wrap"
+                             PlaceholderText="AppLock, explorer, notepad, ApplicationFrameHost"/>
+                    <TextBox x:Name="AllowedAppsBox"
+                             Header="Allowed apps (used only when allow-list mode is enabled)"
+                             TextWrapping="Wrap"
+                             PlaceholderText="e.g. calc, mspaint"/>
+                    <Button Content="Save block/allow lists"
+                            Click="SaveListsButton_Click"
+                            HorizontalAlignment="Left"/>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <TextBlock Text="Saved groups (relaunches apps only — does not restore unsaved documents)"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="SaveGroupNameBox" PlaceholderText="Saved group name (e.g. Daily Workspace)"/>
+                        <Button Grid.Column="1" Content="Save first active group" Click="SaveActiveGroup_Click"/>
+                    </Grid>
+                    <StackPanel x:Name="SavedGroupsPanel" Spacing="6"/>
+                </StackPanel>
+            </Border>
+
             <!-- Active Groups Card -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
