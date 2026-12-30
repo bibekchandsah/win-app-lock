@@ -36,6 +36,7 @@ public sealed partial class TabGroupsPage : Page
         string integrity = WindowReparentingService.GetProcessIntegrityLabel(Environment.ProcessId, out _);
         ProcessIntegrityText.Text = $"Mode: Horizontal (Place tabs above) · AppLock integrity: {integrity}";
         LoadGroupingSettings();
+        LoadAppearanceSettings();
         RefreshWindows();
         RefreshUiState();
     }
@@ -86,6 +87,139 @@ public sealed partial class TabGroupsPage : Page
 
     private void GroupingSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveGroupingSettings();
     private void GroupingSetting_Toggled(object sender, RoutedEventArgs e) => SaveGroupingSettings();
+
+    private void LoadAppearanceSettings()
+    {
+        _syncingSettings = true;
+        try
+        {
+            var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+            PlacementCombo.SelectedIndex = (int)s.DefaultPlacement;
+            VisibilityCombo.SelectedIndex = (int)s.Visibility;
+            BackgroundBarToggle.IsOn = s.BackgroundBar;
+            TallerTabsToggle.IsOn = s.TallerTabs;
+            RenderAccentColors();
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+    }
+
+    private void SaveAppearanceSettings()
+    {
+        if (_syncingSettings) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        if (PlacementCombo.SelectedIndex >= 0) s.DefaultPlacement = (TabPlacement)PlacementCombo.SelectedIndex;
+        if (VisibilityCombo.SelectedIndex >= 0) s.Visibility = (TabVisibility)VisibilityCombo.SelectedIndex;
+        s.BackgroundBar = BackgroundBarToggle.IsOn;
+        s.TallerTabs = TallerTabsToggle.IsOn;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        TabGroupManager.Shared.RefreshAllAppearances();
+    }
+
+    private void AppearanceSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveAppearanceSettings();
+    private void AppearanceSetting_Toggled(object sender, RoutedEventArgs e) => SaveAppearanceSettings();
+
+    private void RenderAccentColors()
+    {
+        AccentColorsPanel.Children.Clear();
+        var colors = AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors;
+        if (colors.Count == 0)
+        {
+            AccentColorsPanel.Children.Add(new TextBlock
+            {
+                Text = "Default Windows Blue (#0078D4) is active. Add a named color above to customize.",
+                FontSize = 11,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+            });
+            return;
+        }
+
+        foreach (var color in colors)
+        {
+            var c = color;
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var swatch = new Border
+            {
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(ParseColor(c.Hex)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(swatch, 0);
+
+            var text = new TextBlock
+            {
+                Text = $"{c.Name} ({c.Hex})",
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(text, 1);
+
+            var deleteBtn = new Button { Content = "Remove" };
+            deleteBtn.Click += (_, _) =>
+            {
+                AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors.Remove(c);
+                AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+                RenderAccentColors();
+                TabGroupManager.Shared.RefreshAllAppearances();
+            };
+            Grid.SetColumn(deleteBtn, 2);
+
+            row.Children.Add(swatch);
+            row.Children.Add(text);
+            row.Children.Add(deleteBtn);
+            AccentColorsPanel.Children.Add(row);
+        }
+    }
+
+    private void AddAccentColor_Click(object sender, RoutedEventArgs e)
+    {
+        string name = NewColorNameBox.Text?.Trim() ?? string.Empty;
+        string hex = NewColorHexBox.Text?.Trim() ?? "#0078D4";
+        if (string.IsNullOrWhiteSpace(name)) name = "Accent";
+        if (!hex.StartsWith('#')) hex = "#" + hex;
+        if (hex.Length != 7)
+        {
+            AppendLog("Invalid color hex. Use format #RRGGBB (e.g. #0078D4).");
+            return;
+        }
+
+        AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors.Add(new NamedTabColor
+        {
+            Id = Guid.NewGuid().ToString("N")[..8],
+            Name = name,
+            Hex = hex.ToUpperInvariant()
+        });
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        NewColorNameBox.Text = string.Empty;
+        RenderAccentColors();
+        TabGroupManager.Shared.RefreshAllAppearances();
+        AppendLog($"Added accent color '{name}' ({hex.ToUpperInvariant()}).");
+    }
+
+    private static Windows.UI.Color ParseColor(string hex)
+    {
+        try
+        {
+            string clean = hex.Trim().TrimStart('#');
+            if (clean.Length == 6)
+            {
+                byte r = Convert.ToByte(clean[..2], 16);
+                byte g = Convert.ToByte(clean.Substring(2, 2), 16);
+                byte b = Convert.ToByte(clean.Substring(4, 2), 16);
+                return Windows.UI.Color.FromArgb(255, r, g, b);
+            }
+        }
+        catch { }
+        return Windows.UI.Color.FromArgb(255, 0, 120, 212);
+    }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {

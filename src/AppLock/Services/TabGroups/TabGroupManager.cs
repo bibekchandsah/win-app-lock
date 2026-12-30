@@ -133,14 +133,14 @@ public sealed class TabGroupManager
         _tracking.Start();
         _dragDetection.Start();
 
-        var host = new GroupHostWindow(_tracking, TabPlacement.Above);
+        var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement);
         host.GroupClosed += (_, _) =>
         {
             lock (_lock) _groups.Remove(host);
             GroupsChanged?.Invoke(this, EventArgs.Empty);
         };
 
-        logs.Add($"Created group host 0x{host.Handle.ToInt64():X} (Place tabs above).");
+        logs.Add($"Created group host 0x{host.Handle.ToInt64():X} ({host.Placement}).");
 
         foreach (var w in list)
         {
@@ -177,5 +177,13 @@ public sealed class TabGroupManager
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
         GroupsChanged?.Invoke(this, EventArgs.Empty);
         return restored;
+    }
+
+    public void RefreshAllAppearances()
+    {
+        List<GroupHostWindow> hosts;
+        lock (_lock) hosts = _groups.ToList();
+        foreach (var h in hosts)
+            h.RefreshAppearance();
     }
 }

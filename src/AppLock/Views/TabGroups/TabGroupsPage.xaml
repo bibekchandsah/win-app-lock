@@ -169,6 +169,71 @@
                 </StackPanel>
             </Border>
 
+            <!-- Tab Appearance & Accent Colors Card (Milestone 4) -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="18">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Tab appearance &amp; colors"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0"
+                                  x:Name="PlacementCombo"
+                                  Header="Default tab placement"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="AppearanceSetting_Changed">
+                            <ComboBoxItem Content="Place tabs above (compatible)"/>
+                            <ComboBoxItem Content="Integrate (auto-fallback when unsafe)"/>
+                        </ComboBox>
+                        <ComboBox Grid.Column="1"
+                                  x:Name="VisibilityCombo"
+                                  Header="Tab bar visibility"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="AppearanceSetting_Changed">
+                            <ComboBoxItem Content="Always visible"/>
+                            <ComboBoxItem Content="Show on active windows"/>
+                            <ComboBoxItem Content="Hide when maximized"/>
+                            <ComboBoxItem Content="Always hide"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="24">
+                        <ToggleSwitch x:Name="BackgroundBarToggle"
+                                      Header="Background bar under tabs"
+                                      Toggled="AppearanceSetting_Toggled"/>
+                        <ToggleSwitch x:Name="TallerTabsToggle"
+                                      Header="Taller tabs"
+                                      Toggled="AppearanceSetting_Toggled"/>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <TextBlock Text="Accent colors (paired with tab title/icon — never color alone)"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="NewColorNameBox" PlaceholderText="Color name (e.g. Work)"/>
+                        <TextBox Grid.Column="1" x:Name="NewColorHexBox" PlaceholderText="#0078D4" Text="#0078D4"/>
+                        <Button Grid.Column="2" Content="Add color" Click="AddAccentColor_Click"/>
+                    </Grid>
+                    <StackPanel x:Name="AccentColorsPanel" Spacing="6"/>
+                </StackPanel>
+            </Border>
+
             <!-- Grouping & Closing Behavior Card (Milestone 3) -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

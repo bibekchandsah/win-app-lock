@@ -341,6 +341,47 @@ public sealed class WindowReparentingService
 
     public static bool IsWindowAlive(IntPtr hWnd) => hWnd != IntPtr.Zero && IsWindow(hWnd);
 
+    /// <summary>
+    /// Detects whether a window can safely use "Integrate into title bar" mode.
+    /// Apps with custom/owner-drawn title bars (Chromium/Electron, Office, UWP) or
+    /// frameless windows silently fall back to "Place tabs above" per tabgroups.md §5.1.
+    /// </summary>
+    public static bool CanSafelyIntegrate(IntPtr hWnd, out string reason)
+    {
+        if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
+        {
+            reason = "Window is no longer valid.";
+            return false;
+        }
+
+        string className = GetWindowClassName(hWnd);
+        if (className is "Chrome_WidgetWin_1" or "Chrome_WidgetWin_0")
+        {
+            reason = "Custom Chromium/Electron title bar detected — using Place tabs above.";
+            return false;
+        }
+        if (className is "XLMAIN" or "OpusApp" or "PPTFrameClass" or "rctrl_renwnd32")
+        {
+            reason = "Office custom ribbon chrome detected — using Place tabs above.";
+            return false;
+        }
+        if (string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "UWP packaged frame detected — using Place tabs above.";
+            return false;
+        }
+
+        long style = GetWindowLongPtr(hWnd, GWL_STYLE).ToInt64();
+        if ((style & WS_CAPTION) != WS_CAPTION)
+        {
+            reason = "Window has no standard caption bar — using Place tabs above.";
+            return false;
+        }
+
+        reason = string.Empty;
+        return true;
+    }
+
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     [StructLayout(LayoutKind.Sequential)]

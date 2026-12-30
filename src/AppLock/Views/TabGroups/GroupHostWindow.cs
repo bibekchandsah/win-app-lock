@@ -14,7 +14,8 @@ namespace AppLock.Views.TabGroups;
 public sealed class GroupHostWindow : IDisposable
 {
     private const string HostClassName = "AppLock_TabGroups_Host_v1";
-    private const int TabStripHeight = 36;
+    private const int DefaultTabStripHeight = 36;
+    private const int TallerTabStripHeight = 46;
     private const int TabPaddingX = 12;
     private const int CloseGlyphWidth = 22;
 
@@ -26,6 +27,7 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_CLOSE = 0x0010;
     private const uint WM_ERASEBKGND = 0x0014;
     private const uint WM_LBUTTONDOWN = 0x0201;
+    private const uint WM_MOUSEMOVE = 0x0200;
     private const uint WM_MBUTTONDOWN = 0x0207;
     private const int SW_SHOW = 5;
     private const int TRANSPARENT = 1;
@@ -41,6 +43,60 @@ public sealed class GroupHostWindow : IDisposable
     private readonly Action _panicCloseCallback;
     private int _activeIndex;
     private bool _disposed;
+    private bool _isActiveWindow = true;
+    private bool _hoverRevealed;
+
+    private int TabStripHeight => GetEffectiveTabStripHeight();
+
+    private int GetEffectiveTabStripHeight()
+    {
+        var s = ServiceContainer.Settings.TabGroups;
+        bool visible = s.Visibility switch
+        {
+            TabVisibility.AlwaysVisible => true,
+            TabVisibility.ShowOnActive => _isActiveWindow,
+            TabVisibility.HideWhenMaximized => !IsHostMaximized(),
+            TabVisibility.AlwaysHide => _hoverRevealed,
+            _ => true
+        };
+        if (!visible) return 0;
+        return s.TallerTabs ? TallerTabStripHeight : DefaultTabStripHeight;
+    }
+
+    private bool IsHostMaximized() => Handle != IntPtr.Zero && IsZoomed(Handle);
+
+    public void RefreshAppearance()
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        LayoutTabs();
+        InvalidateRect(Handle, IntPtr.Zero, false);
+    }
+
+    private static uint ParseColorRefBgr(string? hex, uint fallbackBgr = 0x00D47800u)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return fallbackBgr;
+        string clean = hex.Trim().TrimStart('#');
+        if (clean.Length != 6) return fallbackBgr;
+        try
+        {
+            byte r = Convert.ToByte(clean[..2], 16);
+            byte g = Convert.ToByte(clean.Substring(2, 2), 16);
+            byte b = Convert.ToByte(clean.Substring(4, 2), 16);
+            return (uint)((b << 16) | (g << 8) | r);
+        }
+        catch
+        {
+            return fallbackBgr;
+        }
+    }
+
+    private uint GetActiveAccentColorBgr()
+    {
+        var colors = ServiceContainer.Settings.TabGroups.AccentColors;
+        if (colors.Count > 0)
+            return ParseColorRefBgr(colors[0].Hex);
+        return 0x00D47800u; // Windows Blue #0078D4
+    }
 
     public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
     public IntPtr Handle { get; private set; }
@@ -80,9 +136,23 @@ public sealed class GroupHostWindow : IDisposable
 
         _tracking.WindowTitleChanged += OnTrackedTitleChanged;
         _tracking.WindowDestroyed += OnTrackedWindowDestroyed;
+        _tracking.ForegroundChanged += OnForegroundChanged;
 
         ShowWindow(Handle, SW_SHOW);
         UpdateWindow(Handle);
+    }
+
+    private void OnForegroundChanged(object? sender, IntPtr hwnd)
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        bool nowActive = hwnd == Handle || _tabs.Exists(t => new IntPtr(t.Handle) == hwnd);
+        if (nowActive == _isActiveWindow) return;
+        _isActiveWindow = nowActive;
+        if (ServiceContainer.Settings.TabGroups.Visibility == TabVisibility.ShowOnActive)
+        {
+            LayoutTabs();
+            InvalidateRect(Handle, IntPtr.Zero, false);
+        }
     }
 
     public ReparentOperationResult AddWindow(IntPtr childHwnd)
@@ -94,18 +164,39 @@ public sealed class GroupHostWindow : IDisposable
         if (_tabs.Exists(t => t.Handle == childHwnd.ToInt64()))
             return new ReparentOperationResult { Succeeded = false, Message = "Window is already in this group." };
 
+        TabPlacement effectivePlacement = Placement;
+        string fallbackNote = string.Empty;
+        if (effectivePlacement == TabPlacement.Integrated &&
+            !WindowReparentingService.CanSafelyIntegrate(childHwnd, out string reason))
+        {
+            effectivePlacement = TabPlacement.Above;
+            fallbackNote = $" ({reason})";
+        }
+
+        int stripHeight = TabStripHeight;
         GetClientRect(Handle, out var rect);
         int contentWidth = Math.Max(200, rect.Right - rect.Left);
-        int contentHeight = Math.Max(150, rect.Bottom - rect.Top - TabStripHeight);
+        int contentHeight = Math.Max(150, rect.Bottom - rect.Top - stripHeight);
 
         var result = _reparenting.ReparentIntoHost(
             childHwnd,
             Handle,
-            Placement,
+            effectivePlacement,
             0,
-            TabStripHeight,
+            stripHeight,
             contentWidth,
             contentHeight);
+
+        if (!string.IsNullOrEmpty(fallbackNote))
+        {
+            result = new ReparentOperationResult
+            {
+                Succeeded = result.Succeeded,
+                LastWin32Error = result.LastWin32Error,
+                Snapshot = result.Snapshot,
+                Message = result.Message + fallbackNote
+            };
+        }
 
         if (result.Succeeded && result.Snapshot != null)
         {
@@ -227,6 +318,7 @@ public sealed class GroupHostWindow : IDisposable
         _disposed = true;
         _tracking.WindowTitleChanged -= OnTrackedTitleChanged;
         _tracking.WindowDestroyed -= OnTrackedWindowDestroyed;
+        _tracking.ForegroundChanged -= OnForegroundChanged;
         foreach (var snap in _tabs)
             _tracking.Untrack(new IntPtr(snap.Handle));
         _tabs.Clear();
@@ -247,6 +339,7 @@ public sealed class GroupHostWindow : IDisposable
         _disposed = true;
         _tracking.WindowTitleChanged -= OnTrackedTitleChanged;
         _tracking.WindowDestroyed -= OnTrackedWindowDestroyed;
+        _tracking.ForegroundChanged -= OnForegroundChanged;
         PanicRestoreService.Shared.UnregisterHostCloseCallback(_panicCloseCallback);
         RestoreAllHostedTabs();
 
@@ -267,14 +360,19 @@ public sealed class GroupHostWindow : IDisposable
         {
             GetClientRect(Handle, out var rect);
             int width = rect.Right - rect.Left;
+            int stripHeight = TabStripHeight;
+            _tabHitRects.Clear();
+            if (stripHeight <= 0) return;
 
-            var stripRect = new RECT { Left = 0, Top = 0, Right = width, Bottom = TabStripHeight };
-            IntPtr bgBrush = CreateSolidBrush(0x00242424);
+            var settings = ServiceContainer.Settings.TabGroups;
+            uint bgColor = settings.BackgroundBar ? 0x00242424u : 0x001B1B1Bu;
+            var stripRect = new RECT { Left = 0, Top = 0, Right = width, Bottom = stripHeight };
+            IntPtr bgBrush = CreateSolidBrush(bgColor);
             FillRect(hdc, ref stripRect, bgBrush);
             DeleteObject(bgBrush);
 
             SetBkMode(hdc, TRANSPARENT);
-            _tabHitRects.Clear();
+            uint accentColor = GetActiveAccentColorBgr();
 
             int x = 6;
             for (int i = 0; i < _tabs.Count; i++)
@@ -287,7 +385,7 @@ public sealed class GroupHostWindow : IDisposable
 
                 int tabWidth = Math.Min(250, Math.Max(120, label.Length * 7 + TabPaddingX * 2 + CloseGlyphWidth));
                 int closeLeft = x + tabWidth - CloseGlyphWidth;
-                var tabRect = new RECT { Left = x, Top = 4, Right = x + tabWidth, Bottom = TabStripHeight };
+                var tabRect = new RECT { Left = x, Top = 4, Right = x + tabWidth, Bottom = stripHeight };
                 _tabHitRects.Add((tabRect.Left, tabRect.Right, closeLeft));
 
                 IntPtr tabBrush = CreateSolidBrush(active ? 0x00464646u : 0x002E2E2Eu);
@@ -296,17 +394,18 @@ public sealed class GroupHostWindow : IDisposable
 
                 if (active)
                 {
-                    var accent = new RECT { Left = x, Top = TabStripHeight - 2, Right = x + tabWidth, Bottom = TabStripHeight };
-                    IntPtr accentBrush = CreateSolidBrush(0x00D47800u);
+                    var accent = new RECT { Left = x, Top = stripHeight - 3, Right = x + tabWidth, Bottom = stripHeight };
+                    IntPtr accentBrush = CreateSolidBrush(accentColor);
                     FillRect(hdc, ref accent, accentBrush);
                     DeleteObject(accentBrush);
                 }
 
                 SetTextColor(hdc, active ? 0x00FFFFFFu : 0x00CCCCCCu);
-                var textRect = new RECT { Left = x + 10, Top = 10, Right = closeLeft - 4, Bottom = TabStripHeight - 2 };
+                int textTop = settings.TallerTabs ? 12 : 8;
+                var textRect = new RECT { Left = x + 10, Top = textTop, Right = closeLeft - 4, Bottom = stripHeight - 3 };
                 DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
 
-                var closeRect = new RECT { Left = closeLeft, Top = 10, Right = x + tabWidth - 4, Bottom = TabStripHeight - 2 };
+                var closeRect = new RECT { Left = closeLeft, Top = textTop, Right = x + tabWidth - 4, Bottom = stripHeight - 3 };
                 DrawTextW(hdc, "×", 1, ref closeRect, 0x00000025); // DT_SINGLELINE | DT_CENTER | DT_VCENTER
 
                 x += tabWidth + 4;
@@ -315,6 +414,28 @@ public sealed class GroupHostWindow : IDisposable
         finally
         {
             EndPaint(Handle, ref ps);
+        }
+    }
+
+    private void OnMouseMove(int y)
+    {
+        if (ServiceContainer.Settings.TabGroups.Visibility != TabVisibility.AlwaysHide)
+        {
+            if (_hoverRevealed)
+            {
+                _hoverRevealed = false;
+                LayoutTabs();
+                InvalidateRect(Handle, IntPtr.Zero, false);
+            }
+            return;
+        }
+
+        bool shouldReveal = y <= 10 || (_hoverRevealed && y <= TallerTabStripHeight);
+        if (shouldReveal != _hoverRevealed)
+        {
+            _hoverRevealed = shouldReveal;
+            LayoutTabs();
+            InvalidateRect(Handle, IntPtr.Zero, false);
         }
     }
 
@@ -398,6 +519,10 @@ public sealed class GroupHostWindow : IDisposable
                 case WM_PAINT:
                     self.OnPaint();
                     return IntPtr.Zero;
+                case WM_MOUSEMOVE:
+                    int hy = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+                    self.OnMouseMove(hy);
+                    return IntPtr.Zero;
                 case WM_LBUTTONDOWN:
                     int x = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                     int y = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
@@ -465,6 +590,7 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool UpdateWindow(IntPtr hWnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
