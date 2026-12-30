@@ -442,21 +442,29 @@
                 </StackPanel>
             </Border>
 
-            <!-- Docs Summary Card -->
+            <!-- Plain-language Honest Limits Card -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="18">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="What might not work"
+                    <TextBlock Text="What might not work (Beta limits)"
                                FontSize="15"
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                    <TextBlock Text="UWP Store apps (e.g. Calculator), admin-elevated apps, and exclusive-fullscreen games cannot be reparented safely. See docs/tabgroups-spike.md and docs/tabgroups-compatibility.md for honest test results."
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="• UWP / Microsoft Store apps (e.g. Calculator) reject window reparenting (Win32 error 87) and are excluded by default."
+                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="• Admin-elevated apps cannot be grouped when AppLock runs non-elevated (Windows UIPI rule)."
+                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="• Exclusive-fullscreen games / DirectX apps are excluded by default to prevent black screens."
+                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="• Explorer and Windows 11 Notepad have native OS tabs, so they are excluded by default."
+                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="• Saved groups relaunch apps only — unsaved documents or session state are not restored."
+                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="• Vertical tabs are deferred until horizontal mode is manually verified across mixed-DPI multi-monitor, Electron, Office, and sleep/resume scenarios (see docs/tabgroups-spike.md &amp; docs/tabgroups-compatibility.md)."
+                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
             </Border>
 

@@ -262,6 +262,11 @@
     <Compile Include="..\..\src\AppLock\Sync\Power\PendingPowerAction.cs" Link="Sync\Power\PendingPowerAction.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Power\RadioPowerService.cs" Link="Sync\Power\RadioPowerService.cs" />
     <Compile Include="..\..\src\AppLock\Sync\Power\WifiScheduleService.cs" Link="Sync\Power\WifiScheduleService.cs" />
+    <!-- Tab Groups (Beta) models and pure services -->
+    <Compile Include="..\..\src\AppLock\Models\TabGroups\TabGroupsModels.cs" Link="Models\TabGroups\TabGroupsModels.cs" />
+    <Compile Include="..\..\src\AppLock\Models\TabGroups\TabGroupsSettings.cs" Link="Models\TabGroups\TabGroupsSettings.cs" />
+    <Compile Include="..\..\src\AppLock\Services\TabGroups\TabGroupRulesEngine.cs" Link="Services\TabGroups\TabGroupRulesEngine.cs" />
+    <Compile Include="..\..\src\AppLock\Services\TabGroups\TabGroupsHotkeyService.cs" Link="Services\TabGroups\TabGroupsHotkeyService.cs" />
   </ItemGroup>
 
   <ItemGroup>

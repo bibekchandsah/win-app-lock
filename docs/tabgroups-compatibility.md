@@ -20,3 +20,14 @@ Status legend:
 | Microsoft Excel / Office | `XLMAIN` | **Not yet tested** | Did not reparent user's active spreadsheet during automated spike. Ribbon chrome may require *Place tabs above*. |
 | UWP Settings | `ApplicationFrameWindow` | **Not yet tested** | Expected to fail identically to Calculator (`err=87`). |
 | DirectX / exclusive-fullscreen games | Various | **Excluded by default** | Not live-tested. Keep on default block list per spec §2.1 to avoid black screens/crashes. |
+
+## Delivery & Verification Status (2026-12-30)
+
+- **Automated tests added:** `tests/AppLock.Tests/TabGroups/TabGroupsTests.cs` covers default block list, allow-list mode, blank catch-all guard, `NeverGroup` rules, and hotkey chord parsing.
+- **Safety path verified in code:** One-click panic restore, `ProcessExit`/`UnhandledException` restore hooks, crash-manifest recovery on startup, `WM_DISPLAYCHANGE`/`WM_DPICHANGED` off-screen clamp, and dead-tab pruning.
+- **Manual checks still required before dropping the Beta label:**
+  - Elevated app ↔ non-elevated AppLock (both directions)
+  - Multi-monitor mixed-DPI drag & monitor disconnect
+  - Sleep/resume with a group open
+  - Live testing on Explorer, Notepad, Edge/Chrome, Electron (VS Code), Office, and Narrator accessibility pass
+  - Vertical tabs (Milestone 5) remain deferred until horizontal mode passes the manual checklist above.
