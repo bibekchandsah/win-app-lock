@@ -828,13 +828,36 @@ iplocate.io: 1000 request per day
 }
 ipinfo: no limit 
 
+Additional VS Code shortcuts in Note editor
+     - Shift+Alt+Up / Shift+Alt+Down: Duplicate current or selected line(s) up or down.
+     - Ctrl+Shift+K: Delete current or selected line(s).
+     - Ctrl+Enter / Ctrl+Shift+Enter: Insert a blank line below / above without breaking the current line.
+     - Tab / Shift+Tab: Indent / outdent selected lines by 2 spaces (multi-line aware).
+     - Ctrl+Alt+Up / Ctrl+Alt+Down line-selection extension
 
 
 
 
 let user add own firebase api key so that they are free to host on their own 
 for backend if user add it's own custom firebase api key .
-at the bottom add the option to add own firebase api key,
+at the bottom add the option to add own firebase api key, ipinfo, iplocate, github token with url so that user can find it easlily and before adding own custom api keys and token show the message what they need to add and from where they can get it and have to also change in url.
+in web add the option to add custom:
+FIREBASE_API_KEY
+FIREBASE_AUTH_DOMAIN
+FIREBASE_DATABASE_URL
+FIREBASE_PROJECT_ID
+FIREBASE_APP_ID
+
+in app:
+firebaseApiKey
+firebaseProjectId
+firebaseDatabaseUrl
+firebaseGoogleClientId
+firebaseGoogleClientSecret
+githubToken
+githubRepoName "applockSync",
+githubRepoVisibility "private",
+githubRepoUpload "uploads",
 
 
   apiKey: "AIzaSyA0LX7rlE76BqjArQxDrRc2RNI5vR9I2c0",
@@ -848,6 +871,7 @@ at the bottom add the option to add own firebase api key,
   client id: 447764728363-3rf1e7u4a8o0arp1bernrds1p778gcs7.apps.googleusercontent.com
 
 
+show note button next to password manager and it will contain all notes from all path and require app lock to open,
 
 
 
