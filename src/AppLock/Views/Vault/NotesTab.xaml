@@ -240,6 +240,7 @@
                 <Grid x:Name="EditorPanel" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
@@ -336,20 +337,91 @@
                         </Grid>
                     </Border>
 
-                    <!-- Plain-text editor (Markdown preview added in Milestone 4) -->
-                    <TextBox Grid.Row="1"
-                             x:Name="NoteBodyBox"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             Padding="16,12"
-                             FontSize="13.5"
-                             PlaceholderText="Start writing…"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto"
-                             TextChanged="NoteBodyBox_TextChanged"
-                             KeyDown="Editor_KeyDown"
-                             AutomationProperties.Name="Note content"/>
+                    <!-- Formatting toolbar + Edit / Preview / Split toggle -->
+                    <Border Grid.Row="1"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="12,6">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2">
+                                <Button Click="FmtBold_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                        ToolTipService.ToolTip="Bold (Ctrl+B)" AutomationProperties.Name="Bold">
+                                    <FontIcon Glyph="&#xE8DD;" FontSize="12"/>
+                                </Button>
+                                <Button Click="FmtItalic_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                        ToolTipService.ToolTip="Italic (Ctrl+I)" AutomationProperties.Name="Italic">
+                                    <FontIcon Glyph="&#xE8DB;" FontSize="12"/>
+                                </Button>
+                                <Button Click="FmtCode_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                        ToolTipService.ToolTip="Inline code" AutomationProperties.Name="Code">
+                                    <FontIcon Glyph="&#xE943;" FontSize="12"/>
+                                </Button>
+                                <Button Click="FmtLink_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                        ToolTipService.ToolTip="Insert link (Ctrl+K)" AutomationProperties.Name="Link">
+                                    <FontIcon Glyph="&#xE71B;" FontSize="12"/>
+                                </Button>
+                                <Button Click="FmtChecklist_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                        ToolTipService.ToolTip="Insert checklist item" AutomationProperties.Name="Checklist">
+                                    <FontIcon Glyph="&#xE762;" FontSize="12"/>
+                                </Button>
+                            </StackPanel>
+
+                            <Border Grid.Column="1"
+                                    CornerRadius="5"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    Padding="2">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <ToggleButton x:Name="ModeEditBtn" IsChecked="True" Click="EditorMode_Click" Tag="edit"
+                                                  Content="Edit" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"/>
+                                    <ToggleButton x:Name="ModeSplitBtn" IsChecked="False" Click="EditorMode_Click" Tag="split"
+                                                  Content="Split" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"/>
+                                    <ToggleButton x:Name="ModePreviewBtn" IsChecked="False" Click="EditorMode_Click" Tag="preview"
+                                                  Content="Preview" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Body editor + Native Markdown preview -->
+                    <Grid Grid.Row="2" x:Name="EditorSplitGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="EditCol" Width="*"/>
+                            <ColumnDefinition x:Name="PreviewCol" Width="0"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox Grid.Column="0"
+                                 x:Name="NoteBodyBox"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 Padding="16,12"
+                                 FontSize="13.5"
+                                 PlaceholderText="Start writing in Markdown…"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 TextChanged="NoteBodyBox_TextChanged"
+                                 KeyDown="Editor_KeyDown"
+                                 AutomationProperties.Name="Note content"/>
+
+                        <Border Grid.Column="1"
+                                x:Name="PreviewPane"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1,0,0,0"
+                                Visibility="Collapsed">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Padding="16,12">
+                                <ContentPresenter x:Name="MarkdownPreviewHost"/>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Grid>
         </Border>

@@ -60,6 +60,7 @@ public sealed partial class NotesTab : UserControl
     private bool _loadingEditor;
     private bool _isDirty;
     private bool _isSaving;
+    private string _editorMode = "edit";
     private DispatcherTimer? _autosaveTimer;
 
     public event EventHandler? VaultDataChanged;
@@ -180,6 +181,7 @@ public sealed partial class NotesTab : UserControl
             EditorPanel.Visibility = Visibility.Visible;
             NoteTitleBox.Text = entry.Title;
             NoteBodyBox.Text = body;
+            UpdateMarkdownPreview();
             UpdateOverflowMenuLabels(entry);
             SetSaveStatus("Saved", isError: false, showChip: true);
             _isDirty = false;
@@ -300,8 +302,80 @@ public sealed partial class NotesTab : UserControl
     private void NoteBodyBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_loadingEditor || _activeNote == null) return;
+        if (_editorMode != "edit") UpdateMarkdownPreview();
         MarkDirtyAndScheduleSave();
     }
+
+    private void UpdateMarkdownPreview()
+    {
+        if (MarkdownPreviewHost == null) return;
+        MarkdownPreviewHost.Content = MarkdownService.RenderToElement(NoteBodyBox.Text);
+    }
+
+    private void EditorMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not string mode) return;
+        _editorMode = mode;
+        ModeEditBtn.IsChecked = mode == "edit";
+        ModeSplitBtn.IsChecked = mode == "split";
+        ModePreviewBtn.IsChecked = mode == "preview";
+
+        switch (mode)
+        {
+            case "preview":
+                EditCol.Width = new GridLength(0);
+                NoteBodyBox.Visibility = Visibility.Collapsed;
+                PreviewCol.Width = new GridLength(1, GridUnitType.Star);
+                PreviewPane.BorderThickness = new Thickness(0);
+                PreviewPane.Visibility = Visibility.Visible;
+                UpdateMarkdownPreview();
+                break;
+            case "split":
+                EditCol.Width = new GridLength(1, GridUnitType.Star);
+                NoteBodyBox.Visibility = Visibility.Visible;
+                PreviewCol.Width = new GridLength(1, GridUnitType.Star);
+                PreviewPane.BorderThickness = new Thickness(1, 0, 0, 0);
+                PreviewPane.Visibility = Visibility.Visible;
+                UpdateMarkdownPreview();
+                break;
+            default:
+                EditCol.Width = new GridLength(1, GridUnitType.Star);
+                NoteBodyBox.Visibility = Visibility.Visible;
+                PreviewCol.Width = new GridLength(0);
+                PreviewPane.Visibility = Visibility.Collapsed;
+                break;
+        }
+    }
+
+    private void WrapSelection(string prefix, string suffix, string placeholder)
+    {
+        int start = NoteBodyBox.SelectionStart;
+        int len = NoteBodyBox.SelectionLength;
+        string text = NoteBodyBox.Text ?? string.Empty;
+        string selected = len > 0 ? text.Substring(start, len) : placeholder;
+        string replacement = prefix + selected + suffix;
+        NoteBodyBox.Text = text.Substring(0, start) + replacement + text.Substring(start + len);
+        NoteBodyBox.Focus(FocusState.Programmatic);
+        NoteBodyBox.SelectionStart = start + prefix.Length;
+        NoteBodyBox.SelectionLength = selected.Length;
+    }
+
+    private void InsertLinePrefix(string prefix)
+    {
+        int start = NoteBodyBox.SelectionStart;
+        string text = NoteBodyBox.Text ?? string.Empty;
+        int lineStart = text.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
+        NoteBodyBox.Text = text.Substring(0, lineStart) + prefix + text.Substring(lineStart);
+        NoteBodyBox.Focus(FocusState.Programmatic);
+        NoteBodyBox.SelectionStart = start + prefix.Length;
+        NoteBodyBox.SelectionLength = 0;
+    }
+
+    private void FmtBold_Click(object sender, RoutedEventArgs e) => WrapSelection("**", "**", "bold text");
+    private void FmtItalic_Click(object sender, RoutedEventArgs e) => WrapSelection("*", "*", "italic text");
+    private void FmtCode_Click(object sender, RoutedEventArgs e) => WrapSelection("`", "`", "code");
+    private void FmtLink_Click(object sender, RoutedEventArgs e) => WrapSelection("[", "](https://)", "link text");
+    private void FmtChecklist_Click(object sender, RoutedEventArgs e) => InsertLinePrefix("- [ ] ");
 
     private void MarkDirtyAndScheduleSave()
     {
@@ -355,11 +429,19 @@ public sealed partial class NotesTab : UserControl
     {
         bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        if (ctrl && e.Key == VirtualKey.S)
+        if (!ctrl) return;
+
+        if (e.Key == VirtualKey.S)
         {
             e.Handled = true;
             _autosaveTimer?.Stop();
             await SaveActiveNoteAsync();
+        }
+        else if (ReferenceEquals(sender, NoteBodyBox))
+        {
+            if (e.Key == VirtualKey.B) { e.Handled = true; WrapSelection("**", "**", "bold text"); }
+            else if (e.Key == VirtualKey.I) { e.Handled = true; WrapSelection("*", "*", "italic text"); }
+            else if (e.Key == VirtualKey.K) { e.Handled = true; WrapSelection("[", "](https://)", "link text"); }
         }
     }
 
