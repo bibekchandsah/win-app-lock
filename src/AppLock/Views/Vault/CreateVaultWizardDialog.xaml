@@ -349,6 +349,69 @@
                         </Grid>
                     </StackPanel>
                 </Border>
+
+                <!-- Optional TOTP Authenticator card (hidden for passwordless vaults) -->
+                <Border x:Name="TotpSetupCard"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="16,12">
+                    <StackPanel Spacing="10">
+                        <CheckBox x:Name="EnableTotpCheckBox"
+                                  Content="Add Authenticator App (TOTP) recovery &amp; unlock (optional)"
+                                  Checked="EnableTotpCheckBox_Changed"
+                                  Unchecked="EnableTotpCheckBox_Changed"/>
+                        <TextBlock Text="Use Google Authenticator, Authy, Bitwarden, or any TOTP app to unlock or recover this vault with a 6-digit code."
+                                   FontSize="11.5"
+                                   TextWrapping="Wrap"
+                                   Margin="28,-4,0,0"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+
+                        <StackPanel x:Name="TotpDetailsPanel" Spacing="10" Visibility="Collapsed">
+                            <ContentPresenter x:Name="TotpQrHost" HorizontalAlignment="Center"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,6">
+                                    <TextBlock x:Name="TotpSecretText"
+                                               FontFamily="Cascadia Code, Consolas, Courier New"
+                                               FontSize="12.5"
+                                               TextWrapping="Wrap"
+                                               IsTextSelectionEnabled="True"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                                <Button Grid.Column="1"
+                                        Click="CopyTotpSecretButton_Click"
+                                        CornerRadius="4"
+                                        VerticalAlignment="Center"
+                                        ToolTipService.ToolTip="Copy secret key">
+                                    <FontIcon Glyph="&#xE8C8;" FontFamily="Segoe Fluent Icons" FontSize="13"/>
+                                </Button>
+                            </Grid>
+                            <TextBox x:Name="TotpVerifyBox"
+                                     Header="Verify 6-digit code from your authenticator app"
+                                     PlaceholderText="000000"
+                                     MaxLength="6"
+                                     FontFamily="Cascadia Code, Consolas, Courier New"
+                                     CharacterSpacing="140"
+                                     CornerRadius="4"
+                                     TextChanged="ProofBox_TextChanged"/>
+                            <TextBlock x:Name="TotpErrorText"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource SystemErrorTextColor}"
+                                       Visibility="Collapsed"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
             </StackPanel>
 
             <!-- ===================== STEP 4: Options ===================== -->

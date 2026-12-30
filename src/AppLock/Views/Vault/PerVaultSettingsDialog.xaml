@@ -144,6 +144,87 @@
                         Click="HelloActionButton_Click"/>
             </Grid>
 
+            <!-- TOTP Authenticator section (hidden for passwordless vaults) -->
+            <StackPanel x:Name="TotpSectionPanel" Spacing="8">
+                <MenuFlyoutSeparator Margin="0,4"/>
+                <TextBlock Text="Authenticator Recovery (TOTP)" FontWeight="SemiBold" FontSize="14"
+                           Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TotpStatusText" Text="Not configured" FontSize="13"/>
+                        <TextBlock Text="Unlock or recover this vault with a 6-digit authenticator code" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button x:Name="TotpSetupButton"
+                                Content="Enable"
+                                CornerRadius="4"
+                                Click="TotpSetupButton_Click"/>
+                        <Button x:Name="TotpRemoveButton"
+                                Content="Remove"
+                                CornerRadius="4"
+                                Visibility="Collapsed"
+                                Click="TotpRemoveButton_Click"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Inline TOTP setup / regenerate panel -->
+                <Border x:Name="TotpInlineSetupPanel"
+                        Visibility="Collapsed"
+                        CornerRadius="8"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        Padding="12">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Scan this QR code in your authenticator app (or copy the secret), then enter the 6-digit code to save."
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <ContentPresenter x:Name="PerVaultTotpQrHost" HorizontalAlignment="Center"/>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PerVaultTotpSecretText"
+                                       Grid.Column="0"
+                                       FontFamily="Cascadia Code, Consolas, Courier New"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       IsTextSelectionEnabled="True"
+                                       VerticalAlignment="Center"/>
+                            <Button Grid.Column="1"
+                                    Click="PerVaultCopyTotpSecret_Click"
+                                    CornerRadius="4"
+                                    ToolTipService.ToolTip="Copy secret key">
+                                <FontIcon Glyph="&#xE8C8;" FontFamily="Segoe Fluent Icons" FontSize="13"/>
+                            </Button>
+                        </Grid>
+                        <TextBox x:Name="PerVaultTotpVerifyBox"
+                                 Header="6-digit verification code"
+                                 PlaceholderText="000000"
+                                 MaxLength="6"
+                                 FontFamily="Cascadia Code, Consolas, Courier New"
+                                 CharacterSpacing="140"
+                                 CornerRadius="4"/>
+                        <TextBlock x:Name="PerVaultTotpErrorText"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource SystemErrorTextColor}"
+                                   Visibility="Collapsed"
+                                   TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button Content="Cancel" CornerRadius="4" Click="PerVaultTotpCancel_Click"/>
+                            <Button Content="Verify &amp; Save" Style="{StaticResource AccentButtonStyle}" CornerRadius="4" Click="PerVaultTotpConfirm_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
             <MenuFlyoutSeparator Margin="0,4"/>
 
             <!-- Security & Maintenance -->

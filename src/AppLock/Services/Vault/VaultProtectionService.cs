@@ -178,6 +178,28 @@ public static class VaultProtectionService
         }
     }
 
+    public static void ApplyProtectionToAllEnabledVaults()
+    {
+#if !APPLOCK_TESTS
+        try
+        {
+            var settings = AppLock.Services.ServiceContainer.Settings?.Vault;
+            if (settings?.Vaults == null) return;
+
+            foreach (var reg in settings.Vaults)
+            {
+                if (string.IsNullOrEmpty(reg.Path) || !Directory.Exists(reg.Path)) continue;
+                bool enabled = reg.TamperProtectionEnabled ?? settings.EnableTamperProtection;
+                if (enabled)
+                {
+                    try { ApplyProtection(reg.Path); } catch { }
+                }
+            }
+        }
+        catch { }
+#endif
+    }
+
     public static void RemoveProtection(string vaultPath)
     {
         if (string.IsNullOrEmpty(vaultPath) || !Directory.Exists(vaultPath)) return;

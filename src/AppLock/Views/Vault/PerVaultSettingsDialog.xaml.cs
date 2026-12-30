@@ -18,6 +18,7 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
     private readonly VaultRegistration _registration;
     private bool _helloEnrolled;
     private bool _helloAvailable;
+    private byte[]? _pendingTotpSecret;
 
     public PerVaultSettingsDialog(VaultRegistration registration)
     {
@@ -94,6 +95,146 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
         // Tamper & delete protection (per-vault override, falls back to global setting)
         TamperProtectionToggle.IsOn = _registration.TamperProtectionEnabled
                                       ?? ServiceContainer.Settings.Vault.EnableTamperProtection;
+
+        RefreshTotpStatus();
+    }
+
+    private void RefreshTotpStatus()
+    {
+        if (_registration.IsPasswordless)
+        {
+            TotpSectionPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        TotpSectionPanel.Visibility = Visibility.Visible;
+        bool enrolled = TotpKeyService.IsEnrolledForVault(_registration.Id);
+        TotpStatusText.Text = enrolled ? "Enabled on this PC" : "Not configured";
+        TotpSetupButton.Content = enrolled ? "Regenerate" : "Enable";
+        TotpRemoveButton.Visibility = enrolled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void TotpSetupButton_Click(object sender, RoutedEventArgs e)
+    {
+        var session = ServiceContainer.VaultSessionManager.GetSession(_registration.Id);
+        if (session == null)
+        {
+            Hide();
+            await Task.Delay(150);
+            var unlockDlg = new UnlockVaultDialog(_registration) { XamlRoot = this.XamlRoot };
+            await unlockDlg.ShowAsync();
+            if (unlockDlg.UnlockedSession == null) return;
+
+            var reopened = new PerVaultSettingsDialog(_registration) { XamlRoot = this.XamlRoot };
+            reopened.Loaded += (_, _) => reopened.ShowInlineTotpSetup();
+            await reopened.ShowAsync();
+            return;
+        }
+
+        ShowInlineTotpSetup();
+    }
+
+    private void ShowInlineTotpSetup()
+    {
+        _pendingTotpSecret = TotpKeyService.GenerateSecret();
+        var uri = TotpKeyService.BuildOtpAuthUri(_registration.Name, _pendingTotpSecret);
+        PerVaultTotpQrHost.Content = WifiQrCode.CreateVisual(uri, size: 170);
+        PerVaultTotpSecretText.Text = TotpKeyService.FormatBase32ForDisplay(TotpKeyService.ToBase32(_pendingTotpSecret));
+        PerVaultTotpVerifyBox.Text = string.Empty;
+        PerVaultTotpErrorText.Visibility = Visibility.Collapsed;
+        TotpInlineSetupPanel.Visibility = Visibility.Visible;
+    }
+
+    private void PerVaultCopyTotpSecret_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingTotpSecret == null) return;
+        var pkg = new DataPackage();
+        pkg.SetText(TotpKeyService.ToBase32(_pendingTotpSecret));
+        Clipboard.SetContent(pkg);
+        Clipboard.Flush();
+    }
+
+    private void PerVaultTotpCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingTotpSecret != null)
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(_pendingTotpSecret);
+            _pendingTotpSecret = null;
+        }
+        TotpInlineSetupPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void PerVaultTotpConfirm_Click(object sender, RoutedEventArgs e)
+    {
+        PerVaultTotpErrorText.Visibility = Visibility.Collapsed;
+        if (_pendingTotpSecret == null || !TotpKeyService.VerifyCode(_pendingTotpSecret, PerVaultTotpVerifyBox.Text))
+        {
+            PerVaultTotpErrorText.Text = "Invalid 6-digit code. Check your authenticator app and try again.";
+            PerVaultTotpErrorText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var session = ServiceContainer.VaultSessionManager.GetSession(_registration.Id);
+        if (session == null)
+        {
+            PerVaultTotpErrorText.Text = "Vault is locked. Please unlock it first.";
+            PerVaultTotpErrorText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        try
+        {
+            var config = VaultStorage.LoadConfig(_registration.Path);
+            TotpKeyService.Enroll(session, config, _pendingTotpSecret);
+            VaultStorage.SaveConfig(_registration.Path, config, session.ConfigMacKey);
+
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(_pendingTotpSecret);
+            _pendingTotpSecret = null;
+            TotpInlineSetupPanel.Visibility = Visibility.Collapsed;
+            RefreshTotpStatus();
+            ShowStatus("Authenticator (TOTP) saved successfully.", InfoBarSeverity.Success);
+        }
+        catch (Exception ex)
+        {
+            PerVaultTotpErrorText.Text = $"Failed to save TOTP: {ex.Message}";
+            PerVaultTotpErrorText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void TotpRemoveButton_Click(object sender, RoutedEventArgs e)
+    {
+        var session = ServiceContainer.VaultSessionManager.GetSession(_registration.Id);
+        if (session == null)
+        {
+            Hide();
+            await Task.Delay(150);
+            var unlockDlg = new UnlockVaultDialog(_registration) { XamlRoot = this.XamlRoot };
+            await unlockDlg.ShowAsync();
+            session = unlockDlg.UnlockedSession;
+            if (session == null) return;
+
+            var unlockedConfig = VaultStorage.LoadConfig(_registration.Path);
+            TotpKeyService.Revoke(_registration.Id, unlockedConfig);
+            VaultStorage.SaveConfig(_registration.Path, unlockedConfig, session.ConfigMacKey);
+
+            var reopened = new PerVaultSettingsDialog(_registration) { XamlRoot = this.XamlRoot };
+            await reopened.ShowAsync();
+            return;
+        }
+
+        try
+        {
+            var config = VaultStorage.LoadConfig(_registration.Path);
+            TotpKeyService.Revoke(_registration.Id, config);
+            VaultStorage.SaveConfig(_registration.Path, config, session.ConfigMacKey);
+            TotpInlineSetupPanel.Visibility = Visibility.Collapsed;
+            RefreshTotpStatus();
+            ShowStatus("Authenticator (TOTP) removed for this vault.", InfoBarSeverity.Informational);
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"Failed to remove TOTP: {ex.Message}", InfoBarSeverity.Error);
+        }
     }
 
     private async Task RefreshHelloStatusAsync()

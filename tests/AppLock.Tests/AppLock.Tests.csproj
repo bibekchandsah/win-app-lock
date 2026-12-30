@@ -114,6 +114,7 @@
     <Compile Include="..\..\src\AppLock\Services\Vault\PasswordStrength.cs" Link="Services\Vault\PasswordStrength.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\VaultLockFile.cs" Link="Services\Vault\VaultLockFile.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\HelloKeyService.cs" Link="Services\Vault\HelloKeyService.cs" />
+    <Compile Include="..\..\src\AppLock\Services\Vault\TotpKeyService.cs" Link="Services\Vault\TotpKeyService.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\VaultSessionManager.cs" Link="Services\Vault\VaultSessionManager.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\VaultOperations.cs" Link="Services\Vault\VaultOperations.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\PreviewService.cs" Link="Services\Vault\PreviewService.cs" />

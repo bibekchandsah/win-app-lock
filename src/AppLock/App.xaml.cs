@@ -165,6 +165,19 @@ public partial class App : Application
             });
         };
 
+        // Automatically apply tamper & delete protection to all existing vaults that have it enabled
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                AppLock.Services.Vault.VaultProtectionService.ApplyProtectionToAllEnabledVaults();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Startup] Vault tamper protection apply failed: {ex.Message}");
+            }
+        });
+
         // Automatically repair BitLocker scheduled task path if app was updated or moved
         if (AppLock.Services.ServiceContainer.BitLockerSupportService.IsSupported &&
             AppLock.Services.ServiceContainer.BitLockerSupportService.IsElevated)

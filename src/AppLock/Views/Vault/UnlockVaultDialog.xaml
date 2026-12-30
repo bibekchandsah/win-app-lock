@@ -120,8 +120,38 @@
                                  CornerRadius="4"
                                  KeyDown="PasswordBox_KeyDown"/>
 
-                    <HyperlinkButton Content="Use recovery key instead"
-                                     Click="UseRecoveryKeyButton_Click"
+                    <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+                        <HyperlinkButton x:Name="UseTotpLink"
+                                         Content="Use authenticator (TOTP)"
+                                         Click="UseTotpButton_Click"
+                                         Visibility="Collapsed"
+                                         FontSize="12"
+                                         Padding="0,2"/>
+                        <HyperlinkButton Content="Use recovery key instead"
+                                         Click="UseRecoveryKeyButton_Click"
+                                         FontSize="12"
+                                         Padding="0,2"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- TOTP authenticator panel -->
+                <StackPanel x:Name="TotpPanel" Spacing="10" Visibility="Collapsed">
+                    <InfoBar Severity="Informational"
+                             IsOpen="True"
+                             IsClosable="False"
+                             Message="Enter the 6-digit code from your authenticator app to unlock or recover this vault."
+                             CornerRadius="6"/>
+                    <TextBox x:Name="TotpCodeBox"
+                             Header="Authenticator code"
+                             PlaceholderText="000000"
+                             MaxLength="6"
+                             FontFamily="Cascadia Code, Consolas, Courier New"
+                             CharacterSpacing="160"
+                             CornerRadius="4"
+                             KeyDown="TotpCodeBox_KeyDown"
+                             TextChanged="RecoveryKeyBox_TextChanged"/>
+                    <HyperlinkButton Content="Use password instead"
+                                     Click="UsePasswordButton_Click"
                                      FontSize="12"
                                      Padding="0,2"
                                      HorizontalAlignment="Right"/>

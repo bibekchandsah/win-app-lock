@@ -13,6 +13,7 @@ public sealed partial class UnlockVaultDialog : ContentDialog
 {
     private readonly VaultRegistration _registration;
     private bool _useRecoveryKey;
+    private bool _useTotp;
     private int _failedAttempts;
     private CancellationTokenSource? _cts;
 
@@ -40,6 +41,9 @@ public sealed partial class UnlockVaultDialog : ContentDialog
         ApplyTheme();
         Loaded += (s, e) => ApplyTheme();
         Loaded += async (_, _) => await InitHelloButtonAsync();
+        UseTotpLink.Visibility = (!_registration.IsPasswordless && TotpKeyService.IsEnrolledForVault(_registration.Id))
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void ApplyTheme()
@@ -88,17 +92,42 @@ public sealed partial class UnlockVaultDialog : ContentDialog
     private void UseRecoveryKeyButton_Click(object sender, RoutedEventArgs e)
     {
         _useRecoveryKey = true;
+        _useTotp = false;
         PasswordPanel.Visibility = Visibility.Collapsed;
+        TotpPanel.Visibility = Visibility.Collapsed;
         RecoveryKeyPanel.Visibility = Visibility.Visible;
         ErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    private void UseTotpButton_Click(object sender, RoutedEventArgs e)
+    {
+        _useTotp = true;
+        _useRecoveryKey = false;
+        PasswordPanel.Visibility = Visibility.Collapsed;
+        RecoveryKeyPanel.Visibility = Visibility.Collapsed;
+        TotpPanel.Visibility = Visibility.Visible;
+        ErrorText.Visibility = Visibility.Collapsed;
+        TotpCodeBox.Focus(FocusState.Programmatic);
     }
 
     private void UsePasswordButton_Click(object sender, RoutedEventArgs e)
     {
         _useRecoveryKey = false;
+        _useTotp = false;
         RecoveryKeyPanel.Visibility = Visibility.Collapsed;
+        TotpPanel.Visibility = Visibility.Collapsed;
         PasswordPanel.Visibility = Visibility.Visible;
         ErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    private async void TotpCodeBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            e.Handled = true;
+            if (await TryUnlockAsync())
+                Hide();
+        }
     }
 
     private async void PasswordBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
@@ -212,7 +241,18 @@ public sealed partial class UnlockVaultDialog : ContentDialog
         try
         {
             VaultSession session;
-            if (_useRecoveryKey)
+            if (_useTotp)
+            {
+                var code = TotpCodeBox.Text.Trim();
+                if (string.IsNullOrEmpty(code))
+                {
+                    ShowError("Please enter the 6-digit authenticator code.");
+                    return false;
+                }
+                session = await mgr.UnlockWithTotpAsync(_registration, code, forceTakeOver, _cts.Token);
+                TotpCodeBox.Text = "";
+            }
+            else if (_useRecoveryKey)
             {
                 var key = RecoveryKeyBox.Text.Trim();
                 if (string.IsNullOrEmpty(key))
@@ -270,9 +310,11 @@ public sealed partial class UnlockVaultDialog : ContentDialog
             PasswordBox.Password = "";
             RecoveryKeyBox.Text = "";
 
-            string msg = _useRecoveryKey
-                ? "Recovery key was not accepted. Check for typos."
-                : "Incorrect password.";
+            string msg = _useTotp
+                ? "Invalid authenticator code. Please try again."
+                : (_useRecoveryKey
+                    ? "Recovery key was not accepted. Check for typos."
+                    : "Incorrect password.");
 
             if (_failedAttempts >= 3)
                 msg += $" ({_failedAttempts} failed attempts)";

@@ -27,6 +27,7 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
 
     private string? _recoveryKeyFormatted;
     private byte[]? _rawRecoveryKey;
+    private byte[]? _pendingTotpSecret;
     private int _proofGroupIndex1 = -1;
     private int _proofGroupIndex2 = -1;
     private bool _isCustomPath;
@@ -153,8 +154,43 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
     private void OnStepShown()
     {
         // Keep the existing recovery key & proof inputs if the user goes back from Step 4.
-        if (_step == 3 && _rawRecoveryKey == null)
-            GenerateRecoveryKey();
+        if (_step == 3)
+        {
+            if (_rawRecoveryKey == null)
+                GenerateRecoveryKey();
+
+            bool isPasswordless = PasswordlessCheckBox.IsChecked == true;
+            TotpSetupCard.Visibility = isPasswordless ? Visibility.Collapsed : Visibility.Visible;
+            if (isPasswordless)
+            {
+                EnableTotpCheckBox.IsChecked = false;
+                TotpDetailsPanel.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void EnableTotpCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        bool enabled = EnableTotpCheckBox.IsChecked == true && PasswordlessCheckBox.IsChecked != true;
+        TotpDetailsPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        TotpErrorText.Visibility = Visibility.Collapsed;
+
+        if (enabled && _pendingTotpSecret == null)
+        {
+            _pendingTotpSecret = TotpKeyService.GenerateSecret();
+            var uri = TotpKeyService.BuildOtpAuthUri(VaultNameBox.Text.Trim(), _pendingTotpSecret);
+            TotpQrHost.Content = WifiQrCode.CreateVisual(uri, size: 170);
+            TotpSecretText.Text = TotpKeyService.FormatBase32ForDisplay(TotpKeyService.ToBase32(_pendingTotpSecret));
+        }
+    }
+
+    private void CopyTotpSecretButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingTotpSecret == null) return;
+        var pkg = new DataPackage();
+        pkg.SetText(TotpKeyService.ToBase32(_pendingTotpSecret));
+        Clipboard.SetContent(pkg);
+        Clipboard.Flush();
     }
 
     // ---- Step 1 validation --------------------------------------------
@@ -310,6 +346,18 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
             ProofErrorText.Text = "One or both groups don't match the recovery key. Check your copy carefully.";
             ProofErrorText.Visibility = Visibility.Visible;
             return false;
+        }
+
+        // Validate optional TOTP verification code if enabled
+        TotpErrorText.Visibility = Visibility.Collapsed;
+        if (PasswordlessCheckBox.IsChecked != true && EnableTotpCheckBox.IsChecked == true)
+        {
+            if (_pendingTotpSecret == null || !TotpKeyService.VerifyCode(_pendingTotpSecret, TotpVerifyBox.Text))
+            {
+                TotpErrorText.Text = "Enter the current 6-digit code from your authenticator app to confirm setup.";
+                TotpErrorText.Visibility = Visibility.Visible;
+                return false;
+            }
         }
 
         return true;
@@ -570,6 +618,10 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
                 effectivePassword = PasswordBox.Password;
             }
 
+            byte[]? totpSecretToEnroll = (!isPasswordless && EnableTotpCheckBox.IsChecked == true)
+                ? _pendingTotpSecret
+                : null;
+
             var reg = await VaultFactory.CreateVaultAsync(
                 name:            VaultNameBox.Text.Trim(),
                 vaultPath:       VaultPathBox.Text.Trim(),
@@ -577,7 +629,8 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
                 rawRecoveryKey:  _rawRecoveryKey!,
                 autoLockMinutes: autoLock,
                 progress:        progress,
-                ct:              _createCts.Token);
+                ct:              _createCts.Token,
+                totpSecret:      totpSecretToEnroll);
 
             CreatedRegistration = reg;
             reg.IsPasswordless = isPasswordless;
@@ -593,6 +646,8 @@ public sealed partial class CreateVaultWizardDialog : ContentDialog
             ConfirmPasswordBox.Password = "";
             if (_rawRecoveryKey != null)
                 CryptographicOperations.ZeroMemory(_rawRecoveryKey);
+            if (_pendingTotpSecret != null)
+                CryptographicOperations.ZeroMemory(_pendingTotpSecret);
 
             CreatingStatusText.Text = "Vault created successfully!";
             CreatingRing.IsActive = false;

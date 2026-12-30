@@ -34,7 +34,8 @@ public static class VaultFactory
         bool usesAdminPassword = false,
         int? autoLockMinutes = null,
         IProgress<(int Percent, string Status)>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        byte[]? totpSecret = null)
     {
         return await Task.Run(() =>
         {
@@ -106,6 +107,11 @@ public static class VaultFactory
                     Slots         = [passwordSlot, recoverySlot],
                     Verifier      = verifier
                 };
+
+                if (totpSecret != null && totpSecret.Length >= 10)
+                {
+                    TotpKeyService.Enroll(vmk, vaultId, config, totpSecret);
+                }
 
                 // ConfigMac is computed inside SaveConfig using the derived key
                 var configMacKey = VaultCrypto.DeriveConfigMacKey(vmk, vaultId);

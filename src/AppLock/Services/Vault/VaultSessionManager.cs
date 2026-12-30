@@ -256,6 +256,54 @@ public sealed class VaultSessionManager
         }, ct);
     }
 
+    // ---- TOTP unlock --------------------------------------------------
+
+    /// <summary>
+    /// Unlocks/recovers a vault using a 6-digit RFC 6238 TOTP code.
+    /// </summary>
+    public async Task<VaultSession> UnlockWithTotpAsync(
+        VaultRegistration reg,
+        string code,
+        bool forceTakeOver = false,
+        CancellationToken ct = default)
+    {
+        return await Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var lockHandle = VaultLockFile.Acquire(reg.Path, forceTakeOver);
+            try
+            {
+                var config = VaultStorage.LoadConfig(reg.Path);
+                var vmk = TotpKeyService.UnlockVmk(reg.Id, config, code);
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!VaultCrypto.CheckVerifier(vmk, config.VaultId, config.Verifier))
+                        throw new CryptographicException("Verifier check failed after TOTP unlock.");
+
+                    var indexKey = VaultCrypto.DeriveIndexKey(vmk, config.VaultId);
+                    var index = VaultStorage.LoadIndex(reg.Path, indexKey, config.VaultId);
+                    var session = new VaultSession(config.VaultId, reg.Path, reg.Name, vmk, index)
+                    {
+                        LockHandle = lockHandle
+                    };
+                    AddSession(session);
+                    return session;
+                }
+                catch
+                {
+                    CryptographicOperations.ZeroMemory(vmk);
+                    throw;
+                }
+            }
+            catch
+            {
+                lockHandle.Dispose();
+                throw;
+            }
+        }, ct);
+    }
+
     // ---- Windows Hello unlock ----------------------------------------
 
     /// <summary>
