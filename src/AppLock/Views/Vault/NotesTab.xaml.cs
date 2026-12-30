@@ -53,9 +53,11 @@ public sealed partial class NotesTab : UserControl
     private VaultSession? _session;
     private NotesService? _notesService;
     private readonly ObservableCollection<NoteListItemVm> _displayedNotes = new();
+    private readonly NotesSearchService _searchService = new();
     private readonly Dictionary<Guid, string> _previewCache = new();
     private NoteIndexEntry? _activeNote;
     private string _activeFilter = "all";
+    private string? _selectedTag;
     private string _sortOrder = "updated";
     private bool _loadingEditor;
     private bool _isDirty;
@@ -81,7 +83,9 @@ public sealed partial class NotesTab : UserControl
     {
         _session = session;
         _notesService = new NotesService(session);
+        _searchService.Clear();
         _previewCache.Clear();
+        _selectedTag = null;
         _activeNote = null;
         ShowEmptyEditor();
         RefreshNoteList();
@@ -90,11 +94,15 @@ public sealed partial class NotesTab : UserControl
     public void ClearSession()
     {
         _autosaveTimer?.Stop();
+        _searchService.Clear();
         _previewCache.Clear();
+        _selectedTag = null;
         _activeNote = null;
         _session = null;
         _notesService = null;
         _displayedNotes.Clear();
+        SidebarTagsPanel.Children.Clear();
+        TagsSectionHeader.Visibility = Visibility.Collapsed;
         ShowEmptyEditor();
     }
 
@@ -107,37 +115,148 @@ public sealed partial class NotesTab : UserControl
         }
     }
 
+    private void RefreshSidebarTags(IReadOnlyList<NoteIndexEntry> all)
+    {
+        if (SidebarTagsPanel == null || TagsSectionHeader == null) return;
+        SidebarTagsPanel.Children.Clear();
+
+        var tagCounts = all
+            .Where(n => !n.IsArchived)
+            .SelectMany(n => n.Tags)
+            .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Tag: g.First(), Count: g.Count()))
+            .OrderBy(t => t.Tag, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        TagsSectionHeader.Visibility = tagCounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (tag, count) in tagCounts)
+        {
+            bool isSelected = _activeFilter == "tag" && string.Equals(_selectedTag, tag, StringComparison.OrdinalIgnoreCase);
+            var btn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(10, 4, 10, 4),
+                CornerRadius = new CornerRadius(5),
+                BorderThickness = new Thickness(0),
+                Background = isSelected
+                    ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
+                    : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                Content = new Grid
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = $"#{tag}", FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Left, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new TextBlock { Text = count.ToString(), FontSize = 11, Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center }
+                    }
+                }
+            };
+            string capturedTag = tag;
+            btn.Click += (_, _) =>
+            {
+                _activeFilter = "tag";
+                _selectedTag = capturedTag;
+                FilterListView.SelectedItem = null;
+                RefreshNoteList();
+            };
+            SidebarTagsPanel.Children.Add(btn);
+        }
+    }
+
+    private void RefreshEditorTagChips(NoteIndexEntry entry)
+    {
+        if (EditorTagChipsPanel == null) return;
+        EditorTagChipsPanel.Children.Clear();
+        foreach (var tag in entry.Tags)
+        {
+            string captured = tag;
+            var removeBtn = new Button
+            {
+                Content = "×",
+                FontSize = 10,
+                Padding = new Thickness(3, 0, 3, 0),
+                MinWidth = 0,
+                MinHeight = 0,
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0)
+            };
+            ToolTipService.SetToolTip(removeBtn, $"Remove tag {tag}");
+            removeBtn.Click += async (_, _) => await RemoveTagAsync(captured);
+
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 2, 4, 2),
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 2,
+                    Children =
+                    {
+                        new TextBlock { Text = $"#{tag}", FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
+                        removeBtn
+                    }
+                }
+            };
+            EditorTagChipsPanel.Children.Add(chip);
+        }
+    }
+
+    private async void AddTagBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter || _notesService == null || _activeNote == null) return;
+        e.Handled = true;
+        string raw = AddTagBox.Text?.Trim() ?? string.Empty;
+        AddTagBox.Text = string.Empty;
+        if (raw.Length == 0) return;
+
+        var combined = NotesService.NormalizeTags(_activeNote.Tags.Append(raw));
+        if (combined.Count == _activeNote.Tags.Count) return;
+
+        try
+        {
+            _activeNote = await Task.Run(() => _notesService.UpdateMetadata(_activeNote.Id, tags: combined));
+            RefreshEditorTagChips(_activeNote);
+            RefreshNoteList(selectNoteId: _activeNote.Id);
+        }
+        catch
+        {
+            SetSaveStatus("Unable to save", isError: true, showChip: true);
+        }
+    }
+
+    private async Task RemoveTagAsync(string tag)
+    {
+        if (_notesService == null || _activeNote == null) return;
+        var updatedTags = _activeNote.Tags.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)).ToList();
+        try
+        {
+            _activeNote = await Task.Run(() => _notesService.UpdateMetadata(_activeNote.Id, tags: updatedTags));
+            RefreshEditorTagChips(_activeNote);
+            RefreshNoteList(selectNoteId: _activeNote.Id);
+        }
+        catch
+        {
+            SetSaveStatus("Unable to save", isError: true, showChip: true);
+        }
+    }
+
     private void RefreshNoteList(Guid? selectNoteId = null)
     {
         if (_notesService == null) return;
         var all = _notesService.GetAllNotes();
-        var recentCutoff = DateTime.UtcNow.AddDays(-NotesService.RecentWindowDays);
-
-        IEnumerable<NoteIndexEntry> filtered = _activeFilter switch
-        {
-            "pinned" => all.Where(n => n.IsPinned && !n.IsArchived),
-            "recent" => all.Where(n => !n.IsArchived && n.UpdatedAtUtc >= recentCutoff),
-            "archived" => all.Where(n => n.IsArchived),
-            _ => all.Where(n => !n.IsArchived)
-        };
+        RefreshSidebarTags(all);
 
         string query = NoteSearchBox?.Text?.Trim() ?? string.Empty;
-        if (!string.IsNullOrEmpty(query))
-        {
-            filtered = filtered.Where(n =>
-                (n.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                n.Tags.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase)));
-        }
+        var list = _searchService.Search(
+            all,
+            query,
+            filter: _activeFilter,
+            selectedTag: _selectedTag,
+            sortOrder: _sortOrder,
+            bodyLoader: entry => _notesService.ReadNoteBody(entry));
 
-        filtered = _sortOrder switch
-        {
-            "created" => filtered.OrderByDescending(n => n.IsPinned).ThenByDescending(n => n.CreatedAtUtc),
-            "az" => filtered.OrderByDescending(n => n.IsPinned).ThenBy(n => n.Title, StringComparer.OrdinalIgnoreCase),
-            "za" => filtered.OrderByDescending(n => n.IsPinned).ThenByDescending(n => n.Title, StringComparer.OrdinalIgnoreCase),
-            _ => filtered.OrderByDescending(n => n.IsPinned).ThenByDescending(n => n.UpdatedAtUtc)
-        };
-
-        var list = filtered.ToList();
         _displayedNotes.Clear();
         foreach (var entry in list)
         {
@@ -181,6 +300,7 @@ public sealed partial class NotesTab : UserControl
             EditorPanel.Visibility = Visibility.Visible;
             NoteTitleBox.Text = entry.Title;
             NoteBodyBox.Text = body;
+            RefreshEditorTagChips(entry);
             UpdateMarkdownPreview();
             UpdateOverflowMenuLabels(entry);
             SetSaveStatus("Saved", isError: false, showChip: true);
@@ -245,6 +365,7 @@ public sealed partial class NotesTab : UserControl
         if (FilterListView.SelectedItem is ListViewItem item && item.Tag is string tag)
         {
             _activeFilter = tag;
+            _selectedTag = null;
             RefreshNoteList();
         }
     }
@@ -276,6 +397,7 @@ public sealed partial class NotesTab : UserControl
         {
             var entry = vm.Entry;
             string body = await Task.Run(() => _notesService.ReadNoteBody(entry));
+            _searchService.SetCachedBody(entry.Id, body);
             if (!entry.IsSensitive)
                 _previewCache[entry.Id] = MakePreview(body);
             ShowEditorFor(entry, body);
@@ -405,6 +527,7 @@ public sealed partial class NotesTab : UserControl
                 _isDirty = false;
                 SetSaveStatus("Saved", isError: false, showChip: true);
             }
+            _searchService.SetCachedBody(noteId, body);
             if (!updated.IsSensitive)
                 _previewCache[noteId] = MakePreview(body);
             RefreshNoteList(selectNoteId: _activeNote?.Id);
@@ -429,6 +552,8 @@ public sealed partial class NotesTab : UserControl
     {
         bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        bool shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         if (!ctrl) return;
 
         if (e.Key == VirtualKey.S)
@@ -436,6 +561,21 @@ public sealed partial class NotesTab : UserControl
             e.Handled = true;
             _autosaveTimer?.Stop();
             await SaveActiveNoteAsync();
+        }
+        else if (e.Key == VirtualKey.F)
+        {
+            e.Handled = true;
+            NoteSearchBox.Focus(FocusState.Programmatic);
+        }
+        else if (e.Key == VirtualKey.N)
+        {
+            e.Handled = true;
+            NewNoteButton_Click(sender, new RoutedEventArgs());
+        }
+        else if (e.Key == VirtualKey.P && shift && _activeNote != null)
+        {
+            e.Handled = true;
+            PinNoteMenuItem_Click(sender, new RoutedEventArgs());
         }
         else if (ReferenceEquals(sender, NoteBodyBox))
         {
@@ -496,6 +636,99 @@ public sealed partial class NotesTab : UserControl
         }
     }
 
+    private async void DuplicateNoteMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_notesService == null || _activeNote == null) return;
+        await FlushPendingSaveAsync();
+        try
+        {
+            string copyTitle = string.IsNullOrWhiteSpace(_activeNote.Title)
+                ? "Untitled note (copy)"
+                : $"{_activeNote.Title} (copy)";
+            var copy = await Task.Run(() => _notesService.CreateNote(copyTitle, NoteBodyBox.Text, _activeNote.Tags, _activeNote.IsSensitive));
+            _searchService.SetCachedBody(copy.Id, NoteBodyBox.Text);
+            if (!copy.IsSensitive) _previewCache[copy.Id] = MakePreview(NoteBodyBox.Text);
+            RefreshNoteList(selectNoteId: copy.Id);
+            ShowEditorFor(copy, NoteBodyBox.Text);
+        }
+        catch
+        {
+            SetSaveStatus("Unable to duplicate", isError: true, showChip: true);
+        }
+    }
+
+    private async void AttachmentsMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_notesService == null || _activeNote == null || _session == null || XamlRoot == null) return;
+        await FlushPendingSaveAsync();
+
+        var count = _activeNote.AttachmentObjectIds.Count;
+        var panel = new StackPanel { Spacing = 10, MinWidth = 300 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = count == 0
+                ? "No attachments linked to this note yet."
+                : $"{count} encrypted vault file{(count == 1 ? "" : "s")} linked to this note.",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 13
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Attachments reuse the vault's existing Files storage and encryption pipeline.",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 11.5,
+            Opacity = 0.7
+        });
+
+        var dlg = new ContentDialog
+        {
+            Title = "Note Attachments",
+            Content = panel,
+            PrimaryButtonText = "Add file…",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            picker.FileTypeFilter.Add("*");
+            if (App.MainWindowInstance != null)
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindowInstance);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            }
+            var file = await picker.PickSingleFileAsync();
+            if (file == null) return;
+
+            try
+            {
+                var beforeIds = _session.Index.Items.Select(i => i.Id).ToHashSet();
+                var result = await VaultOperations.AddFileAsync(
+                    _session, file.Path, parentId: null, deleteOriginal: false);
+                if (!result.Success)
+                {
+                    SetSaveStatus("Attachment failed", isError: true, showChip: true);
+                    return;
+                }
+
+                var addedItem = _session.Index.Items.FirstOrDefault(i => !beforeIds.Contains(i.Id));
+                if (addedItem != null)
+                {
+                    _activeNote.AttachmentObjectIds.Add(addedItem.Id);
+                    await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
+                }
+                VaultDataChanged?.Invoke(this, EventArgs.Empty);
+                SetSaveStatus("Attachment added", isError: false, showChip: true);
+            }
+            catch
+            {
+                SetSaveStatus("Attachment failed", isError: true, showChip: true);
+            }
+        }
+    }
+
     private async void DeleteNoteMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (_notesService == null || _activeNote == null || XamlRoot == null) return;
@@ -519,6 +752,7 @@ public sealed partial class NotesTab : UserControl
         {
             Guid deletedId = _activeNote.Id;
             await Task.Run(() => _notesService.DeleteNoteToTrash(deletedId));
+            _searchService.Remove(deletedId);
             _previewCache.Remove(deletedId);
             _activeNote = null;
             ShowEmptyEditor();

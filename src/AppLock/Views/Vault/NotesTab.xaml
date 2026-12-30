@@ -24,41 +24,52 @@
                 BorderThickness="1"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 Padding="6,8">
-            <StackPanel Spacing="6">
-                <TextBlock Text="NOTES"
-                           FontSize="10.5"
-                           FontWeight="SemiBold"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Margin="10,2,0,2"/>
-                <ListView x:Name="FilterListView"
-                          SelectionMode="Single"
-                          SelectionChanged="FilterListView_SelectionChanged">
-                    <ListViewItem Tag="all" IsSelected="True">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE70B;" FontSize="13"/>
-                            <TextBlock Text="All Notes" FontSize="13"/>
-                        </StackPanel>
-                    </ListViewItem>
-                    <ListViewItem Tag="pinned">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE718;" FontSize="13"/>
-                            <TextBlock Text="Pinned" FontSize="13"/>
-                        </StackPanel>
-                    </ListViewItem>
-                    <ListViewItem Tag="recent">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE823;" FontSize="13"/>
-                            <TextBlock Text="Recent" FontSize="13"/>
-                        </StackPanel>
-                    </ListViewItem>
-                    <ListViewItem Tag="archived">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE7B8;" FontSize="13"/>
-                            <TextBlock Text="Archived" FontSize="13"/>
-                        </StackPanel>
-                    </ListViewItem>
-                </ListView>
-            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="NOTES"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Margin="10,2,0,2"/>
+                    <ListView x:Name="FilterListView"
+                              SelectionMode="Single"
+                              SelectionChanged="FilterListView_SelectionChanged">
+                        <ListViewItem Tag="all" IsSelected="True">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE70B;" FontSize="13"/>
+                                <TextBlock Text="All Notes" FontSize="13"/>
+                            </StackPanel>
+                        </ListViewItem>
+                        <ListViewItem Tag="pinned">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE718;" FontSize="13"/>
+                                <TextBlock Text="Pinned" FontSize="13"/>
+                            </StackPanel>
+                        </ListViewItem>
+                        <ListViewItem Tag="recent">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE823;" FontSize="13"/>
+                                <TextBlock Text="Recent" FontSize="13"/>
+                            </StackPanel>
+                        </ListViewItem>
+                        <ListViewItem Tag="archived">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE7B8;" FontSize="13"/>
+                                <TextBlock Text="Archived" FontSize="13"/>
+                            </StackPanel>
+                        </ListViewItem>
+                    </ListView>
+
+                    <TextBlock x:Name="TagsSectionHeader"
+                               Text="TAGS"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Margin="10,10,0,2"
+                               Visibility="Collapsed"/>
+                    <StackPanel x:Name="SidebarTagsPanel" Spacing="2"/>
+                </StackPanel>
+            </ScrollViewer>
         </Border>
 
         <!-- =================== 1. Note List =================== -->
@@ -249,7 +260,8 @@
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="0,0,0,1"
                             Padding="16,10">
-                        <Grid ColumnSpacing="10">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnSpacing="10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -323,6 +335,18 @@
                                                 <FontIcon Glyph="&#xE72E;"/>
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="Duplicate"
+                                                        Click="DuplicateNoteMenuItem_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE8C8;"/>
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="Attachments…"
+                                                        Click="AttachmentsMenuItem_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE723;"/>
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
                                         <MenuFlyoutSeparator/>
                                         <MenuFlyoutItem x:Name="DeleteNoteMenuItem"
                                                         Text="Delete"
@@ -334,7 +358,19 @@
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
-                        </Grid>
+                            </Grid>
+                            <!-- Inline tag chips + add tag box -->
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <StackPanel x:Name="EditorTagChipsPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"/>
+                                <TextBox x:Name="AddTagBox"
+                                         PlaceholderText="+ Tag"
+                                         Width="96"
+                                         FontSize="11.5"
+                                         Padding="6,2"
+                                         KeyDown="AddTagBox_KeyDown"
+                                         AutomationProperties.Name="Add tag to note"/>
+                            </StackPanel>
+                        </StackPanel>
                     </Border>
 
                     <!-- Formatting toolbar + Edit / Preview / Split toggle -->
