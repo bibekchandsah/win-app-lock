@@ -259,7 +259,7 @@ public sealed partial class TabGroupsPage : Page
         try
         {
             var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
-            TaskbarModeCombo.SelectedIndex = (int)s.TaskbarButtons;
+            UpdateTaskbarCards();
             CycleHotkeyBox.Text = s.CycleHotkey;
             RenameHotkeyBox.Text = s.RenameTabHotkey;
             CtrlTabToggle.IsOn = s.CtrlTabSwitchesTabs;
@@ -273,10 +273,9 @@ public sealed partial class TabGroupsPage : Page
     private void SaveTaskbarHotkeySettings()
     {
         if (!_isLoaded || _syncingSettings) return;
-        if (TaskbarModeCombo == null || CycleHotkeyBox == null ||
+        if (CycleHotkeyBox == null ||
             RenameHotkeyBox == null || CtrlTabToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
-        if (TaskbarModeCombo.SelectedIndex >= 0) s.TaskbarButtons = (TaskbarButtonMode)TaskbarModeCombo.SelectedIndex;
         s.CycleHotkey = CycleHotkeyBox.Text?.Trim() ?? "Win+`";
         s.RenameTabHotkey = RenameHotkeyBox.Text?.Trim() ?? "Ctrl+Shift+F1";
         s.CtrlTabSwitchesTabs = CtrlTabToggle.IsOn;
@@ -284,8 +283,28 @@ public sealed partial class TabGroupsPage : Page
         TabGroupManager.Shared.RefreshAllAppearances();
     }
 
-    private void TaskbarHotkeySetting_Changed(object sender, SelectionChangedEventArgs e) => SaveTaskbarHotkeySettings();
     private void TaskbarHotkeySetting_Toggled(object sender, RoutedEventArgs e) => SaveTaskbarHotkeySettings();
+
+    private void UpdateTaskbarCards()
+    {
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        StyleOption(TaskbarShowAllButton, TaskbarShowAllCheck, s.TaskbarButtons == TaskbarButtonMode.ShowAll);
+        StyleOption(TaskbarActiveOnlyButton, TaskbarActiveOnlyCheck, s.TaskbarButtons == TaskbarButtonMode.ShowActiveOnly);
+        StyleOption(TaskbarCombinedButton, TaskbarCombinedCheck, s.TaskbarButtons == TaskbarButtonMode.ShowCombined);
+    }
+
+    private void TaskbarModeOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded || _syncingSettings) return;
+        if (sender is not Button button || button.Tag is not string tag) return;
+        if (!Enum.TryParse(tag, out TaskbarButtonMode mode)) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        s.TaskbarButtons = mode;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        UpdateTaskbarCards();
+        TabGroupManager.Shared.RefreshAllAppearances();
+        AppendLog($"Taskbar button mode set to {mode}.");
+    }
 
     private void CheckCycleHotkey_Click(object sender, RoutedEventArgs e)
     {

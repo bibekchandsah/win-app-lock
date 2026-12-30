@@ -194,14 +194,129 @@
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
 
-                    <ComboBox x:Name="TaskbarModeCombo"
-                              Header="Taskbar button behavior"
-                              HorizontalAlignment="Stretch"
-                              SelectionChanged="TaskbarHotkeySetting_Changed">
-                        <ComboBoxItem Content="Show all buttons (default)"/>
-                        <ComboBoxItem Content="Show only active window"/>
-                        <ComboBoxItem Content="Show one combined button"/>
-                    </ComboBox>
+                    <TextBlock Text="How should taskbar buttons for grouped windows appear?"
+                               FontSize="13"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                x:Name="TaskbarShowAllButton"
+                                Tag="ShowAll"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="TaskbarModeOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="64" CornerRadius="8" Background="#E6ECF5" Padding="10">
+                                    <Border Background="#FFFFFF" CornerRadius="6" BorderBrush="#BFCBDA" BorderThickness="1" Height="40" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <StackPanel Spacing="3">
+                                                <Border Width="18" Height="18" CornerRadius="4" Background="#4C8BF5" BorderBrush="#2F6FD8" BorderThickness="1" HorizontalAlignment="Center"/>
+                                                <Border Width="14" Height="2" CornerRadius="1" Background="#2F6FD8" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Spacing="3">
+                                                <Border Width="18" Height="18" CornerRadius="4" Background="#3DBE6B" HorizontalAlignment="Center"/>
+                                                <Border Width="12" Height="2" CornerRadius="1" Background="#C9D3E0" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Spacing="3">
+                                                <Border Width="18" Height="18" CornerRadius="4" Background="#8B6BE8" HorizontalAlignment="Center"/>
+                                                <Border Width="12" Height="2" CornerRadius="1" Background="#C9D3E0" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Spacing="3">
+                                                <Border Width="18" Height="18" CornerRadius="4" Background="#F0A030" HorizontalAlignment="Center"/>
+                                                <Border Width="12" Height="2" CornerRadius="1" Background="#C9D3E0" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Show all" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="TaskbarShowAllCheck" Glyph="&#xE73E;" FontSize="11" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Show individual taskbar buttons for different applications in a Group." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="1"
+                                x:Name="TaskbarActiveOnlyButton"
+                                Tag="ShowActiveOnly"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="TaskbarModeOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="64" CornerRadius="8" Background="#E6ECF5" Padding="10">
+                                    <Border Background="#FFFFFF" CornerRadius="6" BorderBrush="#BFCBDA" BorderThickness="1" Height="40" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <StackPanel Spacing="3">
+                                                <Border Width="18" Height="18" CornerRadius="4" Background="#4C8BF5" BorderBrush="#2F6FD8" BorderThickness="1" HorizontalAlignment="Center"/>
+                                                <Border Width="14" Height="2" CornerRadius="1" Background="#2F6FD8" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Show only active window" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="TaskbarActiveOnlyCheck" Glyph="&#xE73E;" FontSize="11" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Only show a taskbar button for the active window in a Group." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="2"
+                                x:Name="TaskbarCombinedButton"
+                                Tag="ShowCombined"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="TaskbarModeOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="64" CornerRadius="8" Background="#E6ECF5" Padding="10">
+                                    <Border Background="#FFFFFF" CornerRadius="6" BorderBrush="#BFCBDA" BorderThickness="1" Height="40" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <StackPanel Spacing="3">
+                                                <Border Width="18" Height="18" CornerRadius="4" Background="#FFFFFF" BorderBrush="#9AA8BA" BorderThickness="1" HorizontalAlignment="Center">
+                                                    <Grid Margin="2">
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="*"/>
+                                                            <RowDefinition Height="*"/>
+                                                        </Grid.RowDefinitions>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Grid.Row="0" Grid.Column="0" Background="#4C8BF5" CornerRadius="1" Margin="0.5"/>
+                                                        <Border Grid.Row="0" Grid.Column="1" Background="#3DBE6B" CornerRadius="1" Margin="0.5"/>
+                                                        <Border Grid.Row="1" Grid.Column="0" Background="#8B6BE8" CornerRadius="1" Margin="0.5"/>
+                                                        <Border Grid.Row="1" Grid.Column="1" Background="#F0A030" CornerRadius="1" Margin="0.5"/>
+                                                    </Grid>
+                                                </Border>
+                                                <Border Width="14" Height="2" CornerRadius="1" Background="#2F6FD8" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Show only one combined button" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="TaskbarCombinedCheck" Glyph="&#xE73E;" FontSize="11" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Show only one taskbar button for the entire Group." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
 
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
