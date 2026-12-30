@@ -481,6 +481,7 @@
                                 <Border Width="1" Height="16" Margin="4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                                 <StackPanel Orientation="Horizontal" Spacing="0">
                                     <ToggleButton x:Name="FmtHighlightBtn" Click="FmtHighlightToggle_Click" Padding="7,4,5,4" CornerRadius="4,0,0,4" Background="Transparent" BorderThickness="0"
+                                                  AllowFocusOnInteraction="False"
                                                   ToolTipService.ToolTip="Toggle highlight" AutomationProperties.Name="Toggle highlight">
                                         <StackPanel Spacing="1" HorizontalAlignment="Center">
                                             <FontIcon Glyph="&#xE7E6;" FontSize="11"/>
@@ -615,6 +616,8 @@
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      TextChanged="NoteRichBox_TextChanged"
                                      SelectionChanged="NoteRichBox_SelectionChanged"
+                                     Tapped="NoteRichBox_Tapped"
+                                     PreviewKeyDown="NoteRichBox_PreviewKeyDown"
                                      KeyDown="NoteRichBox_KeyDown"
                                      AutomationProperties.Name="Rich note editor"/>
 

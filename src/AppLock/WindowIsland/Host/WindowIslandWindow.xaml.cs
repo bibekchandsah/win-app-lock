@@ -3384,11 +3384,76 @@ public sealed partial class WindowIslandWindow : Window
         keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
     }
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct INPUT_REPLY
+    {
+        public uint type;
+        public INPUTUNION_REPLY u;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+    private struct INPUTUNION_REPLY
+    {
+        [System.Runtime.InteropServices.FieldOffset(0)]
+        public KEYBDINPUT_REPLY ki;
+        [System.Runtime.InteropServices.FieldOffset(0)]
+        public long padding;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct KEYBDINPUT_REPLY
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public nint dwExtraInfo;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint nInputs, INPUT_REPLY[] pInputs, int cbSize);
+
+    private static bool TrySendUnicodeText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return true;
+        const uint INPUT_KEYBOARD = 1;
+        const uint KEYEVENTF_UNICODE = 0x0004;
+        const uint KEYEVENTF_KEYUP = 0x0002;
+
+        // Normalize CRLF -> CR so chat apps treat line breaks as single newlines without double spacing.
+        string normalized = text.Replace("\r\n", "\n").Replace('\n', '\r');
+        var inputs = new INPUT_REPLY[normalized.Length * 2];
+        int idx = 0;
+        foreach (char ch in normalized)
+        {
+            inputs[idx++] = new INPUT_REPLY
+            {
+                type = INPUT_KEYBOARD,
+                u = new INPUTUNION_REPLY
+                {
+                    ki = new KEYBDINPUT_REPLY { wVk = 0, wScan = ch, dwFlags = KEYEVENTF_UNICODE }
+                }
+            };
+            inputs[idx++] = new INPUT_REPLY
+            {
+                type = INPUT_KEYBOARD,
+                u = new INPUTUNION_REPLY
+                {
+                    ki = new KEYBDINPUT_REPLY { wVk = 0, wScan = ch, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP }
+                }
+            };
+        }
+
+        uint sent = SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<INPUT_REPLY>());
+        return sent == inputs.Length;
+    }
+
     private void SendNotificationReply(string appName, string? primaryId, string title, string replyText)
     {
-        string trimmed = replyText.Trim();
-        if (string.IsNullOrEmpty(trimmed)) return;
-        CopyTextToClipboard(trimmed);
+        // Keep the reply in an in-memory buffer and only copy to the Windows clipboard
+        // if both Notification Center inline reply and direct input typing fail.
+        string bufferedReply = replyText.Trim();
+        if (string.IsNullOrEmpty(bufferedReply)) return;
 
         nint islandHwnd = _hwnd;
         _ = Task.Run(async () =>
@@ -3397,11 +3462,11 @@ public sealed partial class WindowIslandWindow : Window
             bool sentInline = await ToastReplyAutomation.TrySendInlineReplyAsync(
                 appName,
                 title,
-                trimmed,
+                bufferedReply,
                 allowOpenNotificationCenter: _settings.NotificationsReplyUseActionCenter);
             if (sentInline) return;
 
-            // Option 2 fallback: Activate the source app and auto-paste via Ctrl+V.
+            // Option 2 fallback: Activate the source app and type the buffered reply into its focused input box.
             nint fgBeforeActivate = GetForegroundWindow();
             DispatcherQueue.TryEnqueue(() => TryActivateSourceApp(appName, primaryId, title));
 
@@ -3417,10 +3482,30 @@ public sealed partial class WindowIslandWindow : Window
                 }
             }
 
-            if (!focusedTarget) return;
+            if (!focusedTarget)
+            {
+                // Last resort: couldn't reply inline or focus the target app, so copy to clipboard.
+                DispatcherQueue.TryEnqueue(() => CopyTextToClipboard(bufferedReply));
+                return;
+            }
 
             await Task.Delay(220);
-            try { SendCtrlVKeystroke(); } catch { }
+            try
+            {
+                if (!TrySendUnicodeText(bufferedReply))
+                {
+                    // If SendInput was rejected (e.g. UIPI / elevated target), fall back to clipboard + Ctrl+V.
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        CopyTextToClipboard(bufferedReply);
+                        try { SendCtrlVKeystroke(); } catch { }
+                    });
+                }
+            }
+            catch
+            {
+                DispatcherQueue.TryEnqueue(() => CopyTextToClipboard(bufferedReply));
+            }
         });
     }
 
