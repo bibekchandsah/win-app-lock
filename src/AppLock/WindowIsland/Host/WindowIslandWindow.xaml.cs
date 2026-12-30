@@ -8197,36 +8197,76 @@ public sealed partial class WindowIslandWindow : Window
 
                 btn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, pe) => EndNoteDrag(pe)), true);
                 btn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, pe) => EndNoteDrag(pe)), true);
+            }
 
+            // Right-click menu on every note heading tab: Rename, Export, and Reorder
+            {
+                string targetNoteId = note.Id;
+                string targetNoteTitle = note.Title;
                 var ctx = new MenuFlyout();
-                if (currentIdx > 0)
-                {
-                    var moveStartItem = new MenuFlyoutItem
-                    {
-                        Text = "Move to start",
-                        Icon = new FontIcon { Glyph = "\uE892" }
-                    };
-                    moveStartItem.Click += (_, _) => _notesStore?.MoveNote(dragId, 0);
-                    ctx.Items.Add(moveStartItem);
 
-                    var moveLeftItem = new MenuFlyoutItem
-                    {
-                        Text = "Move left",
-                        Icon = new FontIcon { Glyph = "\uE76B" }
-                    };
-                    moveLeftItem.Click += (_, _) => _notesStore?.MoveNote(dragId, currentIdx - 1);
-                    ctx.Items.Add(moveLeftItem);
-                }
-                if (currentIdx < notes.Count - 1)
+                var renameItem = new MenuFlyoutItem
                 {
-                    var moveRightItem = new MenuFlyoutItem
-                    {
-                        Text = "Move right",
-                        Icon = new FontIcon { Glyph = "\uE76C" }
-                    };
-                    moveRightItem.Click += (_, _) => _notesStore?.MoveNote(dragId, currentIdx + 1);
-                    ctx.Items.Add(moveRightItem);
+                    Text = "Rename",
+                    Icon = new FontIcon { Glyph = "\uE8AC" }
+                };
+                renameItem.Click += async (_, _) => await ShowRenameNoteDialogAsync(targetNoteId, targetNoteTitle);
+                ctx.Items.Add(renameItem);
+
+                var exportSub = new MenuFlyoutSubItem
+                {
+                    Text = "Export as",
+                    Icon = new FontIcon { Glyph = "\uEDE1" }
+                };
+                var fmtEntries = new[]
+                {
+                    ("Plain text (.txt)", "txt"),
+                    ("Markdown (.md)", "md"),
+                    ("Word document (.docx)", "docx"),
+                    ("PDF (.pdf)", "pdf")
+                };
+                foreach (var (label, ext) in fmtEntries)
+                {
+                    var fmtItem = new MenuFlyoutItem { Text = label };
+                    string fmt = ext;
+                    fmtItem.Click += async (_, _) => await ExportNoteAsync(targetNoteId, fmt);
+                    exportSub.Items.Add(fmtItem);
                 }
+                ctx.Items.Add(exportSub);
+
+                if (notes.Count > 1)
+                {
+                    ctx.Items.Add(new MenuFlyoutSeparator());
+                    if (currentIdx > 0)
+                    {
+                        var moveStartItem = new MenuFlyoutItem
+                        {
+                            Text = "Move to start",
+                            Icon = new FontIcon { Glyph = "\uE892" }
+                        };
+                        moveStartItem.Click += (_, _) => _notesStore?.MoveNote(targetNoteId, 0);
+                        ctx.Items.Add(moveStartItem);
+
+                        var moveLeftItem = new MenuFlyoutItem
+                        {
+                            Text = "Move left",
+                            Icon = new FontIcon { Glyph = "\uE76B" }
+                        };
+                        moveLeftItem.Click += (_, _) => _notesStore?.MoveNote(targetNoteId, currentIdx - 1);
+                        ctx.Items.Add(moveLeftItem);
+                    }
+                    if (currentIdx < notes.Count - 1)
+                    {
+                        var moveRightItem = new MenuFlyoutItem
+                        {
+                            Text = "Move right",
+                            Icon = new FontIcon { Glyph = "\uE76C" }
+                        };
+                        moveRightItem.Click += (_, _) => _notesStore?.MoveNote(targetNoteId, currentIdx + 1);
+                        ctx.Items.Add(moveRightItem);
+                    }
+                }
+
                 btn.ContextFlyout = ctx;
             }
 
@@ -8881,14 +8921,174 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
+    private async Task ShowRenameNoteDialogAsync(string noteId, string currentTitle)
+    {
+        if (_notesStore == null || RootGrid.XamlRoot == null) return;
+        var box = new TextBox
+        {
+            Text = currentTitle,
+            PlaceholderText = "Note heading",
+            MinWidth = 240
+        };
+        box.SelectAll();
+
+        var dialog = new ContentDialog
+        {
+            Title = "Rename note",
+            Content = box,
+            PrimaryButtonText = "Save",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = RootGrid.XamlRoot
+        };
+
+        box.KeyDown += (_, ke) =>
+        {
+            if (ke.Key == VirtualKey.Enter)
+            {
+                ke.Handled = true;
+                dialog.Hide();
+                string newTitle = box.Text.Trim();
+                if (!string.IsNullOrEmpty(newTitle))
+                {
+                    var existing = _notesStore.Find(noteId);
+                    if (existing != null)
+                    {
+                        if (noteId == _activeNoteId) FlushPendingNoteSave();
+                        _notesStore.UpdateNote(noteId, _notesStore.Find(noteId)?.Content ?? existing.Content, newTitle);
+                    }
+                }
+            }
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary)
+        {
+            string newTitle = box.Text.Trim();
+            if (!string.IsNullOrEmpty(newTitle))
+            {
+                if (noteId == _activeNoteId) FlushPendingNoteSave();
+                var existing = _notesStore.Find(noteId);
+                if (existing != null)
+                {
+                    _notesStore.UpdateNote(noteId, existing.Content, newTitle);
+                }
+            }
+        }
+    }
+
+    private async Task ExportNoteAsync(string noteId, string format)
+    {
+        if (_notesStore == null) return;
+        try
+        {
+            if (noteId == _activeNoteId) FlushPendingNoteSave();
+            var note = _notesStore.Find(noteId);
+            if (note == null) return;
+
+            string ext = format.TrimStart('.').ToLowerInvariant();
+            string plainText;
+            if (noteId == _activeNoteId)
+            {
+                NoteContentBox.Document.GetText(TextGetOptions.None, out string edText);
+                plainText = (edText ?? string.Empty).TrimEnd('\0', '\r', '\n');
+            }
+            else
+            {
+                plainText = NoteExportService.ExtractPlainText(note.Content);
+            }
+
+            var picker = new Windows.Storage.Pickers.FileSavePicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
+            picker.SuggestedFileName = NoteExportService.SanitizeFileName(note.Title);
+            switch (ext)
+            {
+                case "md":
+                    picker.FileTypeChoices.Add("Markdown", new List<string> { ".md" });
+                    break;
+                case "docx":
+                    picker.FileTypeChoices.Add("Word Document", new List<string> { ".docx" });
+                    break;
+                case "pdf":
+                    picker.FileTypeChoices.Add("PDF Document", new List<string> { ".pdf" });
+                    break;
+                default:
+                    picker.FileTypeChoices.Add("Text File", new List<string> { ".txt" });
+                    break;
+            }
+
+            var file = await picker.PickSaveFileAsync();
+            if (file == null) return;
+
+            await Task.Run(() => NoteExportService.Export(file.Path, ext, note.Title, plainText));
+
+            _eventQueue?.Push(new WindowIslandCard(
+                Kind: "note-export",
+                Icon: "\uE73E",
+                Title: "Note exported",
+                Detail: file.Name,
+                AccentHex: "#4CAF50",
+                Priority: WindowIslandCardPriority.Clipboard,
+                StayMs: 2800,
+                IsStacked: true));
+        }
+        catch (Exception ex)
+        {
+            WindowIslandHost.Log("ExportNoteAsync: " + ex.Message);
+        }
+    }
+
     private void NoteContentBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        // ── Alt+Up / Alt+Down: move current line (VS Code style) ──────────────
-        if ((e.Key == Windows.System.VirtualKey.Up || e.Key == Windows.System.VirtualKey.Down) && IsAltDown())
+        bool alt = IsAltDown();
+        bool ctrl = IsCtrlDown();
+        bool shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+        // ── Shift+Alt+Up / Shift+Alt+Down: duplicate line(s) (VS Code style) ──
+        if ((e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && alt && shift)
         {
-            MoveNoteLine(e.Key == Windows.System.VirtualKey.Up ? -1 : 1);
+            DuplicateNoteLines(e.Key == VirtualKey.Up ? -1 : 1);
             e.Handled = true;
             return;
+        }
+
+        // ── Alt+Up / Alt+Down: move current / selected line(s) (VS Code style) ─
+        if ((e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && alt)
+        {
+            MoveNoteLine(e.Key == VirtualKey.Up ? -1 : 1);
+            e.Handled = true;
+            return;
+        }
+
+        // ── Ctrl+Shift+K: delete current / selected line(s) (VS Code style) ────
+        if (e.Key == VirtualKey.K && ctrl && shift && !alt)
+        {
+            DeleteNoteLines();
+            e.Handled = true;
+            return;
+        }
+
+        // ── Ctrl+Enter / Ctrl+Shift+Enter: insert line below / above ───────────
+        if (e.Key == VirtualKey.Enter && ctrl && !alt)
+        {
+            InsertNoteBlankLine(above: shift);
+            e.Handled = true;
+            return;
+        }
+
+        // ── Tab / Shift+Tab: indent / outdent selected lines ───────────────────
+        if (e.Key == VirtualKey.Tab && !ctrl && !alt)
+        {
+            var sel = NoteContentBox.Document.Selection;
+            sel.GetText(TextGetOptions.None, out string selText);
+            if (shift || (selText != null && selText.Contains('\r')))
+            {
+                IndentNoteLines(outdent: shift);
+                e.Handled = true;
+                return;
+            }
         }
 
         if (e.Key == Windows.System.VirtualKey.Enter)
@@ -8944,6 +9144,236 @@ public sealed partial class WindowIslandWindow : Window
                 e.Handled = true;
             }
         }
+    }
+
+    private void ScheduleNoteAutoSave()
+    {
+        if (string.IsNullOrEmpty(_activeNoteId)) return;
+        _noteSavePending = true;
+        UpdateNoteSaveStatusVisual(false);
+        _noteSaveTimer?.Stop();
+        _noteSaveTimer = DispatcherQueue.CreateTimer();
+        _noteSaveTimer.Interval = TimeSpan.FromMilliseconds(400);
+        _noteSaveTimer.Tick += (_, _) => FlushPendingNoteSave();
+        _noteSaveTimer.Start();
+    }
+
+    private void DuplicateNoteLines(int direction)
+    {
+        try
+        {
+            var doc = NoteContentBox.Document;
+            var sel = doc.Selection;
+            doc.GetText(TextGetOptions.None, out string fullText);
+            fullText = (fullText ?? string.Empty).TrimEnd('\0');
+            if (fullText.EndsWith('\r')) fullText = fullText[..^1];
+            var lines = fullText.Split('\r');
+
+            var lineStarts = new int[lines.Length];
+            int acc = 0;
+            for (int i = 0; i < lines.Length; i++) { lineStarts[i] = acc; acc += lines[i].Length + 1; }
+            int FindLine(int pos)
+            {
+                for (int i = 0; i < lines.Length; i++)
+                    if (pos <= lineStarts[i] + lines[i].Length || i == lines.Length - 1) return i;
+                return lines.Length - 1;
+            }
+
+            int origStart = sel.StartPosition, origEnd = sel.EndPosition;
+            int selMin = Math.Min(origStart, origEnd), selMax = Math.Max(origStart, origEnd);
+            int first = FindLine(selMin), last = FindLine(selMax);
+            if (selMax > selMin && last > first && selMax == lineStarts[last]) last--;
+
+            int spanStart = lineStarts[first];
+            int spanEnd = lineStarts[last] + lines[last].Length;
+            string block = string.Join('\r', lines[first..(last + 1)]);
+            string replacement = block + "\r" + block;
+
+            _noteUpdating = true;
+            try
+            {
+                doc.GetRange(spanStart, spanEnd).SetText(TextSetOptions.None, replacement);
+            }
+            finally
+            {
+                _noteUpdating = false;
+            }
+
+            int delta = block.Length + 1;
+            if (direction > 0)
+                sel.SetRange(origStart + delta, origEnd + delta);
+            else
+                sel.SetRange(origStart, origEnd);
+
+            ScheduleNoteAutoSave();
+        }
+        catch (Exception ex) { WindowIslandHost.Log("DuplicateNoteLines: " + ex.Message); }
+    }
+
+    private void DeleteNoteLines()
+    {
+        try
+        {
+            var doc = NoteContentBox.Document;
+            var sel = doc.Selection;
+            doc.GetText(TextGetOptions.None, out string fullText);
+            fullText = (fullText ?? string.Empty).TrimEnd('\0');
+            if (fullText.EndsWith('\r')) fullText = fullText[..^1];
+            var lines = fullText.Split('\r');
+
+            var lineStarts = new int[lines.Length];
+            int acc = 0;
+            for (int i = 0; i < lines.Length; i++) { lineStarts[i] = acc; acc += lines[i].Length + 1; }
+            int FindLine(int pos)
+            {
+                for (int i = 0; i < lines.Length; i++)
+                    if (pos <= lineStarts[i] + lines[i].Length || i == lines.Length - 1) return i;
+                return lines.Length - 1;
+            }
+
+            int selMin = Math.Min(sel.StartPosition, sel.EndPosition);
+            int selMax = Math.Max(sel.StartPosition, sel.EndPosition);
+            int first = FindLine(selMin), last = FindLine(selMax);
+            if (selMax > selMin && last > first && selMax == lineStarts[last]) last--;
+
+            int delStart = lineStarts[first];
+            int delEnd = lineStarts[last] + lines[last].Length;
+            if (last < lines.Length - 1) delEnd += 1; // also remove trailing '\r'
+            else if (first > 0) delStart -= 1;         // last line: remove preceding '\r'
+
+            _noteUpdating = true;
+            try
+            {
+                doc.GetRange(delStart, delEnd).SetText(TextSetOptions.None, string.Empty);
+            }
+            finally
+            {
+                _noteUpdating = false;
+            }
+
+            int caret = Math.Max(0, first > 0 && last == lines.Length - 1 ? lineStarts[first - 1] : delStart);
+            sel.SetRange(caret, caret);
+            ScheduleNoteAutoSave();
+        }
+        catch (Exception ex) { WindowIslandHost.Log("DeleteNoteLines: " + ex.Message); }
+    }
+
+    private void InsertNoteBlankLine(bool above)
+    {
+        try
+        {
+            var doc = NoteContentBox.Document;
+            var sel = doc.Selection;
+            doc.GetText(TextGetOptions.None, out string fullText);
+            fullText = (fullText ?? string.Empty).TrimEnd('\0');
+            if (fullText.EndsWith('\r')) fullText = fullText[..^1];
+            var lines = fullText.Split('\r');
+
+            int acc = 0;
+            int lineStart = 0, lineEnd = 0;
+            int caret = Math.Max(sel.StartPosition, sel.EndPosition);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int e = acc + lines[i].Length;
+                if (caret <= e || i == lines.Length - 1)
+                {
+                    lineStart = acc;
+                    lineEnd = e;
+                    break;
+                }
+                acc = e + 1;
+            }
+
+            _noteUpdating = true;
+            try
+            {
+                if (above)
+                {
+                    doc.GetRange(lineStart, lineStart).SetText(TextSetOptions.None, "\r");
+                    sel.SetRange(lineStart, lineStart);
+                }
+                else
+                {
+                    doc.GetRange(lineEnd, lineEnd).SetText(TextSetOptions.None, "\r");
+                    sel.SetRange(lineEnd + 1, lineEnd + 1);
+                }
+            }
+            finally
+            {
+                _noteUpdating = false;
+            }
+            ScheduleNoteAutoSave();
+        }
+        catch (Exception ex) { WindowIslandHost.Log("InsertNoteBlankLine: " + ex.Message); }
+    }
+
+    private void IndentNoteLines(bool outdent)
+    {
+        try
+        {
+            const string indentUnit = "  ";
+            var doc = NoteContentBox.Document;
+            var sel = doc.Selection;
+            doc.GetText(TextGetOptions.None, out string fullText);
+            fullText = (fullText ?? string.Empty).TrimEnd('\0');
+            if (fullText.EndsWith('\r')) fullText = fullText[..^1];
+            var lines = fullText.Split('\r');
+
+            var lineStarts = new int[lines.Length];
+            int acc = 0;
+            for (int i = 0; i < lines.Length; i++) { lineStarts[i] = acc; acc += lines[i].Length + 1; }
+            int FindLine(int pos)
+            {
+                for (int i = 0; i < lines.Length; i++)
+                    if (pos <= lineStarts[i] + lines[i].Length || i == lines.Length - 1) return i;
+                return lines.Length - 1;
+            }
+
+            int selMin = Math.Min(sel.StartPosition, sel.EndPosition);
+            int selMax = Math.Max(sel.StartPosition, sel.EndPosition);
+            int first = FindLine(selMin), last = FindLine(selMax);
+            if (selMax > selMin && last > first && selMax == lineStarts[last]) last--;
+
+            var updated = new string[last - first + 1];
+            int firstDelta = 0, totalDelta = 0;
+            for (int i = first; i <= last; i++)
+            {
+                string l = lines[i];
+                int d = 0;
+                if (outdent)
+                {
+                    if (l.StartsWith('\t')) { l = l[1..]; d = -1; }
+                    else if (l.StartsWith(indentUnit)) { l = l[indentUnit.Length..]; d = -indentUnit.Length; }
+                    else if (l.StartsWith(' ')) { l = l[1..]; d = -1; }
+                }
+                else
+                {
+                    l = indentUnit + l;
+                    d = indentUnit.Length;
+                }
+                updated[i - first] = l;
+                if (i == first) firstDelta = d;
+                totalDelta += d;
+            }
+
+            int spanStart = lineStarts[first];
+            int spanEnd = lineStarts[last] + lines[last].Length;
+            _noteUpdating = true;
+            try
+            {
+                doc.GetRange(spanStart, spanEnd).SetText(TextSetOptions.None, string.Join('\r', updated));
+            }
+            finally
+            {
+                _noteUpdating = false;
+            }
+
+            int newStart = Math.Max(spanStart, selMin + firstDelta);
+            int newEnd = Math.Max(newStart, selMax + totalDelta);
+            sel.SetRange(newStart, newEnd);
+            ScheduleNoteAutoSave();
+        }
+        catch (Exception ex) { WindowIslandHost.Log("IndentNoteLines: " + ex.Message); }
     }
 
     /// <summary>
