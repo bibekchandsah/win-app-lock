@@ -894,9 +894,10 @@ public sealed partial class VolumeOverlayWindow : Window
             double sliderValue = e.NewValue;
             CameraBrightnessPercentText.Text = $"{(int)sliderValue}%";
             
-            // Map slider value to camera brightness range and apply
+            // Map slider value to camera brightness range and apply off the UI thread
+            // so retries/re-initialization never stutter the Volume Mixer.
             double cameraValue = MapSliderToCameraBrightness(sliderValue);
-            _cameraService.SetBrightness(cameraValue);
+            _ = System.Threading.Tasks.Task.Run(() => _cameraService.SetBrightness(cameraValue));
             
             Debug.WriteLine($"[VolumeMixer] Camera brightness set to {(int)sliderValue}% (raw: {cameraValue})");
         }

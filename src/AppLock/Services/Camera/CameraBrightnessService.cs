@@ -21,6 +21,9 @@ public class CameraBrightnessService : IDisposable
     private string? _currentDeviceId;
     private bool _isInitialized;
     private bool _disposed;
+    private bool _usingExclusiveControl;
+    private readonly SemaphoreSlim _initLock = new(1, 1);
+    private readonly object _deviceLock = new();
 
     // Registry path for camera settings
     private const string CameraSettingsRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged";
@@ -127,11 +130,17 @@ public class CameraBrightnessService : IDisposable
     /// </summary>
     public async Task<bool> InitializeAsync()
     {
-        if (_isInitialized)
+        if (_disposed) return false;
+        if (_isInitialized && _videoController != null)
             return true;
 
+        await _initLock.WaitAsync();
         try
         {
+            if (_disposed) return false;
+            if (_isInitialized && _videoController != null)
+                return true;
+
             // Find all video capture devices
             var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
             if (devices.Count == 0)
@@ -140,47 +149,13 @@ public class CameraBrightnessService : IDisposable
                 return false;
             }
 
-            // Use the first camera (usually the integrated webcam)
-            var device = devices[0];
+            // Prefer the first real hardware camera over virtual cameras (e.g. AppLock/OBS/VirtualCam)
+            var device = devices.FirstOrDefault(d => !IsVirtualCameraName(d.Name)) ?? devices[0];
             _currentDeviceId = device.Id;
 
-            Debug.WriteLine($"[CameraBrightness] Found camera: {device.Name} (ID: {device.Id})");
+            Debug.WriteLine($"[CameraBrightness] Selected camera: {device.Name} (ID: {device.Id})");
 
-            // Store device info
-            _currentDeviceId = device.Id;
-
-            // Initialize MediaCapture for capability detection
-            _mediaCapture = new MediaCapture();
-            var settings = new MediaCaptureInitializationSettings
-            {
-                VideoDeviceId = _currentDeviceId,
-                StreamingCaptureMode = StreamingCaptureMode.Video,
-                SharingMode = MediaCaptureSharingMode.SharedReadOnly
-            };
-
-            Debug.WriteLine($"[CameraBrightness] Initializing MediaCapture...");
-            await _mediaCapture.InitializeAsync(settings);
-            _videoController = _mediaCapture.VideoDeviceController;
-
-            _isInitialized = true;
-
-            Debug.WriteLine($"[CameraBrightness] Initialized successfully");
-            
-            // Log what controls are available
-            Debug.WriteLine($"[CameraBrightness] === Available Camera Controls ===");
-            Debug.WriteLine($"[CameraBrightness] Brightness (MediaCapture): {_videoController.Brightness?.Capabilities?.Supported ?? false}");
-            Debug.WriteLine($"[CameraBrightness] Exposure (MediaCapture): {_videoController.Exposure?.Capabilities?.Supported ?? false}");
-            Debug.WriteLine($"[CameraBrightness] Registry brightness: {GetRegistryBrightness() != null}");
-            Debug.WriteLine($"[CameraBrightness] ================================");
-            
-            // Try to read current brightness from registry
-            var registryBrightness = GetRegistryBrightness();
-            if (registryBrightness.HasValue)
-            {
-                Debug.WriteLine($"[CameraBrightness] Registry brightness value: {registryBrightness.Value}");
-            }
-
-            return true;
+            return await InitializeDeviceCoreAsync(_currentDeviceId);
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -193,6 +168,81 @@ public class CameraBrightnessService : IDisposable
             Debug.WriteLine($"[CameraBrightness] Initialization failed: {ex.Message}");
             return false;
         }
+        finally
+        {
+            _initLock.Release();
+        }
+    }
+
+    private static bool IsVirtualCameraName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return name.Contains("AppLock", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("OBS", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<bool> InitializeDeviceCoreAsync(string deviceId)
+    {
+        // Try ExclusiveControl first because SharedReadOnly frequently blocks writes to
+        // VideoProcAmp brightness/exposure in standard (non-admin) mode.
+        // If another app is actively streaming from the camera, fall back to SharedReadOnly.
+        foreach (var mode in new[] { MediaCaptureSharingMode.ExclusiveControl, MediaCaptureSharingMode.SharedReadOnly })
+        {
+            MediaCapture? candidate = null;
+            try
+            {
+                candidate = new MediaCapture();
+                var settings = new MediaCaptureInitializationSettings
+                {
+                    VideoDeviceId = deviceId,
+                    StreamingCaptureMode = StreamingCaptureMode.Video,
+                    SharingMode = mode
+                };
+
+                await candidate.InitializeAsync(settings);
+                var controller = candidate.VideoDeviceController;
+                bool hasBrightness = controller?.Brightness?.Capabilities?.Supported == true;
+                bool hasExposure = controller?.Exposure?.Capabilities?.Supported == true;
+
+                lock (_deviceLock)
+                {
+                    _mediaCapture?.Dispose();
+                    _mediaCapture = candidate;
+                    _videoController = controller;
+                    _currentDeviceId = deviceId;
+                    _usingExclusiveControl = mode == MediaCaptureSharingMode.ExclusiveControl;
+                    _isInitialized = true;
+                }
+
+                Debug.WriteLine($"[CameraBrightness] Initialized with SharingMode={mode} (Brightness={hasBrightness}, Exposure={hasExposure})");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { candidate?.Dispose(); } catch { }
+                Debug.WriteLine($"[CameraBrightness] Init with SharingMode={mode} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        lock (_deviceLock)
+        {
+            _isInitialized = false;
+            _videoController = null;
+        }
+        return false;
+    }
+
+    private void ResetConnection()
+    {
+        lock (_deviceLock)
+        {
+            try { _mediaCapture?.Dispose(); } catch { }
+            _mediaCapture = null;
+            _videoController = null;
+            _isInitialized = false;
+            _usingExclusiveControl = false;
+        }
     }
 
     /// <summary>
@@ -203,30 +253,45 @@ public class CameraBrightnessService : IDisposable
     /// <returns>True if successful, false otherwise</returns>
     public bool SetBrightness(double brightness)
     {
-        if (!_isInitialized)
-        {
-            Debug.WriteLine("[CameraBrightness] Not initialized");
-            return false;
-        }
+        if (_disposed) return false;
 
         try
         {
-            // Clamp to Windows Settings range (0-100)
             int brightnessInt = (int)Math.Clamp(brightness, 0, 100);
 
-            Debug.WriteLine($"[CameraBrightness] SetBrightness called with value: {brightnessInt}");
-
-            // Set in registry (matches Windows Settings)
-            bool success = SetRegistryBrightness(brightnessInt);
-            
-            if (success)
+            if (!_isInitialized || _videoController == null)
             {
-                Debug.WriteLine($"[CameraBrightness] ✓ Brightness set to {brightnessInt}% (registry + device)");
-                BrightnessChanged?.Invoke(this, brightnessInt);
-                return true;
+                try { InitializeAsync().GetAwaiter().GetResult(); } catch { }
             }
 
-            Debug.WriteLine($"[CameraBrightness] ✗ Failed to set brightness");
+            // Apply to the real camera device first.
+            bool appliedToDevice = ApplyBrightnessToDevice(brightnessInt);
+
+            // If writing failed (stale MediaCapture or SharedReadOnly rejecting writes),
+            // re-initialize once (preferring ExclusiveControl) and retry.
+            if (!appliedToDevice && !_usingExclusiveControl)
+            {
+                ResetConnection();
+                if (InitializeAsync().GetAwaiter().GetResult())
+                    appliedToDevice = ApplyBrightnessToDevice(brightnessInt);
+            }
+            else if (!appliedToDevice)
+            {
+                ResetConnection();
+                if (InitializeAsync().GetAwaiter().GetResult())
+                    appliedToDevice = ApplyBrightnessToDevice(brightnessInt);
+            }
+
+            // Always persist the cache key for Windows Settings parity.
+            bool registryOk = SetRegistryBrightnessCache(brightnessInt);
+
+            if (appliedToDevice || registryOk)
+            {
+                Debug.WriteLine($"[CameraBrightness] SetBrightness({brightnessInt}%): device={appliedToDevice}, registry={registryOk}, exclusive={_usingExclusiveControl}");
+                BrightnessChanged?.Invoke(this, brightnessInt);
+                return appliedToDevice;
+            }
+
             return false;
         }
         catch (Exception ex)
@@ -396,26 +461,17 @@ public class CameraBrightnessService : IDisposable
     /// Sets the brightness value in Windows Registry.
     /// This updates the same value that Windows Settings uses.
     /// </summary>
-    private bool SetRegistryBrightness(int brightness)
+    private bool SetRegistryBrightnessCache(int brightness)
     {
         try
         {
-            // Clamp to 0-100 range (Windows Settings range)
             brightness = Math.Clamp(brightness, 0, 100);
-
-            // Try primary location
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Camera");
             if (key != null)
             {
                 key.SetValue("Brightness", brightness, RegistryValueKind.DWord);
-                Debug.WriteLine($"[CameraBrightness] Set registry brightness to {brightness}");
-                
-                // Also apply via VideoDeviceController if available
-                ApplyBrightnessToDevice(brightness);
-                
                 return true;
             }
-
             return false;
         }
         catch (Exception ex)
@@ -429,30 +485,38 @@ public class CameraBrightnessService : IDisposable
     /// Applies brightness to the actual camera device.
     /// Maps 0-100 range to device-specific range.
     /// </summary>
-    private void ApplyBrightnessToDevice(double brightnessPercent)
+    private bool ApplyBrightnessToDevice(double brightnessPercent)
     {
-        if (_videoController == null)
-            return;
+        VideoDeviceController? controller;
+        lock (_deviceLock)
+            controller = _videoController;
+
+        if (controller == null)
+            return false;
 
         try
         {
             // Windows Settings' brightness slider writes the VideoProcAmp brightness property, so
             // use that control first; exposure is a different property and would not line up with
             // the brightness value shown in Windows Settings.
-            if (ApplyNormalizedValue(_videoController.Brightness, brightnessPercent))
+            if (ApplyNormalizedValue(controller.Brightness, brightnessPercent))
             {
                 Debug.WriteLine($"[CameraBrightness] Applied {brightnessPercent:0}% to camera brightness");
-                return;
+                return true;
             }
 
-            if (ApplyNormalizedValue(_videoController.Exposure, brightnessPercent))
+            if (ApplyNormalizedValue(controller.Exposure, brightnessPercent))
             {
                 Debug.WriteLine($"[CameraBrightness] Applied {brightnessPercent:0}% to camera exposure");
+                return true;
             }
+
+            return false;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"[CameraBrightness] Error applying brightness to device: {ex.Message}");
+            return false;
         }
     }
 
