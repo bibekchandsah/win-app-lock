@@ -1,24 +1,34 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Markdig;
+using Markdig.Extensions.Mathematics;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
+using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Streams;
+using Windows.UI;
 
 namespace AppLock.Services.Vault;
 
 /// <summary>
 /// Parses Markdown with Markdig and builds native WinUI controls directly from the AST.
-/// Never uses WebView2 or HTML, never executes scripts, never fetches remote images,
-/// and only opens http/https links on explicit user click.
+/// Never uses WebView2 and never executes scripts. Supports safe presentational HTML,
+/// HTML entities, Math/LaTeX, Mermaid diagrams, and vault/local/base64/click-to-load images.
 /// </summary>
 public static class MarkdownService
 {
@@ -27,8 +37,10 @@ public static class MarkdownService
         .UsePipeTables()
         .UseTaskLists()
         .UseAutoLinks()
-        .DisableHtml()
+        .UseMathematics()
         .Build();
+
+    private static readonly HttpClient ImageHttpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     public static bool IsSafeExternalUrl(string? url)
     {
@@ -38,7 +50,10 @@ public static class MarkdownService
                string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static UIElement RenderToElement(string? markdown, Action<int, bool>? onTaskToggled = null)
+    public static UIElement RenderToElement(
+        string? markdown,
+        Action<int, bool>? onTaskToggled = null,
+        Func<string, byte[]?>? attachmentLoader = null)
     {
         var root = new StackPanel { Spacing = 8 };
         if (string.IsNullOrWhiteSpace(markdown))
@@ -59,13 +74,12 @@ public static class MarkdownService
             var doc = Markdown.Parse(markdown, Pipeline);
             foreach (var block in doc)
             {
-                var el = RenderBlock(block, onTaskToggled, ref nextTaskIndex);
+                var el = RenderBlock(block, onTaskToggled, attachmentLoader, ref nextTaskIndex);
                 if (el != null) root.Children.Add(el);
             }
         }
         catch
         {
-            // Malformed input fallback: render raw text safely rather than crashing or blanking.
             root.Children.Add(new TextBlock
             {
                 Text = markdown,
@@ -78,27 +92,43 @@ public static class MarkdownService
         return root;
     }
 
-    private static UIElement? RenderBlock(Markdig.Syntax.Block block, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
+    private static UIElement? RenderBlock(
+        Markdig.Syntax.Block block,
+        Action<int, bool>? onTaskToggled,
+        Func<string, byte[]?>? attachmentLoader,
+        ref int nextTaskIndex)
     {
         switch (block)
         {
             case HeadingBlock h:
-                return RenderHeading(h);
+                return RenderHeading(h, attachmentLoader);
+
+            case MathBlock mb:
+                return RenderMathBlock(ExtractCodeLines(mb));
 
             case ParagraphBlock p:
-                return RenderParagraph(p.Inline, 13.5);
+                return RenderParagraphBlock(p.Inline, 13.5, isBold: false, attachmentLoader);
 
             case FencedCodeBlock fcb:
-                return RenderCodeBlock(ExtractCodeLines(fcb));
+            {
+                string info = fcb.Info?.Trim() ?? string.Empty;
+                string code = ExtractCodeLines(fcb);
+                if (string.Equals(info, "mermaid", StringComparison.OrdinalIgnoreCase))
+                    return RenderMermaidBlock(code);
+                if (string.Equals(info, "math", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(info, "latex", StringComparison.OrdinalIgnoreCase))
+                    return RenderMathBlock(code);
+                return RenderCodeBlock(code, info);
+            }
 
             case CodeBlock cb:
-                return RenderCodeBlock(ExtractCodeLines(cb));
+                return RenderCodeBlock(ExtractCodeLines(cb), null);
 
             case QuoteBlock qb:
-                return RenderQuote(qb, onTaskToggled, ref nextTaskIndex);
+                return RenderQuote(qb, onTaskToggled, attachmentLoader, ref nextTaskIndex);
 
             case ListBlock lb:
-                return RenderList(lb, onTaskToggled, ref nextTaskIndex);
+                return RenderList(lb, onTaskToggled, attachmentLoader, ref nextTaskIndex);
 
             case ThematicBreakBlock:
                 return new Border
@@ -109,27 +139,19 @@ public static class MarkdownService
                 };
 
             case Table table:
-                return RenderTable(table, onTaskToggled, ref nextTaskIndex);
+                return RenderTable(table, onTaskToggled, attachmentLoader, ref nextTaskIndex);
 
             case HtmlBlock hb:
-                // Never execute/render HTML; show literal text safely.
-                return new TextBlock
-                {
-                    Text = ExtractCodeLines(hb),
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 12,
-                    Opacity = 0.7,
-                    TextWrapping = TextWrapping.Wrap
-                };
+                return RenderSafeHtmlBlock(ExtractCodeLines(hb), attachmentLoader);
 
             default:
                 if (block is LeafBlock leaf && leaf.Inline != null)
-                    return RenderParagraph(leaf.Inline, 13.5);
+                    return RenderParagraphBlock(leaf.Inline, 13.5, isBold: false, attachmentLoader);
                 return null;
         }
     }
 
-    private static UIElement RenderHeading(HeadingBlock h)
+    private static UIElement RenderHeading(HeadingBlock h, Func<string, byte[]?>? attachmentLoader)
     {
         double size = h.Level switch
         {
@@ -140,167 +162,779 @@ public static class MarkdownService
             5 => 14,
             _ => 13.5
         };
-        var rtb = RenderParagraph(h.Inline, size, isBold: true);
-        rtb.Margin = new Thickness(0, h.Level <= 2 ? 6 : 3, 0, 2);
-        return rtb;
+        var el = RenderParagraphBlock(h.Inline, size, isBold: true, attachmentLoader);
+        if (el is FrameworkElement fe)
+            fe.Margin = new Thickness(0, h.Level <= 2 ? 6 : 3, 0, 2);
+        return el;
     }
 
-    private static RichTextBlock RenderParagraph(ContainerInline? container, double fontSize, bool isBold = false)
+    private static UIElement RenderParagraphBlock(
+        ContainerInline? container,
+        double fontSize,
+        bool isBold,
+        Func<string, byte[]?>? attachmentLoader)
     {
-        var rtb = new RichTextBlock
+        if (container != null)
         {
-            FontSize = fontSize,
-            TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true
-        };
+            bool hasStandaloneImage = false;
+            for (var c = container.FirstChild; c != null; c = c.NextSibling)
+            {
+                if (c is LinkInline li && li.IsImage) { hasStandaloneImage = true; break; }
+            }
+
+            if (hasStandaloneImage)
+            {
+                var stack = new StackPanel { Spacing = 6 };
+                var buffer = new List<Markdig.Syntax.Inlines.Inline>();
+
+                void FlushTextBuffer()
+                {
+                    if (buffer.Count == 0) return;
+                    bool anyVisible = buffer.Any(b => b is not LiteralInline lit || !string.IsNullOrWhiteSpace(lit.Content.ToString()));
+                    if (anyVisible)
+                    {
+                        var rtb = CreateRichTextBlock(fontSize);
+                        var para = new Paragraph();
+                        var state = new InlineFormatState { Bold = isBold };
+                        foreach (var item in buffer)
+                            AppendSingleInline(para.Inlines, item, state, attachmentLoader);
+                        rtb.Blocks.Add(para);
+                        stack.Children.Add(rtb);
+                    }
+                    buffer.Clear();
+                }
+
+                for (var cur = container.FirstChild; cur != null; cur = cur.NextSibling)
+                {
+                    if (cur is LinkInline img && img.IsImage)
+                    {
+                        FlushTextBuffer();
+                        string alt = ExtractInlineText(img);
+                        stack.Children.Add(RenderImageCard(alt, img.Url ?? string.Empty, attachmentLoader));
+                    }
+                    else
+                    {
+                        buffer.Add(cur);
+                    }
+                }
+                FlushTextBuffer();
+                return stack;
+            }
+        }
+
+        return RenderParagraph(container, fontSize, isBold, attachmentLoader);
+    }
+
+    private static RichTextBlock CreateRichTextBlock(double fontSize) => new()
+    {
+        FontSize = fontSize,
+        TextWrapping = TextWrapping.Wrap,
+        IsTextSelectionEnabled = true
+    };
+
+    private static RichTextBlock RenderParagraph(
+        ContainerInline? container,
+        double fontSize,
+        bool isBold = false,
+        Func<string, byte[]?>? attachmentLoader = null)
+    {
+        var rtb = CreateRichTextBlock(fontSize);
         var para = new Paragraph();
         if (container != null)
         {
-            AppendInlines(para.Inlines, container, isBold, isItalic: false, isStrike: false);
+            var state = new InlineFormatState { Bold = isBold };
+            AppendInlines(para.Inlines, container, state, attachmentLoader);
         }
         rtb.Blocks.Add(para);
         return rtb;
     }
 
+    private struct InlineFormatState
+    {
+        public bool Bold;
+        public bool Italic;
+        public bool Strike;
+        public bool Underline;
+        public Color? HighlightBg;
+    }
+
     private static void AppendInlines(
         InlineCollection target,
         ContainerInline container,
-        bool isBold,
-        bool isItalic,
-        bool isStrike)
+        InlineFormatState state,
+        Func<string, byte[]?>? attachmentLoader)
     {
         for (var cur = container.FirstChild; cur != null; cur = cur.NextSibling)
         {
-            switch (cur)
+            AppendSingleInline(target, cur, ref state, attachmentLoader);
+        }
+    }
+
+    private static void AppendSingleInline(
+        InlineCollection target,
+        Markdig.Syntax.Inlines.Inline cur,
+        InlineFormatState state,
+        Func<string, byte[]?>? attachmentLoader)
+    {
+        AppendSingleInline(target, cur, ref state, attachmentLoader);
+    }
+
+    private static void AppendSingleInline(
+        InlineCollection target,
+        Markdig.Syntax.Inlines.Inline cur,
+        ref InlineFormatState state,
+        Func<string, byte[]?>? attachmentLoader)
+    {
+        switch (cur)
+        {
+            case LiteralInline lit:
             {
-                case LiteralInline lit:
-                    target.Add(MakeRun(lit.Content.ToString(), isBold, isItalic, isStrike));
-                    break;
+                string decoded = WebUtility.HtmlDecode(lit.Content.ToString());
+                target.Add(MakeStyledInline(decoded, state));
+                break;
+            }
 
-                case LineBreakInline:
-                    // Treat single Enter newlines as visible line breaks in note preview.
-                    target.Add(new LineBreak());
-                    break;
+            case LineBreakInline:
+                target.Add(new LineBreak());
+                break;
 
-                case CodeInline code:
-                    target.Add(new Run
-                    {
-                        Text = code.Content,
-                        FontFamily = new FontFamily("Consolas"),
-                        FontWeight = isBold ? FontWeights.Bold : FontWeights.Normal,
-                        FontStyle = isItalic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
-                        Foreground = GetBrush("AccentTextFillColorPrimaryBrush")
-                    });
-                    break;
-
-                case EmphasisInline emp:
+            case MathInline math:
+            {
+                string pretty = FormatLatexToReadable(math.Content.ToString());
+                var span = new InlineUIContainer
                 {
-                    bool nextBold = isBold;
-                    bool nextItalic = isItalic;
-                    bool nextStrike = isStrike;
-                    if (emp.DelimiterChar == '~') nextStrike = true;
-                    else if (emp.DelimiterCount >= 2) nextBold = true;
-                    else nextItalic = true;
-                    AppendInlines(target, emp, nextBold, nextItalic, nextStrike);
-                    break;
-                }
-
-                case LinkInline link:
-                    if (link.IsImage)
+                    Child = new Border
                     {
-                        // Never fetch remote images automatically.
-                        string alt = ExtractInlineText(link);
-                        if (string.IsNullOrWhiteSpace(alt)) alt = "image";
-                        string url = link.Url ?? string.Empty;
-                        string label = url.StartsWith("attachment:", StringComparison.OrdinalIgnoreCase)
-                            ? $"[Attachment: {alt}]"
-                            : $"[Image blocked: {alt}]";
-                        target.Add(new Run
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(4, 0, 4, 1),
+                        Background = GetBrush("SubtleFillColorSecondaryBrush"),
+                        Child = new TextBlock
                         {
-                            Text = label,
+                            Text = pretty,
+                            FontFamily = new FontFamily("Cambria Math, Consolas"),
                             FontStyle = Windows.UI.Text.FontStyle.Italic,
-                            Foreground = GetBrush("TextFillColorSecondaryBrush")
-                        });
-                    }
-                    else
-                    {
-                        string? url = link.Url;
-                        if (IsSafeExternalUrl(url))
-                        {
-                            var hl = new Hyperlink();
-                            string safeUrl = url!;
-                            hl.Click += (_, _) =>
-                            {
-                                try
-                                {
-                                    Process.Start(new ProcessStartInfo(safeUrl) { UseShellExecute = true });
-                                }
-                                catch { }
-                            };
-                            AppendInlines(hl.Inlines, link, isBold, isItalic, isStrike);
-                            target.Add(hl);
-                        }
-                        else
-                        {
-                            // Unsafe scheme (e.g. javascript:) — render as plain inert text.
-                            AppendInlines(target, link, isBold, isItalic, isStrike);
+                            FontSize = 13.5,
+                            Foreground = GetBrush("AccentTextFillColorPrimaryBrush")
                         }
                     }
-                    break;
+                };
+                target.Add(span);
+                break;
+            }
 
-                case AutolinkInline auto:
-                    if (IsSafeExternalUrl(auto.Url))
+            case CodeInline code:
+                target.Add(new Run
+                {
+                    Text = code.Content,
+                    FontFamily = new FontFamily("Consolas"),
+                    FontWeight = state.Bold ? FontWeights.Bold : FontWeights.Normal,
+                    FontStyle = state.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
+                    Foreground = GetBrush("AccentTextFillColorPrimaryBrush")
+                });
+                break;
+
+            case EmphasisInline emp:
+            {
+                var next = state;
+                if (emp.DelimiterChar == '~') next.Strike = true;
+                else if (emp.DelimiterCount >= 2) next.Bold = true;
+                else next.Italic = true;
+                AppendInlines(target, emp, next, attachmentLoader);
+                break;
+            }
+
+            case LinkInline link:
+                if (link.IsImage)
+                {
+                    string alt = ExtractInlineText(link);
+                    target.Add(new InlineUIContainer
+                    {
+                        Child = RenderImageCard(alt, link.Url ?? string.Empty, attachmentLoader)
+                    });
+                }
+                else
+                {
+                    string? url = link.Url;
+                    if (IsSafeExternalUrl(url))
                     {
                         var hl = new Hyperlink();
-                        string safeUrl = auto.Url;
+                        string safeUrl = url!;
                         hl.Click += (_, _) =>
                         {
-                            try
-                            {
-                                Process.Start(new ProcessStartInfo(safeUrl) { UseShellExecute = true });
-                            }
-                            catch { }
+                            try { Process.Start(new ProcessStartInfo(safeUrl) { UseShellExecute = true }); } catch { }
                         };
-                        hl.Inlines.Add(MakeRun(auto.Url, isBold, isItalic, isStrike));
+                        AppendInlines(hl.Inlines, link, state, attachmentLoader);
                         target.Add(hl);
                     }
                     else
                     {
-                        target.Add(MakeRun(auto.Url, isBold, isItalic, isStrike));
+                        AppendInlines(target, link, state, attachmentLoader);
                     }
-                    break;
+                }
+                break;
 
-                case HtmlInline html:
-                    target.Add(MakeRun(html.Tag, isBold, isItalic, isStrike));
-                    break;
+            case AutolinkInline auto:
+                if (IsSafeExternalUrl(auto.Url))
+                {
+                    var hl = new Hyperlink();
+                    string safeUrl = auto.Url;
+                    hl.Click += (_, _) =>
+                    {
+                        try { Process.Start(new ProcessStartInfo(safeUrl) { UseShellExecute = true }); } catch { }
+                    };
+                    hl.Inlines.Add(MakeStyledInline(auto.Url, state));
+                    target.Add(hl);
+                }
+                else
+                {
+                    target.Add(MakeStyledInline(auto.Url, state));
+                }
+                break;
 
-                case ContainerInline nested:
-                    AppendInlines(target, nested, isBold, isItalic, isStrike);
-                    break;
-            }
+            case HtmlEntityInline ent:
+                target.Add(MakeStyledInline(ent.Transcoded.ToString(), state));
+                break;
+
+            case HtmlInline html:
+                ApplyInlineHtmlTag(html.Tag, target, ref state);
+                break;
+
+            case ContainerInline nested:
+                AppendInlines(target, nested, state, attachmentLoader);
+                break;
         }
+    }
+
+    private static void ApplyInlineHtmlTag(string rawTag, InlineCollection target, ref InlineFormatState state)
+    {
+        if (string.IsNullOrWhiteSpace(rawTag)) return;
+        string t = rawTag.Trim();
+
+        if (Regex.IsMatch(t, @"^<br\s*/?>$", RegexOptions.IgnoreCase))
+        {
+            target.Add(new LineBreak());
+            return;
+        }
+        if (Regex.IsMatch(t, @"^<u>$", RegexOptions.IgnoreCase)) { state.Underline = true; return; }
+        if (Regex.IsMatch(t, @"^</u>$", RegexOptions.IgnoreCase)) { state.Underline = false; return; }
+        if (Regex.IsMatch(t, @"^<(b|strong)>$", RegexOptions.IgnoreCase)) { state.Bold = true; return; }
+        if (Regex.IsMatch(t, @"^</(b|strong)>$", RegexOptions.IgnoreCase)) { state.Bold = false; return; }
+        if (Regex.IsMatch(t, @"^<(i|em)>$", RegexOptions.IgnoreCase)) { state.Italic = true; return; }
+        if (Regex.IsMatch(t, @"^</(i|em)>$", RegexOptions.IgnoreCase)) { state.Italic = false; return; }
+        if (Regex.IsMatch(t, @"^<(s|del|strike)>$", RegexOptions.IgnoreCase)) { state.Strike = true; return; }
+        if (Regex.IsMatch(t, @"^</(s|del|strike)>$", RegexOptions.IgnoreCase)) { state.Strike = false; return; }
+
+        var markOpen = Regex.Match(t, @"^<mark(?:\s+bg=[""'](#[0-9a-fA-F]{6})[""'])?[^>]*>$", RegexOptions.IgnoreCase);
+        if (markOpen.Success)
+        {
+            string hex = markOpen.Groups[1].Success ? markOpen.Groups[1].Value : "#FFE600";
+            state.HighlightBg = ParseHexColor(hex);
+            return;
+        }
+        if (Regex.IsMatch(t, @"^</mark>$", RegexOptions.IgnoreCase))
+        {
+            state.HighlightBg = null;
+            return;
+        }
+
+        // Ignore closing/opening span/sub/sup/font/p safely; show script/iframe tags as inert text.
+        if (Regex.IsMatch(t, @"^</?(span|sub|sup|small|big|font|p|div)[^>]*>$", RegexOptions.IgnoreCase))
+            return;
+
+        target.Add(MakeStyledInline(t, state));
     }
 
     private static readonly System.Reflection.PropertyInfo? RunTextDecorationsProp =
         typeof(Run).GetProperty("TextDecorations");
 
-    private static Run MakeRun(string text, bool isBold, bool isItalic, bool isStrike)
+    private static Microsoft.UI.Xaml.Documents.Inline MakeStyledInline(string text, InlineFormatState state)
     {
+        if (state.HighlightBg.HasValue)
+        {
+            Color bg = state.HighlightBg.Value;
+            // Choose dark or light foreground based on luminance for readability
+            double lum = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) / 255.0;
+            Color fg = lum > 0.55 ? Colors.Black : Colors.White;
+
+            var tb = new TextBlock
+            {
+                Text = text,
+                FontWeight = state.Bold ? FontWeights.Bold : FontWeights.Normal,
+                FontStyle = state.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
+                Foreground = new SolidColorBrush(fg),
+                TextWrapping = TextWrapping.Wrap
+            };
+            return new InlineUIContainer
+            {
+                Child = new Border
+                {
+                    Background = new SolidColorBrush(bg),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(3, 0, 3, 0),
+                    Child = tb
+                }
+            };
+        }
+
         var run = new Run
         {
             Text = text,
-            FontWeight = isBold ? FontWeights.Bold : FontWeights.Normal,
-            FontStyle = isItalic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal
+            FontWeight = state.Bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = state.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal
         };
-        if (isStrike && RunTextDecorationsProp != null)
+
+        // TextDecorations flags: Underline = 1, Strikethrough = 2
+        int dec = (state.Underline ? 1 : 0) | (state.Strike ? 2 : 0);
+        if (dec != 0 && RunTextDecorationsProp != null)
         {
-            RunTextDecorationsProp.SetValue(run, Enum.ToObject(RunTextDecorationsProp.PropertyType, 2)); // Strikethrough
+            RunTextDecorationsProp.SetValue(run, Enum.ToObject(RunTextDecorationsProp.PropertyType, dec));
         }
         return run;
     }
 
-    private static UIElement RenderCodeBlock(string code)
+    private static UIElement RenderImageCard(string alt, string url, Func<string, byte[]?>? attachmentLoader)
     {
+        string displayAlt = string.IsNullOrWhiteSpace(alt) ? "Image" : alt;
+        string trimmedUrl = url.Trim();
+
+        // 1. Vault attachment image (attachment:<guid or name>)
+        if (trimmedUrl.StartsWith("attachment:", StringComparison.OrdinalIgnoreCase) && attachmentLoader != null)
+        {
+            string key = trimmedUrl.Substring("attachment:".Length).Trim();
+            try
+            {
+                var bytes = attachmentLoader(key);
+                if (bytes != null && bytes.Length > 0)
+                    return BuildImageContainer(displayAlt, bytes);
+            }
+            catch { }
+        }
+
+        // 2. Inline data URI base64 image
+        if (trimmedUrl.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+        {
+            int comma = trimmedUrl.IndexOf(',');
+            if (comma > 0)
+            {
+                try
+                {
+                    var bytes = Convert.FromBase64String(trimmedUrl[(comma + 1)..]);
+                    return BuildImageContainer(displayAlt, bytes);
+                }
+                catch { }
+            }
+        }
+
+        // 3. Local file path or file:// URI
+        string? localPath = null;
+        if (trimmedUrl.StartsWith("file://", StringComparison.OrdinalIgnoreCase) &&
+            Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var fileUri))
+        {
+            localPath = fileUri.LocalPath;
+        }
+        else if (Path.IsPathRooted(trimmedUrl))
+        {
+            localPath = trimmedUrl;
+        }
+
+        if (!string.IsNullOrEmpty(localPath) && File.Exists(localPath))
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(localPath);
+                return BuildImageContainer(displayAlt, bytes);
+            }
+            catch { }
+        }
+
+        // 4. Remote HTTP/HTTPS image — privacy-safe click-to-load card
+        if (IsSafeExternalUrl(trimmedUrl))
+        {
+            var host = new StackPanel { Spacing = 6 };
+            var infoRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            infoRow.Children.Add(new FontIcon { Glyph = "\uEB9F", FontSize = 16, Foreground = GetBrush("TextFillColorSecondaryBrush") });
+            infoRow.Children.Add(new TextBlock
+            {
+                Text = displayAlt,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var loadBtn = new Button
+            {
+                Content = "Load image",
+                FontSize = 11.5,
+                Padding = new Thickness(10, 3, 10, 3),
+                CornerRadius = new CornerRadius(5)
+            };
+            infoRow.Children.Add(loadBtn);
+            host.Children.Add(infoRow);
+            host.Children.Add(new TextBlock
+            {
+                Text = trimmedUrl,
+                FontSize = 10.5,
+                Opacity = 0.6,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1),
+                Background = GetBrush("SubtleFillColorSecondaryBrush"),
+                Padding = new Thickness(10, 8, 10, 8),
+                Child = host
+            };
+
+            loadBtn.Click += async (_, _) =>
+            {
+                loadBtn.IsEnabled = false;
+                loadBtn.Content = "Loading…";
+                try
+                {
+                    var bytes = await ImageHttpClient.GetByteArrayAsync(trimmedUrl);
+                    var bmp = await LoadBitmapFromBytesAsync(bytes);
+                    var img = new Image { Source = bmp, MaxHeight = 420, Stretch = Stretch.Uniform };
+                    var inner = new StackPanel { Spacing = 4 };
+                    inner.Children.Add(img);
+                    if (!string.IsNullOrWhiteSpace(alt))
+                        inner.Children.Add(new TextBlock { Text = alt, FontSize = 11, Opacity = 0.7 });
+                    card.Child = inner;
+                }
+                catch
+                {
+                    loadBtn.Content = "Retry";
+                    loadBtn.IsEnabled = true;
+                }
+            };
+
+            return card;
+        }
+
+        // Fallback placeholder
+        return new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Background = GetBrush("SubtleFillColorSecondaryBrush"),
+            Padding = new Thickness(10, 6, 10, 6),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children =
+                {
+                    new FontIcon { Glyph = "\uEB9F", FontSize = 14, Opacity = 0.7 },
+                    new TextBlock { Text = $"{displayAlt} (image unavailable)", FontSize = 12, Opacity = 0.75 }
+                }
+            }
+        };
+    }
+
+    private static UIElement BuildImageContainer(string alt, byte[] bytes)
+    {
+        var bmp = new BitmapImage();
+        using (var ms = new MemoryStream(bytes))
+        {
+            bmp.SetSource(ms.AsRandomAccessStream());
+        }
+        var panel = new StackPanel { Spacing = 4 };
+        panel.Children.Add(new Image
+        {
+            Source = bmp,
+            MaxHeight = 420,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Left
+        });
+        if (!string.IsNullOrWhiteSpace(alt) && alt != "Image")
+            panel.Children.Add(new TextBlock { Text = alt, FontSize = 11, Opacity = 0.65 });
+        return new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(6),
+            Child = panel
+        };
+    }
+
+    private static async Task<BitmapImage> LoadBitmapFromBytesAsync(byte[] bytes)
+    {
+        var bmp = new BitmapImage();
+        using var ras = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(bytes);
+            await writer.StoreAsync();
+        }
+        ras.Seek(0);
+        await bmp.SetSourceAsync(ras);
+        return bmp;
+    }
+
+    private static UIElement RenderMathBlock(string latex)
+    {
+        string pretty = FormatLatexToReadable(latex);
+        return new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Background = GetBrush("SubtleFillColorSecondaryBrush"),
+            BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(14, 10, 14, 10),
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = pretty,
+                        FontFamily = new FontFamily("Cambria Math, Consolas"),
+                        FontSize = 15,
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    }
+                }
+            }
+        };
+    }
+
+    private static string FormatLatexToReadable(string latex)
+    {
+        if (string.IsNullOrWhiteSpace(latex)) return string.Empty;
+        string s = latex.Trim();
+
+        // Fractions & roots
+        s = Regex.Replace(s, @"\\frac\{([^{}]+)\}\{([^{}]+)\}", "($1) / ($2)");
+        s = Regex.Replace(s, @"\\sqrt\{([^{}]+)\}", "√($1)");
+
+        var replacements = new (string Cmd, string Sym)[]
+        {
+            (@"\alpha", "α"), (@"\beta", "β"), (@"\gamma", "γ"), (@"\delta", "δ"),
+            (@"\epsilon", "ε"), (@"\theta", "θ"), (@"\lambda", "λ"), (@"\mu", "μ"),
+            (@"\pi", "π"), (@"\sigma", "σ"), (@"\phi", "φ"), (@"\omega", "ω"),
+            (@"\Delta", "Δ"), (@"\Sigma", "∑"), (@"\Omega", "Ω"), (@"\Pi", "∏"),
+            (@"\sum", "∑"), (@"\prod", "∏"), (@"\int", "∫"), (@"\infty", "∞"),
+            (@"\partial", "∂"), (@"\nabla", "∇"), (@"\pm", "±"), (@"\mp", "∓"),
+            (@"\times", "×"), (@"\cdot", "·"), (@"\div", "÷"), (@"\neq", "≠"),
+            (@"\leq", "≤"), (@"\geq", "≥"), (@"\approx", "≈"), (@"\equiv", "≡"),
+            (@"\in", "∈"), (@"\notin", "∉"), (@"\subset", "⊂"), (@"\cup", "∪"),
+            (@"\cap", "∩"), (@"\rightarrow", "→"), (@"\to", "→"), (@"\leftarrow", "←"),
+            (@"\leftrightarrow", "↔"), (@"\Rightarrow", "⇒"), (@"\forall", "∀"),
+            (@"\exists", "∃"), (@"\degree", "°"), (@"\left", ""), (@"\right", ""),
+            (@"\,", " "), (@"\;", " "), (@"\!", ""), (@"\{", "{"), (@"\}", "}")
+        };
+        foreach (var (cmd, sym) in replacements)
+            s = s.Replace(cmd, sym, StringComparison.Ordinal);
+
+        return s;
+    }
+
+    private static UIElement RenderMermaidBlock(string source)
+    {
+        var lines = source.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .ToList();
+        string headerType = lines.FirstOrDefault() ?? "diagram";
+
+        var stack = new StackPanel { Spacing = 8 };
+
+        // Header bar
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var titleStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        titleStack.Children.Add(new FontIcon { Glyph = "\uE9D2", FontSize = 13, Foreground = GetBrush("AccentFillColorDefaultBrush") });
+        titleStack.Children.Add(new TextBlock { Text = $"Mermaid • {headerType}", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Opacity = 0.85 });
+        Grid.SetColumn(titleStack, 0);
+        header.Children.Add(titleStack);
+
+        var toggleBtn = new Button
+        {
+            Content = "Source",
+            FontSize = 10.5,
+            Padding = new Thickness(8, 2, 8, 2),
+            CornerRadius = new CornerRadius(4)
+        };
+        Grid.SetColumn(toggleBtn, 1);
+        header.Children.Add(toggleBtn);
+        stack.Children.Add(header);
+
+        // Native visual edges for flowchart/graph diagrams
+        var visualPanel = new StackPanel { Spacing = 6 };
+        var edgeMatches = new List<(string From, string Arrow, string Label, string To)>();
+        foreach (var line in lines.Skip(1))
+        {
+            if (line.StartsWith("%%")) continue;
+            var m = Regex.Match(line, @"^(.+?)\s*(-->|-->\|([^|]+)\||->|==>|-.->|->>|-->>)\s*(?:\|([^|]+)\|\s*)?(.+?);?$");
+            if (m.Success)
+            {
+                string label = m.Groups[3].Success ? m.Groups[3].Value : (m.Groups[4].Success ? m.Groups[4].Value : string.Empty);
+                edgeMatches.Add((CleanMermaidNode(m.Groups[1].Value), m.Groups[2].Value, label.Trim(), CleanMermaidNode(m.Groups[5].Value)));
+            }
+        }
+
+        if (edgeMatches.Count > 0)
+        {
+            foreach (var (from, _, label, to) in edgeMatches)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                row.Children.Add(MakeMermaidNodeBox(from));
+                var arrowText = string.IsNullOrEmpty(label) ? "→" : $"— {label} →";
+                row.Children.Add(new TextBlock
+                {
+                    Text = arrowText,
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                row.Children.Add(MakeMermaidNodeBox(to));
+                visualPanel.Children.Add(row);
+            }
+        }
+        else
+        {
+            visualPanel.Children.Add(new TextBlock
+            {
+                Text = source,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true
+            });
+        }
+
+        var sourceBox = new TextBlock
+        {
+            Text = source,
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 11.5,
+            Opacity = 0.8,
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+            Visibility = Visibility.Collapsed
+        };
+
+        toggleBtn.Click += (_, _) =>
+        {
+            bool showSource = sourceBox.Visibility == Visibility.Collapsed;
+            sourceBox.Visibility = showSource ? Visibility.Visible : Visibility.Collapsed;
+            visualPanel.Visibility = showSource ? Visibility.Collapsed : Visibility.Visible;
+            toggleBtn.Content = showSource ? "Diagram" : "Source";
+        };
+
+        stack.Children.Add(visualPanel);
+        stack.Children.Add(sourceBox);
+
+        return new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Background = GetBrush("SubtleFillColorSecondaryBrush"),
+            BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 8, 12, 10),
+            Child = stack
+        };
+    }
+
+    private static string CleanMermaidNode(string raw)
+    {
+        string s = raw.Trim();
+        var m = Regex.Match(s, @"^[\w-]+\s*[\[\(\{""']+(.*?)[\]\)\}""']+$");
+        return m.Success ? m.Groups[1].Value.Trim() : s;
+    }
+
+    private static Border MakeMermaidNodeBox(string label) => new()
+    {
+        CornerRadius = new CornerRadius(5),
+        BorderBrush = GetBrush("AccentFillColorDefaultBrush"),
+        BorderThickness = new Thickness(1),
+        Background = GetBrush("CardBackgroundFillColorDefaultBrush"),
+        Padding = new Thickness(8, 3, 8, 3),
+        Child = new TextBlock
+        {
+            Text = label,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        }
+    };
+
+    private static UIElement RenderSafeHtmlBlock(string rawHtml, Func<string, byte[]?>? attachmentLoader)
+    {
+        // Never execute script/style/iframe blocks — display safely as literal text.
+        if (Regex.IsMatch(rawHtml, @"<\s*(script|style|iframe|object|embed)\b", RegexOptions.IgnoreCase))
+        {
+            return RenderCodeBlock(rawHtml, "html (inert)");
+        }
+
+        if (Regex.IsMatch(rawHtml, @"^\s*<hr\s*/?>\s*$", RegexOptions.IgnoreCase))
+        {
+            return new Border
+            {
+                Height = 1,
+                Margin = new Thickness(0, 6, 0, 6),
+                Background = GetBrush("DividerStrokeColorDefaultBrush")
+            };
+        }
+
+        // Convert common safe HTML block tags to Markdown equivalents and parse natively.
+        string h = rawHtml;
+        var imgMatch = Regex.Match(h, @"<img\b[^>]*src=[""']([^""']+)[""'][^>]*>", RegexOptions.IgnoreCase);
+        if (imgMatch.Success)
+        {
+            var altMatch = Regex.Match(h, @"alt=[""']([^""']*)[""']", RegexOptions.IgnoreCase);
+            return RenderImageCard(altMatch.Success ? altMatch.Groups[1].Value : "Image", imgMatch.Groups[1].Value, attachmentLoader);
+        }
+
+        h = Regex.Replace(h, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+        h = Regex.Replace(h, @"</?(p|div|section|article|header|footer|center)[^>]*>", "\n", RegexOptions.IgnoreCase);
+        h = Regex.Replace(h, @"<h([1-6])[^>]*>(.*?)</h\1>", m => new string('#', int.Parse(m.Groups[1].Value)) + " " + m.Groups[2].Value + "\n", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+        var rtb = CreateRichTextBlock(13.5);
+        var para = new Paragraph();
+        var state = new InlineFormatState();
+
+        // Tokenize safe inline HTML tags and text
+        var tokens = Regex.Split(h, @"(<[^>]+>)");
+        foreach (var tok in tokens)
+        {
+            if (string.IsNullOrEmpty(tok)) continue;
+            if (tok.StartsWith('<') && tok.EndsWith('>'))
+                ApplyInlineHtmlTag(tok, para.Inlines, ref state);
+            else
+                para.Inlines.Add(MakeStyledInline(WebUtility.HtmlDecode(tok), state));
+        }
+
+        rtb.Blocks.Add(para);
+        return rtb;
+    }
+
+    private static UIElement RenderCodeBlock(string code, string? lang)
+    {
+        var inner = new StackPanel { Spacing = 4 };
+        if (!string.IsNullOrWhiteSpace(lang))
+        {
+            inner.Children.Add(new TextBlock
+            {
+                Text = lang,
+                FontSize = 10.5,
+                Opacity = 0.6,
+                FontFamily = new FontFamily("Consolas")
+            });
+        }
+        inner.Children.Add(new TextBlock
+        {
+            Text = code,
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 12.5,
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true
+        });
         return new Border
         {
             CornerRadius = new CornerRadius(6),
@@ -308,23 +942,20 @@ public static class MarkdownService
             BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(12, 8, 12, 8),
-            Child = new TextBlock
-            {
-                Text = code,
-                FontFamily = new FontFamily("Consolas"),
-                FontSize = 12.5,
-                TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = true
-            }
+            Child = inner
         };
     }
 
-    private static UIElement RenderQuote(QuoteBlock qb, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
+    private static UIElement RenderQuote(
+        QuoteBlock qb,
+        Action<int, bool>? onTaskToggled,
+        Func<string, byte[]?>? attachmentLoader,
+        ref int nextTaskIndex)
     {
         var inner = new StackPanel { Spacing = 4 };
         foreach (var child in qb)
         {
-            var el = RenderBlock(child, onTaskToggled, ref nextTaskIndex);
+            var el = RenderBlock(child, onTaskToggled, attachmentLoader, ref nextTaskIndex);
             if (el != null) inner.Children.Add(el);
         }
 
@@ -339,7 +970,11 @@ public static class MarkdownService
         };
     }
 
-    private static UIElement RenderList(ListBlock lb, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
+    private static UIElement RenderList(
+        ListBlock lb,
+        Action<int, bool>? onTaskToggled,
+        Func<string, byte[]?>? attachmentLoader,
+        ref int nextTaskIndex)
     {
         var panel = new StackPanel { Spacing = 4, Margin = new Thickness(8, 0, 0, 0) };
         int index = 1;
@@ -393,7 +1028,7 @@ public static class MarkdownService
             var content = new StackPanel { Spacing = 4 };
             foreach (var sub in item)
             {
-                var el = RenderBlock(sub, onTaskToggled, ref nextTaskIndex);
+                var el = RenderBlock(sub, onTaskToggled, attachmentLoader, ref nextTaskIndex);
                 if (el != null) content.Children.Add(el);
             }
             Grid.SetColumn(content, 1);
@@ -421,7 +1056,11 @@ public static class MarkdownService
         return null;
     }
 
-    private static UIElement RenderTable(Table table, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
+    private static UIElement RenderTable(
+        Table table,
+        Action<int, bool>? onTaskToggled,
+        Func<string, byte[]?>? attachmentLoader,
+        ref int nextTaskIndex)
     {
         var grid = new Grid();
         int colCount = table.ColumnDefinitions.Count;
@@ -443,8 +1082,8 @@ public static class MarkdownService
                 foreach (var b in cell)
                 {
                     if (b is ParagraphBlock p)
-                        cellStack.Children.Add(RenderParagraph(p.Inline, 12.5, isBold: row.IsHeader));
-                    else if (RenderBlock(b, onTaskToggled, ref nextTaskIndex) is UIElement el)
+                        cellStack.Children.Add(RenderParagraph(p.Inline, 12.5, isBold: row.IsHeader, attachmentLoader));
+                    else if (RenderBlock(b, onTaskToggled, attachmentLoader, ref nextTaskIndex) is UIElement el)
                         cellStack.Children.Add(el);
                 }
 
@@ -488,10 +1127,23 @@ public static class MarkdownService
         var parts = new List<string>();
         foreach (var inl in container)
         {
-            if (inl is LiteralInline lit) parts.Add(lit.Content.ToString());
+            if (inl is LiteralInline lit) parts.Add(WebUtility.HtmlDecode(lit.Content.ToString()));
             else if (inl is ContainerInline nested) parts.Add(ExtractInlineText(nested));
         }
         return string.Concat(parts);
+    }
+
+    private static Color ParseHexColor(string hex)
+    {
+        hex = hex.TrimStart('#');
+        if (hex.Length == 6 &&
+            byte.TryParse(hex[0..2], System.Globalization.NumberStyles.HexNumber, null, out byte r) &&
+            byte.TryParse(hex[2..4], System.Globalization.NumberStyles.HexNumber, null, out byte g) &&
+            byte.TryParse(hex[4..6], System.Globalization.NumberStyles.HexNumber, null, out byte b))
+        {
+            return Color.FromArgb(255, r, g, b);
+        }
+        return Color.FromArgb(255, 255, 230, 0);
     }
 
     private static Brush? GetBrush(string key)

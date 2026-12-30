@@ -171,6 +171,8 @@ public sealed partial class NotesTab : UserControl
     private string _editorMode = "edit";
     private string _lastSidebarTagsSignature = string.Empty;
     private int _previewLoadGeneration;
+    private ScrollViewer? _editorScrollViewer;
+    private bool _syncingScroll;
     private DispatcherTimer? _autosaveTimer;
 
     private static string NormalizeLineEndings(string? text) =>
@@ -190,6 +192,68 @@ public sealed partial class NotesTab : UserControl
             _autosaveTimer.Stop();
             await SaveActiveNoteAsync();
         };
+        NoteBodyBox.Loaded += (_, _) => EnsureEditorScrollViewerHooked();
+    }
+
+    private void EnsureEditorScrollViewerHooked()
+    {
+        if (_editorScrollViewer != null) return;
+        _editorScrollViewer = FindVisualChild<ScrollViewer>(NoteBodyBox);
+        if (_editorScrollViewer != null)
+        {
+            _editorScrollViewer.ViewChanged += EditorScrollViewer_ViewChanged;
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            var nested = FindVisualChild<T>(child);
+            if (nested != null) return nested;
+        }
+        return null;
+    }
+
+    private void EditorScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (_syncingScroll || _editorMode != "split" || _editorScrollViewer == null || PreviewScrollViewer == null)
+            return;
+        if (_editorScrollViewer.ScrollableHeight <= 0 || PreviewScrollViewer.ScrollableHeight <= 0)
+            return;
+
+        double ratio = Math.Clamp(_editorScrollViewer.VerticalOffset / _editorScrollViewer.ScrollableHeight, 0, 1);
+        _syncingScroll = true;
+        try
+        {
+            PreviewScrollViewer.ChangeView(null, ratio * PreviewScrollViewer.ScrollableHeight, null, disableAnimation: true);
+        }
+        finally
+        {
+            _syncingScroll = false;
+        }
+    }
+
+    private void PreviewScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (_syncingScroll || _editorMode != "split" || _editorScrollViewer == null || PreviewScrollViewer == null)
+            return;
+        if (_editorScrollViewer.ScrollableHeight <= 0 || PreviewScrollViewer.ScrollableHeight <= 0)
+            return;
+
+        double ratio = Math.Clamp(PreviewScrollViewer.VerticalOffset / PreviewScrollViewer.ScrollableHeight, 0, 1);
+        _syncingScroll = true;
+        try
+        {
+            _editorScrollViewer.ChangeView(null, ratio * _editorScrollViewer.ScrollableHeight, null, disableAnimation: true);
+        }
+        finally
+        {
+            _syncingScroll = false;
+        }
     }
 
     public void AttachSession(VaultSession session)
@@ -1052,7 +1116,34 @@ public sealed partial class NotesTab : UserControl
         if (MarkdownPreviewHost == null) return;
         MarkdownPreviewHost.Content = MarkdownService.RenderToElement(
             NoteBodyBox.Text,
-            onTaskToggled: (taskIdx, isChecked) => ToggleTaskInMarkdownSource(taskIdx, isChecked));
+            onTaskToggled: (taskIdx, isChecked) => ToggleTaskInMarkdownSource(taskIdx, isChecked),
+            attachmentLoader: key => LoadVaultAttachmentBytes(key));
+    }
+
+    private byte[]? LoadVaultAttachmentBytes(string key)
+    {
+        if (_session == null || string.IsNullOrWhiteSpace(key)) return null;
+        try
+        {
+            IndexItem? item = null;
+            if (Guid.TryParse(key, out var guid))
+                item = _session.Index.Items.FirstOrDefault(i => i.Id == guid && !i.IsTrash);
+            if (item == null)
+                item = _session.Index.Items.FirstOrDefault(i => !i.IsTrash && string.Equals(i.Name, key, StringComparison.OrdinalIgnoreCase));
+            if (item == null || string.IsNullOrEmpty(item.ObjectId)) return null;
+
+            string path = VaultStorage.GetObjectPath(_session.VaultPath, item.ObjectId, isTrash: false);
+            if (!File.Exists(path)) return null;
+
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var output = new MemoryStream();
+            AppLock.Services.Vault.Crypto.FileObjectReader.DecryptAll(input, output, _session.FekWrapKey, item.Size);
+            return output.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void ToggleTaskInMarkdownSource(int targetTaskIndex, bool isChecked)
@@ -1107,6 +1198,7 @@ public sealed partial class NotesTab : UserControl
                 PreviewCol.Width = new GridLength(1, GridUnitType.Star);
                 PreviewPane.BorderThickness = new Thickness(1, 0, 0, 0);
                 PreviewPane.Visibility = Visibility.Visible;
+                EnsureEditorScrollViewerHooked();
                 UpdateMarkdownPreview();
                 break;
             default:
@@ -1144,9 +1236,139 @@ public sealed partial class NotesTab : UserControl
 
     private void FmtBold_Click(object sender, RoutedEventArgs e) => WrapSelection("**", "**", "bold text");
     private void FmtItalic_Click(object sender, RoutedEventArgs e) => WrapSelection("*", "*", "italic text");
+    private void FmtUnderline_Click(object sender, RoutedEventArgs e) => WrapSelection("<u>", "</u>", "underlined text");
+    private void FmtStrike_Click(object sender, RoutedEventArgs e) => WrapSelection("~~", "~~", "strikethrough text");
     private void FmtCode_Click(object sender, RoutedEventArgs e) => WrapSelection("`", "`", "code");
     private void FmtLink_Click(object sender, RoutedEventArgs e) => WrapSelection("[", "](https://)", "link text");
+    private void FmtBulletList_Click(object sender, RoutedEventArgs e) => InsertLinePrefix("- ");
+    private void FmtNumberedList_Click(object sender, RoutedEventArgs e) => InsertLinePrefix("1. ");
     private void FmtChecklist_Click(object sender, RoutedEventArgs e) => InsertLinePrefix("- [ ] ");
+
+    private void FmtHighlightColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem item || item.Tag is not string hex) return;
+        WrapSelection($"<mark bg=\"{hex}\">", "</mark>", "highlighted text");
+    }
+
+    private void FmtRemoveHighlight_Click(object sender, RoutedEventArgs e)
+    {
+        int start = NoteBodyBox.SelectionStart;
+        int len = NoteBodyBox.SelectionLength;
+        string text = NoteBodyBox.Text ?? string.Empty;
+
+        if (len > 0)
+        {
+            string selected = text.Substring(start, len);
+            string stripped = System.Text.RegularExpressions.Regex.Replace(
+                selected,
+                @"</?mark(?:\s+bg=[""']#[0-9a-fA-F]{6}[""'])?[^>]*>",
+                string.Empty,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (stripped == selected) return;
+            NoteBodyBox.Text = text.Substring(0, start) + stripped + text.Substring(start + len);
+            NoteBodyBox.Focus(FocusState.Programmatic);
+            NoteBodyBox.SelectionStart = start;
+            NoteBodyBox.SelectionLength = stripped.Length;
+        }
+        else
+        {
+            // Remove highlight tag surrounding the caret on the current line
+            string lineStripped = System.Text.RegularExpressions.Regex.Replace(
+                text,
+                @"<mark(?:\s+bg=[""']#[0-9a-fA-F]{6}[""'])?[^>]*>(.*?)</mark>",
+                "$1",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (lineStripped == text) return;
+            NoteBodyBox.Text = lineStripped;
+            NoteBodyBox.Focus(FocusState.Programmatic);
+            NoteBodyBox.SelectionStart = Math.Min(start, lineStripped.Length);
+        }
+    }
+
+    private bool HandleListEnterContinuation()
+    {
+        if (NoteBodyBox.SelectionLength > 0) return false;
+        string text = NoteBodyBox.Text ?? string.Empty;
+        int caret = NoteBodyBox.SelectionStart;
+        int lineStart = text.LastIndexOf('\n', Math.Max(0, caret - 1));
+        if (lineStart < 0) lineStart = 0; else lineStart += 1;
+
+        int lineEnd = text.IndexOf('\n', caret);
+        if (lineEnd < 0) lineEnd = text.Length;
+
+        string beforeCaret = text.Substring(lineStart, caret - lineStart);
+        string lineFull = text.Substring(lineStart, lineEnd - lineStart).TrimEnd('\r');
+
+        // Only continue when caret is at end of line or after the prefix.
+        string sep = text.Contains("\r\n") ? "\r\n" : (text.Contains('\r') ? "\r" : "\n");
+
+        // Checklist item
+        var taskMatch = System.Text.RegularExpressions.Regex.Match(lineFull, @"^(\s*)([-*+])\s+\[[ xX]\]\s*(.*)$");
+        if (taskMatch.Success)
+        {
+            string indent = taskMatch.Groups[1].Value;
+            string bullet = taskMatch.Groups[2].Value;
+            string content = taskMatch.Groups[3].Value;
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                // Double enter stops the list by clearing the empty item prefix.
+                NoteBodyBox.Text = text.Substring(0, lineStart) + text.Substring(lineEnd);
+                NoteBodyBox.SelectionStart = lineStart;
+                NoteBodyBox.SelectionLength = 0;
+                return true;
+            }
+            string insert = $"{sep}{indent}{bullet} [ ] ";
+            NoteBodyBox.Text = text.Substring(0, caret) + insert + text.Substring(caret);
+            NoteBodyBox.SelectionStart = caret + insert.Length;
+            NoteBodyBox.SelectionLength = 0;
+            return true;
+        }
+
+        // Numbered list item
+        var numMatch = System.Text.RegularExpressions.Regex.Match(lineFull, @"^(\s*)(\d+)([.)])\s+(.*)$");
+        if (numMatch.Success)
+        {
+            string indent = numMatch.Groups[1].Value;
+            int num = int.Parse(numMatch.Groups[2].Value);
+            string punct = numMatch.Groups[3].Value;
+            string content = numMatch.Groups[4].Value;
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                NoteBodyBox.Text = text.Substring(0, lineStart) + text.Substring(lineEnd);
+                NoteBodyBox.SelectionStart = lineStart;
+                NoteBodyBox.SelectionLength = 0;
+                return true;
+            }
+            string insert = $"{sep}{indent}{num + 1}{punct} ";
+            NoteBodyBox.Text = text.Substring(0, caret) + insert + text.Substring(caret);
+            NoteBodyBox.SelectionStart = caret + insert.Length;
+            NoteBodyBox.SelectionLength = 0;
+            return true;
+        }
+
+        // Bullet list item
+        var bulletMatch = System.Text.RegularExpressions.Regex.Match(lineFull, @"^(\s*)([-*+])\s+(.*)$");
+        if (bulletMatch.Success && beforeCaret.Length >= bulletMatch.Groups[1].Length + 2)
+        {
+            string indent = bulletMatch.Groups[1].Value;
+            string bullet = bulletMatch.Groups[2].Value;
+            string content = bulletMatch.Groups[3].Value;
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                NoteBodyBox.Text = text.Substring(0, lineStart) + text.Substring(lineEnd);
+                NoteBodyBox.SelectionStart = lineStart;
+                NoteBodyBox.SelectionLength = 0;
+                return true;
+            }
+            string insert = $"{sep}{indent}{bullet} ";
+            NoteBodyBox.Text = text.Substring(0, caret) + insert + text.Substring(caret);
+            NoteBodyBox.SelectionStart = caret + insert.Length;
+            NoteBodyBox.SelectionLength = 0;
+            return true;
+        }
+
+        return false;
+    }
 
     private void MarkDirtyAndScheduleSave()
     {
@@ -1243,6 +1465,14 @@ public sealed partial class NotesTab : UserControl
                 DeleteBodyLines();
                 return;
             }
+            if (e.Key == VirtualKey.Enter && !ctrl && !alt && !shift)
+            {
+                if (HandleListEnterContinuation())
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (e.Key == VirtualKey.Enter && ctrl && !alt)
             {
                 e.Handled = true;
@@ -1287,6 +1517,7 @@ public sealed partial class NotesTab : UserControl
         {
             if (e.Key == VirtualKey.B) { e.Handled = true; WrapSelection("**", "**", "bold text"); }
             else if (e.Key == VirtualKey.I) { e.Handled = true; WrapSelection("*", "*", "italic text"); }
+            else if (e.Key == VirtualKey.U) { e.Handled = true; WrapSelection("<u>", "</u>", "underlined text"); }
             else if (e.Key == VirtualKey.K) { e.Handled = true; WrapSelection("[", "](https://)", "link text"); }
         }
     }
