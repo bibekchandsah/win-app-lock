@@ -462,22 +462,22 @@
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2">
-                                <Button Click="FmtBold_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Bold (Ctrl+B)" AutomationProperties.Name="Bold">
+                                <ToggleButton x:Name="FmtBoldBtn" Click="FmtBold_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Bold (Ctrl+B)" AutomationProperties.Name="Bold">
                                     <FontIcon Glyph="&#xE8DD;" FontSize="12"/>
-                                </Button>
-                                <Button Click="FmtItalic_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Italic (Ctrl+I)" AutomationProperties.Name="Italic">
+                                </ToggleButton>
+                                <ToggleButton x:Name="FmtItalicBtn" Click="FmtItalic_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Italic (Ctrl+I)" AutomationProperties.Name="Italic">
                                     <FontIcon Glyph="&#xE8DB;" FontSize="12"/>
-                                </Button>
-                                <Button Click="FmtUnderline_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Underline (Ctrl+U)" AutomationProperties.Name="Underline">
+                                </ToggleButton>
+                                <ToggleButton x:Name="FmtUnderlineBtn" Click="FmtUnderline_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Underline (Ctrl+U)" AutomationProperties.Name="Underline">
                                     <FontIcon Glyph="&#xE8DC;" FontSize="12"/>
-                                </Button>
-                                <Button Click="FmtStrike_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Strikethrough" AutomationProperties.Name="Strikethrough">
+                                </ToggleButton>
+                                <ToggleButton x:Name="FmtStrikeBtn" Click="FmtStrike_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Strikethrough" AutomationProperties.Name="Strikethrough">
                                     <FontIcon Glyph="&#xEDE0;" FontSize="12"/>
-                                </Button>
+                                </ToggleButton>
                                 <Border Width="1" Height="16" Margin="4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                                 <Button Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
                                         ToolTipService.ToolTip="Highlight color" AutomationProperties.Name="Highlight color">
@@ -514,23 +514,36 @@
                                     </Button.Flyout>
                                 </Button>
                                 <Border Width="1" Height="16" Margin="4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-                                <Button Click="FmtBulletList_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Bullet list" AutomationProperties.Name="Bullet list">
+                                <ToggleButton x:Name="FmtBulletBtn" Click="FmtBulletList_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Bullet list" AutomationProperties.Name="Bullet list">
                                     <FontIcon Glyph="&#xE8FD;" FontSize="12"/>
-                                </Button>
-                                <Button Click="FmtNumberedList_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Numbered list" AutomationProperties.Name="Numbered list">
-                                    <FontIcon Glyph="&#xF158;" FontSize="12"/>
-                                </Button>
-                                <Button Click="FmtChecklist_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Checklist item" AutomationProperties.Name="Checklist">
+                                </ToggleButton>
+                                <ToggleButton x:Name="FmtNumberedBtn" Click="FmtNumberedList_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Numbered list" AutomationProperties.Name="Numbered list">
+                                    <StackPanel Width="14" Height="14" VerticalAlignment="Center" Spacing="1">
+                                        <StackPanel Orientation="Horizontal" Spacing="2" Height="4">
+                                            <TextBlock Text="1" FontSize="5" LineHeight="4" FontWeight="SemiBold"/>
+                                            <Rectangle Width="8" Height="1" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="2" Height="4">
+                                            <TextBlock Text="2" FontSize="5" LineHeight="4" FontWeight="SemiBold"/>
+                                            <Rectangle Width="8" Height="1" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="2" Height="4">
+                                            <TextBlock Text="3" FontSize="5" LineHeight="4" FontWeight="SemiBold"/>
+                                            <Rectangle Width="8" Height="1" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="FmtChecklistBtn" Click="FmtChecklist_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Checklist item" AutomationProperties.Name="Checklist">
                                     <FontIcon Glyph="&#xE762;" FontSize="12"/>
-                                </Button>
+                                </ToggleButton>
                                 <Border Width="1" Height="16" Margin="4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-                                <Button Click="FmtCode_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
-                                        ToolTipService.ToolTip="Inline code" AutomationProperties.Name="Code">
+                                <ToggleButton x:Name="FmtCodeBtn" Click="FmtCode_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                              ToolTipService.ToolTip="Inline code" AutomationProperties.Name="Code">
                                     <FontIcon Glyph="&#xE943;" FontSize="12"/>
-                                </Button>
+                                </ToggleButton>
                                 <Button Click="FmtLink_Click" Padding="8,4" CornerRadius="4" Background="Transparent" BorderThickness="0"
                                         ToolTipService.ToolTip="Insert link (Ctrl+K)" AutomationProperties.Name="Link">
                                     <FontIcon Glyph="&#xE71B;" FontSize="12"/>
@@ -546,6 +559,9 @@
                                 <StackPanel Orientation="Horizontal" Spacing="2">
                                     <ToggleButton x:Name="ModeEditBtn" IsChecked="True" Click="EditorMode_Click" Tag="edit"
                                                   Content="Edit" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"/>
+                                    <ToggleButton x:Name="ModeAutoBtn" IsChecked="False" Click="EditorMode_Click" Tag="auto"
+                                                  Content="Auto" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"
+                                                  ToolTipService.ToolTip="Smart live mode: auto-continues bold/italic/lists and previews instantly"/>
                                     <ToggleButton x:Name="ModeSplitBtn" IsChecked="False" Click="EditorMode_Click" Tag="split"
                                                   Content="Split" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"/>
                                     <ToggleButton x:Name="ModePreviewBtn" IsChecked="False" Click="EditorMode_Click" Tag="preview"
@@ -573,6 +589,8 @@
                                  PlaceholderText="Start writing in Markdown…"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  TextChanged="NoteBodyBox_TextChanged"
+                                 SelectionChanged="NoteBodyBox_SelectionChanged"
+                                 PreviewKeyDown="NoteBodyBox_PreviewKeyDown"
                                  KeyDown="Editor_KeyDown"
                                  AutomationProperties.Name="Note content"/>
 

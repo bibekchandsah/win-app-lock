@@ -220,7 +220,7 @@ public sealed partial class NotesTab : UserControl
 
     private void EditorScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
-        if (_syncingScroll || _editorMode != "split" || _editorScrollViewer == null || PreviewScrollViewer == null)
+        if (_syncingScroll || (_editorMode != "split" && _editorMode != "auto") || _editorScrollViewer == null || PreviewScrollViewer == null)
             return;
         if (_editorScrollViewer.ScrollableHeight <= 0 || PreviewScrollViewer.ScrollableHeight <= 0)
             return;
@@ -239,7 +239,7 @@ public sealed partial class NotesTab : UserControl
 
     private void PreviewScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
     {
-        if (_syncingScroll || _editorMode != "split" || _editorScrollViewer == null || PreviewScrollViewer == null)
+        if (_syncingScroll || (_editorMode != "split" && _editorMode != "auto") || _editorScrollViewer == null || PreviewScrollViewer == null)
             return;
         if (_editorScrollViewer.ScrollableHeight <= 0 || PreviewScrollViewer.ScrollableHeight <= 0)
             return;
@@ -1179,6 +1179,7 @@ public sealed partial class NotesTab : UserControl
         if (sender is not FrameworkElement fe || fe.Tag is not string mode) return;
         _editorMode = mode;
         ModeEditBtn.IsChecked = mode == "edit";
+        ModeAutoBtn.IsChecked = mode == "auto";
         ModeSplitBtn.IsChecked = mode == "split";
         ModePreviewBtn.IsChecked = mode == "preview";
 
@@ -1192,6 +1193,7 @@ public sealed partial class NotesTab : UserControl
                 PreviewPane.Visibility = Visibility.Visible;
                 UpdateMarkdownPreview();
                 break;
+            case "auto":
             case "split":
                 EditCol.Width = new GridLength(1, GridUnitType.Star);
                 NoteBodyBox.Visibility = Visibility.Visible;
@@ -1210,28 +1212,143 @@ public sealed partial class NotesTab : UserControl
         }
     }
 
+    private void NoteBodyBox_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateActiveStyleIndicators();
+    }
+
+    private void UpdateActiveStyleIndicators()
+    {
+        if (FmtBoldBtn == null || NoteBodyBox == null) return;
+
+        string text = NoteBodyBox.Text ?? string.Empty;
+        int start = Math.Clamp(NoteBodyBox.SelectionStart, 0, text.Length);
+        int len = Math.Clamp(NoteBodyBox.SelectionLength, 0, text.Length - start);
+        string selected = len > 0 ? text.Substring(start, len) : string.Empty;
+
+        bool IsWrapped(string open, string close)
+        {
+            if (len > 0 && selected.StartsWith(open, StringComparison.OrdinalIgnoreCase) &&
+                selected.EndsWith(close, StringComparison.OrdinalIgnoreCase) &&
+                selected.Length >= open.Length + close.Length)
+                return true;
+
+            bool before = start >= open.Length &&
+                          string.Equals(text.Substring(start - open.Length, open.Length), open, StringComparison.OrdinalIgnoreCase);
+            bool after = start + len + close.Length <= text.Length &&
+                         string.Equals(text.Substring(start + len, close.Length), close, StringComparison.OrdinalIgnoreCase);
+            return before && after;
+        }
+
+        FmtBoldBtn.IsChecked = IsWrapped("**", "**");
+        bool singleItalic = IsWrapped("*", "*") && !IsWrapped("**", "**");
+        FmtItalicBtn.IsChecked = singleItalic;
+        FmtUnderlineBtn.IsChecked = IsWrapped("<u>", "</u>");
+        FmtStrikeBtn.IsChecked = IsWrapped("~~", "~~");
+        FmtCodeBtn.IsChecked = IsWrapped("`", "`");
+
+        // Current line list indicators
+        var (lines, _, first, _, _, _, _) = GetBodyLineSelection();
+        string curLine = first >= 0 && first < lines.Length ? lines[first] : string.Empty;
+        bool isChecklist = System.Text.RegularExpressions.Regex.IsMatch(curLine, @"^\s*[-*+]\s+\[[ xX]\]");
+        bool isBullet = !isChecklist && System.Text.RegularExpressions.Regex.IsMatch(curLine, @"^\s*[-*+]\s+");
+        bool isNumbered = System.Text.RegularExpressions.Regex.IsMatch(curLine, @"^\s*\d+[.)]\s+");
+
+        FmtChecklistBtn.IsChecked = isChecklist;
+        FmtBulletBtn.IsChecked = isBullet;
+        FmtNumberedBtn.IsChecked = isNumbered;
+    }
+
     private void WrapSelection(string prefix, string suffix, string placeholder)
     {
         int start = NoteBodyBox.SelectionStart;
         int len = NoteBodyBox.SelectionLength;
         string text = NoteBodyBox.Text ?? string.Empty;
+
+        // Toggle off if already wrapped right around selection
+        if (start >= prefix.Length && start + len + suffix.Length <= text.Length &&
+            string.Equals(text.Substring(start - prefix.Length, prefix.Length), prefix, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(text.Substring(start + len, suffix.Length), suffix, StringComparison.OrdinalIgnoreCase))
+        {
+            string inner = text.Substring(start, len);
+            NoteBodyBox.Text = text.Substring(0, start - prefix.Length) + inner + text.Substring(start + len + suffix.Length);
+            NoteBodyBox.Focus(FocusState.Programmatic);
+            NoteBodyBox.SelectionStart = start - prefix.Length;
+            NoteBodyBox.SelectionLength = inner.Length;
+            UpdateActiveStyleIndicators();
+            return;
+        }
+
         string selected = len > 0 ? text.Substring(start, len) : placeholder;
         string replacement = prefix + selected + suffix;
         NoteBodyBox.Text = text.Substring(0, start) + replacement + text.Substring(start + len);
         NoteBodyBox.Focus(FocusState.Programmatic);
         NoteBodyBox.SelectionStart = start + prefix.Length;
         NoteBodyBox.SelectionLength = selected.Length;
+        UpdateActiveStyleIndicators();
     }
 
-    private void InsertLinePrefix(string prefix)
+    private void ToggleListPrefix(string mode)
     {
-        int start = NoteBodyBox.SelectionStart;
-        string text = NoteBodyBox.Text ?? string.Empty;
-        int lineStart = text.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
-        NoteBodyBox.Text = text.Substring(0, lineStart) + prefix + text.Substring(lineStart);
+        var (lines, starts, first, last, origStart, origEnd, sep) = GetBodyLineSelection();
+        if (first < 0 || last >= lines.Length) return;
+
+        bool Matches(string l) => mode switch
+        {
+            "checklist" => System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*[-*+]\s+\[[ xX]\]\s*"),
+            "numbered" => System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*\d+[.)]\s+"),
+            _ => System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*[-*+]\s+") &&
+                 !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*[-*+]\s+\[[ xX]\]")
+        };
+
+        string StripAnyListPrefix(string l)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(l, @"^(\s*)(?:[-*+]\s+\[[ xX]\]\s*|\d+[.)]\s+|[-*+]\s+)");
+            return m.Success ? m.Groups[1].Value + l.Substring(m.Length) : l;
+        }
+
+        bool allMatch = true;
+        for (int i = first; i <= last; i++)
+        {
+            if (!Matches(lines[i])) { allMatch = false; break; }
+        }
+
+        int firstDelta = 0;
+        int totalDelta = 0;
+        int num = 1;
+        for (int i = first; i <= last; i++)
+        {
+            string oldLine = lines[i];
+            string newLine;
+            if (allMatch)
+            {
+                newLine = StripAnyListPrefix(oldLine);
+            }
+            else
+            {
+                string stripped = StripAnyListPrefix(oldLine);
+                int indentLen = stripped.Length - stripped.TrimStart(' ', '\t').Length;
+                string indent = stripped.Substring(0, indentLen);
+                string rest = stripped.Substring(indentLen);
+                string prefix = mode switch
+                {
+                    "checklist" => "- [ ] ",
+                    "numbered" => $"{num++}. ",
+                    _ => "- "
+                };
+                newLine = indent + prefix + rest;
+            }
+            lines[i] = newLine;
+            int d = newLine.Length - oldLine.Length;
+            if (i == first) firstDelta = d;
+            totalDelta += d;
+        }
+
+        int newStart = Math.Max(starts[first], origStart + firstDelta);
+        int newEnd = Math.Max(newStart, origEnd + totalDelta);
+        ApplyBodyLines(lines, sep, newStart, newEnd);
         NoteBodyBox.Focus(FocusState.Programmatic);
-        NoteBodyBox.SelectionStart = start + prefix.Length;
-        NoteBodyBox.SelectionLength = 0;
+        UpdateActiveStyleIndicators();
     }
 
     private void FmtBold_Click(object sender, RoutedEventArgs e) => WrapSelection("**", "**", "bold text");
@@ -1240,9 +1357,9 @@ public sealed partial class NotesTab : UserControl
     private void FmtStrike_Click(object sender, RoutedEventArgs e) => WrapSelection("~~", "~~", "strikethrough text");
     private void FmtCode_Click(object sender, RoutedEventArgs e) => WrapSelection("`", "`", "code");
     private void FmtLink_Click(object sender, RoutedEventArgs e) => WrapSelection("[", "](https://)", "link text");
-    private void FmtBulletList_Click(object sender, RoutedEventArgs e) => InsertLinePrefix("- ");
-    private void FmtNumberedList_Click(object sender, RoutedEventArgs e) => InsertLinePrefix("1. ");
-    private void FmtChecklist_Click(object sender, RoutedEventArgs e) => InsertLinePrefix("- [ ] ");
+    private void FmtBulletList_Click(object sender, RoutedEventArgs e) => ToggleListPrefix("bullet");
+    private void FmtNumberedList_Click(object sender, RoutedEventArgs e) => ToggleListPrefix("numbered");
+    private void FmtChecklist_Click(object sender, RoutedEventArgs e) => ToggleListPrefix("checklist");
 
     private void FmtHighlightColor_Click(object sender, RoutedEventArgs e)
     {
@@ -1288,19 +1405,11 @@ public sealed partial class NotesTab : UserControl
     private bool HandleListEnterContinuation()
     {
         if (NoteBodyBox.SelectionLength > 0) return false;
-        string text = NoteBodyBox.Text ?? string.Empty;
-        int caret = NoteBodyBox.SelectionStart;
-        int lineStart = text.LastIndexOf('\n', Math.Max(0, caret - 1));
-        if (lineStart < 0) lineStart = 0; else lineStart += 1;
+        var (lines, starts, first, _, origStart, _, sep) = GetBodyLineSelection();
+        if (first < 0 || first >= lines.Length) return false;
 
-        int lineEnd = text.IndexOf('\n', caret);
-        if (lineEnd < 0) lineEnd = text.Length;
-
-        string beforeCaret = text.Substring(lineStart, caret - lineStart);
-        string lineFull = text.Substring(lineStart, lineEnd - lineStart).TrimEnd('\r');
-
-        // Only continue when caret is at end of line or after the prefix.
-        string sep = text.Contains("\r\n") ? "\r\n" : (text.Contains('\r') ? "\r" : "\n");
+        string lineFull = lines[first];
+        int col = Math.Clamp(origStart - starts[first], 0, lineFull.Length);
 
         // Checklist item
         var taskMatch = System.Text.RegularExpressions.Regex.Match(lineFull, @"^(\s*)([-*+])\s+\[[ xX]\]\s*(.*)$");
@@ -1309,18 +1418,20 @@ public sealed partial class NotesTab : UserControl
             string indent = taskMatch.Groups[1].Value;
             string bullet = taskMatch.Groups[2].Value;
             string content = taskMatch.Groups[3].Value;
+            var list = lines.ToList();
             if (string.IsNullOrWhiteSpace(content))
             {
-                // Double enter stops the list by clearing the empty item prefix.
-                NoteBodyBox.Text = text.Substring(0, lineStart) + text.Substring(lineEnd);
-                NoteBodyBox.SelectionStart = lineStart;
-                NoteBodyBox.SelectionLength = 0;
+                list[first] = string.Empty;
+                ApplyBodyLines(list.ToArray(), sep, starts[first], starts[first]);
                 return true;
             }
-            string insert = $"{sep}{indent}{bullet} [ ] ";
-            NoteBodyBox.Text = text.Substring(0, caret) + insert + text.Substring(caret);
-            NoteBodyBox.SelectionStart = caret + insert.Length;
-            NoteBodyBox.SelectionLength = 0;
+            string before = lineFull.Substring(0, col);
+            string after = lineFull.Substring(col);
+            string newLine = $"{indent}{bullet} [ ] {after}";
+            list[first] = before;
+            list.Insert(first + 1, newLine);
+            int nextPos = starts[first] + before.Length + 1 + indent.Length + bullet.Length + 5;
+            ApplyBodyLines(list.ToArray(), sep, nextPos, nextPos);
             return true;
         }
 
@@ -1332,42 +1443,132 @@ public sealed partial class NotesTab : UserControl
             int num = int.Parse(numMatch.Groups[2].Value);
             string punct = numMatch.Groups[3].Value;
             string content = numMatch.Groups[4].Value;
+            var list = lines.ToList();
             if (string.IsNullOrWhiteSpace(content))
             {
-                NoteBodyBox.Text = text.Substring(0, lineStart) + text.Substring(lineEnd);
-                NoteBodyBox.SelectionStart = lineStart;
-                NoteBodyBox.SelectionLength = 0;
+                list[first] = string.Empty;
+                ApplyBodyLines(list.ToArray(), sep, starts[first], starts[first]);
                 return true;
             }
-            string insert = $"{sep}{indent}{num + 1}{punct} ";
-            NoteBodyBox.Text = text.Substring(0, caret) + insert + text.Substring(caret);
-            NoteBodyBox.SelectionStart = caret + insert.Length;
-            NoteBodyBox.SelectionLength = 0;
+            string before = lineFull.Substring(0, col);
+            string after = lineFull.Substring(col);
+            string prefix = $"{indent}{num + 1}{punct} ";
+            list[first] = before;
+            list.Insert(first + 1, prefix + after);
+            int nextPos = starts[first] + before.Length + 1 + prefix.Length;
+            ApplyBodyLines(list.ToArray(), sep, nextPos, nextPos);
             return true;
         }
 
         // Bullet list item
         var bulletMatch = System.Text.RegularExpressions.Regex.Match(lineFull, @"^(\s*)([-*+])\s+(.*)$");
-        if (bulletMatch.Success && beforeCaret.Length >= bulletMatch.Groups[1].Length + 2)
+        if (bulletMatch.Success && col >= bulletMatch.Groups[1].Length + 2)
         {
             string indent = bulletMatch.Groups[1].Value;
             string bullet = bulletMatch.Groups[2].Value;
             string content = bulletMatch.Groups[3].Value;
+            var list = lines.ToList();
             if (string.IsNullOrWhiteSpace(content))
             {
-                NoteBodyBox.Text = text.Substring(0, lineStart) + text.Substring(lineEnd);
-                NoteBodyBox.SelectionStart = lineStart;
-                NoteBodyBox.SelectionLength = 0;
+                list[first] = string.Empty;
+                ApplyBodyLines(list.ToArray(), sep, starts[first], starts[first]);
                 return true;
             }
-            string insert = $"{sep}{indent}{bullet} ";
-            NoteBodyBox.Text = text.Substring(0, caret) + insert + text.Substring(caret);
-            NoteBodyBox.SelectionStart = caret + insert.Length;
-            NoteBodyBox.SelectionLength = 0;
+            string before = lineFull.Substring(0, col);
+            string after = lineFull.Substring(col);
+            string prefix = $"{indent}{bullet} ";
+            list[first] = before;
+            list.Insert(first + 1, prefix + after);
+            int nextPos = starts[first] + before.Length + 1 + prefix.Length;
+            ApplyBodyLines(list.ToArray(), sep, nextPos, nextPos);
             return true;
         }
 
         return false;
+    }
+
+    private bool HandleAutoStyleEnterContinuation()
+    {
+        if (_editorMode != "auto" || NoteBodyBox.SelectionLength > 0) return false;
+        var (lines, starts, first, _, origStart, _, sep) = GetBodyLineSelection();
+        if (first < 0 || first >= lines.Length) return false;
+
+        string lineFull = lines[first];
+        int col = Math.Clamp(origStart - starts[first], 0, lineFull.Length);
+        if (col < lineFull.Length) return false;
+
+        // Check unclosed opening inline markers in Auto mode
+        var markers = new (string Open, string Close)[]
+        {
+            ("**", "**"),
+            ("~~", "~~"),
+            ("<u>", "</u>"),
+            ("*", "*"),
+            ("`", "`")
+        };
+
+        var markOpen = System.Text.RegularExpressions.Regex.Match(lineFull, @"^(<mark\s+bg=[""']#[0-9a-fA-F]{6}[""']>)(.*)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (markOpen.Success && !markOpen.Groups[2].Value.Contains("</mark>", StringComparison.OrdinalIgnoreCase))
+        {
+            string open = markOpen.Groups[1].Value;
+            string body = markOpen.Groups[2].Value;
+            var list = lines.ToList();
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                list[first] = string.Empty;
+                ApplyBodyLines(list.ToArray(), sep, starts[first], starts[first]);
+                return true;
+            }
+            list[first] = open + body + "</mark>";
+            list.Insert(first + 1, open);
+            int nextPos = starts[first] + list[first].Length + 1 + open.Length;
+            ApplyBodyLines(list.ToArray(), sep, nextPos, nextPos);
+            return true;
+        }
+
+        foreach (var (open, close) in markers)
+        {
+            if (!lineFull.StartsWith(open, StringComparison.OrdinalIgnoreCase)) continue;
+            string body = lineFull.Substring(open.Length);
+            if (open == "*" && lineFull.StartsWith("**", StringComparison.Ordinal)) continue;
+            if (body.EndsWith(close, StringComparison.OrdinalIgnoreCase) && body.Length >= close.Length) continue;
+
+            var list = lines.ToList();
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                // Double enter on empty marker -> remove dangling marker and exit style
+                list[first] = string.Empty;
+                ApplyBodyLines(list.ToArray(), sep, starts[first], starts[first]);
+                return true;
+            }
+
+            list[first] = open + body + close;
+            list.Insert(first + 1, open);
+            int nextPos = starts[first] + list[first].Length + 1 + open.Length;
+            ApplyBodyLines(list.ToArray(), sep, nextPos, nextPos);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void NoteBodyBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        bool shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        bool alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+        if (ctrl || shift || alt) return;
+
+        if (HandleListEnterContinuation() || HandleAutoStyleEnterContinuation())
+        {
+            e.Handled = true;
+            UpdateActiveStyleIndicators();
+        }
     }
 
     private void MarkDirtyAndScheduleSave()
@@ -1464,14 +1665,6 @@ public sealed partial class NotesTab : UserControl
                 e.Handled = true;
                 DeleteBodyLines();
                 return;
-            }
-            if (e.Key == VirtualKey.Enter && !ctrl && !alt && !shift)
-            {
-                if (HandleListEnterContinuation())
-                {
-                    e.Handled = true;
-                    return;
-                }
             }
             if (e.Key == VirtualKey.Enter && ctrl && !alt)
             {
