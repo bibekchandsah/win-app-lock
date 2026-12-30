@@ -28,6 +28,9 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
     public Visibility SensitiveVisibility => _lastSensitiveVisibility;
     public Visibility AttachmentVisibility => _lastAttachmentVisibility;
     public string AttachmentTooltip => _lastAttachmentTooltip;
+    public Visibility TagsVisibility => _lastTagsVisibility;
+    public string TagsTooltip => _lastTagsTooltip;
+    public ObservableCollection<string> TagChips { get; } = new();
     public string PreviewText => _lastPreviewText;
     public string UpdatedDisplay => _lastUpdatedDisplay;
 
@@ -37,6 +40,9 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
     private Visibility _lastSensitiveVisibility;
     private Visibility _lastAttachmentVisibility;
     private string _lastAttachmentTooltip;
+    private Visibility _lastTagsVisibility;
+    private string _lastTagsTooltip;
+    private string _lastTagsSignature = string.Empty;
     private string _lastPreviewText;
     private string _lastUpdatedDisplay;
 
@@ -49,6 +55,9 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         _lastSensitiveVisibility = entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
         _lastAttachmentVisibility = (entry.AttachmentObjectIds?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
         _lastAttachmentTooltip = ComputeAttachmentTooltip(entry);
+        _lastTagsVisibility = (entry.Tags?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _lastTagsTooltip = ComputeTagsTooltip(entry);
+        SyncTagChips(entry);
         _lastPreviewText = ComputePreview(entry, cachedPreview);
         _lastUpdatedDisplay = ComputeUpdatedDisplay(entry);
     }
@@ -63,8 +72,12 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         Visibility newSensitive = entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
         Visibility newAttach = (entry.AttachmentObjectIds?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
         string newAttachTip = ComputeAttachmentTooltip(entry);
+        Visibility newTagsVis = (entry.Tags?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string newTagsTip = ComputeTagsTooltip(entry);
         string newPreview = ComputePreview(entry, cachedPreview);
         string newUpdated = ComputeUpdatedDisplay(entry);
+
+        SyncTagChips(entry);
 
         if (_lastTitle != newTitle) { _lastTitle = newTitle; Raise(nameof(DisplayTitle)); }
         if (_lastTitleFontStyle != newStyle) { _lastTitleFontStyle = newStyle; Raise(nameof(TitleFontStyle)); }
@@ -72,9 +85,27 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         if (_lastSensitiveVisibility != newSensitive) { _lastSensitiveVisibility = newSensitive; Raise(nameof(SensitiveVisibility)); }
         if (_lastAttachmentVisibility != newAttach) { _lastAttachmentVisibility = newAttach; Raise(nameof(AttachmentVisibility)); }
         if (_lastAttachmentTooltip != newAttachTip) { _lastAttachmentTooltip = newAttachTip; Raise(nameof(AttachmentTooltip)); }
+        if (_lastTagsVisibility != newTagsVis) { _lastTagsVisibility = newTagsVis; Raise(nameof(TagsVisibility)); }
+        if (_lastTagsTooltip != newTagsTip) { _lastTagsTooltip = newTagsTip; Raise(nameof(TagsTooltip)); }
         if (_lastPreviewText != newPreview) { _lastPreviewText = newPreview; Raise(nameof(PreviewText)); }
         if (_lastUpdatedDisplay != newUpdated) { _lastUpdatedDisplay = newUpdated; Raise(nameof(UpdatedDisplay)); }
     }
+
+    private void SyncTagChips(NoteIndexEntry entry)
+    {
+        var tags = entry.Tags ?? new List<string>();
+        string sig = string.Join("\0", tags);
+        if (string.Equals(sig, _lastTagsSignature, StringComparison.Ordinal)) return;
+        _lastTagsSignature = sig;
+        TagChips.Clear();
+        foreach (var t in tags)
+            TagChips.Add($"#{t}");
+    }
+
+    private static string ComputeTagsTooltip(NoteIndexEntry entry) =>
+        entry.Tags == null || entry.Tags.Count == 0
+            ? string.Empty
+            : string.Join(", ", entry.Tags.Select(t => $"#{t}"));
 
     private static string ComputeAttachmentTooltip(NoteIndexEntry entry)
     {
@@ -271,6 +302,7 @@ public sealed partial class NotesTab : UserControl
                 }
             };
             string capturedTag = tag;
+            ToolTipService.SetToolTip(btn, $"#{tag} ({count})");
             btn.Click += (_, _) =>
             {
                 _activeFilter = "tag";
@@ -301,6 +333,19 @@ public sealed partial class NotesTab : UserControl
         }
     }
 
+    private void TagScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not ScrollViewer sv || sv.ScrollableWidth <= 0) return;
+        var props = e.GetCurrentPoint(sv).Properties;
+        if (props.IsHorizontalMouseWheel) return;
+        double delta = props.MouseWheelDelta;
+        if (delta != 0)
+        {
+            sv.ChangeView(sv.HorizontalOffset - delta, null, null, disableAnimation: true);
+            e.Handled = true;
+        }
+    }
+
     private void RefreshEditorTagChips(NoteIndexEntry entry)
     {
         if (EditorTagChipsPanel == null) return;
@@ -310,33 +355,54 @@ public sealed partial class NotesTab : UserControl
             string captured = tag;
             var removeBtn = new Button
             {
-                Content = "×",
-                FontSize = 10,
-                Padding = new Thickness(3, 0, 3, 0),
+                Content = new FontIcon
+                {
+                    Glyph = "\uE711",
+                    FontSize = 8,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                },
+                Width = 16,
+                Height = 16,
+                Padding = new Thickness(0),
                 MinWidth = 0,
                 MinHeight = 0,
+                CornerRadius = new CornerRadius(8),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
                 BorderThickness = new Thickness(0)
             };
-            ToolTipService.SetToolTip(removeBtn, $"Remove tag {tag}");
+            ToolTipService.SetToolTip(removeBtn, $"Remove tag #{tag}");
             removeBtn.Click += async (_, _) => await RemoveTagAsync(captured);
 
             var chip = new Border
             {
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(8, 2, 4, 2),
+                Height = 24,
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(9, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center,
                 Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
                 Child = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
-                    Spacing = 2,
+                    Spacing = 3,
+                    VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = $"#{tag}", FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock
+                        {
+                            Text = $"#{tag}",
+                            FontSize = 11.5,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Margin = new Thickness(0, 0, 0, 1)
+                        },
                         removeBtn
                     }
                 }
             };
+            ToolTipService.SetToolTip(chip, $"#{tag}");
             EditorTagChipsPanel.Children.Add(chip);
         }
     }
@@ -532,17 +598,49 @@ public sealed partial class NotesTab : UserControl
         if (_notesService == null) return;
         await FlushPendingSaveAsync();
 
+        // Reuse the current empty note if one is already open.
+        if (_activeNote != null &&
+            string.IsNullOrWhiteSpace(NoteTitleBox.Text) &&
+            string.IsNullOrWhiteSpace(NoteBodyBox.Text))
+        {
+            NoteTitleBox.Focus(FocusState.Programmatic);
+            SetSaveStatus("Note is already empty", isError: false, showChip: true);
+            return;
+        }
+
+        // Reuse an existing empty non-archived note instead of creating duplicate empty notes.
+        var existingEmpty = _notesService.GetAllNotes()
+            .FirstOrDefault(n => !n.IsArchived &&
+                                 string.IsNullOrWhiteSpace(n.Title) &&
+                                 n.BodyPlaintextLength == 0);
+        if (existingEmpty != null)
+        {
+            if (_activeFilter == "archived" || _activeFilter == "pinned" || _activeFilter == "tag")
+            {
+                _activeFilter = "all";
+                _selectedTag = null;
+                FilterListView.SelectedIndex = 0;
+            }
+            _previewCache[existingEmpty.Id] = "Empty note";
+            ShowEditorFor(existingEmpty, string.Empty);
+            RefreshNoteList(selectNoteId: existingEmpty.Id);
+            NoteTitleBox.Focus(FocusState.Programmatic);
+            SetSaveStatus("Opened empty note", isError: false, showChip: true);
+            return;
+        }
+
         try
         {
             var created = await Task.Run(() => _notesService.CreateNote(title: string.Empty, body: string.Empty));
             _previewCache[created.Id] = "Empty note";
-            if (_activeFilter == "archived" || _activeFilter == "pinned")
+            if (_activeFilter == "archived" || _activeFilter == "pinned" || _activeFilter == "tag")
             {
                 _activeFilter = "all";
+                _selectedTag = null;
                 FilterListView.SelectedIndex = 0;
             }
-            RefreshNoteList(selectNoteId: created.Id);
             ShowEditorFor(created, string.Empty);
+            RefreshNoteList(selectNoteId: created.Id);
             NoteTitleBox.Focus(FocusState.Programmatic);
         }
         catch
