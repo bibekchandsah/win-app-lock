@@ -1,0 +1,96 @@
+<Page
+    x:Class="AppLock.Views.Vault.AllNotesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:AppLock.Views.Vault"
+    Background="Transparent">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Padding="24,14,24,12" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Button Grid.Column="0"
+                    x:Name="BackButton"
+                    Click="BackButton_Click"
+                    Padding="10,6"
+                    CornerRadius="6"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    VerticalAlignment="Center"
+                    ToolTipService.ToolTip="Back to Vault"
+                    AutomationProperties.Name="Back to Vault">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE72B;" FontSize="14"/>
+                    <TextBlock Text="Back" FontSize="13"/>
+                </StackPanel>
+            </Button>
+
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="All Notes"
+                           Style="{ThemeResource TitleTextBlockStyle}"
+                           FontSize="22"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                <TextBlock x:Name="SubtitleText"
+                           Text="Notes across all unlocked vaults"
+                           FontSize="12.5"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+
+            <Button Grid.Column="2"
+                    x:Name="UnlockVaultButton"
+                    Click="UnlockVaultButton_Click"
+                    CornerRadius="6"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE785;" FontSize="13"/>
+                    <TextBlock Text="Unlock vault…" FontSize="12.5"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Content -->
+        <Grid Grid.Row="1" Margin="24,0,24,20">
+            <!-- Empty state when no vaults are unlocked -->
+            <StackPanel x:Name="NoUnlockedVaultsState"
+                        Spacing="12"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        MaxWidth="420"
+                        Visibility="Collapsed">
+                <FontIcon Glyph="&#xE72E;"
+                          FontSize="40"
+                          HorizontalAlignment="Center"
+                          Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                <TextBlock Text="No unlocked vaults"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Text="Unlock one or more vaults to view, search, and edit all their notes in one place. Notes stay encrypted inside each vault."
+                           FontSize="12.5"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <Button x:Name="EmptyUnlockButton"
+                        Content="Unlock a vault…"
+                        Style="{StaticResource AccentButtonStyle}"
+                        HorizontalAlignment="Center"
+                        CornerRadius="6"
+                        Click="UnlockVaultButton_Click"/>
+            </StackPanel>
+
+            <local:NotesTab x:Name="AllNotesTabControl"
+                            Visibility="Collapsed"/>
+        </Grid>
+    </Grid>
+</Page>

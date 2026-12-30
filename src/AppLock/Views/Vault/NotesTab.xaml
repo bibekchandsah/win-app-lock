@@ -221,10 +221,16 @@
                                            MaxLines="1"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock Grid.Row="2"
-                                           Text="{x:Bind UpdatedDisplay, Mode=OneWay}"
-                                           FontSize="10.5"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Text="{x:Bind UpdatedDisplay, Mode=OneWay}"
+                                               FontSize="10.5"
+                                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    <TextBlock Text="{x:Bind VaultLabel, Mode=OneWay}"
+                                               FontSize="10.5"
+                                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                               Visibility="{x:Bind VaultLabelVisibility, Mode=OneWay}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
                                 <ScrollViewer Grid.Row="3"
                                               Margin="0,2,0,0"
                                               Visibility="{x:Bind TagsVisibility, Mode=OneWay}"
@@ -427,34 +433,19 @@
                                               PointerWheelChanged="TagScrollViewer_PointerWheelChanged">
                                     <StackPanel x:Name="EditorTagChipsPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"/>
                                 </ScrollViewer>
-                                <Border Grid.Column="1"
-                                        Height="24"
-                                        CornerRadius="6"
-                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                                        BorderThickness="1"
-                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
-                                        VerticalAlignment="Center">
-                                    <TextBox x:Name="AddTagBox"
-                                             PlaceholderText="+ Tag"
-                                             Width="96"
-                                             MinWidth="0"
-                                             MinHeight="0"
-                                             FontSize="11.5"
-                                             BorderThickness="0"
-                                             Background="Transparent"
-                                             Padding="7,3,7,0"
-                                             Margin="0"
-                                             VerticalAlignment="Center"
-                                             VerticalContentAlignment="Center"
-                                             KeyDown="AddTagBox_KeyDown"
-                                             AutomationProperties.Name="Add tag to note">
-                                        <TextBox.Resources>
-                                            <x:Double x:Key="TextControlThemeMinHeight">0</x:Double>
-                                            <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
-                                            <Thickness x:Key="TextControlThemePadding">7,3,7,0</Thickness>
-                                        </TextBox.Resources>
-                                    </TextBox>
-                                </Border>
+                                <TextBox Grid.Column="1"
+                                         x:Name="AddTagBox"
+                                         PlaceholderText="+ Tag"
+                                         Width="104"
+                                         Height="28"
+                                         MinHeight="28"
+                                         FontSize="11.5"
+                                         Padding="8,4,8,4"
+                                         CornerRadius="6"
+                                         VerticalAlignment="Center"
+                                         VerticalContentAlignment="Center"
+                                         KeyDown="AddTagBox_KeyDown"
+                                         AutomationProperties.Name="Add tag to note"/>
                             </Grid>
                         </StackPanel>
                     </Border>

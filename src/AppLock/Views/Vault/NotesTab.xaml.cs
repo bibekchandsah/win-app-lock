@@ -33,6 +33,8 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
     public ObservableCollection<string> TagChips { get; } = new();
     public string PreviewText => _lastPreviewText;
     public string UpdatedDisplay => _lastUpdatedDisplay;
+    public string VaultLabel => _lastVaultLabel;
+    public Visibility VaultLabelVisibility => _lastVaultLabelVisibility;
 
     private string _lastTitle;
     private FontStyle _lastTitleFontStyle;
@@ -45,8 +47,10 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
     private string _lastTagsSignature = string.Empty;
     private string _lastPreviewText;
     private string _lastUpdatedDisplay;
+    private string _lastVaultLabel;
+    private Visibility _lastVaultLabelVisibility;
 
-    public NoteListItemVm(NoteIndexEntry entry, string? cachedPreview)
+    public NoteListItemVm(NoteIndexEntry entry, string? cachedPreview, string? vaultName = null)
     {
         Entry = entry;
         _lastTitle = ComputeTitle(entry);
@@ -60,9 +64,11 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         SyncTagChips(entry);
         _lastPreviewText = ComputePreview(entry, cachedPreview);
         _lastUpdatedDisplay = ComputeUpdatedDisplay(entry);
+        _lastVaultLabel = string.IsNullOrWhiteSpace(vaultName) ? string.Empty : $"• {vaultName}";
+        _lastVaultLabelVisibility = string.IsNullOrWhiteSpace(vaultName) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    public void UpdateFrom(NoteIndexEntry entry, string? cachedPreview)
+    public void UpdateFrom(NoteIndexEntry entry, string? cachedPreview, string? vaultName = null)
     {
         Entry = entry;
 
@@ -76,6 +82,8 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         string newTagsTip = ComputeTagsTooltip(entry);
         string newPreview = ComputePreview(entry, cachedPreview);
         string newUpdated = ComputeUpdatedDisplay(entry);
+        string newVaultLabel = string.IsNullOrWhiteSpace(vaultName) ? string.Empty : $"• {vaultName}";
+        Visibility newVaultVis = string.IsNullOrWhiteSpace(vaultName) ? Visibility.Collapsed : Visibility.Visible;
 
         SyncTagChips(entry);
 
@@ -89,6 +97,8 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         if (_lastTagsTooltip != newTagsTip) { _lastTagsTooltip = newTagsTip; Raise(nameof(TagsTooltip)); }
         if (_lastPreviewText != newPreview) { _lastPreviewText = newPreview; Raise(nameof(PreviewText)); }
         if (_lastUpdatedDisplay != newUpdated) { _lastUpdatedDisplay = newUpdated; Raise(nameof(UpdatedDisplay)); }
+        if (_lastVaultLabel != newVaultLabel) { _lastVaultLabel = newVaultLabel; Raise(nameof(VaultLabel)); }
+        if (_lastVaultLabelVisibility != newVaultVis) { _lastVaultLabelVisibility = newVaultVis; Raise(nameof(VaultLabelVisibility)); }
     }
 
     private void SyncTagChips(NoteIndexEntry entry)
@@ -140,6 +150,11 @@ public sealed partial class NotesTab : UserControl
 
     private VaultSession? _session;
     private NotesService? _notesService;
+    private bool _multiVaultMode;
+    private readonly List<VaultSession> _allSessions = new();
+    private readonly Dictionary<Guid, NotesService> _servicesByVaultId = new();
+    private readonly Dictionary<Guid, VaultSession> _sessionsByVaultId = new();
+    private readonly Dictionary<Guid, Guid> _noteOwnerVaultId = new();
     private readonly ObservableCollection<NoteListItemVm> _displayedNotes = new();
     private readonly NotesSearchService _searchService = new();
     private readonly Dictionary<Guid, string> _previewCache = new();
@@ -179,8 +194,18 @@ public sealed partial class NotesTab : UserControl
 
     public void AttachSession(VaultSession session)
     {
+        _multiVaultMode = false;
+        _allSessions.Clear();
+        _servicesByVaultId.Clear();
+        _sessionsByVaultId.Clear();
+        _noteOwnerVaultId.Clear();
+
         _session = session;
         _notesService = new NotesService(session);
+        _allSessions.Add(session);
+        _sessionsByVaultId[session.VaultId] = session;
+        _servicesByVaultId[session.VaultId] = _notesService;
+
         _searchService.Clear();
         _previewCache.Clear();
         _lastSidebarTagsSignature = string.Empty;
@@ -192,6 +217,82 @@ public sealed partial class NotesTab : UserControl
         _ = LoadMissingPreviewsAsync(_previewLoadGeneration);
     }
 
+    public void AttachSessions(IReadOnlyList<VaultSession> sessions)
+    {
+        _multiVaultMode = true;
+        _allSessions.Clear();
+        _servicesByVaultId.Clear();
+        _sessionsByVaultId.Clear();
+        _noteOwnerVaultId.Clear();
+
+        foreach (var s in sessions)
+        {
+            _allSessions.Add(s);
+            _sessionsByVaultId[s.VaultId] = s;
+            _servicesByVaultId[s.VaultId] = new NotesService(s);
+        }
+
+        _session = _allSessions.FirstOrDefault();
+        _notesService = _session != null ? _servicesByVaultId[_session.VaultId] : null;
+
+        _searchService.Clear();
+        _previewCache.Clear();
+        _lastSidebarTagsSignature = string.Empty;
+        _previewLoadGeneration++;
+        _selectedTag = null;
+        _activeNote = null;
+        ShowEmptyEditor();
+        RefreshNoteList();
+        _ = LoadMissingPreviewsAsync(_previewLoadGeneration);
+    }
+
+    private List<NoteIndexEntry> CollectAllNotesAndOwners()
+    {
+        _noteOwnerVaultId.Clear();
+        var combined = new List<NoteIndexEntry>();
+        foreach (var s in _allSessions)
+        {
+            if (!_servicesByVaultId.TryGetValue(s.VaultId, out var svc)) continue;
+            foreach (var note in svc.GetAllNotes())
+            {
+                _noteOwnerVaultId[note.Id] = s.VaultId;
+                combined.Add(note);
+            }
+        }
+        return combined;
+    }
+
+    private NotesService? GetServiceForNote(Guid noteId)
+    {
+        if (_noteOwnerVaultId.TryGetValue(noteId, out var vid) && _servicesByVaultId.TryGetValue(vid, out var svc))
+            return svc;
+        return _notesService;
+    }
+
+    private VaultSession? GetSessionForNote(Guid noteId)
+    {
+        if (_noteOwnerVaultId.TryGetValue(noteId, out var vid) && _sessionsByVaultId.TryGetValue(vid, out var sess))
+            return sess;
+        return _session;
+    }
+
+    private string? GetVaultLabelForNote(Guid noteId)
+    {
+        if (!_multiVaultMode) return null;
+        var sess = GetSessionForNote(noteId);
+        return sess?.VaultName;
+    }
+
+    private void SetActiveOwnerForNote(Guid noteId)
+    {
+        if (!_multiVaultMode) return;
+        if (_noteOwnerVaultId.TryGetValue(noteId, out var vid))
+        {
+            if (_sessionsByVaultId.TryGetValue(vid, out var sess)) _session = sess;
+            if (_servicesByVaultId.TryGetValue(vid, out var svc)) _notesService = svc;
+        }
+    }
+
     public void ClearSession()
     {
         _autosaveTimer?.Stop();
@@ -199,6 +300,11 @@ public sealed partial class NotesTab : UserControl
         _lastSidebarTagsSignature = string.Empty;
         _searchService.Clear();
         _previewCache.Clear();
+        _multiVaultMode = false;
+        _allSessions.Clear();
+        _servicesByVaultId.Clear();
+        _sessionsByVaultId.Clear();
+        _noteOwnerVaultId.Clear();
         _selectedTag = null;
         _activeNote = null;
         _session = null;
@@ -211,23 +317,26 @@ public sealed partial class NotesTab : UserControl
 
     private async Task LoadMissingPreviewsAsync(int generation)
     {
-        var service = _notesService;
-        if (service == null) return;
+        if (_allSessions.Count == 0) return;
 
-        var missing = service.GetAllNotes()
-            .Where(n => !n.IsSensitive && !_previewCache.ContainsKey(n.Id))
-            .ToList();
+        var missing = new List<(NoteIndexEntry Entry, NotesService Service)>();
+        foreach (var entry in CollectAllNotesAndOwners())
+        {
+            if (entry.IsSensitive || _previewCache.ContainsKey(entry.Id)) continue;
+            var svc = GetServiceForNote(entry.Id);
+            if (svc != null) missing.Add((entry, svc));
+        }
         if (missing.Count == 0) return;
 
         var results = await Task.Run(() =>
         {
             var list = new List<(NoteIndexEntry Entry, string Body, string Preview)>(missing.Count);
-            foreach (var entry in missing)
+            foreach (var (entry, svc) in missing)
             {
                 if (generation != _previewLoadGeneration) break;
                 try
                 {
-                    string body = service.ReadNoteBody(entry);
+                    string body = svc.ReadNoteBody(entry);
                     list.Add((entry, body, MakePreview(body)));
                 }
                 catch
@@ -238,7 +347,7 @@ public sealed partial class NotesTab : UserControl
             return list;
         });
 
-        if (generation != _previewLoadGeneration || _notesService != service) return;
+        if (generation != _previewLoadGeneration) return;
 
         foreach (var (entry, body, preview) in results)
         {
@@ -246,7 +355,7 @@ public sealed partial class NotesTab : UserControl
             _previewCache[entry.Id] = preview;
 
             var vm = _displayedNotes.FirstOrDefault(v => v.Id == entry.Id);
-            vm?.UpdateFrom(entry, preview);
+            vm?.UpdateFrom(entry, preview, GetVaultLabelForNote(entry.Id));
         }
     }
 
@@ -448,8 +557,8 @@ public sealed partial class NotesTab : UserControl
 
     private void RefreshNoteList(Guid? selectNoteId = null)
     {
-        if (_notesService == null) return;
-        var all = _notesService.GetAllNotes();
+        if (_allSessions.Count == 0) return;
+        var all = CollectAllNotesAndOwners();
         RefreshSidebarTags(all);
 
         string query = NoteSearchBox?.Text?.Trim() ?? string.Empty;
@@ -459,7 +568,7 @@ public sealed partial class NotesTab : UserControl
             filter: _activeFilter,
             selectedTag: _selectedTag,
             sortOrder: _sortOrder,
-            bodyLoader: entry => _notesService.ReadNoteBody(entry));
+            bodyLoader: entry => GetServiceForNote(entry.Id)?.ReadNoteBody(entry) ?? string.Empty);
 
         // Smooth in-place diff update (no full list clear/flicker or scroll reset).
         var targetIds = new HashSet<Guid>(list.Select(e => e.Id));
@@ -473,6 +582,7 @@ public sealed partial class NotesTab : UserControl
         {
             var entry = list[i];
             _previewCache.TryGetValue(entry.Id, out var preview);
+            string? vaultLabel = GetVaultLabelForNote(entry.Id);
 
             int existingIdx = -1;
             for (int j = i; j < _displayedNotes.Count; j++)
@@ -487,7 +597,7 @@ public sealed partial class NotesTab : UserControl
             if (existingIdx >= 0)
             {
                 var existing = _displayedNotes[existingIdx];
-                existing.UpdateFrom(entry, preview);
+                existing.UpdateFrom(entry, preview, vaultLabel);
                 if (existingIdx != i)
                 {
                     _suppressListSelection = true;
@@ -504,7 +614,7 @@ public sealed partial class NotesTab : UserControl
             }
             else
             {
-                _displayedNotes.Insert(i, new NoteListItemVm(entry, preview));
+                _displayedNotes.Insert(i, new NoteListItemVm(entry, preview, vaultLabel));
             }
         }
 
@@ -609,12 +719,13 @@ public sealed partial class NotesTab : UserControl
         }
 
         // Reuse an existing empty non-archived note instead of creating duplicate empty notes.
-        var existingEmpty = _notesService.GetAllNotes()
+        var existingEmpty = CollectAllNotesAndOwners()
             .FirstOrDefault(n => !n.IsArchived &&
                                  string.IsNullOrWhiteSpace(n.Title) &&
                                  n.BodyPlaintextLength == 0);
         if (existingEmpty != null)
         {
+            SetActiveOwnerForNote(existingEmpty.Id);
             if (_activeFilter == "archived" || _activeFilter == "pinned" || _activeFilter == "tag")
             {
                 _activeFilter = "all";
@@ -632,6 +743,7 @@ public sealed partial class NotesTab : UserControl
         try
         {
             var created = await Task.Run(() => _notesService.CreateNote(title: string.Empty, body: string.Empty));
+            if (_session != null) _noteOwnerVaultId[created.Id] = _session.VaultId;
             _previewCache[created.Id] = "Empty note";
             if (_activeFilter == "archived" || _activeFilter == "pinned" || _activeFilter == "tag")
             {
@@ -767,8 +879,10 @@ public sealed partial class NotesTab : UserControl
 
     private async Task OpenNoteAsync(NoteIndexEntry entry)
     {
-        if (_notesService == null) return;
+        var svc = GetServiceForNote(entry.Id);
+        if (svc == null) return;
         await FlushPendingSaveAsync();
+        SetActiveOwnerForNote(entry.Id);
 
         _suppressListSelection = true;
         try
@@ -784,7 +898,7 @@ public sealed partial class NotesTab : UserControl
 
         try
         {
-            string body = await Task.Run(() => _notesService.ReadNoteBody(entry));
+            string body = await Task.Run(() => svc.ReadNoteBody(entry));
             _searchService.SetCachedBody(entry.Id, body);
             if (!entry.IsSensitive)
                 _previewCache[entry.Id] = MakePreview(body);
@@ -861,52 +975,56 @@ public sealed partial class NotesTab : UserControl
         string newTag = normalized[0];
         if (string.Equals(oldTag, newTag, StringComparison.Ordinal)) return;
 
-        bool anyChanged = false;
-        foreach (var note in _session.Index.Notes)
+        foreach (var sess in _allSessions)
         {
-            if (!note.Tags.Any(t => string.Equals(t, oldTag, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            note.Tags = NotesService.NormalizeTags(note.Tags.Select(t =>
-                string.Equals(t, oldTag, StringComparison.OrdinalIgnoreCase) ? newTag : t));
-            anyChanged = true;
+            bool anyChanged = false;
+            foreach (var note in sess.Index.Notes)
+            {
+                if (!note.Tags.Any(t => string.Equals(t, oldTag, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                note.Tags = NotesService.NormalizeTags(note.Tags.Select(t =>
+                    string.Equals(t, oldTag, StringComparison.OrdinalIgnoreCase) ? newTag : t));
+                anyChanged = true;
+            }
+            if (anyChanged)
+            {
+                sess.Index.Revision++;
+                sess.Index.Updated = DateTime.UtcNow;
+                await Task.Run(() => VaultStorage.SaveIndex(sess.VaultPath, sess.Index, sess.IndexKey));
+            }
         }
-
-        if (anyChanged)
-        {
-            _session.Index.Revision++;
-            _session.Index.Updated = DateTime.UtcNow;
-            await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
-            if (_activeFilter == "tag" && string.Equals(_selectedTag, oldTag, StringComparison.OrdinalIgnoreCase))
-                _selectedTag = newTag;
-            if (_activeNote != null) RefreshEditorTagChips(_activeNote);
-            RefreshNoteList(selectNoteId: _activeNote?.Id);
-        }
+        if (_activeFilter == "tag" && string.Equals(_selectedTag, oldTag, StringComparison.OrdinalIgnoreCase))
+            _selectedTag = newTag;
+        if (_activeNote != null) RefreshEditorTagChips(_activeNote);
+        RefreshNoteList(selectNoteId: _activeNote?.Id);
     }
 
     private async Task DeleteTagAcrossAllNotesAsync(string tagToDelete)
     {
         if (_notesService == null || _session == null) return;
-        bool anyChanged = false;
-        foreach (var note in _session.Index.Notes)
+        foreach (var sess in _allSessions)
         {
-            int removed = note.Tags.RemoveAll(t => string.Equals(t, tagToDelete, StringComparison.OrdinalIgnoreCase));
-            if (removed > 0) anyChanged = true;
-        }
-
-        if (anyChanged)
-        {
-            _session.Index.Revision++;
-            _session.Index.Updated = DateTime.UtcNow;
-            await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
-            if (_activeFilter == "tag" && string.Equals(_selectedTag, tagToDelete, StringComparison.OrdinalIgnoreCase))
+            bool anyChanged = false;
+            foreach (var note in sess.Index.Notes)
             {
-                _activeFilter = "all";
-                _selectedTag = null;
-                FilterListView.SelectedIndex = 0;
+                int removed = note.Tags.RemoveAll(t => string.Equals(t, tagToDelete, StringComparison.OrdinalIgnoreCase));
+                if (removed > 0) anyChanged = true;
             }
-            if (_activeNote != null) RefreshEditorTagChips(_activeNote);
-            RefreshNoteList(selectNoteId: _activeNote?.Id);
+            if (anyChanged)
+            {
+                sess.Index.Revision++;
+                sess.Index.Updated = DateTime.UtcNow;
+                await Task.Run(() => VaultStorage.SaveIndex(sess.VaultPath, sess.Index, sess.IndexKey));
+            }
         }
+        if (_activeFilter == "tag" && string.Equals(_selectedTag, tagToDelete, StringComparison.OrdinalIgnoreCase))
+        {
+            _activeFilter = "all";
+            _selectedTag = null;
+            FilterListView.SelectedIndex = 0;
+        }
+        if (_activeNote != null) RefreshEditorTagChips(_activeNote);
+        RefreshNoteList(selectNoteId: _activeNote?.Id);
     }
 
     private void UpdateMarkdownPreview()
@@ -1419,6 +1537,7 @@ public sealed partial class NotesTab : UserControl
             var service = _notesService;
             var copy = await Task.Run(() => service.CreateNote(copyTitle, body, tags, isSensitive));
             if (_notesService != service) return;
+            if (_session != null) _noteOwnerVaultId[copy.Id] = _session.VaultId;
             _searchService.SetCachedBody(copy.Id, body);
             if (!copy.IsSensitive) _previewCache[copy.Id] = MakePreview(body);
             ShowEditorFor(copy, body);

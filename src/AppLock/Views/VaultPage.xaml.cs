@@ -69,6 +69,21 @@ public sealed partial class VaultPage : Page
         DispatcherQueue.TryEnqueue(() => ViewModel.LoadVaults());
     }
 
+    // ---- All Notes ----------------------------------------------------
+
+    private async void AllNotesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var authDlg = new AuthDialog(ServiceContainer.AuthService)
+        {
+            XamlRoot = this.XamlRoot,
+            IntroText = "Enter your admin password to view all notes."
+        };
+        await authDlg.ShowAsync();
+        if (!authDlg.IsAuthenticated) return;
+
+        Frame.Navigate(typeof(AllNotesPage));
+    }
+
     // ---- Password Manager ---------------------------------------------
 
     private void PasswordManagerButton_Click(object sender, RoutedEventArgs e)
