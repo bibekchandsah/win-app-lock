@@ -38,6 +38,14 @@ public sealed class TabGroupManager
 
     private void OnDropGroupRequested(object? sender, (IntPtr SourceHwnd, IntPtr TargetHwnd) e)
     {
+        string sourceProc = GetProcessName(e.SourceHwnd);
+        string sourceClass = WindowReparentingService.GetWindowClassName(e.SourceHwnd);
+        if (!TabGroupRulesEngine.CanGroupWindow(ServiceContainer.Settings.TabGroups, sourceProc, sourceClass, out string sourceReason))
+        {
+            LogMessage?.Invoke(this, $"Drag-to-group skipped: {sourceReason}");
+            return;
+        }
+
         GroupHostWindow? targetHost;
         lock (_lock) targetHost = _groups.FirstOrDefault(g => g.Handle == e.TargetHwnd);
 
@@ -46,6 +54,14 @@ public sealed class TabGroupManager
             var res = targetHost.AddWindow(e.SourceHwnd);
             LogMessage?.Invoke(this, $"Drag-to-group into {targetHost.Id}: {res.Message}");
             GroupsChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        string targetProc = GetProcessName(e.TargetHwnd);
+        string targetClass = WindowReparentingService.GetWindowClassName(e.TargetHwnd);
+        if (!TabGroupRulesEngine.CanGroupWindow(ServiceContainer.Settings.TabGroups, targetProc, targetClass, out string targetReason))
+        {
+            LogMessage?.Invoke(this, $"Drag-to-group skipped: {targetReason}");
             return;
         }
 
@@ -70,6 +86,24 @@ public sealed class TabGroupManager
         LogMessage?.Invoke(this, $"Drag-to-group created {host.Id}: {r1.Message} | {r2.Message}");
         GroupsChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    private static string GetProcessName(IntPtr hWnd)
+    {
+        try
+        {
+            GetWindowThreadProcessId(hWnd, out uint pid);
+            if (pid == 0) return string.Empty;
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     public int ActiveGroupCount
     {

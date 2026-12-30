@@ -48,6 +48,16 @@ public partial class App : Application
         // Recover any windows left reparented by a previous unclean shutdown.
         AppLock.Services.TabGroups.PanicRestoreService.Shared.RecoverFromCrashManifestIfPresent();
 
+        // Always restore reparented windows on clean exit or unhandled crash.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try { AppLock.Services.TabGroups.PanicRestoreService.Shared.RestoreAllWindows(); } catch { }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, _) =>
+        {
+            try { AppLock.Services.TabGroups.PanicRestoreService.Shared.RestoreAllWindows(); } catch { }
+        };
+
         // Check for command-line arguments (--minimized for startup)
         var cmdArgs = Environment.GetCommandLineArgs();
         var startMinimized = cmdArgs.Any(arg => arg.Equals("--minimized", StringComparison.OrdinalIgnoreCase) || 

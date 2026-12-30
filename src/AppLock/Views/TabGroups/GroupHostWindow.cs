@@ -29,6 +29,9 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_LBUTTONDOWN = 0x0201;
     private const uint WM_MOUSEMOVE = 0x0200;
     private const uint WM_MBUTTONDOWN = 0x0207;
+    private const uint WM_DISPLAYCHANGE = 0x007E;
+    private const uint WM_DPICHANGED = 0x02E0;
+    private const uint MONITOR_DEFAULTTONULL = 0;
     private const int SW_SHOW = 5;
     private const int TRANSPARENT = 1;
 
@@ -429,6 +432,39 @@ public sealed class GroupHostWindow : IDisposable
         }
     }
 
+    private void OnDisplayOrDpiChanged()
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+
+        // If the monitor this host was on disconnected, bring the host back to primary screen.
+        if (MonitorFromWindow(Handle, MONITOR_DEFAULTTONULL) == IntPtr.Zero)
+        {
+            SetWindowPos(Handle, IntPtr.Zero, 100, 100, 1000, 680, 0x0004 | 0x0040); // SWP_NOZORDER | SWP_SHOWWINDOW
+        }
+
+        // Prune any tabs whose process died without emitting EVENT_OBJECT_DESTROY.
+        for (int i = _tabs.Count - 1; i >= 0; i--)
+        {
+            if (!WindowReparentingService.IsWindowAlive(new IntPtr(_tabs[i].Handle)))
+            {
+                var dead = _tabs[i];
+                _tabs.RemoveAt(i);
+                _tracking.Untrack(new IntPtr(dead.Handle));
+                PanicRestoreService.Shared.Untrack(dead.Handle);
+            }
+        }
+
+        if (_tabs.Count == 0)
+        {
+            Dispose();
+            return;
+        }
+
+        _activeIndex = Math.Clamp(_activeIndex, 0, _tabs.Count - 1);
+        LayoutTabs();
+        InvalidateRect(Handle, IntPtr.Zero, false);
+    }
+
     private void OnMouseMove(int y)
     {
         if (ServiceContainer.Settings.TabGroups.Visibility != TabVisibility.AlwaysHide)
@@ -523,6 +559,10 @@ public sealed class GroupHostWindow : IDisposable
         {
             switch (msg)
             {
+                case WM_DISPLAYCHANGE:
+                case WM_DPICHANGED:
+                    self.OnDisplayOrDpiChanged();
+                    return IntPtr.Zero;
                 case WM_SIZE:
                     self.LayoutTabs();
                     return IntPtr.Zero;
@@ -603,6 +643,8 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern bool UpdateWindow(IntPtr hWnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
