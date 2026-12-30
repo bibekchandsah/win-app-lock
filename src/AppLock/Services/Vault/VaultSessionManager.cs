@@ -392,7 +392,9 @@ public sealed class VaultSessionManager
             _sessions[session.VaultId] = session;
         }
         VaultUnlocked?.Invoke(this, session.VaultId);
+#if !APPLOCK_TESTS
         // Ensure auto-lock timer is running whenever any vault is unlocked.
         _ = ServiceContainer.VaultAutoLockService;
+#endif
     }
 }

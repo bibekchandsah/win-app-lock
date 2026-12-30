@@ -93,6 +93,7 @@
     <Compile Include="..\..\src\AppLock\Models\Vault\KeySlot.cs" Link="Models\Vault\KeySlot.cs" />
     <Compile Include="..\..\src\AppLock\Models\Vault\VaultConfig.cs" Link="Models\Vault\VaultConfig.cs" />
     <Compile Include="..\..\src\AppLock\Models\Vault\IndexEntry.cs" Link="Models\Vault\IndexEntry.cs" />
+    <Compile Include="..\..\src\AppLock\Models\Vault\NoteIndexEntry.cs" Link="Models\Vault\NoteIndexEntry.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\Crypto\IKdf.cs" Link="Services\Vault\Crypto\IKdf.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\Crypto\Argon2Kdf.cs" Link="Services\Vault\Crypto\Argon2Kdf.cs" />
     <Compile Include="..\..\src\AppLock\Services\Vault\Crypto\RecoveryKey.cs" Link="Services\Vault\Crypto\RecoveryKey.cs" />

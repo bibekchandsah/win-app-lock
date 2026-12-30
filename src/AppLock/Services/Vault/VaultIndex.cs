@@ -24,7 +24,8 @@ public class VaultIndex
             VaultId = vaultId,
             Revision = 1,
             Updated = DateTime.UtcNow,
-            Items = new List<IndexItem>()
+            Items = new List<IndexItem>(),
+            Notes = new List<NoteIndexEntry>()
         };
     }
 

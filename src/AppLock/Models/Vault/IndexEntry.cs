@@ -17,6 +17,9 @@ public class VaultIndexData
 
     [JsonPropertyName("items")]
     public List<IndexItem> Items { get; set; } = new();
+
+    [JsonPropertyName("notes")]
+    public List<NoteIndexEntry> Notes { get; set; } = new();
 }
 
 public class IndexItem
