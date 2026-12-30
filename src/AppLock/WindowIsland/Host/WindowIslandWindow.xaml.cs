@@ -8035,8 +8035,10 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         var accent = GetSystemAccentColor();
-        foreach (var note in notes)
+        for (int noteIdx = 0; noteIdx < notes.Count; noteIdx++)
         {
+            var note = notes[noteIdx];
+            int currentIdx = noteIdx;
             bool isAct = (note.Id == _activeNoteId);
             var btn = new Button
             {
@@ -8050,8 +8052,13 @@ public sealed partial class WindowIslandWindow : Window
                 Foreground = isAct
                     ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, accent.R, accent.G, accent.B))
                     : new SolidColorBrush(AdaptiveInkColor(180)),
-                Tag = note.Id
+                Tag = note.Id,
+                CanDrag = notes.Count > 1,
+                AllowDrop = notes.Count > 1
             };
+            ToolTipService.SetToolTip(btn, notes.Count > 1
+                ? "Click to open · Drag or right-click to reorder"
+                : note.Title);
             btn.Click += (s, _) =>
             {
                 if (s is Button b && b.Tag is string nid)
@@ -8064,6 +8071,70 @@ public sealed partial class WindowIslandWindow : Window
                     }
                 }
             };
+
+            if (notes.Count > 1)
+            {
+                string dragId = note.Id;
+                btn.DragStarting += (_, args) =>
+                {
+                    args.Data.SetText(dragId);
+                    args.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+                };
+                btn.DragOver += (_, args) =>
+                {
+                    args.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+                    args.DragUIOverride.IsCaptionVisible = false;
+                    args.DragUIOverride.IsGlyphVisible = false;
+                };
+                btn.Drop += (_, args) =>
+                {
+                    if (args.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                    {
+                        _ = args.DataView.GetTextAsync().AsTask().ContinueWith(t =>
+                        {
+                            if (t.Status == TaskStatus.RanToCompletion && !string.IsNullOrEmpty(t.Result))
+                            {
+                                DispatcherQueue.TryEnqueue(() =>
+                                {
+                                    _notesStore?.MoveNote(t.Result, currentIdx);
+                                });
+                            }
+                        });
+                    }
+                };
+
+                var ctx = new MenuFlyout();
+                if (currentIdx > 0)
+                {
+                    var moveStartItem = new MenuFlyoutItem
+                    {
+                        Text = "Move to start",
+                        Icon = new FontIcon { Glyph = "\uE892" }
+                    };
+                    moveStartItem.Click += (_, _) => _notesStore?.MoveNote(dragId, 0);
+                    ctx.Items.Add(moveStartItem);
+
+                    var moveLeftItem = new MenuFlyoutItem
+                    {
+                        Text = "Move left",
+                        Icon = new FontIcon { Glyph = "\uE76B" }
+                    };
+                    moveLeftItem.Click += (_, _) => _notesStore?.MoveNote(dragId, currentIdx - 1);
+                    ctx.Items.Add(moveLeftItem);
+                }
+                if (currentIdx < notes.Count - 1)
+                {
+                    var moveRightItem = new MenuFlyoutItem
+                    {
+                        Text = "Move right",
+                        Icon = new FontIcon { Glyph = "\uE76C" }
+                    };
+                    moveRightItem.Click += (_, _) => _notesStore?.MoveNote(dragId, currentIdx + 1);
+                    ctx.Items.Add(moveRightItem);
+                }
+                btn.ContextFlyout = ctx;
+            }
+
             NoteTabStrip.Children.Add(btn);
         }
 
@@ -8781,8 +8852,8 @@ public sealed partial class WindowIslandWindow : Window
     }
 
     /// <summary>
-    /// Moves the line the caret is on up (direction == -1) or down (direction == 1),
-    /// preserving bullet lists, numbered lists, character formatting, and the caret's column offset.
+    /// Moves the active line or all selected lines up (direction == -1) or down (direction == 1),
+    /// preserving bullet lists, numbered lists, character formatting, and the selection/caret offset (VS Code style).
     /// </summary>
     private void MoveNoteLine(int direction)
     {
@@ -8799,65 +8870,127 @@ public sealed partial class WindowIslandWindow : Window
             var lines = fullText.Split('\r');
             if (lines.Length < 2) return;
 
-            int caretPos = sel.StartPosition;
-            int offset = 0;
-            int lineIndex = 0;
+            var lineStarts = new int[lines.Length];
+            int acc = 0;
             for (int i = 0; i < lines.Length; i++)
             {
-                int lineEnd = offset + lines[i].Length;
-                if (caretPos <= lineEnd || i == lines.Length - 1)
-                {
-                    lineIndex = i;
-                    break;
-                }
-                offset = lineEnd + 1; // +1 for the '\r' separator
+                lineStarts[i] = acc;
+                acc += lines[i].Length + 1;
             }
 
-            int targetIndex = lineIndex + direction;
-            if (targetIndex < 0 || targetIndex >= lines.Length) return;
+            int FindLineIndex(int pos)
+            {
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    int lineEnd = lineStarts[i] + lines[i].Length;
+                    if (pos <= lineEnd || i == lines.Length - 1)
+                        return i;
+                }
+                return lines.Length - 1;
+            }
 
-            int lineStart = 0;
-            for (int i = 0; i < lineIndex; i++) lineStart += lines[i].Length + 1;
-            int caretCol = Math.Max(0, caretPos - lineStart);
+            int origStart = sel.StartPosition;
+            int origEnd = sel.EndPosition;
+            int selMin = Math.Min(origStart, origEnd);
+            int selMax = Math.Max(origStart, origEnd);
 
-            int firstIdx = Math.Min(lineIndex, targetIndex);
-            int secondIdx = firstIdx + 1;
+            int firstSel = FindLineIndex(selMin);
+            int lastSel = FindLineIndex(selMax);
 
-            int aStart = 0;
-            for (int i = 0; i < firstIdx; i++) aStart += lines[i].Length + 1;
-            int aEnd = aStart + lines[firstIdx].Length;
-            int bStart = aEnd + 1;
-            int bEnd = bStart + lines[secondIdx].Length;
+            // VS Code behavior: if a multi-line selection ends right at column 0 of the next line,
+            // don't drag that untouched trailing line along.
+            if (selMax > selMin && lastSel > firstSel && selMax == lineStarts[lastSel])
+            {
+                lastSel--;
+            }
 
-            var aRange = doc.GetRange(aStart, aEnd);
-            var bRange = doc.GetRange(bStart, bEnd);
+            int neighborIdx = direction < 0 ? firstSel - 1 : lastSel + 1;
+            if (neighborIdx < 0 || neighborIdx >= lines.Length) return;
 
-            var aParaFmt = aRange.ParagraphFormat.GetClone();
-            var bParaFmt = bRange.ParagraphFormat.GetClone();
+            int rangeStartIdx = Math.Min(firstSel, neighborIdx);
+            int rangeEndIdx = Math.Max(lastSel, neighborIdx);
+            int count = rangeEndIdx - rangeStartIdx + 1;
 
-            string aRtf = string.Empty;
-            if (aEnd > aStart) aRange.GetText(TextGetOptions.FormatRtf, out aRtf);
-            string bRtf = string.Empty;
-            if (bEnd > bStart) bRange.GetText(TextGetOptions.FormatRtf, out bRtf);
+            // Snapshot text, RTF, and paragraph formatting for every line in the affected span.
+            var origTexts = new string[count];
+            var origRtfs = new string[count];
+            var origParaFmts = new ITextParagraphFormat[count];
+            var origStarts = new int[count];
+            var origEnds = new int[count];
+
+            for (int k = 0; k < count; k++)
+            {
+                int li = rangeStartIdx + k;
+                int s = lineStarts[li];
+                int e = s + lines[li].Length;
+                origTexts[k] = lines[li];
+                origStarts[k] = s;
+                origEnds[k] = e;
+
+                var r = doc.GetRange(s, e);
+                origParaFmts[k] = r.ParagraphFormat.GetClone();
+                origRtfs[k] = string.Empty;
+                if (e > s) r.GetText(TextGetOptions.FormatRtf, out origRtfs[k]);
+            }
+
+            // Build the new ordering of indices within [0..count-1]:
+            // - Moving up (neighbor is 0, block is 1..count-1) -> [1..count-1, 0]
+            // - Moving down (block is 0..count-2, neighbor is count-1) -> [count-1, 0..count-2]
+            var newOrder = new int[count];
+            if (direction < 0)
+            {
+                for (int k = 0; k < count - 1; k++) newOrder[k] = k + 1;
+                newOrder[count - 1] = 0;
+            }
+            else
+            {
+                newOrder[0] = count - 1;
+                for (int k = 1; k < count; k++) newOrder[k] = k - 1;
+            }
+
+            // Compute new character offsets for each slot in the reordered span.
+            int baseOffset = lineStarts[rangeStartIdx];
+            var newStarts = new int[count];
+            var newEnds = new int[count];
+            int cursor = baseOffset;
+            for (int k = 0; k < count; k++)
+            {
+                int src = newOrder[k];
+                newStarts[k] = cursor;
+                newEnds[k] = cursor + origTexts[src].Length;
+                cursor = newEnds[k] + 1;
+            }
+
+            int totalSpanEnd = lineStarts[rangeEndIdx] + lines[rangeEndIdx].Length;
 
             _noteUpdating = true;
             try
             {
-                // Replace the later paragraph (B) first so A's offsets [aStart..aEnd] stay valid.
-                SetParagraphContentAndFormat(doc, bStart, bEnd, aRtf, lines[firstIdx], aParaFmt);
-                SetParagraphContentAndFormat(doc, aStart, aEnd, bRtf, lines[secondIdx], bParaFmt);
+                // Replace the entire affected span's plain text once with exact '\r' separators,
+                // then restore each paragraph's RTF content and paragraph format in reverse order
+                // so earlier character offsets remain valid.
+                var reorderedPlain = new string[count];
+                for (int k = 0; k < count; k++) reorderedPlain[k] = origTexts[newOrder[k]];
+                doc.GetRange(baseOffset, totalSpanEnd).SetText(TextSetOptions.None, string.Join('\r', reorderedPlain));
+
+                for (int k = count - 1; k >= 0; k--)
+                {
+                    int src = newOrder[k];
+                    SetParagraphContentAndFormat(doc, newStarts[k], newEnds[k], origRtfs[src], origTexts[src], origParaFmts[src]);
+                }
             }
             finally
             {
                 _noteUpdating = false;
             }
 
-            int newLineStart = (lineIndex == firstIdx)
-                ? aStart + lines[secondIdx].Length + 1
-                : aStart;
-            int movedLineLen = lines[lineIndex].Length;
-            int newCaretPos = newLineStart + Math.Min(caretCol, movedLineLen);
-            sel.SetRange(newCaretPos, newCaretPos);
+            // Shift the selection/caret by the neighbor line's length (+1 for '\r').
+            int neighborDelta = lines[neighborIdx].Length + 1;
+            int shift = direction < 0 ? -neighborDelta : neighborDelta;
+            int maxDocPos = Math.Max(0, fullText.Length);
+            int newStart = Math.Clamp(origStart + shift, 0, maxDocPos);
+            int newEnd = Math.Clamp(origEnd + shift, 0, maxDocPos);
+            sel.SetRange(newStart, newEnd);
             UpdateFormattingToolbarUI();
 
             if (!string.IsNullOrEmpty(_activeNoteId))

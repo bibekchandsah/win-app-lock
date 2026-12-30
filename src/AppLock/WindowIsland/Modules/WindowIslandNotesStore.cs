@@ -128,6 +128,32 @@ public sealed class WindowIslandNotesStore
         Changed?.Invoke();
     }
 
+    /// <summary>Moves a note to a new 0-based position in the tab strip.</summary>
+    public bool MoveNote(string id, int newIndex)
+    {
+        bool moved = false;
+        lock (_lock)
+        {
+            int oldIndex = _notes.FindIndex(n => n.Id == id);
+            if (oldIndex >= 0)
+            {
+                int clamped = Math.Clamp(newIndex, 0, _notes.Count - 1);
+                if (clamped != oldIndex)
+                {
+                    var note = _notes[oldIndex];
+                    _notes.RemoveAt(oldIndex);
+                    _notes.Insert(clamped, note);
+                    moved = true;
+                }
+            }
+        }
+
+        if (!moved) return false;
+        Save();
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>A copy of one note, or null when it no longer exists on this PC.</summary>
     public IslandNote? Find(string id)
     {
