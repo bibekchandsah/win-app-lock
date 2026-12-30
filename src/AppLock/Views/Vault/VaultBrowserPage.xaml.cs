@@ -61,6 +61,7 @@ public sealed partial class VaultBrowserPage : Page
 
         ServiceContainer.VaultSessionManager.VaultLocked += OnVaultLocked;
         TempOpenService.OpenCountChanged += OnTempSessionsChanged;
+        NotesTabControl.AttachSession(ViewModel.Session);
         UpdateOpenFilesBanner();
         _ = UpdateHelloButtonsAsync();
     }
@@ -70,6 +71,37 @@ public sealed partial class VaultBrowserPage : Page
         base.OnNavigatedFrom(e);
         ServiceContainer.VaultSessionManager.VaultLocked -= OnVaultLocked;
         TempOpenService.OpenCountChanged -= OnTempSessionsChanged;
+        _ = NotesTabControl.FlushPendingSaveAsync();
+        NotesTabControl.ClearSession();
+    }
+
+    private void FilesTabButton_Click(object sender, RoutedEventArgs e)
+    {
+        FilesTabButton.IsChecked = true;
+        NotesTabButton.IsChecked = false;
+        _ = NotesTabControl.FlushPendingSaveAsync();
+        NotesTabControl.Visibility = Visibility.Collapsed;
+        FilesBreadcrumbRow.Visibility = Visibility.Visible;
+        FilesCommandBar.Visibility = Visibility.Visible;
+        FilesContentGrid.Visibility = Visibility.Visible;
+        FilesProgressPanel.Visibility = GetProgressVisibility(ViewModel?.IsOperationRunning ?? false);
+        ViewModel?.Refresh();
+    }
+
+    private void NotesTabButton_Click(object sender, RoutedEventArgs e)
+    {
+        FilesTabButton.IsChecked = false;
+        NotesTabButton.IsChecked = true;
+        FilesBreadcrumbRow.Visibility = Visibility.Collapsed;
+        FilesCommandBar.Visibility = Visibility.Collapsed;
+        FilesContentGrid.Visibility = Visibility.Collapsed;
+        FilesProgressPanel.Visibility = Visibility.Collapsed;
+        NotesTabControl.Visibility = Visibility.Visible;
+    }
+
+    private void NotesTabControl_VaultDataChanged(object? sender, EventArgs e)
+    {
+        ViewModel?.Refresh();
     }
 
     private void OnTempSessionsChanged(object? sender, int count)
@@ -99,7 +131,11 @@ public sealed partial class VaultBrowserPage : Page
     {
         if (ViewModel?.Session.VaultId == id)
         {
-            DispatcherQueue.TryEnqueue(() => Frame.Navigate(typeof(VaultPage)));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                NotesTabControl.ClearSession();
+                Frame.Navigate(typeof(VaultPage));
+            });
             _ = TempOpenService.CloseAllSessionsForVaultAsync(id);
         }
     }
@@ -292,6 +328,7 @@ public sealed partial class VaultBrowserPage : Page
     private async void LockNowButton_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel == null) return;
+        await NotesTabControl.FlushPendingSaveAsync();
         var openCount = TempOpenService.GetActiveSessionsForVault(ViewModel.Session.VaultId).Count;
         if (openCount > 0)
         {

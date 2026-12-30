@@ -1,0 +1,357 @@
+<UserControl
+    x:Class="AppLock.Views.Vault.NotesTab"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:local="using:AppLock.Views.Vault"
+    mc:Ignorable="d">
+
+    <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+            <!-- 0: Sidebar filters -->
+            <ColumnDefinition Width="168"/>
+            <!-- 1: Note list -->
+            <ColumnDefinition Width="264"/>
+            <!-- 2: Plain-text editor skeleton -->
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- =================== 0. Sidebar Filters =================== -->
+        <Border Grid.Column="0"
+                CornerRadius="8"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                Padding="6,8">
+            <StackPanel Spacing="6">
+                <TextBlock Text="NOTES"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Margin="10,2,0,2"/>
+                <ListView x:Name="FilterListView"
+                          SelectionMode="Single"
+                          SelectionChanged="FilterListView_SelectionChanged">
+                    <ListViewItem Tag="all" IsSelected="True">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE70B;" FontSize="13"/>
+                            <TextBlock Text="All Notes" FontSize="13"/>
+                        </StackPanel>
+                    </ListViewItem>
+                    <ListViewItem Tag="pinned">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE718;" FontSize="13"/>
+                            <TextBlock Text="Pinned" FontSize="13"/>
+                        </StackPanel>
+                    </ListViewItem>
+                    <ListViewItem Tag="recent">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE823;" FontSize="13"/>
+                            <TextBlock Text="Recent" FontSize="13"/>
+                        </StackPanel>
+                    </ListViewItem>
+                    <ListViewItem Tag="archived">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE7B8;" FontSize="13"/>
+                            <TextBlock Text="Archived" FontSize="13"/>
+                        </StackPanel>
+                    </ListViewItem>
+                </ListView>
+            </StackPanel>
+        </Border>
+
+        <!-- =================== 1. Note List =================== -->
+        <Border Grid.Column="1"
+                CornerRadius="8"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Action row: New note + Sort -->
+                <Grid Grid.Row="0" Padding="8,8,8,6" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            x:Name="NewNoteButton"
+                            Click="NewNoteButton_Click"
+                            Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            CornerRadius="6"
+                            AutomationProperties.Name="Create new note">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE710;" FontSize="12"/>
+                            <TextBlock Text="New note" FontSize="12.5"/>
+                        </StackPanel>
+                    </Button>
+                    <ComboBox Grid.Column="1"
+                              x:Name="SortComboBox"
+                              SelectedIndex="0"
+                              SelectionChanged="SortComboBox_SelectionChanged"
+                              Width="104"
+                              FontSize="11.5"
+                              ToolTipService.ToolTip="Sort notes"
+                              AutomationProperties.Name="Sort notes">
+                        <ComboBoxItem Content="Updated" Tag="updated"/>
+                        <ComboBoxItem Content="Created" Tag="created"/>
+                        <ComboBoxItem Content="A–Z" Tag="az"/>
+                        <ComboBoxItem Content="Z–A" Tag="za"/>
+                    </ComboBox>
+                </Grid>
+
+                <!-- Search box -->
+                <AutoSuggestBox Grid.Row="1"
+                                x:Name="NoteSearchBox"
+                                Margin="8,0,8,8"
+                                QueryIcon="Find"
+                                PlaceholderText="Search notes…"
+                                TextChanged="NoteSearchBox_TextChanged"
+                                AutomationProperties.Name="Search notes"/>
+
+                <!-- Loading indicator -->
+                <ProgressRing Grid.Row="2"
+                              x:Name="NotesLoadingRing"
+                              IsActive="False"
+                              Visibility="Collapsed"
+                              Width="28" Height="28"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"/>
+
+                <!-- Empty state -->
+                <StackPanel Grid.Row="2"
+                            x:Name="NotesEmptyState"
+                            Spacing="8"
+                            Padding="16"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                    <FontIcon Glyph="&#xE70B;" FontSize="28"
+                              Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                              HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="NotesEmptyTitle"
+                               Text="No notes yet"
+                               FontSize="13.5" FontWeight="SemiBold"
+                               HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="NotesEmptyDesc"
+                               Text="Create a private encrypted note."
+                               FontSize="11.5"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+
+                <!-- Notes list -->
+                <ListView Grid.Row="2"
+                          x:Name="NotesListView"
+                          SelectionMode="Single"
+                          Padding="4,0,4,6"
+                          SelectionChanged="NotesListView_SelectionChanged"
+                          AutomationProperties.Name="Notes list">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="4,2"/>
+                            <Setter Property="Margin" Value="0,1"/>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:NoteListItemVm">
+                            <Grid Padding="8,7" RowSpacing="3">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0" ColumnSpacing="4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="{x:Bind DisplayTitle}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               FontStyle="{x:Bind TitleFontStyle}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <FontIcon Grid.Column="1"
+                                              Glyph="&#xE72E;"
+                                              FontSize="10.5"
+                                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                              Visibility="{x:Bind SensitiveVisibility}"
+                                              ToolTipService.ToolTip="Sensitive note"/>
+                                    <FontIcon Grid.Column="2"
+                                              Glyph="&#xE718;"
+                                              FontSize="10.5"
+                                              Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                              Visibility="{x:Bind PinnedVisibility}"
+                                              ToolTipService.ToolTip="Pinned"/>
+                                </Grid>
+                                <TextBlock Grid.Row="1"
+                                           Text="{x:Bind PreviewText}"
+                                           FontSize="11.5"
+                                           MaxLines="1"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Grid.Row="2"
+                                           Text="{x:Bind UpdatedDisplay}"
+                                           FontSize="10.5"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Border>
+
+        <!-- =================== 2. Editor Skeleton =================== -->
+        <Border Grid.Column="2"
+                CornerRadius="8"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+            <Grid>
+                <!-- Empty editor state -->
+                <StackPanel x:Name="EditorEmptyState"
+                            Spacing="10"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE70F;" FontSize="40"
+                              Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                              HorizontalAlignment="Center"/>
+                    <TextBlock Text="Select a note or create a new one"
+                               FontSize="15" FontWeight="SemiBold"
+                               HorizontalAlignment="Center"/>
+                    <TextBlock Text="Notes are encrypted inside this vault using your existing vault key."
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               HorizontalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Active editor -->
+                <Grid x:Name="EditorPanel" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header: Title + Save status chip + More menu -->
+                    <Border Grid.Row="0"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="16,10">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox Grid.Column="0"
+                                     x:Name="NoteTitleBox"
+                                     PlaceholderText="Untitled note"
+                                     FontSize="17"
+                                     FontWeight="SemiBold"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     Padding="0,4"
+                                     TextChanged="NoteTitleBox_TextChanged"
+                                     KeyDown="Editor_KeyDown"
+                                     AutomationProperties.Name="Note title"/>
+
+                            <!-- Save status chip -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border x:Name="SaveStatusBadge"
+                                        CornerRadius="10"
+                                        Padding="8,3"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        Visibility="Collapsed">
+                                    <TextBlock x:Name="SaveStatusText"
+                                               Text="Saved"
+                                               FontSize="11.5"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Border>
+                                <Button x:Name="RetrySaveButton"
+                                        Content="Retry"
+                                        Click="RetrySaveButton_Click"
+                                        FontSize="11.5"
+                                        Padding="8,3"
+                                        CornerRadius="6"
+                                        Visibility="Collapsed"/>
+                            </StackPanel>
+
+                            <!-- Overflow menu -->
+                            <Button Grid.Column="2"
+                                    Content="&#xE712;"
+                                    FontFamily="Segoe Fluent Icons"
+                                    Width="32" Height="32"
+                                    Padding="0"
+                                    CornerRadius="6"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    AutomationProperties.Name="Note options"
+                                    ToolTipService.ToolTip="Note options">
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <MenuFlyoutItem x:Name="PinNoteMenuItem"
+                                                        Text="Pin"
+                                                        Click="PinNoteMenuItem_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE718;"/>
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="ArchiveNoteMenuItem"
+                                                        Text="Archive"
+                                                        Click="ArchiveNoteMenuItem_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE7B8;"/>
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem x:Name="SensitiveNoteMenuItem"
+                                                        Text="Mark sensitive"
+                                                        Click="SensitiveNoteMenuItem_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE72E;"/>
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator/>
+                                        <MenuFlyoutItem x:Name="DeleteNoteMenuItem"
+                                                        Text="Delete"
+                                                        Click="DeleteNoteMenuItem_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE74D;"/>
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Plain-text editor (Markdown preview added in Milestone 4) -->
+                    <TextBox Grid.Row="1"
+                             x:Name="NoteBodyBox"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             BorderThickness="0"
+                             Background="Transparent"
+                             Padding="16,12"
+                             FontSize="13.5"
+                             PlaceholderText="Start writing…"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             TextChanged="NoteBodyBox_TextChanged"
+                             KeyDown="Editor_KeyDown"
+                             AutomationProperties.Name="Note content"/>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
