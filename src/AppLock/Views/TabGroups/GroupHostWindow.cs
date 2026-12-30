@@ -35,12 +35,22 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_LBUTTONDOWN = 0x0201;
     private const uint WM_LBUTTONUP = 0x0202;
     private const uint WM_MOUSEMOVE = 0x0200;
+    private const uint WM_MOUSELEAVE = 0x02A3;
     private const uint WM_MBUTTONDOWN = 0x0207;
     private const uint WM_DISPLAYCHANGE = 0x007E;
     private const uint WM_DPICHANGED = 0x02E0;
     private const uint MONITOR_DEFAULTTONULL = 0;
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const int DWMWA_CAPTION_COLOR = 35;
+    private const int DWMWA_TEXT_COLOR = 36;
     private const int SW_SHOW = 5;
     private const int TRANSPARENT = 1;
+    private const int PS_SOLID = 0;
+    private const uint TME_LEAVE = 0x00000002;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_FRAMECHANGED = 0x0020;
+    private const uint SWP_SHOWWINDOW = 0x0040;
 
     private static bool _classRegistered;
     private static WndProcDelegate? _wndProcRef;
@@ -62,6 +72,17 @@ public sealed class GroupHostWindow : IDisposable
     private int _resizeStartX;
     private int _resizeStartWidth;
     private int _sidebarWidth;
+    private int _hoveredTabIndex = -1;
+    private int _hoveredCloseIndex = -1;
+    private bool _hoveredOrientToggle;
+    private bool _hoveredCollapseToggle;
+    private bool _trackingMouseLeave;
+    private int _draggingTabIndex = -1;
+    private int _dragStartX;
+    private int _dragStartY;
+    private bool _dragMoved;
+    private IntPtr _fontRegular;
+    private IntPtr _fontSemibold;
 
     public TabOrientation Orientation { get; private set; }
 
@@ -227,6 +248,10 @@ public sealed class GroupHostWindow : IDisposable
 
         if (Handle == IntPtr.Zero)
             throw new InvalidOperationException($"CreateWindowExW failed: {Marshal.GetLastWin32Error()}");
+
+        ApplyDarkWindowFrame();
+        _fontRegular = CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _fontSemibold = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
 
         _instances[Handle] = this;
         _panicCloseCallback = DisposeWithoutRestoringAgain;
@@ -436,6 +461,98 @@ public sealed class GroupHostWindow : IDisposable
         GroupClosed?.Invoke(this, EventArgs.Empty);
     }
 
+    private void ApplyDarkWindowFrame()
+    {
+        try
+        {
+            int dark = 1;
+            DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+            int captionColor = 0x001E1E1E; // #1E1E1E in BGR
+            DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+            int textColor = 0x00EAEAEA;
+            DwmSetWindowAttribute(Handle, DWMWA_TEXT_COLOR, ref textColor, sizeof(int));
+        }
+        catch { }
+    }
+
+    private void DrawRoundedRect(IntPtr hdc, RECT r, int radius, uint fillBgr, uint borderBgr)
+    {
+        IntPtr brush = CreateSolidBrush(fillBgr);
+        IntPtr pen = CreatePen(PS_SOLID, 1, borderBgr);
+        IntPtr oldBrush = SelectObject(hdc, brush);
+        IntPtr oldPen = SelectObject(hdc, pen);
+        RoundRect(hdc, r.Left, r.Top, r.Right, r.Bottom, radius, radius);
+        SelectObject(hdc, oldBrush);
+        SelectObject(hdc, oldPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+    }
+
+    private void DrawOrientToggleIcon(IntPtr hdc, RECT btn, bool toVertical, bool hovered)
+    {
+        DrawRoundedRect(hdc, btn, 6, hovered ? 0x00454545u : 0x002E2E2Eu, hovered ? 0x00606060u : 0x003D3D3Du);
+        IntPtr pen = CreatePen(PS_SOLID, 1, 0x00E0E0E0u);
+        IntPtr oldPen = SelectObject(hdc, pen);
+        IntPtr oldBrush = SelectObject(hdc, GetStockObject(5)); // HOLLOW_BRUSH
+
+        int cx = (btn.Left + btn.Right) / 2;
+        int cy = (btn.Top + btn.Bottom) / 2;
+        var box = new RECT { Left = cx - 7, Top = cy - 6, Right = cx + 7, Bottom = cy + 6 };
+        Rectangle(hdc, box.Left, box.Top, box.Right, box.Bottom);
+
+        if (toVertical)
+        {
+            // Draw left vertical pane divider line inside mini window
+            MoveToEx(hdc, box.Left + 4, box.Top, IntPtr.Zero);
+            LineTo(hdc, box.Left + 4, box.Bottom);
+        }
+        else
+        {
+            // Draw top horizontal strip line inside mini window
+            MoveToEx(hdc, box.Left, box.Top + 4, IntPtr.Zero);
+            LineTo(hdc, box.Right, box.Top + 4);
+        }
+
+        SelectObject(hdc, oldBrush);
+        SelectObject(hdc, oldPen);
+        DeleteObject(pen);
+    }
+
+    private void DetachTabToCursor(int index)
+    {
+        if (index < 0 || index >= _tabs.Count) return;
+        var snap = _tabs[index];
+        GetCursorPos(out var pt);
+        int origW = Math.Max(420, snap.OriginalRight - snap.OriginalLeft);
+        int origH = Math.Max(300, snap.OriginalBottom - snap.OriginalTop);
+
+        _tabs.RemoveAt(index);
+        _tracking.Untrack(new IntPtr(snap.Handle));
+        PanicRestoreService.Shared.Untrack(snap.Handle);
+        TaskbarButtonService.Shared.RestoreTab(new IntPtr(snap.Handle));
+        _reparenting.RestoreWindow(snap);
+
+        // Place the detached window right where the user dropped it.
+        var hChild = new IntPtr(snap.Handle);
+        if (WindowReparentingService.IsWindowAlive(hChild))
+        {
+            SetWindowPos(hChild, IntPtr.Zero, pt.X - Math.Min(160, origW / 3), pt.Y - 18, origW, origH, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        }
+
+        if (_tabs.Count == 0)
+        {
+            Dispose();
+            return;
+        }
+
+        _activeIndex = Math.Clamp(_activeIndex, 0, _tabs.Count - 1);
+        LayoutTabs();
+        TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
+        UpdateHostTitle();
+        InvalidateRect(Handle, IntPtr.Zero, false);
+        TabsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -445,6 +562,9 @@ public sealed class GroupHostWindow : IDisposable
         _tracking.ForegroundChanged -= OnForegroundChanged;
         PanicRestoreService.Shared.UnregisterHostCloseCallback(_panicCloseCallback);
         RestoreAllHostedTabs();
+
+        if (_fontRegular != IntPtr.Zero) { DeleteObject(_fontRegular); _fontRegular = IntPtr.Zero; }
+        if (_fontSemibold != IntPtr.Zero) { DeleteObject(_fontSemibold); _fontSemibold = IntPtr.Zero; }
 
         if (Handle != IntPtr.Zero)
         {
@@ -469,79 +589,106 @@ public sealed class GroupHostWindow : IDisposable
             _collapseToggleRect = default;
 
             var settings = ServiceContainer.Settings.TabGroups;
-            uint bgColor = settings.BackgroundBar ? 0x00242424u : 0x001B1B1Bu;
+            uint bgColor = settings.BackgroundBar ? 0x001E1E1Eu : 0x00171717u;
             uint accentColor = GetActiveAccentColorBgr();
             SetBkMode(hdc, TRANSPARENT);
+            IntPtr oldFont = _fontRegular != IntPtr.Zero ? SelectObject(hdc, _fontRegular) : IntPtr.Zero;
 
-            if (Orientation == TabOrientation.Vertical)
+            try
             {
-                PaintVerticalSidebar(hdc, width, height, bgColor, accentColor, settings);
-                return;
-            }
-
-            int stripHeight = TabStripHeight;
-            if (stripHeight <= 0) return;
-
-            var stripRect = new RECT { Left = 0, Top = 0, Right = width, Bottom = stripHeight };
-            IntPtr bgBrush = CreateSolidBrush(bgColor);
-            FillRect(hdc, ref stripRect, bgBrush);
-            DeleteObject(bgBrush);
-
-            // Per-group orientation toggle button on the right side of the horizontal strip
-            int toggleWidth = 30;
-            _orientToggleRect = new RECT
-            {
-                Left = Math.Max(6, width - toggleWidth - 6),
-                Top = 4,
-                Right = Math.Max(36, width - 6),
-                Bottom = stripHeight - 4
-            };
-            IntPtr tBrush = CreateSolidBrush(0x00333333u);
-            FillRect(hdc, ref _orientToggleRect, tBrush);
-            DeleteObject(tBrush);
-            SetTextColor(hdc, 0x00EAEAEAu);
-            DrawTextW(hdc, "⫿", 1, ref _orientToggleRect, 0x00000025);
-
-            int maxTabAreaRight = _orientToggleRect.Left - 8;
-            int x = 6;
-            for (int i = 0; i < _tabs.Count; i++)
-            {
-                if (x + 60 > maxTabAreaRight) break;
-                bool active = i == _activeIndex;
-                string label = string.IsNullOrWhiteSpace(_tabs[i].WindowTitle)
-                    ? _tabs[i].ProcessName
-                    : _tabs[i].WindowTitle;
-                if (label.Length > 28) label = label[..25] + "...";
-
-                int tabWidth = Math.Min(250, Math.Max(120, label.Length * 7 + TabPaddingX * 2 + CloseGlyphWidth));
-                if (x + tabWidth > maxTabAreaRight) tabWidth = Math.Max(60, maxTabAreaRight - x);
-
-                int closeLeft = x + tabWidth - CloseGlyphWidth;
-                var tabRect = new RECT { Left = x, Top = 4, Right = x + tabWidth, Bottom = stripHeight };
-                var closeRect = new RECT { Left = closeLeft, Top = 4, Right = x + tabWidth, Bottom = stripHeight };
-                _tabRects.Add((tabRect, closeRect));
-
-                IntPtr tabBrush = CreateSolidBrush(active ? 0x00464646u : 0x002E2E2Eu);
-                FillRect(hdc, ref tabRect, tabBrush);
-                DeleteObject(tabBrush);
-
-                if (active)
+                if (Orientation == TabOrientation.Vertical)
                 {
-                    var accent = new RECT { Left = x, Top = stripHeight - 3, Right = x + tabWidth, Bottom = stripHeight };
-                    IntPtr accentBrush = CreateSolidBrush(accentColor);
-                    FillRect(hdc, ref accent, accentBrush);
-                    DeleteObject(accentBrush);
+                    PaintVerticalSidebar(hdc, width, height, bgColor, accentColor, settings);
+                    return;
                 }
 
-                SetTextColor(hdc, active ? 0x00FFFFFFu : 0x00CCCCCCu);
-                int textTop = settings.TallerTabs ? 12 : 8;
-                var textRect = new RECT { Left = x + 10, Top = textTop, Right = closeLeft - 4, Bottom = stripHeight - 3 };
-                DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
+                int stripHeight = TabStripHeight;
+                if (stripHeight <= 0) return;
 
-                var closeDrawRect = new RECT { Left = closeLeft, Top = textTop, Right = x + tabWidth - 4, Bottom = stripHeight - 3 };
-                DrawTextW(hdc, "×", 1, ref closeDrawRect, 0x00000025);
+                var stripRect = new RECT { Left = 0, Top = 0, Right = width, Bottom = stripHeight };
+                IntPtr bgBrush = CreateSolidBrush(bgColor);
+                FillRect(hdc, ref stripRect, bgBrush);
+                DeleteObject(bgBrush);
 
-                x += tabWidth + 4;
+                // Subtle bottom border line separating strip from hosted child
+                var bottomLine = new RECT { Left = 0, Top = stripHeight - 1, Right = width, Bottom = stripHeight };
+                IntPtr lineBrush = CreateSolidBrush(0x00333333u);
+                FillRect(hdc, ref bottomLine, lineBrush);
+                DeleteObject(lineBrush);
+
+                // Per-group orientation toggle button (vector icon — never missing glyph box)
+                int toggleSize = Math.Min(28, stripHeight - 8);
+                _orientToggleRect = new RECT
+                {
+                    Left = Math.Max(6, width - toggleSize - 8),
+                    Top = (stripHeight - toggleSize) / 2,
+                    Right = Math.Max(34, width - 8),
+                    Bottom = (stripHeight + toggleSize) / 2
+                };
+                DrawOrientToggleIcon(hdc, _orientToggleRect, toVertical: true, hovered: _hoveredOrientToggle);
+
+                int maxTabAreaRight = _orientToggleRect.Left - 8;
+                int x = 8;
+                for (int i = 0; i < _tabs.Count; i++)
+                {
+                    if (x + 70 > maxTabAreaRight) break;
+                    bool active = i == _activeIndex;
+                    bool hovered = i == _hoveredTabIndex;
+                    bool closeHovered = i == _hoveredCloseIndex;
+
+                    string label = string.IsNullOrWhiteSpace(_tabs[i].WindowTitle)
+                        ? _tabs[i].ProcessName
+                        : _tabs[i].WindowTitle;
+                    if (label.Length > 30) label = label[..27] + "...";
+
+                    int tabWidth = Math.Min(240, Math.Max(130, label.Length * 7 + TabPaddingX * 2 + CloseGlyphWidth));
+                    if (x + tabWidth > maxTabAreaRight) tabWidth = Math.Max(70, maxTabAreaRight - x);
+
+                    var tabRect = new RECT { Left = x, Top = 5, Right = x + tabWidth, Bottom = stripHeight - 4 };
+                    int closeBtnSize = 18;
+                    var closeRect = new RECT
+                    {
+                        Left = tabRect.Right - closeBtnSize - 6,
+                        Top = tabRect.Top + (tabRect.Bottom - tabRect.Top - closeBtnSize) / 2,
+                        Right = tabRect.Right - 6,
+                        Bottom = tabRect.Top + (tabRect.Bottom - tabRect.Top + closeBtnSize) / 2
+                    };
+                    _tabRects.Add((tabRect, closeRect));
+
+                    uint tabFill = active ? 0x00323234u : (hovered ? 0x0029292Bu : 0x00222224u);
+                    uint tabBorder = active ? 0x004A4A4Eu : (hovered ? 0x003C3C40u : 0x002C2C2Fu);
+                    DrawRoundedRect(hdc, tabRect, 8, tabFill, tabBorder);
+
+                    if (active)
+                    {
+                        var accent = new RECT { Left = tabRect.Left + 10, Top = tabRect.Bottom - 2, Right = tabRect.Right - 10, Bottom = tabRect.Bottom };
+                        IntPtr accentBrush = CreateSolidBrush(accentColor);
+                        FillRect(hdc, ref accent, accentBrush);
+                        DeleteObject(accentBrush);
+                    }
+
+                    if (closeHovered)
+                    {
+                        DrawRoundedRect(hdc, closeRect, 5, 0x003B3BE0u, 0x003B3BE0u);
+                    }
+
+                    if (active && _fontSemibold != IntPtr.Zero) SelectObject(hdc, _fontSemibold);
+                    else if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
+
+                    SetTextColor(hdc, active ? 0x00FFFFFFu : (hovered ? 0x00EAEAEAu : 0x00BDBDBDu));
+                    var textRect = new RECT { Left = tabRect.Left + 11, Top = tabRect.Top, Right = closeRect.Left - 4, Bottom = tabRect.Bottom };
+                    DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
+
+                    if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
+                    SetTextColor(hdc, closeHovered ? 0x00FFFFFFu : (active ? 0x00DDDDDDu : 0x00999999u));
+                    DrawTextW(hdc, "×", 1, ref closeRect, 0x00000025);
+
+                    x += tabWidth + 5;
+                }
+            }
+            finally
+            {
+                if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
             }
         }
         finally
@@ -639,12 +786,9 @@ public sealed class GroupHostWindow : IDisposable
             _orientToggleRect = new RECT { Left = sb.Right - 60, Top = 5, Right = sb.Right - 34, Bottom = SidebarHeaderHeight - 5 };
             _collapseToggleRect = new RECT { Left = sb.Right - 30, Top = 5, Right = sb.Right - 6, Bottom = SidebarHeaderHeight - 5 };
 
-            IntPtr btnBrush = CreateSolidBrush(0x003A3A3Au);
-            FillRect(hdc, ref _orientToggleRect, btnBrush);
-            FillRect(hdc, ref _collapseToggleRect, btnBrush);
-            DeleteObject(btnBrush);
-
-            DrawTextW(hdc, "⬌", 1, ref _orientToggleRect, 0x00000025);
+            DrawOrientToggleIcon(hdc, _orientToggleRect, toVertical: false, hovered: _hoveredOrientToggle);
+            DrawRoundedRect(hdc, _collapseToggleRect, 6, _hoveredCollapseToggle ? 0x00454545u : 0x002E2E2Eu, _hoveredCollapseToggle ? 0x00606060u : 0x003D3D3Du);
+            SetTextColor(hdc, 0x00EAEAEAu);
             DrawTextW(hdc, dockRight ? "»" : "«", 1, ref _collapseToggleRect, 0x00000025);
         }
 
@@ -695,9 +839,97 @@ public sealed class GroupHostWindow : IDisposable
 
     private void OnMouseMove(int x, int y)
     {
+        if (!_trackingMouseLeave)
+        {
+            var tme = new TRACKMOUSEEVENT { cbSize = (uint)Marshal.SizeOf<TRACKMOUSEEVENT>(), dwFlags = TME_LEAVE, hwndTrack = Handle };
+            TrackMouseEvent(ref tme);
+            _trackingMouseLeave = true;
+        }
+
         GetClientRect(Handle, out var rect);
         int clientW = Math.Max(100, rect.Right - rect.Left);
         var s = ServiceContainer.Settings.TabGroups;
+
+        // Drag-to-detach or drag-to-reorder an active tab!
+        if (_draggingTabIndex >= 0 && _draggingTabIndex < _tabs.Count)
+        {
+            int dist = Math.Abs(x - _dragStartX) + Math.Abs(y - _dragStartY);
+            if (dist > 6) _dragMoved = true;
+
+            if (_dragMoved)
+            {
+                if (Orientation == TabOrientation.Horizontal)
+                {
+                    int stripHeight = Math.Max(DefaultTabStripHeight, TabStripHeight);
+                    if (y > stripHeight + 18 || y < -18)
+                    {
+                        int detachIdx = _draggingTabIndex;
+                        _draggingTabIndex = -1;
+                        _dragMoved = false;
+                        ReleaseCapture();
+                        DetachTabToCursor(detachIdx);
+                        return;
+                    }
+                }
+                else
+                {
+                    int sw = GetEffectiveSidebarWidth();
+                    bool dockRight = s.VerticalDockSide == DockSide.Right;
+                    bool outsideSidebar = dockRight ? (x < clientW - sw - 22 || x > clientW + 18) : (x > sw + 22 || x < -18);
+                    if (outsideSidebar)
+                    {
+                        int detachIdx = _draggingTabIndex;
+                        _draggingTabIndex = -1;
+                        _dragMoved = false;
+                        ReleaseCapture();
+                        DetachTabToCursor(detachIdx);
+                        return;
+                    }
+                }
+
+                // Reorder tabs live when dragged over another tab slot
+                for (int i = 0; i < _tabRects.Count; i++)
+                {
+                    if (i != _draggingTabIndex && PointInRect(x, y, _tabRects[i].Bounds))
+                    {
+                        var moved = _tabs[_draggingTabIndex];
+                        _tabs.RemoveAt(_draggingTabIndex);
+                        _tabs.Insert(i, moved);
+                        _draggingTabIndex = i;
+                        _activeIndex = i;
+                        InvalidateRect(Handle, IntPtr.Zero, false);
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+
+        // Update hover visuals
+        int newHoverTab = -1;
+        int newHoverClose = -1;
+        for (int i = 0; i < _tabRects.Count; i++)
+        {
+            if (PointInRect(x, y, _tabRects[i].Bounds))
+            {
+                newHoverTab = i;
+                if (_tabRects[i].CloseBounds.Right > _tabRects[i].CloseBounds.Left && PointInRect(x, y, _tabRects[i].CloseBounds))
+                    newHoverClose = i;
+                break;
+            }
+        }
+        bool newHoverOrient = _orientToggleRect.Right > _orientToggleRect.Left && PointInRect(x, y, _orientToggleRect);
+        bool newHoverCollapse = _collapseToggleRect.Right > _collapseToggleRect.Left && PointInRect(x, y, _collapseToggleRect);
+
+        if (newHoverTab != _hoveredTabIndex || newHoverClose != _hoveredCloseIndex ||
+            newHoverOrient != _hoveredOrientToggle || newHoverCollapse != _hoveredCollapseToggle)
+        {
+            _hoveredTabIndex = newHoverTab;
+            _hoveredCloseIndex = newHoverClose;
+            _hoveredOrientToggle = newHoverOrient;
+            _hoveredCollapseToggle = newHoverCollapse;
+            InvalidateRect(Handle, IntPtr.Zero, false);
+        }
 
         if (Orientation == TabOrientation.Vertical)
         {
@@ -750,6 +982,19 @@ public sealed class GroupHostWindow : IDisposable
         }
     }
 
+    private void OnMouseLeave()
+    {
+        _trackingMouseLeave = false;
+        if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle)
+        {
+            _hoveredTabIndex = -1;
+            _hoveredCloseIndex = -1;
+            _hoveredOrientToggle = false;
+            _hoveredCollapseToggle = false;
+            InvalidateRect(Handle, IntPtr.Zero, false);
+        }
+    }
+
     private void OnLeftButtonDown(int x, int y)
     {
         GetClientRect(Handle, out var rect);
@@ -784,9 +1029,18 @@ public sealed class GroupHostWindow : IDisposable
             if (PointInRect(x, y, hit.Bounds))
             {
                 if (hit.CloseBounds.Right > hit.CloseBounds.Left && PointInRect(x, y, hit.CloseBounds))
+                {
                     DetachTabAt(i);
+                }
                 else
+                {
                     SwitchToTab(i);
+                    _draggingTabIndex = i;
+                    _dragStartX = x;
+                    _dragStartY = y;
+                    _dragMoved = false;
+                    SetCapture(Handle);
+                }
                 return;
             }
         }
@@ -794,6 +1048,12 @@ public sealed class GroupHostWindow : IDisposable
 
     private void OnLeftButtonUp()
     {
+        if (_draggingTabIndex >= 0)
+        {
+            _draggingTabIndex = -1;
+            _dragMoved = false;
+            ReleaseCapture();
+        }
         if (_resizingSidebar)
         {
             _resizingSidebar = false;
@@ -872,6 +1132,9 @@ public sealed class GroupHostWindow : IDisposable
                     int hx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                     int hy = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
                     self.OnMouseMove(hx, hy);
+                    return IntPtr.Zero;
+                case WM_MOUSELEAVE:
+                    self.OnMouseLeave();
                     return IntPtr.Zero;
                 case WM_LBUTTONDOWN:
                     int x = unchecked((short)(lParam.ToInt64() & 0xFFFF));
@@ -957,6 +1220,33 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
     [DllImport("user32.dll")] private static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int DrawTextW(IntPtr hdc, string lpchText, int cchText, ref RECT lprc, uint format);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TRACKMOUSEEVENT
+    {
+        public uint cbSize;
+        public uint dwFlags;
+        public IntPtr hwndTrack;
+        public uint dwHoverTime;
+    }
+
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
+    [DllImport("user32.dll")] private static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT lpEventTrack);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateFontW(
+        int cHeight, int cWidth, int cEscapement, int cOrientation, int cWeight,
+        uint bItalic, uint bUnderline, uint bStrikeOut, uint iCharSet, uint iOutPrecision,
+        uint iClipPrecision, uint iQuality, uint iPitchAndFamily, string pszFaceName);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreatePen(int iStyle, int cWidth, uint color);
+    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
+    [DllImport("gdi32.dll")] private static extern IntPtr GetStockObject(int i);
+    [DllImport("gdi32.dll")] private static extern bool RoundRect(IntPtr hdc, int left, int top, int right, int bottom, int width, int height);
+    [DllImport("gdi32.dll")] private static extern bool Rectangle(IntPtr hdc, int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] private static extern bool MoveToEx(IntPtr hdc, int x, int y, IntPtr lppt);
+    [DllImport("gdi32.dll")] private static extern bool LineTo(IntPtr hdc, int x, int y);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateSolidBrush(uint crColor);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
     [DllImport("gdi32.dll")] private static extern int SetBkMode(IntPtr hdc, int iBkMode);
