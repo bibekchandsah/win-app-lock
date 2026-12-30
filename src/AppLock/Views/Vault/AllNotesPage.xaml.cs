@@ -82,14 +82,91 @@ public sealed partial class AllNotesPage : Page
         VaultRegistration? targetReg = lockedRegs.Count == 1 ? lockedRegs[0] : null;
         if (targetReg == null)
         {
-        var list = new ListView
-        {
-            ItemsSource = lockedRegs,
-            DisplayMemberPath = nameof(VaultRegistration.Name),
-            SelectedIndex = 0,
-            MaxHeight = 260,
-            MinWidth = 280
-        };
+            var secondaryBrush = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var sb) && sb is Microsoft.UI.Xaml.Media.Brush b1 ? b1 : null;
+            var tertiaryBrush = Application.Current.Resources.TryGetValue("TextFillColorTertiaryBrush", out var tb) && tb is Microsoft.UI.Xaml.Media.Brush b2 ? b2 : null;
+            var badgeBg = Application.Current.Resources.TryGetValue("SubtleFillColorSecondaryBrush", out var bb) && bb is Microsoft.UI.Xaml.Media.Brush b3 ? b3 : null;
+            var accentBrush = Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var ab) && ab is Microsoft.UI.Xaml.Media.Brush b4 ? b4 : null;
+
+            var list = new ListView
+            {
+                SelectionMode = ListViewSelectionMode.Single,
+                MaxHeight = 320,
+                MinWidth = 380
+            };
+
+            foreach (var reg in lockedRegs)
+            {
+                var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                headerRow.Children.Add(new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(reg.Name) ? "Unnamed vault" : reg.Name,
+                    FontSize = 13.5,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                if (reg.IsPasswordless)
+                {
+                    headerRow.Children.Add(new Border
+                    {
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(6, 1, 6, 1),
+                        Background = badgeBg,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock { Text = "No password", FontSize = 10.5, Foreground = secondaryBrush }
+                    });
+                }
+
+                string lastOpened = reg.LastOpened.Year > 1
+                    ? (reg.LastOpened.ToLocalTime().Date == DateTime.Today
+                        ? $"Last opened: Today, {reg.LastOpened.ToLocalTime():h:mm tt}"
+                        : $"Last opened: {reg.LastOpened.ToLocalTime():MMM d, yyyy}")
+                    : "Never opened";
+
+                var textStack = new StackPanel { Spacing = 2 };
+                textStack.Children.Add(headerRow);
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(reg.Path) ? "(No path)" : reg.Path,
+                    FontSize = 11.5,
+                    Foreground = secondaryBrush,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = lastOpened,
+                    FontSize = 10.5,
+                    Foreground = tertiaryBrush
+                });
+
+                var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(4, 6, 4, 6) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var icon = new FontIcon
+                {
+                    Glyph = reg.IsPasswordless ? "\uE785" : "\uE72E",
+                    FontSize = 16,
+                    Foreground = accentBrush,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(icon, 0);
+                Grid.SetColumn(textStack, 1);
+                row.Children.Add(icon);
+                row.Children.Add(textStack);
+
+                var item = new ListViewItem
+                {
+                    Content = row,
+                    Tag = reg,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch
+                };
+                ToolTipService.SetToolTip(item, string.IsNullOrWhiteSpace(reg.Path) ? reg.Name : $"{reg.Name}\n{reg.Path}");
+                list.Items.Add(item);
+            }
+
+            list.SelectedIndex = 0;
+
             var pickDlg = new ContentDialog
             {
                 Title = "Select vault to unlock",
@@ -100,7 +177,7 @@ public sealed partial class AllNotesPage : Page
                 XamlRoot = this.XamlRoot
             };
             if (await pickDlg.ShowAsync() != ContentDialogResult.Primary) return;
-            targetReg = list.SelectedItem as VaultRegistration;
+            targetReg = (list.SelectedItem as ListViewItem)?.Tag as VaultRegistration;
             if (targetReg == null) return;
         }
 
