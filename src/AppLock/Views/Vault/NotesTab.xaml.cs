@@ -550,6 +550,14 @@ public sealed partial class NotesTab : UserControl
 
     private async void Editor_KeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.Escape && !string.IsNullOrEmpty(NoteSearchBox.Text))
+        {
+            e.Handled = true;
+            NoteSearchBox.Text = string.Empty;
+            RefreshNoteList();
+            return;
+        }
+
         bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         bool shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)

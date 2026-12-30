@@ -73,4 +73,36 @@ public class NotesSearchServiceTests
         Assert.Single(result);
         Assert.Equal(fresh.Id, result[0].Id);
     }
+
+    [Fact]
+    public void Search_Handles2000NotesQuickly()
+    {
+        var search = new NotesSearchService();
+        var now = DateTime.UtcNow;
+        var notes = new List<NoteIndexEntry>(2000);
+        for (int i = 0; i < 2000; i++)
+        {
+            var entry = new NoteIndexEntry
+            {
+                Id = Guid.NewGuid(),
+                Title = i == 1543 ? "Unique Needle Note" : $"Note #{i}",
+                Tags = new() { i % 3 == 0 ? "work" : "personal" },
+                CreatedAtUtc = now.AddMinutes(-i),
+                UpdatedAtUtc = now.AddMinutes(-i)
+            };
+            notes.Add(entry);
+            search.SetCachedBody(entry.Id, i == 1899 ? "contains hidden_phrase_xyz" : "lorem ipsum body text");
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var titleHits = search.Search(notes, "Needle");
+        var bodyHits = search.Search(notes, "hidden_phrase_xyz");
+        var tagHits = search.Search(notes, null, filter: "tag", selectedTag: "work");
+        sw.Stop();
+
+        Assert.Single(titleHits);
+        Assert.Single(bodyHits);
+        Assert.Equal(667, tagHits.Count);
+        Assert.True(sw.ElapsedMilliseconds < 2000, $"Search took {sw.ElapsedMilliseconds}ms");
+    }
 }
