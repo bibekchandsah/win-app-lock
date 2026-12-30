@@ -567,9 +567,9 @@
                                     Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                     Padding="2">
                                 <StackPanel Orientation="Horizontal" Spacing="2">
-                                    <ToggleButton x:Name="ModeEditBtn" IsChecked="True" Click="EditorMode_Click" Tag="edit"
+                                    <ToggleButton x:Name="ModeEditBtn" IsChecked="False" Click="EditorMode_Click" Tag="edit"
                                                   Content="Edit" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"/>
-                                    <ToggleButton x:Name="ModeAutoBtn" IsChecked="False" Click="EditorMode_Click" Tag="auto"
+                                    <ToggleButton x:Name="ModeAutoBtn" IsChecked="True" Click="EditorMode_Click" Tag="auto"
                                                   Content="Auto" FontSize="11.5" Padding="8,2" CornerRadius="4" BorderThickness="0"
                                                   ToolTipService.ToolTip="Smart live mode: auto-continues bold/italic/lists and previews instantly"/>
                                     <ToggleButton x:Name="ModeSplitBtn" IsChecked="False" Click="EditorMode_Click" Tag="split"
@@ -590,6 +590,7 @@
 
                         <TextBox Grid.Column="0"
                                  x:Name="NoteBodyBox"
+                                 Visibility="Collapsed"
                                  AcceptsReturn="True"
                                  TextWrapping="Wrap"
                                  BorderThickness="0"
@@ -606,7 +607,7 @@
 
                         <RichEditBox Grid.Column="0"
                                      x:Name="NoteRichBox"
-                                     Visibility="Collapsed"
+                                     Visibility="Visible"
                                      BorderThickness="0"
                                      Background="Transparent"
                                      Padding="16,12"
@@ -616,7 +617,6 @@
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      TextChanged="NoteRichBox_TextChanged"
                                      SelectionChanged="NoteRichBox_SelectionChanged"
-                                     Tapped="NoteRichBox_Tapped"
                                      PreviewKeyDown="NoteRichBox_PreviewKeyDown"
                                      KeyDown="NoteRichBox_KeyDown"
                                      AutomationProperties.Name="Rich note editor"/>

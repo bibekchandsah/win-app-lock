@@ -168,7 +168,7 @@ public sealed partial class NotesTab : UserControl
     private bool _isSaving;
     private string _loadedTitle = string.Empty;
     private string _loadedBody = string.Empty;
-    private string _editorMode = "edit";
+    private string _editorMode = "auto";
     private bool _syncingRichBox;
     private string _activeHighlightHex = "#FFE600";
     private string _lastSidebarTagsSignature = string.Empty;
@@ -195,6 +195,8 @@ public sealed partial class NotesTab : UserControl
             await SaveActiveNoteAsync();
         };
         NoteBodyBox.Loaded += (_, _) => EnsureEditorScrollViewerHooked();
+        // handledEventsToo: true because RichEditBox's internal editing surface marks Tapped handled.
+        NoteRichBox.AddHandler(UIElement.TappedEvent, new TappedEventHandler(NoteRichBox_Tapped), true);
     }
 
     private void EnsureEditorScrollViewerHooked()

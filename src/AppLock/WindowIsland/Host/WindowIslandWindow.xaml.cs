@@ -3395,9 +3395,20 @@ public sealed partial class WindowIslandWindow : Window
     private struct INPUTUNION_REPLY
     {
         [System.Runtime.InteropServices.FieldOffset(0)]
-        public KEYBDINPUT_REPLY ki;
+        public MOUSEINPUT_REPLY mi;
         [System.Runtime.InteropServices.FieldOffset(0)]
-        public long padding;
+        public KEYBDINPUT_REPLY ki;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MOUSEINPUT_REPLY
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public nint dwExtraInfo;
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
