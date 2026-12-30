@@ -38,7 +38,7 @@ public static class MarkdownService
                string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static UIElement RenderToElement(string? markdown)
+    public static UIElement RenderToElement(string? markdown, Action<int, bool>? onTaskToggled = null)
     {
         var root = new StackPanel { Spacing = 8 };
         if (string.IsNullOrWhiteSpace(markdown))
@@ -55,10 +55,11 @@ public static class MarkdownService
 
         try
         {
+            int nextTaskIndex = 0;
             var doc = Markdown.Parse(markdown, Pipeline);
             foreach (var block in doc)
             {
-                var el = RenderBlock(block);
+                var el = RenderBlock(block, onTaskToggled, ref nextTaskIndex);
                 if (el != null) root.Children.Add(el);
             }
         }
@@ -77,7 +78,7 @@ public static class MarkdownService
         return root;
     }
 
-    private static UIElement? RenderBlock(Markdig.Syntax.Block block)
+    private static UIElement? RenderBlock(Markdig.Syntax.Block block, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
     {
         switch (block)
         {
@@ -94,10 +95,10 @@ public static class MarkdownService
                 return RenderCodeBlock(ExtractCodeLines(cb));
 
             case QuoteBlock qb:
-                return RenderQuote(qb);
+                return RenderQuote(qb, onTaskToggled, ref nextTaskIndex);
 
             case ListBlock lb:
-                return RenderList(lb);
+                return RenderList(lb, onTaskToggled, ref nextTaskIndex);
 
             case ThematicBreakBlock:
                 return new Border
@@ -108,7 +109,7 @@ public static class MarkdownService
                 };
 
             case Table table:
-                return RenderTable(table);
+                return RenderTable(table, onTaskToggled, ref nextTaskIndex);
 
             case HtmlBlock hb:
                 // Never execute/render HTML; show literal text safely.
@@ -320,12 +321,12 @@ public static class MarkdownService
         };
     }
 
-    private static UIElement RenderQuote(QuoteBlock qb)
+    private static UIElement RenderQuote(QuoteBlock qb, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
     {
         var inner = new StackPanel { Spacing = 4 };
         foreach (var child in qb)
         {
-            var el = RenderBlock(child);
+            var el = RenderBlock(child, onTaskToggled, ref nextTaskIndex);
             if (el != null) inner.Children.Add(el);
         }
 
@@ -340,7 +341,7 @@ public static class MarkdownService
         };
     }
 
-    private static UIElement RenderList(ListBlock lb)
+    private static UIElement RenderList(ListBlock lb, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
     {
         var panel = new StackPanel { Spacing = 4, Margin = new Thickness(8, 0, 0, 0) };
         int index = 1;
@@ -358,15 +359,21 @@ public static class MarkdownService
             var task = FindTaskList(item);
             if (task != null)
             {
+                int capturedTaskIdx = nextTaskIndex++;
                 var cb = new CheckBox
                 {
                     IsChecked = task.Checked,
-                    IsEnabled = false,
+                    IsEnabled = onTaskToggled != null,
                     MinWidth = 0,
                     Padding = new Thickness(0),
                     Margin = new Thickness(0, -2, 0, 0),
                     VerticalAlignment = VerticalAlignment.Top
                 };
+                if (onTaskToggled != null)
+                {
+                    cb.Checked += (_, _) => onTaskToggled(capturedTaskIdx, true);
+                    cb.Unchecked += (_, _) => onTaskToggled(capturedTaskIdx, false);
+                }
                 Grid.SetColumn(cb, 0);
                 row.Children.Add(cb);
             }
@@ -388,7 +395,7 @@ public static class MarkdownService
             var content = new StackPanel { Spacing = 4 };
             foreach (var sub in item)
             {
-                var el = RenderBlock(sub);
+                var el = RenderBlock(sub, onTaskToggled, ref nextTaskIndex);
                 if (el != null) content.Children.Add(el);
             }
             Grid.SetColumn(content, 1);
@@ -416,7 +423,7 @@ public static class MarkdownService
         return null;
     }
 
-    private static UIElement RenderTable(Table table)
+    private static UIElement RenderTable(Table table, Action<int, bool>? onTaskToggled, ref int nextTaskIndex)
     {
         var grid = new Grid();
         int colCount = table.ColumnDefinitions.Count;
@@ -439,7 +446,7 @@ public static class MarkdownService
                 {
                     if (b is ParagraphBlock p)
                         cellStack.Children.Add(RenderParagraph(p.Inline, 12.5, isBold: row.IsHeader));
-                    else if (RenderBlock(b) is UIElement el)
+                    else if (RenderBlock(b, onTaskToggled, ref nextTaskIndex) is UIElement el)
                         cellStack.Children.Add(el);
                 }
 

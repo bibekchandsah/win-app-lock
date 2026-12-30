@@ -541,8 +541,8 @@
 
         <!-- =================== Notes Tab Workspace =================== -->
         <local:NotesTab x:Name="NotesTabControl"
-                        Grid.Row="1"
-                        Grid.RowSpan="5"
+                        Grid.Row="4"
+                        Grid.RowSpan="2"
                         Visibility="Collapsed"
                         VaultDataChanged="NotesTabControl_VaultDataChanged"/>
 

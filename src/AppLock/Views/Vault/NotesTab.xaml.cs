@@ -159,6 +159,25 @@ public sealed partial class NotesTab : UserControl
                 FilterListView.SelectedItem = null;
                 RefreshNoteList();
             };
+
+            var tagMenu = new MenuFlyout();
+            var renameTagItem = new MenuFlyoutItem
+            {
+                Text = "Rename tag…",
+                Icon = new FontIcon { Glyph = "\uE8AC" }
+            };
+            renameTagItem.Click += async (_, _) => await RenameTagAcrossAllNotesAsync(capturedTag);
+            tagMenu.Items.Add(renameTagItem);
+
+            var deleteTagItem = new MenuFlyoutItem
+            {
+                Text = "Remove tag from all notes",
+                Icon = new FontIcon { Glyph = "\uE74D" }
+            };
+            deleteTagItem.Click += async (_, _) => await DeleteTagAcrossAllNotesAsync(capturedTag);
+            tagMenu.Items.Add(deleteTagItem);
+            btn.ContextFlyout = tagMenu;
+
             SidebarTagsPanel.Children.Add(btn);
         }
     }
@@ -428,10 +447,116 @@ public sealed partial class NotesTab : UserControl
         MarkDirtyAndScheduleSave();
     }
 
+    private async Task RenameTagAcrossAllNotesAsync(string oldTag)
+    {
+        if (_notesService == null || _session == null || XamlRoot == null) return;
+        var box = new TextBox
+        {
+            Text = oldTag,
+            PlaceholderText = "New tag name",
+            MaxLength = NotesService.MaxTagLength,
+            MinWidth = 240
+        };
+        box.SelectAll();
+
+        var dlg = new ContentDialog
+        {
+            Title = $"Rename tag \"#{oldTag}\"",
+            Content = box,
+            PrimaryButtonText = "Rename",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        var normalized = NotesService.NormalizeTags(new[] { box.Text });
+        if (normalized.Count == 0) return;
+        string newTag = normalized[0];
+        if (string.Equals(oldTag, newTag, StringComparison.Ordinal)) return;
+
+        bool anyChanged = false;
+        foreach (var note in _session.Index.Notes)
+        {
+            if (!note.Tags.Any(t => string.Equals(t, oldTag, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            note.Tags = NotesService.NormalizeTags(note.Tags.Select(t =>
+                string.Equals(t, oldTag, StringComparison.OrdinalIgnoreCase) ? newTag : t));
+            anyChanged = true;
+        }
+
+        if (anyChanged)
+        {
+            _session.Index.Revision++;
+            _session.Index.Updated = DateTime.UtcNow;
+            await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
+            if (_activeFilter == "tag" && string.Equals(_selectedTag, oldTag, StringComparison.OrdinalIgnoreCase))
+                _selectedTag = newTag;
+            if (_activeNote != null) RefreshEditorTagChips(_activeNote);
+            RefreshNoteList(selectNoteId: _activeNote?.Id);
+        }
+    }
+
+    private async Task DeleteTagAcrossAllNotesAsync(string tagToDelete)
+    {
+        if (_notesService == null || _session == null) return;
+        bool anyChanged = false;
+        foreach (var note in _session.Index.Notes)
+        {
+            int removed = note.Tags.RemoveAll(t => string.Equals(t, tagToDelete, StringComparison.OrdinalIgnoreCase));
+            if (removed > 0) anyChanged = true;
+        }
+
+        if (anyChanged)
+        {
+            _session.Index.Revision++;
+            _session.Index.Updated = DateTime.UtcNow;
+            await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
+            if (_activeFilter == "tag" && string.Equals(_selectedTag, tagToDelete, StringComparison.OrdinalIgnoreCase))
+            {
+                _activeFilter = "all";
+                _selectedTag = null;
+                FilterListView.SelectedIndex = 0;
+            }
+            if (_activeNote != null) RefreshEditorTagChips(_activeNote);
+            RefreshNoteList(selectNoteId: _activeNote?.Id);
+        }
+    }
+
     private void UpdateMarkdownPreview()
     {
         if (MarkdownPreviewHost == null) return;
-        MarkdownPreviewHost.Content = MarkdownService.RenderToElement(NoteBodyBox.Text);
+        MarkdownPreviewHost.Content = MarkdownService.RenderToElement(
+            NoteBodyBox.Text,
+            onTaskToggled: (taskIdx, isChecked) => ToggleTaskInMarkdownSource(taskIdx, isChecked));
+    }
+
+    private void ToggleTaskInMarkdownSource(int targetTaskIndex, bool isChecked)
+    {
+        if (_loadingEditor || _activeNote == null) return;
+        string text = NoteBodyBox.Text ?? string.Empty;
+        var matches = System.Text.RegularExpressions.Regex.Matches(
+            text,
+            @"(?m)^(\s*(?:[-*+]|\d+\.)\s+\[)([ xX])(\])");
+        if (targetTaskIndex < 0 || targetTaskIndex >= matches.Count) return;
+
+        var m = matches[targetTaskIndex];
+        string replacement = isChecked ? "x" : " ";
+        if (string.Equals(m.Groups[2].Value, replacement, StringComparison.OrdinalIgnoreCase)) return;
+
+        string updated = text.Substring(0, m.Groups[2].Index) + replacement + text.Substring(m.Groups[2].Index + 1);
+        _loadingEditor = true;
+        try
+        {
+            int caret = NoteBodyBox.SelectionStart;
+            NoteBodyBox.Text = updated;
+            NoteBodyBox.SelectionStart = Math.Min(caret, updated.Length);
+        }
+        finally
+        {
+            _loadingEditor = false;
+        }
+        MarkDirtyAndScheduleSave();
     }
 
     private void EditorMode_Click(object sender, RoutedEventArgs e)
@@ -562,6 +687,53 @@ public sealed partial class NotesTab : UserControl
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         bool shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        bool alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+        // VS Code editing shortcuts inside the note body editor
+        if (ReferenceEquals(sender, NoteBodyBox))
+        {
+            if ((e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && ctrl && alt && !shift)
+            {
+                e.Handled = true;
+                ExtendBodySelectionByLine(e.Key == VirtualKey.Up ? -1 : 1);
+                return;
+            }
+            if ((e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && alt && shift)
+            {
+                e.Handled = true;
+                DuplicateBodyLines(e.Key == VirtualKey.Up ? -1 : 1);
+                return;
+            }
+            if ((e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && alt)
+            {
+                e.Handled = true;
+                MoveBodyLines(e.Key == VirtualKey.Up ? -1 : 1);
+                return;
+            }
+            if (e.Key == VirtualKey.K && ctrl && shift && !alt)
+            {
+                e.Handled = true;
+                DeleteBodyLines();
+                return;
+            }
+            if (e.Key == VirtualKey.Enter && ctrl && !alt)
+            {
+                e.Handled = true;
+                InsertBodyBlankLine(above: shift);
+                return;
+            }
+            if (e.Key == VirtualKey.Tab && !ctrl && !alt)
+            {
+                if (shift || NoteBodyBox.SelectedText.Contains('\r') || NoteBodyBox.SelectedText.Contains('\n'))
+                {
+                    e.Handled = true;
+                    IndentBodyLines(outdent: shift);
+                    return;
+                }
+            }
+        }
+
         if (!ctrl) return;
 
         if (e.Key == VirtualKey.S)
@@ -590,6 +762,206 @@ public sealed partial class NotesTab : UserControl
             if (e.Key == VirtualKey.B) { e.Handled = true; WrapSelection("**", "**", "bold text"); }
             else if (e.Key == VirtualKey.I) { e.Handled = true; WrapSelection("*", "*", "italic text"); }
             else if (e.Key == VirtualKey.K) { e.Handled = true; WrapSelection("[", "](https://)", "link text"); }
+        }
+    }
+
+    private (string[] Lines, int[] LineStarts, int First, int Last, int OrigStart, int OrigEnd, string Sep) GetBodyLineSelection()
+    {
+        string raw = NoteBodyBox.Text ?? string.Empty;
+        string sep = raw.Contains("\r\n") ? "\r\n" : (raw.Contains('\r') ? "\r" : "\n");
+        string normalized = raw.Replace("\r\n", "\n").Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        var starts = new int[lines.Length];
+        int acc = 0;
+        for (int i = 0; i < lines.Length; i++) { starts[i] = acc; acc += lines[i].Length + 1; }
+
+        int MapToNormalized(int pos)
+        {
+            int p = Math.Clamp(pos, 0, raw.Length);
+            if (sep == "\r\n")
+            {
+                int crlfs = 0;
+                for (int i = 0; i < p - 1 && i < raw.Length - 1; i++)
+                    if (raw[i] == '\r' && raw[i + 1] == '\n') crlfs++;
+                return p - crlfs;
+            }
+            return p;
+        }
+
+        int FindLine(int npos)
+        {
+            for (int i = 0; i < lines.Length; i++)
+                if (npos <= starts[i] + lines[i].Length || i == lines.Length - 1) return i;
+            return lines.Length - 1;
+        }
+
+        int origStart = MapToNormalized(NoteBodyBox.SelectionStart);
+        int origEnd = MapToNormalized(NoteBodyBox.SelectionStart + NoteBodyBox.SelectionLength);
+        int first = FindLine(origStart);
+        int last = FindLine(origEnd);
+        if (origEnd > origStart && last > first && origEnd == starts[last]) last--;
+        return (lines, starts, first, last, origStart, origEnd, sep);
+    }
+
+    private void ApplyBodyLines(string[] lines, string sep, int selStart, int selEnd)
+    {
+        string updated = string.Join(sep, lines);
+        int ToRawPos(int npos)
+        {
+            if (sep != "\r\n") return Math.Clamp(npos, 0, updated.Length);
+            int before = Math.Clamp(npos, 0, lines.Sum(l => l.Length + 1));
+            int rawPos = 0, seen = 0;
+            while (rawPos < updated.Length && seen < before)
+            {
+                if (updated[rawPos] == '\r' && rawPos + 1 < updated.Length && updated[rawPos + 1] == '\n')
+                    rawPos += 2;
+                else
+                    rawPos += 1;
+                seen += 1;
+            }
+            return rawPos;
+        }
+
+        NoteBodyBox.Text = updated;
+        int rs = ToRawPos(selStart);
+        int re = ToRawPos(selEnd);
+        NoteBodyBox.SelectionStart = rs;
+        NoteBodyBox.SelectionLength = Math.Max(0, re - rs);
+    }
+
+    private void MoveBodyLines(int direction)
+    {
+        var (lines, starts, first, last, origStart, origEnd, sep) = GetBodyLineSelection();
+        int neighbor = direction < 0 ? first - 1 : last + 1;
+        if (neighbor < 0 || neighbor >= lines.Length) return;
+
+        var list = lines.ToList();
+        var block = list.GetRange(first, last - first + 1);
+        list.RemoveRange(first, block.Count);
+        int insertAt = direction < 0 ? first - 1 : first + 1;
+        list.InsertRange(insertAt, block);
+
+        int shift = (direction < 0 ? -1 : 1) * (lines[neighbor].Length + 1);
+        ApplyBodyLines(list.ToArray(), sep, Math.Max(0, origStart + shift), Math.Max(0, origEnd + shift));
+    }
+
+    private void DuplicateBodyLines(int direction)
+    {
+        var (lines, _, first, last, origStart, origEnd, sep) = GetBodyLineSelection();
+        var list = lines.ToList();
+        var block = list.GetRange(first, last - first + 1);
+        list.InsertRange(last + 1, block);
+        int blockLen = string.Join('\n', block).Length + 1;
+        int shift = direction > 0 ? blockLen : 0;
+        ApplyBodyLines(list.ToArray(), sep, origStart + shift, origEnd + shift);
+    }
+
+    private void ExtendBodySelectionByLine(int direction)
+    {
+        var (lines, starts, first, last, _, _, sep) = GetBodyLineSelection();
+        if (direction < 0)
+        {
+            int nf = Math.Max(0, first - 1);
+            ApplyBodyLines(lines, sep, starts[nf], starts[last] + lines[last].Length);
+        }
+        else
+        {
+            int nl = Math.Min(lines.Length - 1, last + 1);
+            ApplyBodyLines(lines, sep, starts[first], starts[nl] + lines[nl].Length);
+        }
+    }
+
+    private void DeleteBodyLines()
+    {
+        var (lines, starts, first, last, _, _, sep) = GetBodyLineSelection();
+        var list = lines.ToList();
+        list.RemoveRange(first, last - first + 1);
+        if (list.Count == 0) list.Add(string.Empty);
+        int targetLine = Math.Min(first, list.Count - 1);
+        int newPos = 0;
+        for (int i = 0; i < targetLine; i++) newPos += list[i].Length + 1;
+        ApplyBodyLines(list.ToArray(), sep, newPos, newPos);
+    }
+
+    private void InsertBodyBlankLine(bool above)
+    {
+        var (lines, _, first, last, _, _, sep) = GetBodyLineSelection();
+        var list = lines.ToList();
+        int insertAt = above ? first : last + 1;
+        list.Insert(insertAt, string.Empty);
+        int newPos = 0;
+        for (int i = 0; i < insertAt; i++) newPos += list[i].Length + 1;
+        ApplyBodyLines(list.ToArray(), sep, newPos, newPos);
+    }
+
+    private void IndentBodyLines(bool outdent)
+    {
+        const string indentUnit = "  ";
+        var (lines, starts, first, last, origStart, origEnd, sep) = GetBodyLineSelection();
+        int firstDelta = 0, totalDelta = 0;
+        for (int i = first; i <= last; i++)
+        {
+            string l = lines[i];
+            int d = 0;
+            if (outdent)
+            {
+                if (l.StartsWith('\t')) { l = l[1..]; d = -1; }
+                else if (l.StartsWith(indentUnit)) { l = l[indentUnit.Length..]; d = -indentUnit.Length; }
+                else if (l.StartsWith(' ')) { l = l[1..]; d = -1; }
+            }
+            else
+            {
+                l = indentUnit + l;
+                d = indentUnit.Length;
+            }
+            lines[i] = l;
+            if (i == first) firstDelta = d;
+            totalDelta += d;
+        }
+        ApplyBodyLines(lines, sep, Math.Max(starts[first], origStart + firstDelta), Math.Max(starts[first], origEnd + totalDelta));
+    }
+
+    private void CopyNoteMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeNote == null) return;
+        var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        dp.SetText(NoteBodyBox.Text ?? string.Empty);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+        SetSaveStatus("Copied", isError: false, showChip: true);
+    }
+
+    private async void ExportNoteMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeNote == null || sender is not MenuFlyoutItem item || item.Tag is not string format) return;
+        await FlushPendingSaveAsync();
+        try
+        {
+            string title = string.IsNullOrWhiteSpace(_activeNote.Title) ? "Untitled note" : _activeNote.Title;
+            var picker = new Windows.Storage.Pickers.FileSavePicker();
+            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
+            picker.SuggestedFileName = AppLock.WindowIsland.Modules.NoteExportService.SanitizeFileName(title);
+            if (App.MainWindowInstance != null)
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindowInstance);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            }
+            switch (format)
+            {
+                case "md": picker.FileTypeChoices.Add("Markdown", new List<string> { ".md" }); break;
+                case "docx": picker.FileTypeChoices.Add("Word Document", new List<string> { ".docx" }); break;
+                case "pdf": picker.FileTypeChoices.Add("PDF Document", new List<string> { ".pdf" }); break;
+                default: picker.FileTypeChoices.Add("Text File", new List<string> { ".txt" }); break;
+            }
+            var file = await picker.PickSaveFileAsync();
+            if (file == null) return;
+
+            string body = NoteBodyBox.Text ?? string.Empty;
+            await Task.Run(() => AppLock.WindowIsland.Modules.NoteExportService.Export(file.Path, format, title, body));
+            SetSaveStatus($"Exported .{format}", isError: false, showChip: true);
+        }
+        catch
+        {
+            SetSaveStatus("Export failed", isError: true, showChip: true);
         }
     }
 
@@ -670,25 +1042,93 @@ public sealed partial class NotesTab : UserControl
         if (_notesService == null || _activeNote == null || _session == null || XamlRoot == null) return;
         await FlushPendingSaveAsync();
 
-        var count = _activeNote.AttachmentObjectIds.Count;
-        var panel = new StackPanel { Spacing = 10, MinWidth = 300 };
-        panel.Children.Add(new TextBlock
+        var listPanel = new StackPanel { Spacing = 6 };
+        var summaryText = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Opacity = 0.8 };
+        ContentDialog? dlgRef = null;
+
+        void RebuildAttachmentList()
         {
-            Text = count == 0
+            listPanel.Children.Clear();
+            var ids = _activeNote!.AttachmentObjectIds;
+            summaryText.Text = ids.Count == 0
                 ? "No attachments linked to this note yet."
-                : $"{count} encrypted vault file{(count == 1 ? "" : "s")} linked to this note.",
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 13
-        });
+                : $"{ids.Count} encrypted vault file{(ids.Count == 1 ? "" : "s")} linked to this note.";
+
+            foreach (var attachId in ids.ToList())
+            {
+                Guid capturedId = attachId;
+                var model = _session!.Index.Items.FirstOrDefault(i => i.Id == attachId && !i.IsTrash);
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var nameTb = new TextBlock
+                {
+                    Text = model?.Name ?? "(Missing or trashed file)",
+                    FontSize = 12.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                Grid.SetColumn(nameTb, 0);
+                row.Children.Add(nameTb);
+
+                if (model != null)
+                {
+                    var previewBtn = new Button
+                    {
+                        Content = "Preview",
+                        FontSize = 11.5,
+                        Padding = new Thickness(8, 3, 8, 3),
+                        CornerRadius = new CornerRadius(5)
+                    };
+                    previewBtn.Click += (_, _) =>
+                    {
+                        dlgRef?.Hide();
+                        var win = new SecurePreviewWindow(_session!, model);
+                        win.Activate();
+                    };
+                    Grid.SetColumn(previewBtn, 1);
+                    row.Children.Add(previewBtn);
+                }
+
+                var removeBtn = new Button
+                {
+                    Content = "Remove",
+                    FontSize = 11.5,
+                    Padding = new Thickness(8, 3, 8, 3),
+                    CornerRadius = new CornerRadius(5)
+                };
+                removeBtn.Click += async (_, _) =>
+                {
+                    _activeNote!.AttachmentObjectIds.Remove(capturedId);
+                    _session!.Index.Revision++;
+                    _session.Index.Updated = DateTime.UtcNow;
+                    await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
+                    RebuildAttachmentList();
+                    VaultDataChanged?.Invoke(this, EventArgs.Empty);
+                };
+                Grid.SetColumn(removeBtn, 2);
+                row.Children.Add(removeBtn);
+
+                listPanel.Children.Add(row);
+            }
+        }
+
+        RebuildAttachmentList();
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 360 };
+        panel.Children.Add(summaryText);
+        panel.Children.Add(new ScrollViewer { Content = listPanel, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         panel.Children.Add(new TextBlock
         {
-            Text = "Attachments reuse the vault's existing Files storage and encryption pipeline.",
+            Text = "Attachments reuse the vault's existing Files storage and encryption pipeline. Removing unlinks the file from this note (it remains in Files).",
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 11.5,
-            Opacity = 0.7
+            FontSize = 11,
+            Opacity = 0.65
         });
 
-        var dlg = new ContentDialog
+        dlgRef = new ContentDialog
         {
             Title = "Note Attachments",
             Content = panel,
@@ -698,7 +1138,7 @@ public sealed partial class NotesTab : UserControl
             XamlRoot = XamlRoot
         };
 
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        if (await dlgRef.ShowAsync() == ContentDialogResult.Primary)
         {
             var picker = new Windows.Storage.Pickers.FileOpenPicker();
             picker.FileTypeFilter.Add("*");

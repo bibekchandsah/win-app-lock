@@ -347,6 +347,21 @@
                                                 <FontIcon Glyph="&#xE723;"/>
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="Copy note"
+                                                        Click="CopyNoteMenuItem_Click">
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE8C8;"/>
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSubItem Text="Export as">
+                                            <MenuFlyoutSubItem.Icon>
+                                                <FontIcon Glyph="&#xEDE1;"/>
+                                            </MenuFlyoutSubItem.Icon>
+                                            <MenuFlyoutItem Text="Plain text (.txt)" Tag="txt" Click="ExportNoteMenuItem_Click"/>
+                                            <MenuFlyoutItem Text="Markdown (.md)" Tag="md" Click="ExportNoteMenuItem_Click"/>
+                                            <MenuFlyoutItem Text="Word document (.docx)" Tag="docx" Click="ExportNoteMenuItem_Click"/>
+                                            <MenuFlyoutItem Text="PDF (.pdf)" Tag="pdf" Click="ExportNoteMenuItem_Click"/>
+                                        </MenuFlyoutSubItem>
                                         <MenuFlyoutSeparator/>
                                         <MenuFlyoutItem x:Name="DeleteNoteMenuItem"
                                                         Text="Delete"
