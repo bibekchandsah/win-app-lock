@@ -234,6 +234,66 @@
                 </StackPanel>
             </Border>
 
+            <!-- Vertical Tabs Card (Milestone 5) -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="18">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Vertical tabs (Beta)"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="Edge-style sidebar docked on the left or right of the group window. Drag its inner edge to resize, click «/» to collapse to an icon rail, or click ⫿/⬌ on any group to switch between horizontal and vertical without losing tabs."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0"
+                                  x:Name="DefaultOrientationCombo"
+                                  Header="Default orientation for new groups"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="VerticalSetting_Changed">
+                            <ComboBoxItem Content="Horizontal (top strip)"/>
+                            <ComboBoxItem Content="Vertical (sidebar)"/>
+                        </ComboBox>
+                        <ComboBox Grid.Column="1"
+                                  x:Name="VerticalDockSideCombo"
+                                  Header="Sidebar dock side"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="VerticalSetting_Changed">
+                            <ComboBoxItem Content="Left"/>
+                            <ComboBoxItem Content="Right"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Slider Grid.Column="0"
+                                x:Name="VerticalWidthSlider"
+                                Header="Default sidebar width (px)"
+                                Minimum="160"
+                                Maximum="420"
+                                Value="240"
+                                ValueChanged="VerticalWidthSlider_ValueChanged"/>
+                        <ToggleSwitch Grid.Column="1"
+                                      x:Name="VerticalPinnedToggle"
+                                      Header="Pinned (off = auto-hide on edge)"
+                                      VerticalAlignment="Bottom"
+                                      Toggled="VerticalSetting_Toggled"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Tab Appearance & Accent Colors Card (Milestone 4) -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

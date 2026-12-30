@@ -38,7 +38,7 @@ public sealed class GroupPersistenceService
             Id = Guid.NewGuid().ToString("N")[..8],
             Name = string.IsNullOrWhiteSpace(name) ? $"Group {DateTime.Now:HH:mm}" : name.Trim(),
             Members = members,
-            Orientation = TabOrientation.Horizontal
+            Orientation = host.Orientation
         };
 
         var settings = ServiceContainer.Settings.TabGroups;

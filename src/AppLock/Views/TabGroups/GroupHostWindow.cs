@@ -18,6 +18,12 @@ public sealed class GroupHostWindow : IDisposable
     private const int TallerTabStripHeight = 46;
     private const int TabPaddingX = 12;
     private const int CloseGlyphWidth = 22;
+    private const int CollapsedRailWidth = 44;
+    private const int MinSidebarWidth = 160;
+    private const int MaxSidebarWidth = 420;
+    private const int SidebarHeaderHeight = 36;
+    private const int VerticalRowHeight = 36;
+    private const int ResizeGripWidth = 6;
 
     private const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
     private const uint WS_CLIPCHILDREN = 0x02000000;
@@ -27,6 +33,7 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_CLOSE = 0x0010;
     private const uint WM_ERASEBKGND = 0x0014;
     private const uint WM_LBUTTONDOWN = 0x0201;
+    private const uint WM_LBUTTONUP = 0x0202;
     private const uint WM_MOUSEMOVE = 0x0200;
     private const uint WM_MBUTTONDOWN = 0x0207;
     private const uint WM_DISPLAYCHANGE = 0x007E;
@@ -42,12 +49,90 @@ public sealed class GroupHostWindow : IDisposable
     private readonly WindowReparentingService _reparenting = new();
     private readonly WindowTrackingService _tracking;
     private readonly List<ReparentedWindowSnapshot> _tabs = new();
-    private readonly List<(int Left, int Right, int CloseLeft)> _tabHitRects = new();
+    private readonly List<(RECT Bounds, RECT CloseBounds)> _tabRects = new();
+    private RECT _orientToggleRect;
+    private RECT _collapseToggleRect;
     private readonly Action _panicCloseCallback;
     private int _activeIndex;
     private bool _disposed;
     private bool _isActiveWindow = true;
     private bool _hoverRevealed;
+    private bool _sidebarCollapsed;
+    private bool _resizingSidebar;
+    private int _resizeStartX;
+    private int _resizeStartWidth;
+    private int _sidebarWidth;
+
+    public TabOrientation Orientation { get; private set; }
+
+    public void ToggleOrientation()
+    {
+        SetOrientation(Orientation == TabOrientation.Horizontal ? TabOrientation.Vertical : TabOrientation.Horizontal);
+    }
+
+    public void SetOrientation(TabOrientation orientation)
+    {
+        if (Orientation == orientation) return;
+        Orientation = orientation;
+        _resizingSidebar = false;
+        _hoverRevealed = false;
+        LayoutTabs();
+        InvalidateRect(Handle, IntPtr.Zero, false);
+        TabsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private int GetEffectiveSidebarWidth()
+    {
+        var s = ServiceContainer.Settings.TabGroups;
+        if (!s.VerticalPinned && !_hoverRevealed)
+            return 8; // thin edge hover zone for auto-hide
+        if (_sidebarCollapsed)
+            return CollapsedRailWidth;
+        return Math.Clamp(_sidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+    }
+
+    private void GetContentBounds(int clientW, int clientH, out int left, out int top, out int width, out int height)
+    {
+        if (Orientation == TabOrientation.Vertical)
+        {
+            int sw = GetEffectiveSidebarWidth();
+            bool dockRight = ServiceContainer.Settings.TabGroups.VerticalDockSide == DockSide.Right;
+            left = dockRight ? 0 : sw;
+            top = 0;
+            width = Math.Max(100, clientW - sw);
+            height = Math.Max(80, clientH);
+            return;
+        }
+
+        int stripHeight = TabStripHeight;
+        left = 0;
+        top = stripHeight;
+        width = Math.Max(100, clientW);
+        height = Math.Max(80, clientH - stripHeight);
+    }
+
+    private RECT GetSidebarRect(int clientW, int clientH)
+    {
+        int sw = GetEffectiveSidebarWidth();
+        bool dockRight = ServiceContainer.Settings.TabGroups.VerticalDockSide == DockSide.Right;
+        return dockRight
+            ? new RECT { Left = Math.Max(0, clientW - sw), Top = 0, Right = clientW, Bottom = clientH }
+            : new RECT { Left = 0, Top = 0, Right = sw, Bottom = clientH };
+    }
+
+    private bool IsOnSidebarResizeEdge(int x, int clientW)
+    {
+        if (Orientation != TabOrientation.Vertical || _sidebarCollapsed) return false;
+        var s = ServiceContainer.Settings.TabGroups;
+        if (!s.VerticalPinned && !_hoverRevealed) return false;
+        int sw = GetEffectiveSidebarWidth();
+        bool dockRight = s.VerticalDockSide == DockSide.Right;
+        int edgeX = dockRight ? clientW - sw : sw;
+        return Math.Abs(x - edgeX) <= ResizeGripWidth;
+    }
+
+    private static bool PointInRect(int x, int y, RECT r) =>
+        x >= r.Left && x <= r.Right && y >= r.Top && y <= r.Bottom;
 
     private int TabStripHeight => GetEffectiveTabStripHeight();
 
@@ -128,6 +213,8 @@ public sealed class GroupHostWindow : IDisposable
     {
         _tracking = tracking;
         Placement = placement;
+        Orientation = ServiceContainer.Settings.TabGroups.DefaultOrientation;
+        _sidebarWidth = Math.Clamp(ServiceContainer.Settings.TabGroups.VerticalSidebarWidth, MinSidebarWidth, MaxSidebarWidth);
         EnsureClassRegistered();
 
         Handle = CreateWindowExW(
@@ -305,13 +392,14 @@ public sealed class GroupHostWindow : IDisposable
     {
         if (Handle == IntPtr.Zero) return;
         GetClientRect(Handle, out var rect);
-        int width = Math.Max(100, rect.Right - rect.Left);
-        int height = Math.Max(80, rect.Bottom - rect.Top - TabStripHeight);
+        int clientW = Math.Max(100, rect.Right - rect.Left);
+        int clientH = Math.Max(80, rect.Bottom - rect.Top);
+        GetContentBounds(clientW, clientH, out int left, out int top, out int width, out int height);
 
         for (int i = 0; i < _tabs.Count; i++)
         {
             bool visible = i == _activeIndex;
-            WindowReparentingService.PositionChildInHost(new IntPtr(_tabs[i].Handle), 0, TabStripHeight, width, height, visible);
+            WindowReparentingService.PositionChildInHost(new IntPtr(_tabs[i].Handle), left, top, width, height, visible);
         }
     }
 
@@ -375,23 +463,50 @@ public sealed class GroupHostWindow : IDisposable
         {
             GetClientRect(Handle, out var rect);
             int width = rect.Right - rect.Left;
-            int stripHeight = TabStripHeight;
-            _tabHitRects.Clear();
-            if (stripHeight <= 0) return;
+            int height = rect.Bottom - rect.Top;
+            _tabRects.Clear();
+            _orientToggleRect = default;
+            _collapseToggleRect = default;
 
             var settings = ServiceContainer.Settings.TabGroups;
             uint bgColor = settings.BackgroundBar ? 0x00242424u : 0x001B1B1Bu;
+            uint accentColor = GetActiveAccentColorBgr();
+            SetBkMode(hdc, TRANSPARENT);
+
+            if (Orientation == TabOrientation.Vertical)
+            {
+                PaintVerticalSidebar(hdc, width, height, bgColor, accentColor, settings);
+                return;
+            }
+
+            int stripHeight = TabStripHeight;
+            if (stripHeight <= 0) return;
+
             var stripRect = new RECT { Left = 0, Top = 0, Right = width, Bottom = stripHeight };
             IntPtr bgBrush = CreateSolidBrush(bgColor);
             FillRect(hdc, ref stripRect, bgBrush);
             DeleteObject(bgBrush);
 
-            SetBkMode(hdc, TRANSPARENT);
-            uint accentColor = GetActiveAccentColorBgr();
+            // Per-group orientation toggle button on the right side of the horizontal strip
+            int toggleWidth = 30;
+            _orientToggleRect = new RECT
+            {
+                Left = Math.Max(6, width - toggleWidth - 6),
+                Top = 4,
+                Right = Math.Max(36, width - 6),
+                Bottom = stripHeight - 4
+            };
+            IntPtr tBrush = CreateSolidBrush(0x00333333u);
+            FillRect(hdc, ref _orientToggleRect, tBrush);
+            DeleteObject(tBrush);
+            SetTextColor(hdc, 0x00EAEAEAu);
+            DrawTextW(hdc, "⫿", 1, ref _orientToggleRect, 0x00000025);
 
+            int maxTabAreaRight = _orientToggleRect.Left - 8;
             int x = 6;
             for (int i = 0; i < _tabs.Count; i++)
             {
+                if (x + 60 > maxTabAreaRight) break;
                 bool active = i == _activeIndex;
                 string label = string.IsNullOrWhiteSpace(_tabs[i].WindowTitle)
                     ? _tabs[i].ProcessName
@@ -399,9 +514,12 @@ public sealed class GroupHostWindow : IDisposable
                 if (label.Length > 28) label = label[..25] + "...";
 
                 int tabWidth = Math.Min(250, Math.Max(120, label.Length * 7 + TabPaddingX * 2 + CloseGlyphWidth));
+                if (x + tabWidth > maxTabAreaRight) tabWidth = Math.Max(60, maxTabAreaRight - x);
+
                 int closeLeft = x + tabWidth - CloseGlyphWidth;
                 var tabRect = new RECT { Left = x, Top = 4, Right = x + tabWidth, Bottom = stripHeight };
-                _tabHitRects.Add((tabRect.Left, tabRect.Right, closeLeft));
+                var closeRect = new RECT { Left = closeLeft, Top = 4, Right = x + tabWidth, Bottom = stripHeight };
+                _tabRects.Add((tabRect, closeRect));
 
                 IntPtr tabBrush = CreateSolidBrush(active ? 0x00464646u : 0x002E2E2Eu);
                 FillRect(hdc, ref tabRect, tabBrush);
@@ -420,8 +538,8 @@ public sealed class GroupHostWindow : IDisposable
                 var textRect = new RECT { Left = x + 10, Top = textTop, Right = closeLeft - 4, Bottom = stripHeight - 3 };
                 DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
 
-                var closeRect = new RECT { Left = closeLeft, Top = textTop, Right = x + tabWidth - 4, Bottom = stripHeight - 3 };
-                DrawTextW(hdc, "×", 1, ref closeRect, 0x00000025); // DT_SINGLELINE | DT_CENTER | DT_VCENTER
+                var closeDrawRect = new RECT { Left = closeLeft, Top = textTop, Right = x + tabWidth - 4, Bottom = stripHeight - 3 };
+                DrawTextW(hdc, "×", 1, ref closeDrawRect, 0x00000025);
 
                 x += tabWidth + 4;
             }
@@ -465,9 +583,154 @@ public sealed class GroupHostWindow : IDisposable
         InvalidateRect(Handle, IntPtr.Zero, false);
     }
 
-    private void OnMouseMove(int y)
+    private void PaintVerticalSidebar(
+        IntPtr hdc,
+        int clientW,
+        int clientH,
+        uint bgColor,
+        uint accentColor,
+        TabGroupsSettings settings)
     {
-        if (ServiceContainer.Settings.TabGroups.Visibility != TabVisibility.AlwaysHide)
+        var sb = GetSidebarRect(clientW, clientH);
+        int sw = sb.Right - sb.Left;
+
+        IntPtr bgBrush = CreateSolidBrush(bgColor);
+        FillRect(hdc, ref sb, bgBrush);
+        DeleteObject(bgBrush);
+
+        // Divider border between sidebar and child content
+        bool dockRight = settings.VerticalDockSide == DockSide.Right;
+        var divider = dockRight
+            ? new RECT { Left = sb.Left, Top = 0, Right = sb.Left + 1, Bottom = clientH }
+            : new RECT { Left = sb.Right - 1, Top = 0, Right = sb.Right, Bottom = clientH };
+        IntPtr divBrush = CreateSolidBrush(0x003D3D3Du);
+        FillRect(hdc, ref divider, divBrush);
+        DeleteObject(divBrush);
+
+        // Auto-hide collapsed edge strip — nothing else to draw until hovered
+        if (!settings.VerticalPinned && !_hoverRevealed)
+        {
+            var hint = new RECT { Left = sb.Left + 2, Top = clientH / 2 - 24, Right = sb.Right - 2, Bottom = clientH / 2 + 24 };
+            IntPtr accentBrush = CreateSolidBrush(accentColor);
+            FillRect(hdc, ref hint, accentBrush);
+            DeleteObject(accentBrush);
+            return;
+        }
+
+        // Header bar with collapse toggle + switch-to-horizontal button
+        var headerBrush = CreateSolidBrush(0x002C2C2Cu);
+        var headerRect = new RECT { Left = sb.Left, Top = 0, Right = sb.Right, Bottom = SidebarHeaderHeight };
+        FillRect(hdc, ref headerRect, headerBrush);
+        DeleteObject(headerBrush);
+
+        if (_sidebarCollapsed)
+        {
+            _collapseToggleRect = new RECT { Left = sb.Left + 6, Top = 4, Right = sb.Right - 6, Bottom = SidebarHeaderHeight - 4 };
+            SetTextColor(hdc, 0x00EAEAEAu);
+            DrawTextW(hdc, dockRight ? "«" : "»", 1, ref _collapseToggleRect, 0x00000025);
+        }
+        else
+        {
+            var titleRect = new RECT { Left = sb.Left + 10, Top = 0, Right = sb.Right - 64, Bottom = SidebarHeaderHeight };
+            SetTextColor(hdc, 0x00EAEAEAu);
+            string hLabel = $"Tabs ({_tabs.Count})";
+            DrawTextW(hdc, hLabel, hLabel.Length, ref titleRect, 0x00000024);
+
+            _orientToggleRect = new RECT { Left = sb.Right - 60, Top = 5, Right = sb.Right - 34, Bottom = SidebarHeaderHeight - 5 };
+            _collapseToggleRect = new RECT { Left = sb.Right - 30, Top = 5, Right = sb.Right - 6, Bottom = SidebarHeaderHeight - 5 };
+
+            IntPtr btnBrush = CreateSolidBrush(0x003A3A3Au);
+            FillRect(hdc, ref _orientToggleRect, btnBrush);
+            FillRect(hdc, ref _collapseToggleRect, btnBrush);
+            DeleteObject(btnBrush);
+
+            DrawTextW(hdc, "⬌", 1, ref _orientToggleRect, 0x00000025);
+            DrawTextW(hdc, dockRight ? "»" : "«", 1, ref _collapseToggleRect, 0x00000025);
+        }
+
+        // Tab rows
+        int rowHeight = settings.TallerTabs ? 44 : VerticalRowHeight;
+        int y = SidebarHeaderHeight + 4;
+        for (int i = 0; i < _tabs.Count; i++)
+        {
+            if (y > clientH - 8) break;
+            bool active = i == _activeIndex;
+            var rowRect = new RECT { Left = sb.Left + 4, Top = y, Right = sb.Right - 4, Bottom = y + rowHeight - 2 };
+            var closeRect = _sidebarCollapsed
+                ? default
+                : new RECT { Left = rowRect.Right - CloseGlyphWidth - 2, Top = rowRect.Top, Right = rowRect.Right, Bottom = rowRect.Bottom };
+            _tabRects.Add((rowRect, closeRect));
+
+            IntPtr rowBrush = CreateSolidBrush(active ? 0x00464646u : 0x002B2B2Bu);
+            FillRect(hdc, ref rowRect, rowBrush);
+            DeleteObject(rowBrush);
+
+            if (active)
+            {
+                var indicator = new RECT { Left = rowRect.Left, Top = rowRect.Top + 4, Right = rowRect.Left + 3, Bottom = rowRect.Bottom - 4 };
+                IntPtr accentBrush = CreateSolidBrush(accentColor);
+                FillRect(hdc, ref indicator, accentBrush);
+                DeleteObject(accentBrush);
+            }
+
+            SetTextColor(hdc, active ? 0x00FFFFFFu : 0x00CCCCCCu);
+            if (_sidebarCollapsed)
+            {
+                string initial = string.IsNullOrWhiteSpace(_tabs[i].ProcessName) ? "?" : _tabs[i].ProcessName[..1].ToUpperInvariant();
+                DrawTextW(hdc, initial, 1, ref rowRect, 0x00000025);
+            }
+            else
+            {
+                string label = string.IsNullOrWhiteSpace(_tabs[i].WindowTitle)
+                    ? _tabs[i].ProcessName
+                    : _tabs[i].WindowTitle;
+                var textRect = new RECT { Left = rowRect.Left + 10, Top = rowRect.Top, Right = closeRect.Left - 4, Bottom = rowRect.Bottom };
+                DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
+                DrawTextW(hdc, "×", 1, ref closeRect, 0x00000025);
+            }
+
+            y += rowHeight;
+        }
+    }
+
+    private void OnMouseMove(int x, int y)
+    {
+        GetClientRect(Handle, out var rect);
+        int clientW = Math.Max(100, rect.Right - rect.Left);
+        var s = ServiceContainer.Settings.TabGroups;
+
+        if (Orientation == TabOrientation.Vertical)
+        {
+            if (_resizingSidebar)
+            {
+                bool dockRight = s.VerticalDockSide == DockSide.Right;
+                int delta = dockRight ? (_resizeStartX - x) : (x - _resizeStartX);
+                _sidebarWidth = Math.Clamp(_resizeStartWidth + delta, MinSidebarWidth, MaxSidebarWidth);
+                LayoutTabs();
+                InvalidateRect(Handle, IntPtr.Zero, false);
+                return;
+            }
+
+            if (!s.VerticalPinned)
+            {
+                bool dockRight = s.VerticalDockSide == DockSide.Right;
+                int revealEdge = dockRight ? clientW - 14 : 14;
+                bool nearEdge = dockRight ? x >= revealEdge : x <= revealEdge;
+                int expandedLimit = _sidebarCollapsed ? CollapsedRailWidth : Math.Clamp(_sidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+                bool insideExpanded = _hoverRevealed && (dockRight ? x >= clientW - expandedLimit : x <= expandedLimit);
+                bool shouldReveal = nearEdge || insideExpanded;
+
+                if (shouldReveal != _hoverRevealed)
+                {
+                    _hoverRevealed = shouldReveal;
+                    LayoutTabs();
+                    InvalidateRect(Handle, IntPtr.Zero, false);
+                }
+            }
+            return;
+        }
+
+        if (s.Visibility != TabVisibility.AlwaysHide)
         {
             if (_hoverRevealed)
             {
@@ -478,10 +741,10 @@ public sealed class GroupHostWindow : IDisposable
             return;
         }
 
-        bool shouldReveal = y <= 10 || (_hoverRevealed && y <= TallerTabStripHeight);
-        if (shouldReveal != _hoverRevealed)
+        bool revealTop = y <= 10 || (_hoverRevealed && y <= TallerTabStripHeight);
+        if (revealTop != _hoverRevealed)
         {
-            _hoverRevealed = shouldReveal;
+            _hoverRevealed = revealTop;
             LayoutTabs();
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
@@ -489,13 +752,38 @@ public sealed class GroupHostWindow : IDisposable
 
     private void OnLeftButtonDown(int x, int y)
     {
-        if (y > TabStripHeight) return;
-        for (int i = 0; i < _tabHitRects.Count; i++)
+        GetClientRect(Handle, out var rect);
+        int clientW = Math.Max(100, rect.Right - rect.Left);
+
+        if (Orientation == TabOrientation.Vertical && IsOnSidebarResizeEdge(x, clientW))
         {
-            var hit = _tabHitRects[i];
-            if (x >= hit.Left && x <= hit.Right)
+            _resizingSidebar = true;
+            _resizeStartX = x;
+            _resizeStartWidth = _sidebarWidth;
+            SetCapture(Handle);
+            return;
+        }
+
+        if (_orientToggleRect.Right > _orientToggleRect.Left && PointInRect(x, y, _orientToggleRect))
+        {
+            ToggleOrientation();
+            return;
+        }
+
+        if (_collapseToggleRect.Right > _collapseToggleRect.Left && PointInRect(x, y, _collapseToggleRect))
+        {
+            _sidebarCollapsed = !_sidebarCollapsed;
+            LayoutTabs();
+            InvalidateRect(Handle, IntPtr.Zero, false);
+            return;
+        }
+
+        for (int i = 0; i < _tabRects.Count; i++)
+        {
+            var hit = _tabRects[i];
+            if (PointInRect(x, y, hit.Bounds))
             {
-                if (x >= hit.CloseLeft)
+                if (hit.CloseBounds.Right > hit.CloseBounds.Left && PointInRect(x, y, hit.CloseBounds))
                     DetachTabAt(i);
                 else
                     SwitchToTab(i);
@@ -504,15 +792,24 @@ public sealed class GroupHostWindow : IDisposable
         }
     }
 
+    private void OnLeftButtonUp()
+    {
+        if (_resizingSidebar)
+        {
+            _resizingSidebar = false;
+            ReleaseCapture();
+            ServiceContainer.Settings.TabGroups.VerticalSidebarWidth = _sidebarWidth;
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+        }
+    }
+
     private void OnMiddleButtonDown(int x, int y)
     {
-        if (y > TabStripHeight) return;
         if (ServiceContainer.Settings.TabGroups.MiddleClickTab != MiddleClickTabAction.CloseTab) return;
 
-        for (int i = 0; i < _tabHitRects.Count; i++)
+        for (int i = 0; i < _tabRects.Count; i++)
         {
-            var hit = _tabHitRects[i];
-            if (x >= hit.Left && x <= hit.Right)
+            if (PointInRect(x, y, _tabRects[i].Bounds))
             {
                 DetachTabAt(i);
                 return;
@@ -572,13 +869,17 @@ public sealed class GroupHostWindow : IDisposable
                     self.OnPaint();
                     return IntPtr.Zero;
                 case WM_MOUSEMOVE:
+                    int hx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                     int hy = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
-                    self.OnMouseMove(hy);
+                    self.OnMouseMove(hx, hy);
                     return IntPtr.Zero;
                 case WM_LBUTTONDOWN:
                     int x = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                     int y = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
                     self.OnLeftButtonDown(x, y);
+                    return IntPtr.Zero;
+                case WM_LBUTTONUP:
+                    self.OnLeftButtonUp();
                     return IntPtr.Zero;
                 case WM_MBUTTONDOWN:
                     int mx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
@@ -645,6 +946,8 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")] private static extern IntPtr SetCapture(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern bool UpdateWindow(IntPtr hWnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);

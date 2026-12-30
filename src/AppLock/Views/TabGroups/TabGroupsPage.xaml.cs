@@ -37,6 +37,7 @@ public sealed partial class TabGroupsPage : Page
         ProcessIntegrityText.Text = $"Mode: Horizontal (Place tabs above) · AppLock integrity: {integrity}";
         LoadGroupingSettings();
         LoadAppearanceSettings();
+        LoadVerticalSettings();
         LoadTaskbarHotkeySettings();
         LoadRulesSettings();
         RefreshWindows();
@@ -122,6 +123,39 @@ public sealed partial class TabGroupsPage : Page
 
     private void AppearanceSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveAppearanceSettings();
     private void AppearanceSetting_Toggled(object sender, RoutedEventArgs e) => SaveAppearanceSettings();
+
+    private void LoadVerticalSettings()
+    {
+        _syncingSettings = true;
+        try
+        {
+            var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+            DefaultOrientationCombo.SelectedIndex = (int)s.DefaultOrientation;
+            VerticalDockSideCombo.SelectedIndex = (int)s.VerticalDockSide;
+            VerticalWidthSlider.Value = Math.Clamp(s.VerticalSidebarWidth, 160, 420);
+            VerticalPinnedToggle.IsOn = s.VerticalPinned;
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+    }
+
+    private void SaveVerticalSettings()
+    {
+        if (_syncingSettings) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        if (DefaultOrientationCombo.SelectedIndex >= 0) s.DefaultOrientation = (TabOrientation)DefaultOrientationCombo.SelectedIndex;
+        if (VerticalDockSideCombo.SelectedIndex >= 0) s.VerticalDockSide = (DockSide)VerticalDockSideCombo.SelectedIndex;
+        s.VerticalSidebarWidth = (int)Math.Clamp(VerticalWidthSlider.Value, 160, 420);
+        s.VerticalPinned = VerticalPinnedToggle.IsOn;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        TabGroupManager.Shared.RefreshAllAppearances();
+    }
+
+    private void VerticalSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveVerticalSettings();
+    private void VerticalSetting_Toggled(object sender, RoutedEventArgs e) => SaveVerticalSettings();
+    private void VerticalWidthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e) => SaveVerticalSettings();
 
     private void LoadTaskbarHotkeySettings()
     {
@@ -439,17 +473,30 @@ public sealed partial class TabGroupsPage : Page
         foreach (var group in groups)
         {
             var g = group;
-            var grid = new Grid { ColumnSpacing = 12 };
+            var grid = new Grid { ColumnSpacing = 8 };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var label = new TextBlock
             {
-                Text = $"Group {g.Id} — {g.TabCount} tab(s) ({g.Placement})",
+                Text = $"Group {g.Id} — {g.TabCount} tab(s) ({g.Orientation}, {g.Placement})",
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 13
             };
             Grid.SetColumn(label, 0);
+
+            var orientBtn = new Button
+            {
+                Content = g.Orientation == TabOrientation.Vertical ? "Horizontal" : "Vertical"
+            };
+            orientBtn.Click += (_, _) =>
+            {
+                g.ToggleOrientation();
+                AppendLog($"Switched group {g.Id} to {g.Orientation} mode.");
+                RefreshUiState();
+            };
+            Grid.SetColumn(orientBtn, 1);
 
             var ungroupBtn = new Button { Content = "Ungroup" };
             ungroupBtn.Click += (_, _) =>
@@ -458,9 +505,10 @@ public sealed partial class TabGroupsPage : Page
                 AppendLog($"Ungrouped group {g.Id} and restored its windows.");
                 RefreshWindows();
             };
-            Grid.SetColumn(ungroupBtn, 1);
+            Grid.SetColumn(ungroupBtn, 2);
 
             grid.Children.Add(label);
+            grid.Children.Add(orientBtn);
             grid.Children.Add(ungroupBtn);
             ActiveGroupsPanel.Children.Add(grid);
         }
