@@ -21,14 +21,26 @@ public sealed partial class AllNotesPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        _ = ServiceContainer.VaultAutoLockService;
+        ServiceContainer.VaultSessionManager.VaultLocked += OnVaultLocked;
         LoadAllUnlockedVaults();
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         base.OnNavigatedFrom(e);
+        ServiceContainer.VaultSessionManager.VaultLocked -= OnVaultLocked;
         _ = AllNotesTabControl.FlushPendingSaveAsync();
         AllNotesTabControl.ClearSession();
+    }
+
+    private void OnVaultLocked(object? sender, Guid lockedVaultId)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            AllNotesTabControl.CancelPendingSave();
+            LoadAllUnlockedVaults();
+        });
     }
 
     private void LoadAllUnlockedVaults()
@@ -92,10 +104,42 @@ public sealed partial class AllNotesPage : Page
             if (targetReg == null) return;
         }
 
+        if (targetReg.IsPasswordless)
+        {
+            try
+            {
+                var session = await ServiceContainer.VaultSessionManager.TryUnlockPasswordlessAsync(targetReg);
+                if (session != null)
+                {
+                    _ = ServiceContainer.VaultAutoLockService;
+                    targetReg.LastOpened = DateTime.UtcNow;
+                    if (session.Index.Revision > targetReg.HighestIndexRevision)
+                        targetReg.HighestIndexRevision = session.Index.Revision;
+                    ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+                    await AllNotesTabControl.FlushPendingSaveAsync();
+                    LoadAllUnlockedVaults();
+                }
+            }
+            catch (Exception ex)
+            {
+                var errDlg = new ContentDialog
+                {
+                    Title = "Unable to unlock vault",
+                    Content = ex.Message,
+                    CloseButtonText = "OK",
+                    XamlRoot = this.XamlRoot
+                };
+                await errDlg.ShowAsync();
+            }
+            return;
+        }
+
         var unlockDlg = new UnlockVaultDialog(targetReg) { XamlRoot = this.XamlRoot };
         await unlockDlg.ShowAsync();
         if (unlockDlg.UnlockedSession != null)
         {
+            _ = ServiceContainer.VaultAutoLockService;
             await AllNotesTabControl.FlushPendingSaveAsync();
             LoadAllUnlockedVaults();
         }

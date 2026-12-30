@@ -293,9 +293,16 @@ public sealed partial class NotesTab : UserControl
         }
     }
 
+    public void CancelPendingSave()
+    {
+        _autosaveTimer?.Stop();
+        _isDirty = false;
+    }
+
     public void ClearSession()
     {
         _autosaveTimer?.Stop();
+        _isDirty = false;
         _previewLoadGeneration++;
         _lastSidebarTagsSignature = string.Empty;
         _searchService.Clear();
@@ -309,6 +316,19 @@ public sealed partial class NotesTab : UserControl
         _activeNote = null;
         _session = null;
         _notesService = null;
+        _loadedTitle = string.Empty;
+        _loadedBody = string.Empty;
+        _loadingEditor = true;
+        try
+        {
+            NoteTitleBox.Text = string.Empty;
+            NoteBodyBox.Text = string.Empty;
+            if (MarkdownPreviewHost != null) MarkdownPreviewHost.Content = null;
+        }
+        finally
+        {
+            _loadingEditor = false;
+        }
         _displayedNotes.Clear();
         SidebarTagsPanel.Children.Clear();
         TagsSectionHeader.Visibility = Visibility.Collapsed;
