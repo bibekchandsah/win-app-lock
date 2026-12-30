@@ -5,6 +5,7 @@ using AppLock.Models.TabGroups;
 using AppLock.Services.TabGroups;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 
 namespace AppLock.Views.TabGroups;
@@ -101,10 +102,10 @@ public sealed partial class TabGroupsPage : Page
         try
         {
             var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
-            PlacementCombo.SelectedIndex = (int)s.DefaultPlacement;
-            VisibilityCombo.SelectedIndex = (int)s.Visibility;
+            TabGroupRulesEngine.EnsureDefaultBlockList(s);
             BackgroundBarToggle.IsOn = s.BackgroundBar;
             TallerTabsToggle.IsOn = s.TallerTabs;
+            UpdateOptionCards();
             RenderAccentColors();
         }
         finally
@@ -116,19 +117,106 @@ public sealed partial class TabGroupsPage : Page
     private void SaveAppearanceSettings()
     {
         if (!_isLoaded || _syncingSettings) return;
-        if (PlacementCombo == null || VisibilityCombo == null ||
-            BackgroundBarToggle == null || TallerTabsToggle == null) return;
+        if (BackgroundBarToggle == null || TallerTabsToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
-        if (PlacementCombo.SelectedIndex >= 0) s.DefaultPlacement = (TabPlacement)PlacementCombo.SelectedIndex;
-        if (VisibilityCombo.SelectedIndex >= 0) s.Visibility = (TabVisibility)VisibilityCombo.SelectedIndex;
         s.BackgroundBar = BackgroundBarToggle.IsOn;
         s.TallerTabs = TallerTabsToggle.IsOn;
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
         TabGroupManager.Shared.RefreshAllAppearances();
     }
 
-    private void AppearanceSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveAppearanceSettings();
     private void AppearanceSetting_Toggled(object sender, RoutedEventArgs e) => SaveAppearanceSettings();
+
+    private void UpdateOptionCards()
+    {
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        StyleOption(PlacementAboveButton, PlacementAboveCheck, s.DefaultPlacement == TabPlacement.Above);
+        StyleOption(PlacementIntegratedButton, PlacementIntegratedCheck, s.DefaultPlacement == TabPlacement.Integrated);
+        StyleOption(NativeTabsReplaceButton, NativeTabsReplaceCheck, s.NativeTabs == NativeTabHandling.Replace);
+        StyleOption(NativeTabsKeepButton, NativeTabsKeepCheck, s.NativeTabs == NativeTabHandling.KeepBoth);
+        StyleOption(VisibilityAlwaysButton, VisibilityAlwaysCheck, s.Visibility == TabVisibility.AlwaysVisible);
+        StyleOption(VisibilityActiveButton, VisibilityActiveCheck, s.Visibility == TabVisibility.ShowOnActive);
+        StyleOption(VisibilityMaximizedButton, VisibilityMaximizedCheck, s.Visibility == TabVisibility.HideWhenMaximized);
+        StyleOption(VisibilityHideButton, VisibilityHideCheck, s.Visibility == TabVisibility.AlwaysHide);
+    }
+
+    private static void StyleOption(Button? button, FontIcon? check, bool selected)
+    {
+        if (button == null || check == null) return;
+        check.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        var res = Application.Current.Resources;
+        if (selected)
+        {
+            button.BorderThickness = new Thickness(2);
+            if (res.TryGetValue("AccentFillColorDefaultBrush", out object? accent) && accent is Brush accentBrush)
+                button.BorderBrush = accentBrush;
+            if (res.TryGetValue("CardBackgroundFillColorDefaultBrush", out object? selectedBg) && selectedBg is Brush selectedBrush)
+                button.Background = selectedBrush;
+        }
+        else
+        {
+            button.BorderThickness = new Thickness(1);
+            if (res.TryGetValue("CardStrokeColorDefaultBrush", out object? border) && border is Brush borderBrush)
+                button.BorderBrush = borderBrush;
+            if (res.TryGetValue("CardBackgroundFillColorSecondaryBrush", out object? normalBg) && normalBg is Brush normalBrush)
+                button.Background = normalBrush;
+        }
+    }
+
+    private void AppendAppearanceLog(string line)
+    {
+        AppendLog(line);
+    }
+
+    private void PlacementOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded || _syncingSettings) return;
+        if (sender is not Button button || button.Tag is not string tag) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        s.DefaultPlacement = string.Equals(tag, "Integrated", StringComparison.OrdinalIgnoreCase)
+            ? TabPlacement.Integrated
+            : TabPlacement.Above;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        UpdateOptionCards();
+        TabGroupManager.Shared.RefreshAllAppearances();
+        AppendAppearanceLog($"Default tab placement set to {tag}.");
+    }
+
+    private void NativeTabsOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded || _syncingSettings) return;
+        if (sender is not Button button || button.Tag is not string tag) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        s.NativeTabs = string.Equals(tag, "Replace", StringComparison.OrdinalIgnoreCase)
+            ? NativeTabHandling.Replace
+            : NativeTabHandling.KeepBoth;
+        if (s.NativeTabs == NativeTabHandling.Replace)
+        {
+            s.BlockedAppIds.RemoveAll(b =>
+                string.Equals(b?.Trim(), "explorer", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(b?.Trim(), "notepad", StringComparison.OrdinalIgnoreCase));
+            if (BlockedAppsBox != null)
+                BlockedAppsBox.Text = string.Join(", ", s.BlockedAppIds);
+        }
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        UpdateOptionCards();
+        AppendAppearanceLog(s.NativeTabs == NativeTabHandling.Replace
+            ? "File Explorer / Notepad tabs: replace mode (integrated when safe)."
+            : "File Explorer / Notepad tabs: keep both (native tabs and Tab Groups tabs).");
+    }
+
+    private void VisibilityOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded || _syncingSettings) return;
+        if (sender is not Button button || button.Tag is not string tag) return;
+        if (!Enum.TryParse(tag, out TabVisibility visibility)) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        s.Visibility = visibility;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        UpdateOptionCards();
+        TabGroupManager.Shared.RefreshAllAppearances();
+        AppendAppearanceLog($"Tab bar visibility set to {visibility}.");
+    }
 
     private void LoadVerticalSettings()
     {

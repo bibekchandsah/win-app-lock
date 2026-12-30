@@ -8,16 +8,17 @@ namespace AppLock.Tests.TabGroups;
 public sealed class TabGroupsTests
 {
     [Fact]
-    public void RulesEngine_PrefillsDefaultBlockList_AndBlocksExplorerAndUwp()
+    public void RulesEngine_PrefillsDefaultBlockList_AllowsExplorerAndNotepad_AndBlocksUwp()
     {
         var settings = new TabGroupsSettings();
         TabGroupRulesEngine.EnsureDefaultBlockList(settings);
 
         Assert.Contains("AppLock", settings.BlockedAppIds);
-        Assert.Contains("explorer", settings.BlockedAppIds);
-        Assert.Contains("notepad", settings.BlockedAppIds);
+        Assert.DoesNotContain("explorer", settings.BlockedAppIds);
+        Assert.DoesNotContain("notepad", settings.BlockedAppIds);
 
-        Assert.False(TabGroupRulesEngine.CanGroupWindow(settings, "explorer", "CabinetWClass", out _));
+        Assert.True(TabGroupRulesEngine.CanGroupWindow(settings, "explorer", "CabinetWClass", out _));
+        Assert.True(TabGroupRulesEngine.CanGroupWindow(settings, "notepad", "Notepad", out _));
         Assert.False(TabGroupRulesEngine.CanGroupWindow(settings, "CalculatorApp", "ApplicationFrameWindow", out _));
         Assert.True(TabGroupRulesEngine.CanGroupWindow(settings, "mspaint", "MSPaintApp", out _));
     }

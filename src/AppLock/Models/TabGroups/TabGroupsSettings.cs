@@ -9,6 +9,7 @@ public enum DragGroupMode { Always, ModifierKey, Off }
 public enum DragDelay { Instant, ThirdSecond, OneSecond }
 public enum MiddleClickTabAction { None, CloseTab }
 public enum DockSide { Left, Right }
+public enum NativeTabHandling { Replace, KeepBoth }
 
 public sealed class TabGroupRule
 {
@@ -50,6 +51,8 @@ public sealed class TabGroupsSettings
     public bool Enabled { get; set; }
     public bool FirstRunSeen { get; set; }
     public TabPlacement DefaultPlacement { get; set; } = TabPlacement.Above;
+    public NativeTabHandling NativeTabs { get; set; } = NativeTabHandling.KeepBoth;
+    public bool NativeTabsBlockListMigrated { get; set; }
     public TabOrientation DefaultOrientation { get; set; } = TabOrientation.Horizontal;
     public TabVisibility Visibility { get; set; } = TabVisibility.AlwaysVisible;
     public bool BackgroundBar { get; set; } = true;

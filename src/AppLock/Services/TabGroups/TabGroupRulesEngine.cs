@@ -15,8 +15,6 @@ public sealed class TabGroupRulesEngine
     {
         "AppLock",
         "ApplicationFrameHost",
-        "explorer",
-        "notepad",
         "SystemSettings",
         "TextInputHost",
         "ShellExperienceHost",
@@ -25,6 +23,16 @@ public sealed class TabGroupRulesEngine
 
     public static void EnsureDefaultBlockList(TabGroupsSettings settings)
     {
+        // Explorer and Notepad are no longer blocked by default, so the native-tab options
+        // in Tab appearance can group them (tabs above or integrated). Remove the old defaults once.
+        if (!settings.NativeTabsBlockListMigrated)
+        {
+            settings.NativeTabsBlockListMigrated = true;
+            settings.BlockedAppIds.RemoveAll(b =>
+                string.Equals(b?.Trim(), "explorer", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(b?.Trim(), "notepad", StringComparison.OrdinalIgnoreCase));
+        }
+
         if (settings.BlockedAppIds.Count > 0) return;
         settings.BlockedAppIds.AddRange(DefaultBlockedApps);
     }

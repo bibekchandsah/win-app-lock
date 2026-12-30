@@ -13,8 +13,8 @@ Status legend:
 | Plain Win32 / WinForms test window | `WindowsForms10.Window.8.app.*` | **Works** | Tested in both *Place tabs above* and *Integrate* modes. `SetParent` succeeded (`err=0`); parent, style, and bounds restored cleanly. |
 | Windows Calculator (UWP) | `ApplicationFrameWindow` | **Excluded / Fails** | Tested live on 2026-12-30. `SetParent` rejected with `GetLastError=87` (`ERROR_INVALID_PARAMETER`). Original parent remained intact. |
 | Elevated (admin) apps | Any | **Not yet tested live** | Blocked by Windows UIPI by design. `WindowReparentingService` detects `TokenIntegrityLevel` mismatch and returns error `5` cleanly; manual test needed in both directions. |
-| File Explorer | `CabinetWClass` | **Not yet tested** | Has native OS tabs on Windows 11; spec §2.1 recommends defaulting to excluded. |
-| Windows 11 Notepad | `Notepad` | **Not yet tested** | Has native OS tabs on Windows 11; spec §2.1 recommends defaulting to excluded. |
+| File Explorer | `CabinetWClass` | **Not yet tested** | No longer blocked by default. Tab appearance has Replace / Do not replace options for native Windows 11 tabs; Replace tries integrated mode and falls back to tabs above. |
+| Windows 11 Notepad | `Notepad` | **Not yet tested** | No longer blocked by default. Tab appearance has Replace / Do not replace options for native Windows 11 tabs; native tab row may stay visible. |
 | Microsoft Edge / Chrome | `Chrome_WidgetWin_1` | **Not yet tested** | Did not reparent user's active browser during automated spike. |
 | Electron apps (e.g. VS Code / Antigravity) | `Chrome_WidgetWin_1` | **Not yet tested** | Did not reparent user's active IDE during automated spike. Expect *Place tabs above* to be safer than *Integrate*. |
 | Microsoft Excel / Office | `XLMAIN` | **Not yet tested** | Did not reparent user's active spreadsheet during automated spike. Ribbon chrome may require *Place tabs above*. |

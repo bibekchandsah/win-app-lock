@@ -306,6 +306,9 @@ public sealed class WindowReparentingService
     public static bool IsOfficeWindowClass(string className) =>
         className is "XLMAIN" or "OpusApp" or "PPTFrameClass";
 
+    public static bool IsNativeTabbedWindowClass(string className) =>
+        className is "CabinetWClass" or "Notepad";
+
     private ReparentOperationResult ReparentAsOverlay(
         IntPtr childHwnd,
         IntPtr hostHwnd,

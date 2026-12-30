@@ -6,6 +6,19 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
+    <Page.Resources>
+        <Style x:Key="OptionCardStyle" TargetType="Button">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+            <Setter Property="Padding" Value="12"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+        </Style>
+    </Page.Resources>
+
     <ScrollViewer Padding="28,24,28,32">
         <StackPanel Spacing="18" MaxWidth="920">
 
@@ -300,35 +313,323 @@
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="18">
-                <StackPanel Spacing="12">
+                <StackPanel Spacing="14">
                     <TextBlock Text="Tab appearance &amp; colors"
                                FontSize="15"
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+
+                    <TextBlock Text="Default tab placement"
+                               FontSize="13"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <ComboBox Grid.Column="0"
-                                  x:Name="PlacementCombo"
-                                  Header="Default tab placement"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="AppearanceSetting_Changed">
-                            <ComboBoxItem Content="Place tabs above (compatible)"/>
-                            <ComboBoxItem Content="Integrate (auto-fallback when unsafe)"/>
-                        </ComboBox>
-                        <ComboBox Grid.Column="1"
-                                  x:Name="VisibilityCombo"
-                                  Header="Tab bar visibility"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="AppearanceSetting_Changed">
-                            <ComboBoxItem Content="Always visible"/>
-                            <ComboBoxItem Content="Show on active windows"/>
-                            <ComboBoxItem Content="Hide when maximized"/>
-                            <ComboBoxItem Content="Always hide"/>
-                        </ComboBox>
+
+                        <Button Grid.Column="0"
+                                x:Name="PlacementAboveButton"
+                                Tag="Above"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="PlacementOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="78" CornerRadius="8" Background="#E6ECF5" Padding="12">
+                                    <Grid VerticalAlignment="Bottom" Height="56">
+                                        <Border Background="#FFFFFF" CornerRadius="6" Height="46" VerticalAlignment="Bottom" BorderBrush="#BFCBDA" BorderThickness="1">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,3,0,0" VerticalAlignment="Top">
+                                                    <Border Width="24" Height="11" CornerRadius="3,3,0,0" Background="#E3E9F1"/>
+                                                    <Border Width="46" Height="15" CornerRadius="3,3,0,0" Background="#FFFFFF" BorderBrush="#AEBCCD" BorderThickness="1"/>
+                                                    <Border Width="34" Height="11" CornerRadius="3,3,0,0" Background="#E3E9F1"/>
+                                                </StackPanel>
+                                                <TextBlock Text="—  □  ×" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,4" Foreground="#555555"/>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Place tabs above" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="PlacementAboveCheck" Glyph="&#xE73E;" FontSize="12" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="The tabs are placed above the window title bar." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="Can be configured to only show on hover from the tab bar visibility options below." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="1"
+                                x:Name="PlacementIntegratedButton"
+                                Tag="Integrated"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="PlacementOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="78" CornerRadius="8" Background="#E6ECF5" Padding="12">
+                                    <Grid VerticalAlignment="Bottom" Height="50">
+                                        <Border Background="#FFFFFF" CornerRadius="6" Height="46" VerticalAlignment="Bottom" BorderBrush="#BFCBDA" BorderThickness="1">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,3,0,0" VerticalAlignment="Top">
+                                                    <Border Width="12" Height="12" CornerRadius="3" Background="#1E9BF0"/>
+                                                    <Border Width="30" Height="14" CornerRadius="3,3,0,0" Background="#FFFFFF" BorderBrush="#AEBCCD" BorderThickness="1"/>
+                                                    <Border Width="30" Height="12" CornerRadius="3,3,0,0" Background="#E3E9F1"/>
+                                                    <Border Width="30" Height="12" CornerRadius="3,3,0,0" Background="#E3E9F1"/>
+                                                </StackPanel>
+                                                <TextBlock Text="—  □  ×" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0" Foreground="#555555"/>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Integrate the tabs" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="PlacementIntegratedCheck" Glyph="&#xE73E;" FontSize="12" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Compatible windows have the tabs integrated into the title bar." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="Windows with custom title bars show the tabs above them." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE946;" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="Tabs can only be integrated into the title bar if the window does not have a custom title bar. Windows with custom title bars show the tabs above them instead."
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   MaxWidth="840"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <TextBlock Text="How should tab groups handle tabbed File Explorer and Windows Notepad windows on Windows 11?"
+                               FontSize="13"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                x:Name="NativeTabsReplaceButton"
+                                Tag="Replace"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="NativeTabsOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="74" CornerRadius="8" Background="#E6ECF5">
+                                    <Grid Margin="10">
+                                        <Border Width="150" Height="38" Background="#FFFFFF" CornerRadius="5" VerticalAlignment="Top" BorderBrush="#BFCBDA" BorderThickness="1">
+                                            <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,4,0,0" VerticalAlignment="Top">
+                                                <Border Width="34" Height="11" CornerRadius="3" Background="#1E9BF0"/>
+                                                <Border Width="36" Height="11" CornerRadius="3" Background="#D7E1EC"/>
+                                                <Border Width="34" Height="11" CornerRadius="3" Background="#D7E1EC"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Text="↑" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#1E9BF0"/>
+                                        <Border Width="150" Height="24" Background="#FFFFFF" CornerRadius="5" VerticalAlignment="Bottom" BorderBrush="#BFCBDA" BorderThickness="1">
+                                            <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,4,0,0" VerticalAlignment="Top">
+                                                <Border Width="22" Height="9" CornerRadius="3" Background="#E3E9F1"/>
+                                                <Border Width="18" Height="9" CornerRadius="3" Background="#E3E9F1"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Replace File Explorer &amp; Windows Notepad tabs" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="NativeTabsReplaceCheck" Glyph="&#xE73E;" FontSize="12" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="On supported Windows versions, Tab Groups tries to integrate its tabs into these windows. If that is not safe, the tabs show above the window." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="1"
+                                x:Name="NativeTabsKeepButton"
+                                Tag="KeepBoth"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="NativeTabsOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="74" CornerRadius="8" Background="#E6ECF5">
+                                    <Grid Margin="10">
+                                        <Border Width="150" Height="54" Background="#FFFFFF" CornerRadius="5" VerticalAlignment="Center" BorderBrush="#BFCBDA" BorderThickness="1">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,4,0,0" VerticalAlignment="Top">
+                                                    <Border Width="34" Height="11" CornerRadius="3" Background="#1E9BF0"/>
+                                                    <Border Width="36" Height="11" CornerRadius="3" Background="#D7E1EC"/>
+                                                    <Border Width="34" Height="11" CornerRadius="3" Background="#D7E1EC"/>
+                                                </StackPanel>
+                                                <Border Height="12" VerticalAlignment="Top" Background="#FFFFFF" BorderBrush="#BFCBDA" BorderThickness="0,0,0,1" Margin="0,20,0,0">
+                                                    <TextBlock Text="+" FontSize="9" VerticalAlignment="Center" Margin="6,-9,0,0" Foreground="#555555"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Do not replace tabs" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="NativeTabsKeepCheck" Glyph="&#xE73E;" FontSize="12" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Show both the native tabs and the Tab Groups tabs on the top of the window." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE946;" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="For best compatibility, set Windows Notepad to open new documents in a new window instead of a new tab."
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   MaxWidth="840"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <TextBlock Text="Should tabs always be visible when tabs are placed above the window?"
+                               FontSize="13"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                x:Name="VisibilityAlwaysButton"
+                                Tag="AlwaysVisible"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="VisibilityOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="68" CornerRadius="8" Background="#E6ECF5" Padding="10">
+                                    <Border Background="#FFFFFF" CornerRadius="5" BorderBrush="#BFCBDA" BorderThickness="1" VerticalAlignment="Bottom" Height="46">
+                                        <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,4,0,0" VerticalAlignment="Top">
+                                            <Border Width="24" Height="11" CornerRadius="3" Background="#D7E1EC"/>
+                                            <Border Width="28" Height="13" CornerRadius="3" Background="#1E9BF0"/>
+                                            <Border Width="24" Height="11" CornerRadius="3" Background="#D7E1EC"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Always visible" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="VisibilityAlwaysCheck" Glyph="&#xE73E;" FontSize="11" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Tabs always show above windows." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="1"
+                                x:Name="VisibilityActiveButton"
+                                Tag="ShowOnActive"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="VisibilityOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="68" CornerRadius="8" Background="#E6ECF5" Padding="10">
+                                    <Grid>
+                                        <Border Background="#FFFFFF" CornerRadius="5" BorderBrush="#C9D3E0" BorderThickness="1" Height="26" VerticalAlignment="Top" Opacity="0.55">
+                                            <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,3,0,0" VerticalAlignment="Top">
+                                                <Border Width="20" Height="8" CornerRadius="2" Background="#D7E1EC"/>
+                                                <Border Width="20" Height="8" CornerRadius="2" Background="#D7E1EC"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#FFFFFF" CornerRadius="5" BorderBrush="#BFCBDA" BorderThickness="1" Height="24" VerticalAlignment="Bottom">
+                                            <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,3,0,0" VerticalAlignment="Top">
+                                                <Border Width="24" Height="11" CornerRadius="3" Background="#D7E1EC"/>
+                                                <Border Width="28" Height="13" CornerRadius="3" Background="#1E9BF0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Show on active windows" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="VisibilityActiveCheck" Glyph="&#xE73E;" FontSize="11" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Tabs are only visible on active windows unless you hover above the window." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="2"
+                                x:Name="VisibilityMaximizedButton"
+                                Tag="HideWhenMaximized"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="VisibilityOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="68" CornerRadius="8" Background="#E6ECF5" Padding="10">
+                                    <Border Background="#FFFFFF" CornerRadius="5" BorderBrush="#BFCBDA" BorderThickness="1" VerticalAlignment="Bottom" Height="46">
+                                        <Grid>
+                                            <StackPanel Orientation="Horizontal" Spacing="3" Margin="6,4,0,0" VerticalAlignment="Top">
+                                                <Border Width="24" Height="11" CornerRadius="3" Background="#EDF1F6" BorderBrush="#BFCBDA" BorderThickness="1"/>
+                                                <Border Width="28" Height="13" CornerRadius="3" Background="#EDF1F6" BorderBrush="#BFCBDA" BorderThickness="1"/>
+                                                <Border Width="24" Height="11" CornerRadius="3" Background="#EDF1F6" BorderBrush="#BFCBDA" BorderThickness="1"/>
+                                            </StackPanel>
+                                            <Border Width="8" Height="8" CornerRadius="4" Background="#555555" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,2,0,0"/>
+                                        </Grid>
+                                    </Border>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Hide when maximized" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="VisibilityMaximizedCheck" Glyph="&#xE73E;" FontSize="11" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="Maximized windows hide the tabs until you hover at the top of the screen." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="3"
+                                x:Name="VisibilityHideButton"
+                                Tag="AlwaysHide"
+                                Style="{StaticResource OptionCardStyle}"
+                                Click="VisibilityOption_Click">
+                            <StackPanel Spacing="8">
+                                <Border Height="68" CornerRadius="8" Background="#E6ECF5" Padding="10">
+                                    <Border Background="#FFFFFF" CornerRadius="5" BorderBrush="#BFCBDA" BorderThickness="1" VerticalAlignment="Bottom" Height="42">
+                                        <Grid>
+                                            <Border Width="66" Height="13" CornerRadius="4" Background="#E6ECF5" BorderBrush="#1E9BF0" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6,-7,0,0"/>
+                                            <TextBlock Text="—  □  ×" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0" Foreground="#555555"/>
+                                        </Grid>
+                                    </Border>
+                                </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Always hide" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <FontIcon Grid.Column="1" x:Name="VisibilityHideCheck" Glyph="&#xE73E;" FontSize="11" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                </Grid>
+                                <TextBlock Text="All tabs hide until you hover above the window." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </Button>
                     </Grid>
 
                     <StackPanel Orientation="Horizontal" Spacing="24">
@@ -456,7 +757,7 @@
                     <TextBox x:Name="BlockedAppsBox"
                              Header="Blocked apps (comma-separated process names)"
                              TextWrapping="Wrap"
-                             PlaceholderText="AppLock, explorer, notepad, ApplicationFrameHost"/>
+                             PlaceholderText="AppLock, ApplicationFrameHost, SystemSettings"/>
                     <TextBox x:Name="AllowedAppsBox"
                              Header="Allowed apps (used only when allow-list mode is enabled)"
                              TextWrapping="Wrap"
@@ -519,7 +820,7 @@
                                FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <TextBlock Text="• Exclusive-fullscreen games / DirectX apps are excluded by default to prevent black screens."
                                FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="• Explorer and Windows 11 Notepad have native OS tabs, so they are excluded by default."
+                    <TextBlock Text="• Explorer and Windows 11 Notepad have native OS tabs. Integrated mode may fall back to tabs above, and the native tab row can stay visible."
                                FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <TextBlock Text="• Saved groups relaunch apps only — unsaved documents or session state are not restored."
                                FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

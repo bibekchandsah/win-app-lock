@@ -183,8 +183,8 @@ public sealed class GroupHostWindow : IDisposable
         bool visible = s.Visibility switch
         {
             TabVisibility.AlwaysVisible => true,
-            TabVisibility.ShowOnActive => _isActiveWindow,
-            TabVisibility.HideWhenMaximized => !IsHostMaximized(),
+            TabVisibility.ShowOnActive => _isActiveWindow || _hoverRevealed,
+            TabVisibility.HideWhenMaximized => !IsHostMaximized() || _hoverRevealed,
             TabVisibility.AlwaysHide => _hoverRevealed,
             _ => true
         };
@@ -366,7 +366,69 @@ public sealed class GroupHostWindow : IDisposable
             }
             catch { }
         }
+        else if (nCode >= 0 && wParam == new IntPtr(WM_MOUSEMOVE))
+        {
+            try
+            {
+                int x = Marshal.ReadInt32(lParam);
+                int y = Marshal.ReadInt32(lParam, 4);
+                var pt = new POINT { X = x, Y = y };
+                IntPtr target = WindowFromPoint(pt);
+                IntPtr root = target != IntPtr.Zero ? GetAncestor(target, 2 /* GA_ROOT */) : IntPtr.Zero;
+                GroupHostWindow? hovered = null;
+                if (root != IntPtr.Zero) _instances.TryGetValue(root, out hovered);
+
+                foreach (var inst in _instances.Values)
+                {
+                    if (!ReferenceEquals(inst, hovered))
+                        inst.OnGlobalHoverLost();
+                }
+
+                if (hovered != null)
+                {
+                    POINT client = pt;
+                    ScreenToClient(root, ref client);
+                    hovered.OnGlobalHoverMove(client.X, client.Y);
+                }
+            }
+            catch { }
+        }
         return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+    }
+
+    private bool IsHoverRevealMode()
+    {
+        if (Orientation != TabOrientation.Horizontal) return false;
+        var s = ServiceContainer.Settings.TabGroups;
+        return s.Visibility == TabVisibility.AlwaysHide ||
+            (s.Visibility == TabVisibility.ShowOnActive && !_isActiveWindow) ||
+            (s.Visibility == TabVisibility.HideWhenMaximized && IsHostMaximized());
+    }
+
+    private void OnGlobalHoverMove(int x, int y)
+    {
+        if (_disposed || Handle == IntPtr.Zero || !IsHoverRevealMode()) return;
+        if (_draggingTabIndex >= 0 || _resizingSidebar) return;
+
+        int stripHeight = ServiceContainer.Settings.TabGroups.TallerTabs ? TallerTabStripHeight : DefaultTabStripHeight;
+        bool revealTop = (y <= 12 && y >= -80) || (_hoverRevealed && y <= stripHeight + 8);
+        if (revealTop != _hoverRevealed)
+        {
+            _hoverRevealed = revealTop;
+            LayoutTabs();
+            InvalidateRect(Handle, IntPtr.Zero, false);
+        }
+    }
+
+    private void OnGlobalHoverLost()
+    {
+        if (_disposed || Handle == IntPtr.Zero || !_hoverRevealed) return;
+        if (Orientation == TabOrientation.Horizontal)
+        {
+            _hoverRevealed = false;
+            LayoutTabs();
+            InvalidateRect(Handle, IntPtr.Zero, false);
+        }
     }
 
     private void OnForegroundChanged(object? sender, IntPtr hwnd)
@@ -402,11 +464,21 @@ public sealed class GroupHostWindow : IDisposable
 
         TabPlacement effectivePlacement = Placement;
         string fallbackNote = string.Empty;
-        if (effectivePlacement == TabPlacement.Integrated &&
-            !WindowReparentingService.CanSafelyIntegrate(childHwnd, out string reason))
+        string childClass = WindowReparentingService.GetWindowClassName(childHwnd);
+        bool preferIntegrated = effectivePlacement == TabPlacement.Integrated ||
+            (ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace &&
+             WindowReparentingService.IsNativeTabbedWindowClass(childClass));
+        if (preferIntegrated)
         {
-            effectivePlacement = TabPlacement.Above;
-            fallbackNote = $" ({reason})";
+            if (!WindowReparentingService.CanSafelyIntegrate(childHwnd, out string reason))
+            {
+                effectivePlacement = TabPlacement.Above;
+                fallbackNote = $" ({reason})";
+            }
+            else
+            {
+                effectivePlacement = TabPlacement.Integrated;
+            }
         }
 
         int stripHeight = TabStripHeight;
@@ -1550,6 +1622,7 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr hIcon);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint ExtractIconExW(string lpszFile, int nIconIndex, IntPtr[]? phiconLarge, IntPtr[]? phiconSmall, uint nIcons);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
     [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr hMenu);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(IntPtr hMenu, uint uFlags, IntPtr uIDNewItem, string lpNewItem);
