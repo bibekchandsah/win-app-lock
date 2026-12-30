@@ -244,6 +244,14 @@ public sealed partial class WindowIslandWindow : Window
     private const int NotificationPageSize = 25;
     private List<NotificationHistoryItem> _notifUnpinnedFiltered = new();
     private int _notifRenderedUnpinnedCount;
+    private sealed record NotificationDateAppGroup(
+        DateTime Date,
+        string AppName,
+        string? IconUri,
+        List<NotificationHistoryItem> Items);
+    private List<NotificationDateAppGroup> _notifGroupedEntries = new();
+    private int _notifRenderedGroupCount;
+    private bool _notifGroupedHasQuery;
     private DateTime? _notifLastRenderedDate;
     private Button? _notifLoadMoreBtn;
     private bool _notifLoadingMore;
@@ -10281,6 +10289,150 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
+    private void AppendNextNotificationGroupPage()
+    {
+        if (NotificationsListPanel == null || _notifLoadingMore) return;
+        if (_notifRenderedGroupCount >= _notifGroupedEntries.Count) return;
+
+        _notifLoadingMore = true;
+        try
+        {
+            if (_notifLoadMoreBtn != null)
+            {
+                NotificationsListPanel.Children.Remove(_notifLoadMoreBtn);
+                _notifLoadMoreBtn = null;
+            }
+
+            int renderedItemsThisPage = 0;
+            int idx = _notifRenderedGroupCount;
+            while (idx < _notifGroupedEntries.Count && (renderedItemsThisPage < NotificationPageSize || idx == _notifRenderedGroupCount))
+            {
+                var group = _notifGroupedEntries[idx++];
+                var d = group.Date;
+                if (_notifLastRenderedDate != d)
+                {
+                    _notifLastRenderedDate = d;
+                    string dayLabel = d == DateTime.Today
+                        ? "Today"
+                        : d == DateTime.Today.AddDays(-1)
+                            ? "Yesterday"
+                            : d.ToString("MMM d");
+                    NotificationsListPanel.Children.Add(new TextBlock
+                    {
+                        Text = dayLabel,
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(AdaptiveInkColor(0x8A)),
+                        Margin = new Thickness(4, NotificationsListPanel.Children.Count > 0 ? 6 : 0, 0, 1)
+                    });
+                }
+
+                string appKey = group.AppName;
+                string collapseKey = $"{d:yyyy-MM-dd}|{appKey}";
+                bool isCollapsed = !_notifGroupedHasQuery && _collapsedNotificationApps.Contains(collapseKey);
+
+                var groupHeader = BuildNotificationSectionHeader(
+                    label: appKey,
+                    count: group.Items.Count,
+                    iconUri: group.IconUri,
+                    fallbackGlyph: "\uEA8F",
+                    isPinnedHeader: false,
+                    onToggleCollapse: () =>
+                    {
+                        if (!_collapsedNotificationApps.Add(collapseKey))
+                            _collapsedNotificationApps.Remove(collapseKey);
+                        RefreshNotificationsTabUI();
+                    },
+                    isCollapsed: isCollapsed,
+                    onClearGroup: () =>
+                    {
+                        _notificationHistory.RemoveAll(n =>
+                            !n.IsPinned &&
+                            n.ReceivedAt.Date == d &&
+                            string.Equals(
+                                string.IsNullOrWhiteSpace(n.AppName) ? "Other" : n.AppName.Trim(),
+                                appKey,
+                                StringComparison.OrdinalIgnoreCase));
+                        SaveNotificationHistory();
+                        _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
+                        UpdateNotificationsBadge();
+                        RefreshNotificationsTabUI();
+                    });
+
+                if (groupHeader is FrameworkElement fe)
+                {
+                    var flyout = new MenuFlyout();
+                    bool isMuted = IsAppInList(_settings.MutedNotificationApps, appKey, null);
+                    var muteItem = new MenuFlyoutItem
+                    {
+                        Text = isMuted ? $"Unmute {appKey}" : $"Mute {appKey} pop-ups",
+                        Icon = new FontIcon { Glyph = isMuted ? "\uE767" : "\uE7ED" }
+                    };
+                    muteItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => SetNotificationAppMuted(appKey, !isMuted));
+                    flyout.Items.Add(muteItem);
+
+                    var blockItem = new MenuFlyoutItem
+                    {
+                        Text = $"Block {appKey} completely",
+                        Icon = new FontIcon { Glyph = "\uF140" }
+                    };
+                    blockItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => BlockNotificationApp(appKey));
+                    flyout.Items.Add(blockItem);
+                    fe.ContextFlyout = flyout;
+                }
+
+                NotificationsListPanel.Children.Add(groupHeader);
+
+                if (!isCollapsed)
+                {
+                    foreach (var item in group.Items)
+                    {
+                        NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
+                        renderedItemsThisPage++;
+                    }
+                }
+                else
+                {
+                    // Count collapsed headers lightly so we still batch cleanly without empty pages.
+                    renderedItemsThisPage += 1;
+                }
+            }
+
+            _notifRenderedGroupCount = idx;
+
+            int remainingGroups = _notifGroupedEntries.Count - _notifRenderedGroupCount;
+            if (remainingGroups > 0)
+            {
+                int remainingItems = 0;
+                for (int r = _notifRenderedGroupCount; r < _notifGroupedEntries.Count; r++)
+                    remainingItems += _notifGroupedEntries[r].Items.Count;
+
+                var moreBtn = new Button
+                {
+                    Style = (Style)RootGrid.Resources["TabButtonStyle"],
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Height = 26,
+                    Padding = new Thickness(14, 0, 14, 0),
+                    CornerRadius = new CornerRadius(13),
+                    Margin = new Thickness(0, 6, 0, 4),
+                    Content = new TextBlock
+                    {
+                        Text = $"Load more ({remainingItems} remaining)",
+                        FontSize = 10.5,
+                        Foreground = new SolidColorBrush(AdaptiveInkColor(0xB8))
+                    }
+                };
+                moreBtn.Click += (_, _) => AppendNextNotificationGroupPage();
+                _notifLoadMoreBtn = moreBtn;
+                NotificationsListPanel.Children.Add(moreBtn);
+            }
+        }
+        finally
+        {
+            _notifLoadingMore = false;
+        }
+    }
+
     private async Task LoadNotificationIconFallbackAsync(string cacheKey, string? appName, string? primaryId, Border badge)
     {
         if (!_notifFallbackIconInFlight.Add(cacheKey)) return;
@@ -10812,12 +10964,20 @@ public sealed partial class WindowIslandWindow : Window
 
     private void NotificationsScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
-        if (NotificationsScrollViewer == null || _settings.NotificationsGroupByApp) return;
-        if (_notifRenderedUnpinnedCount >= _notifUnpinnedFiltered.Count) return;
-        if (NotificationsScrollViewer.ScrollableHeight > 0 &&
-            NotificationsScrollViewer.VerticalOffset >= NotificationsScrollViewer.ScrollableHeight - 80)
+        if (NotificationsScrollViewer == null) return;
+        if (NotificationsScrollViewer.ScrollableHeight <= 0 ||
+            NotificationsScrollViewer.VerticalOffset < NotificationsScrollViewer.ScrollableHeight - 80)
+            return;
+
+        if (_settings.NotificationsGroupByApp)
         {
-            AppendNextNotificationPage();
+            if (_notifRenderedGroupCount < _notifGroupedEntries.Count)
+                AppendNextNotificationGroupPage();
+        }
+        else
+        {
+            if (_notifRenderedUnpinnedCount < _notifUnpinnedFiltered.Count)
+                AppendNextNotificationPage();
         }
     }
 
@@ -10996,95 +11156,45 @@ public sealed partial class WindowIslandWindow : Window
             }
         }
 
-        // 2. Remaining notifications: flat list with date dividers (lazy loaded) by default, or categorized by app if enabled
+        // 2. Remaining notifications: flat list or date + app categorized (both lazy loaded)
         _notifUnpinnedFiltered = filtered.Where(n => !n.IsPinned).OrderByDescending(n => n.ReceivedAt).ToList();
         _notifRenderedUnpinnedCount = 0;
+        _notifRenderedGroupCount = 0;
         _notifLastRenderedDate = null;
         _notifLoadMoreBtn = null;
 
         if (!_settings.NotificationsGroupByApp)
         {
+            _notifGroupedEntries.Clear();
             AppendNextNotificationPage();
             return;
         }
 
-        var unpinnedGroups = filtered
-            .Where(n => !n.IsPinned)
-            .GroupBy(n => string.IsNullOrWhiteSpace(n.AppName) ? "Other" : n.AppName.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Select(g => new
-            {
-                AppName = g.Key,
-                Items = g.OrderByDescending(x => x.ReceivedAt).ToList(),
-                Latest = g.Max(x => x.ReceivedAt),
-                IconUri = g.Select(x => x.IconUri).FirstOrDefault(u => !string.IsNullOrWhiteSpace(u))
-            })
-            .OrderByDescending(g => g.Latest)
+        _notifGroupedHasQuery = hasQuery;
+        _notifGroupedEntries = _notifUnpinnedFiltered
+            .GroupBy(n => (
+                Date: n.ReceivedAt.Date,
+                AppName: string.IsNullOrWhiteSpace(n.AppName) ? "Other" : n.AppName.Trim()),
+                new DateAppKeyComparer())
+            .Select(g => new NotificationDateAppGroup(
+                Date: g.Key.Date,
+                AppName: g.Key.AppName,
+                IconUri: g.Select(x => x.IconUri).FirstOrDefault(u => !string.IsNullOrWhiteSpace(u)),
+                Items: g.OrderByDescending(x => x.ReceivedAt).ToList()))
+            .OrderByDescending(g => g.Date)
+            .ThenByDescending(g => g.Items[0].ReceivedAt)
             .ToList();
 
-        foreach (var group in unpinnedGroups)
-        {
-            string appKey = group.AppName;
-            bool isCollapsed = !hasQuery && _collapsedNotificationApps.Contains(appKey);
+        AppendNextNotificationGroupPage();
+    }
 
-            var groupHeader = BuildNotificationSectionHeader(
-                label: appKey,
-                count: group.Items.Count,
-                iconUri: group.IconUri,
-                fallbackGlyph: "\uEA8F",
-                isPinnedHeader: false,
-                onToggleCollapse: () =>
-                {
-                    if (!_collapsedNotificationApps.Add(appKey))
-                        _collapsedNotificationApps.Remove(appKey);
-                    RefreshNotificationsTabUI();
-                },
-                isCollapsed: isCollapsed,
-                onClearGroup: () =>
-                {
-                    _notificationHistory.RemoveAll(n =>
-                        !n.IsPinned &&
-                        string.Equals(
-                            string.IsNullOrWhiteSpace(n.AppName) ? "Other" : n.AppName.Trim(),
-                            appKey,
-                            StringComparison.OrdinalIgnoreCase));
-                    SaveNotificationHistory();
-                    _unreadNotifications = _notificationHistory.Count(n => !n.IsRead);
-                    UpdateNotificationsBadge();
-                    RefreshNotificationsTabUI();
-                });
+    private sealed class DateAppKeyComparer : IEqualityComparer<(DateTime Date, string AppName)>
+    {
+        public bool Equals((DateTime Date, string AppName) x, (DateTime Date, string AppName) y) =>
+            x.Date == y.Date && string.Equals(x.AppName, y.AppName, StringComparison.OrdinalIgnoreCase);
 
-            if (groupHeader is FrameworkElement fe)
-            {
-                var flyout = new MenuFlyout();
-                bool isMuted = IsAppInList(_settings.MutedNotificationApps, appKey, null);
-                var muteItem = new MenuFlyoutItem
-                {
-                    Text = isMuted ? $"Unmute {appKey}" : $"Mute {appKey} pop-ups",
-                    Icon = new FontIcon { Glyph = isMuted ? "\uE767" : "\uE7ED" }
-                };
-                muteItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => SetNotificationAppMuted(appKey, !isMuted));
-                flyout.Items.Add(muteItem);
-
-                var blockItem = new MenuFlyoutItem
-                {
-                    Text = $"Block {appKey} completely",
-                    Icon = new FontIcon { Glyph = "\uF140" }
-                };
-                blockItem.Click += (_, _) => DispatcherQueue.TryEnqueue(() => BlockNotificationApp(appKey));
-                flyout.Items.Add(blockItem);
-                fe.ContextFlyout = flyout;
-            }
-
-            NotificationsListPanel.Children.Add(groupHeader);
-
-            if (!isCollapsed)
-            {
-                foreach (var item in group.Items)
-                {
-                    NotificationsListPanel.Children.Add(BuildNotificationRowCard(item));
-                }
-            }
-        }
+        public int GetHashCode((DateTime Date, string AppName) obj) =>
+            HashCode.Combine(obj.Date, StringComparer.OrdinalIgnoreCase.GetHashCode(obj.AppName));
     }
 
     private UIElement BuildNotificationSectionHeader(
