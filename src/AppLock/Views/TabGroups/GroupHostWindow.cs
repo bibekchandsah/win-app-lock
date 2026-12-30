@@ -85,6 +85,17 @@ public sealed class GroupHostWindow : IDisposable
     private bool _dragMoved;
     private IntPtr _fontRegular;
     private IntPtr _fontSemibold;
+    private readonly Dictionary<long, (IntPtr Icon, bool Owned)> _tabIcons = new();
+
+    private const uint WM_GETICON = 0x007F;
+    private const uint WM_SETICON = 0x0080;
+    private const uint ICON_SMALL = 0;
+    private const uint ICON_BIG = 1;
+    private const uint ICON_SMALL2 = 2;
+    private const int GCLP_HICON = -14;
+    private const int GCLP_HICONSM = -34;
+    private const uint SMTO_ABORTIFHUNG = 0x0002;
+    private const uint DI_NORMAL = 0x0003;
 
     public TabOrientation Orientation { get; private set; }
 
@@ -406,6 +417,72 @@ public sealed class GroupHostWindow : IDisposable
         TabsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private IntPtr GetTabIcon(ReparentedWindowSnapshot tab)
+    {
+        if (_tabIcons.TryGetValue(tab.Handle, out var cached))
+            return cached.Icon;
+
+        IntPtr hChild = new(tab.Handle);
+        IntPtr icon = IntPtr.Zero;
+        bool owned = false;
+
+        if (WindowReparentingService.IsWindowAlive(hChild))
+        {
+            SendMessageTimeoutW(hChild, WM_GETICON, new IntPtr(ICON_SMALL2), IntPtr.Zero, SMTO_ABORTIFHUNG, 50, out icon);
+            if (icon == IntPtr.Zero)
+                SendMessageTimeoutW(hChild, WM_GETICON, new IntPtr(ICON_SMALL), IntPtr.Zero, SMTO_ABORTIFHUNG, 50, out icon);
+            if (icon == IntPtr.Zero)
+                SendMessageTimeoutW(hChild, WM_GETICON, new IntPtr(ICON_BIG), IntPtr.Zero, SMTO_ABORTIFHUNG, 50, out icon);
+            if (icon == IntPtr.Zero)
+                icon = GetClassLongPtrW(hChild, GCLP_HICONSM);
+            if (icon == IntPtr.Zero)
+                icon = GetClassLongPtrW(hChild, GCLP_HICON);
+        }
+
+        if (icon == IntPtr.Zero && tab.ProcessId > 0)
+        {
+            try
+            {
+                using var proc = System.Diagnostics.Process.GetProcessById(tab.ProcessId);
+                string? exePath = proc.MainModule?.FileName;
+                if (!string.IsNullOrWhiteSpace(exePath))
+                {
+                    IntPtr[] small = new IntPtr[1];
+                    IntPtr[] large = new IntPtr[1];
+                    uint extracted = ExtractIconExW(exePath, 0, large, small, 1);
+                    if (extracted > 0)
+                    {
+                        if (small[0] != IntPtr.Zero)
+                        {
+                            icon = small[0];
+                            owned = true;
+                            if (large[0] != IntPtr.Zero) DestroyIcon(large[0]);
+                        }
+                        else if (large[0] != IntPtr.Zero)
+                        {
+                            icon = large[0];
+                            owned = true;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        _tabIcons[tab.Handle] = (icon, owned);
+        return icon;
+    }
+
+    private void ClearIconCache()
+    {
+        foreach (var entry in _tabIcons.Values)
+        {
+            if (entry.Owned && entry.Icon != IntPtr.Zero)
+                DestroyIcon(entry.Icon);
+        }
+        _tabIcons.Clear();
+    }
+
     private void UpdateHostTitle()
     {
         if (Handle == IntPtr.Zero) return;
@@ -413,6 +490,16 @@ public sealed class GroupHostWindow : IDisposable
             ? $"{_tabs[_activeIndex].WindowTitle} — Tab Group ({_tabs.Count}) [Beta]"
             : "AppLock Tab Group (Beta)";
         SetWindowTextW(Handle, title);
+
+        if (_tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count)
+        {
+            IntPtr activeIcon = GetTabIcon(_tabs[_activeIndex]);
+            if (activeIcon != IntPtr.Zero)
+            {
+                SendMessageW(Handle, WM_SETICON, new IntPtr(ICON_SMALL), activeIcon);
+                SendMessageW(Handle, WM_SETICON, new IntPtr(ICON_BIG), activeIcon);
+            }
+        }
     }
 
     private void LayoutTabs()
@@ -567,6 +654,7 @@ public sealed class GroupHostWindow : IDisposable
 
         if (_fontRegular != IntPtr.Zero) { DeleteObject(_fontRegular); _fontRegular = IntPtr.Zero; }
         if (_fontSemibold != IntPtr.Zero) { DeleteObject(_fontSemibold); _fontSemibold = IntPtr.Zero; }
+        ClearIconCache();
 
         if (Handle != IntPtr.Zero)
         {
@@ -678,8 +766,17 @@ public sealed class GroupHostWindow : IDisposable
                     if (active && _fontSemibold != IntPtr.Zero) SelectObject(hdc, _fontSemibold);
                     else if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
 
+                    IntPtr tabIcon = GetTabIcon(_tabs[i]);
+                    int textLeft = tabRect.Left + 11;
+                    if (tabIcon != IntPtr.Zero)
+                    {
+                        int iconY = tabRect.Top + (tabRect.Bottom - tabRect.Top - 16) / 2;
+                        DrawIconEx(hdc, tabRect.Left + 8, iconY, tabIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
+                        textLeft = tabRect.Left + 29;
+                    }
+
                     SetTextColor(hdc, active ? 0x00FFFFFFu : (hovered ? 0x00EAEAEAu : 0x00BDBDBDu));
-                    var textRect = new RECT { Left = tabRect.Left + 11, Top = tabRect.Top, Right = closeRect.Left - 4, Bottom = tabRect.Bottom };
+                    var textRect = new RECT { Left = textLeft, Top = tabRect.Top, Right = closeRect.Left - 4, Bottom = tabRect.Bottom };
                     DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
 
                     if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
@@ -836,18 +933,35 @@ public sealed class GroupHostWindow : IDisposable
                 DeleteObject(accentBrush);
             }
 
+            IntPtr rowIcon = GetTabIcon(_tabs[i]);
             SetTextColor(hdc, active ? 0x00FFFFFFu : 0x00CCCCCCu);
             if (_sidebarCollapsed)
             {
-                string initial = string.IsNullOrWhiteSpace(_tabs[i].ProcessName) ? "?" : _tabs[i].ProcessName[..1].ToUpperInvariant();
-                DrawTextW(hdc, initial, 1, ref rowRect, 0x00000025);
+                if (rowIcon != IntPtr.Zero)
+                {
+                    int iconX = rowRect.Left + (rowRect.Right - rowRect.Left - 16) / 2;
+                    int iconY = rowRect.Top + (rowRect.Bottom - rowRect.Top - 16) / 2;
+                    DrawIconEx(hdc, iconX, iconY, rowIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
+                }
+                else
+                {
+                    string initial = string.IsNullOrWhiteSpace(_tabs[i].ProcessName) ? "?" : _tabs[i].ProcessName[..1].ToUpperInvariant();
+                    DrawTextW(hdc, initial, 1, ref rowRect, 0x00000025);
+                }
             }
             else
             {
                 string label = string.IsNullOrWhiteSpace(_tabs[i].WindowTitle)
                     ? _tabs[i].ProcessName
                     : _tabs[i].WindowTitle;
-                var textRect = new RECT { Left = rowRect.Left + 10, Top = rowRect.Top, Right = closeRect.Left - 4, Bottom = rowRect.Bottom };
+                int vTextLeft = rowRect.Left + 10;
+                if (rowIcon != IntPtr.Zero)
+                {
+                    int iconY = rowRect.Top + (rowRect.Bottom - rowRect.Top - 16) / 2;
+                    DrawIconEx(hdc, rowRect.Left + 8, iconY, rowIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
+                    vTextLeft = rowRect.Left + 29;
+                }
+                var textRect = new RECT { Left = vTextLeft, Top = rowRect.Top, Right = closeRect.Left - 4, Bottom = rowRect.Bottom };
                 DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
                 DrawTextW(hdc, "×", 1, ref closeRect, 0x00000025);
             }
@@ -1314,6 +1428,12 @@ public sealed class GroupHostWindow : IDisposable
     }
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] private static extern IntPtr GetClassLongPtrW(IntPtr hWnd, int nIndex);
+    [DllImport("user32.dll")] private static extern bool DrawIconEx(IntPtr hdc, int xLeft, int yTop, IntPtr hIcon, int cxWidth, int cyWidth, uint istepIfAniCur, IntPtr hbrFlickerFreeDraw, uint diFlags);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr hIcon);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint ExtractIconExW(string lpszFile, int nIconIndex, IntPtr[]? phiconLarge, IntPtr[]? phiconSmall, uint nIcons);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
     [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr hMenu);
