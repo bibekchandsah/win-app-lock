@@ -3500,11 +3500,20 @@ public sealed partial class WindowIslandWindow : Window
                 return;
             }
 
-            await Task.Delay(220);
+            // Wait briefly for the target app (especially WebView2/WhatsApp) to settle focus onto an input box.
+            bool inputFocused = false;
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                await Task.Delay(attempt == 0 ? 220 : 100);
+                if (ToastReplyAutomation.IsFocusedElementEditableInput())
+                {
+                    inputFocused = true;
+                    break;
+                }
+            }
 
-            // Only type into the foreground app if an editable text input box actually has focus.
-            // If the user is on a screen with no input box (e.g. WhatsApp profile), copy to clipboard instead.
-            if (!ToastReplyAutomation.IsFocusedElementEditableInput())
+            // If no editable text input box has focus (e.g. WhatsApp profile page), copy to clipboard instead.
+            if (!inputFocused)
             {
                 DispatcherQueue.TryEnqueue(() => CopyTextToClipboard(bufferedReply));
                 return;
