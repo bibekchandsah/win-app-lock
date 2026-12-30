@@ -46,98 +46,102 @@ public static class VaultOperations
 
         var fileId = Guid.NewGuid();
         var objectId = $"{Guid.NewGuid():N}.obj";
-        var finalObjPath = VaultStorage.GetObjectPath(session.VaultPath, objectId, isTrash: false);
-        var tempObjPath = finalObjPath + ".tmp";
 
-        try
+        return await VaultProtectionService.RunUnprotectedAsync(session.VaultPath, async () =>
         {
-            progress?.Report((10, $"Encrypting {fileInfo.Name}…"));
+            var finalObjPath = VaultStorage.GetObjectPath(session.VaultPath, objectId, isTrash: false);
+            var tempObjPath = finalObjPath + ".tmp";
 
-            // 1. Encrypt source file to temp object
-            long plaintextLength;
-            string sha256Hex;
-            var paddingMode = enableSizePadding
-                ? Crypto.PaddingMode.Bucket64KiB
-                : Crypto.PaddingMode.None;
-
-            using (var src = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
-            using (var dst = new FileStream(tempObjPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+            try
             {
-                (plaintextLength, sha256Hex) = await Task.Run(() =>
-                    FileObjectWriter.WriteObject(src, dst, session.FekWrapKey, fileId, paddingMode: paddingMode), ct);
-            }
+                progress?.Report((10, $"Encrypting {fileInfo.Name}…"));
 
-            ct.ThrowIfCancellationRequested();
-            progress?.Report((70, $"Verifying {fileInfo.Name}…"));
+                // 1. Encrypt source file to temp object
+                long plaintextLength;
+                string sha256Hex;
+                var paddingMode = enableSizePadding
+                    ? Crypto.PaddingMode.Bucket64KiB
+                    : Crypto.PaddingMode.None;
 
-            // 2. Verify: decrypt to null hash stream and verify SHA-256
-            using (var verifyStream = new FileStream(tempObjPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
-            using (var sha = SHA256.Create())
-            using (var hashStream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
-            {
-                await Task.Run(() => FileObjectReader.DecryptAll(verifyStream, hashStream, session.FekWrapKey, plaintextLength), ct);
-                hashStream.FlushFinalBlock();
-                var computedHash = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
-                if (!string.Equals(computedHash, sha256Hex, StringComparison.OrdinalIgnoreCase))
+                using (var src = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
+                using (var dst = new FileStream(tempObjPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
                 {
-                    File.Delete(tempObjPath);
-                    return new AddFileResult(false, fileInfo.Name, "Verification failed: encrypted hash does not match original.");
+                    (plaintextLength, sha256Hex) = await Task.Run(() =>
+                        FileObjectWriter.WriteObject(src, dst, session.FekWrapKey, fileId, paddingMode: paddingMode), ct);
                 }
-            }
 
-            ct.ThrowIfCancellationRequested();
+                ct.ThrowIfCancellationRequested();
+                progress?.Report((70, $"Verifying {fileInfo.Name}…"));
 
-            // 3. Move temp object to final object
-            if (File.Exists(finalObjPath)) File.Delete(finalObjPath);
-            File.Move(tempObjPath, finalObjPath);
-
-            // 4. Update index atomically
-            var indexItem = new IndexItem
-            {
-                Id = fileId,
-                ParentId = parentId,
-                Name = fileInfo.Name,
-                IsDirectory = false,
-                Size = plaintextLength,
-                CreatedTimeUtc = fileInfo.CreationTimeUtc,
-                ModifiedTimeUtc = fileInfo.LastWriteTimeUtc,
-                Attributes = (int)fileInfo.Attributes,
-                ObjectId = objectId,
-                Sha256 = sha256Hex,
-                IsTrash = false
-            };
-
-            lock (session)
-            {
-                session.Index.Items.Add(indexItem);
-                session.Index.Revision++;
-                session.Index.Updated = DateTime.UtcNow;
-                VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
-            }
-
-            progress?.Report((90, $"Updating index…"));
-
-            // 5. Delete original if requested
-            if (deleteOriginal)
-            {
-                try
+                // 2. Verify: decrypt to null hash stream and verify SHA-256
+                using (var verifyStream = new FileStream(tempObjPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
+                using (var sha = SHA256.Create())
+                using (var hashStream = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
                 {
-                    File.Delete(sourceFilePath);
+                    await Task.Run(() => FileObjectReader.DecryptAll(verifyStream, hashStream, session.FekWrapKey, plaintextLength), ct);
+                    hashStream.FlushFinalBlock();
+                    var computedHash = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
+                    if (!string.Equals(computedHash, sha256Hex, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(tempObjPath);
+                        return new AddFileResult(false, fileInfo.Name, "Verification failed: encrypted hash does not match original.");
+                    }
                 }
-                catch (Exception ex)
-                {
-                    LogService.LogAction("Vault", $"Could not delete original '{sourceFilePath}': {ex.Message}");
-                }
-            }
 
-            progress?.Report((100, $"Added {fileInfo.Name}"));
-            return new AddFileResult(true, fileInfo.Name);
-        }
-        catch (Exception ex)
-        {
-            try { if (File.Exists(tempObjPath)) File.Delete(tempObjPath); } catch { }
-            return new AddFileResult(false, fileInfo.Name, ex.Message);
-        }
+                ct.ThrowIfCancellationRequested();
+
+                // 3. Move temp object to final object
+                if (File.Exists(finalObjPath)) File.Delete(finalObjPath);
+                File.Move(tempObjPath, finalObjPath);
+
+                // 4. Update index atomically
+                var indexItem = new IndexItem
+                {
+                    Id = fileId,
+                    ParentId = parentId,
+                    Name = fileInfo.Name,
+                    IsDirectory = false,
+                    Size = plaintextLength,
+                    CreatedTimeUtc = fileInfo.CreationTimeUtc,
+                    ModifiedTimeUtc = fileInfo.LastWriteTimeUtc,
+                    Attributes = (int)fileInfo.Attributes,
+                    ObjectId = objectId,
+                    Sha256 = sha256Hex,
+                    IsTrash = false
+                };
+
+                lock (session)
+                {
+                    session.Index.Items.Add(indexItem);
+                    session.Index.Revision++;
+                    session.Index.Updated = DateTime.UtcNow;
+                    VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
+                }
+
+                progress?.Report((90, $"Updating index…"));
+
+                // 5. Delete original if requested
+                if (deleteOriginal)
+                {
+                    try
+                    {
+                        File.Delete(sourceFilePath);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogService.LogAction("Vault", $"Could not delete original '{sourceFilePath}': {ex.Message}");
+                    }
+                }
+
+                progress?.Report((100, $"Added {fileInfo.Name}"));
+                return new AddFileResult(true, fileInfo.Name);
+            }
+            catch (Exception ex)
+            {
+                try { if (File.Exists(tempObjPath)) File.Delete(tempObjPath); } catch { }
+                return new AddFileResult(false, fileInfo.Name, ex.Message);
+            }
+        });
     }
 
     /// <summary>
@@ -290,16 +294,19 @@ public static class VaultOperations
     /// </summary>
     public static void MoveToTrash(VaultSession session, Guid itemId)
     {
-        lock (session)
+        VaultProtectionService.RunUnprotected(session.VaultPath, () =>
         {
-            var item = session.Index.Items.Find(i => i.Id == itemId);
-            if (item == null) return;
+            lock (session)
+            {
+                var item = session.Index.Items.Find(i => i.Id == itemId);
+                if (item == null) return;
 
-            MoveSubtreeToTrash(session, item);
-            session.Index.Revision++;
-            session.Index.Updated = DateTime.UtcNow;
-            VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
-        }
+                MoveSubtreeToTrash(session, item);
+                session.Index.Revision++;
+                session.Index.Updated = DateTime.UtcNow;
+                VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
+            }
+        });
     }
 
     private static void MoveSubtreeToTrash(VaultSession session, IndexItem item)
@@ -341,25 +348,28 @@ public static class VaultOperations
     /// </summary>
     public static void RestoreFromTrash(VaultSession session, Guid itemId)
     {
-        lock (session)
+        VaultProtectionService.RunUnprotected(session.VaultPath, () =>
         {
-            var item = session.Index.Items.Find(i => i.Id == itemId);
-            if (item == null) return;
-
-            if (!item.IsDirectory &&
-                string.Equals(item.ContentType, NotesService.NoteBodyContentType, StringComparison.OrdinalIgnoreCase))
+            lock (session)
             {
-                RestoreNoteFromTrash(session, item);
-            }
-            else
-            {
-                RestoreSubtreeFromTrash(session, item);
-            }
+                var item = session.Index.Items.Find(i => i.Id == itemId);
+                if (item == null) return;
 
-            session.Index.Revision++;
-            session.Index.Updated = DateTime.UtcNow;
-            VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
-        }
+                if (!item.IsDirectory &&
+                    string.Equals(item.ContentType, NotesService.NoteBodyContentType, StringComparison.OrdinalIgnoreCase))
+                {
+                    RestoreNoteFromTrash(session, item);
+                }
+                else
+                {
+                    RestoreSubtreeFromTrash(session, item);
+                }
+
+                session.Index.Revision++;
+                session.Index.Updated = DateTime.UtcNow;
+                VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
+            }
+        });
     }
 
     private static void RestoreNoteFromTrash(VaultSession session, IndexItem item)
@@ -470,16 +480,19 @@ public static class VaultOperations
     /// </summary>
     public static void DeletePermanently(VaultSession session, Guid itemId)
     {
-        lock (session)
+        VaultProtectionService.RunUnprotected(session.VaultPath, () =>
         {
-            var item = session.Index.Items.Find(i => i.Id == itemId);
-            if (item == null) return;
+            lock (session)
+            {
+                var item = session.Index.Items.Find(i => i.Id == itemId);
+                if (item == null) return;
 
-            DeleteSubtreePermanently(session, item);
-            session.Index.Revision++;
-            session.Index.Updated = DateTime.UtcNow;
-            VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
-        }
+                DeleteSubtreePermanently(session, item);
+                session.Index.Revision++;
+                session.Index.Updated = DateTime.UtcNow;
+                VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
+            }
+        });
     }
 
     private static void DeleteSubtreePermanently(VaultSession session, IndexItem item)
@@ -511,27 +524,30 @@ public static class VaultOperations
     /// </summary>
     public static void EmptyTrash(VaultSession session)
     {
-        lock (session)
+        VaultProtectionService.RunUnprotected(session.VaultPath, () =>
         {
-            var trashItems = session.Index.Items.FindAll(i => i.IsTrash);
-            foreach (var item in trashItems)
+            lock (session)
             {
-                if (!item.IsDirectory && !string.IsNullOrEmpty(item.ObjectId))
+                var trashItems = session.Index.Items.FindAll(i => i.IsTrash);
+                foreach (var item in trashItems)
                 {
-                    try
+                    if (!item.IsDirectory && !string.IsNullOrEmpty(item.ObjectId))
                     {
-                        var path = VaultStorage.GetObjectPath(session.VaultPath, item.ObjectId, isTrash: true);
-                        if (File.Exists(path)) File.Delete(path);
+                        try
+                        {
+                            var path = VaultStorage.GetObjectPath(session.VaultPath, item.ObjectId, isTrash: true);
+                            if (File.Exists(path)) File.Delete(path);
+                        }
+                        catch { }
                     }
-                    catch { }
                 }
-            }
 
-            session.Index.Items.RemoveAll(i => i.IsTrash);
-            session.Index.Revision++;
-            session.Index.Updated = DateTime.UtcNow;
-            VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
-        }
+                session.Index.Items.RemoveAll(i => i.IsTrash);
+                session.Index.Revision++;
+                session.Index.Updated = DateTime.UtcNow;
+                VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
+            }
+        });
     }
 
     /// <summary>

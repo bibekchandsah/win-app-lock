@@ -647,7 +647,10 @@ public sealed partial class VaultPage : Page
                 ServiceContainer.VaultSessionManager.Lock(reg.Id);
 
             if (Directory.Exists(reg.Path))
+            {
+                VaultProtectionService.RemoveProtection(reg.Path);
                 Directory.Delete(reg.Path, recursive: true);
+            }
 
             ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == reg.Id);
             ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);

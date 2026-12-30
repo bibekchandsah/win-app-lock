@@ -93,6 +93,36 @@
                 </Grid>
             </Border>
 
+            <!-- Tamper & delete protection card -->
+            <Border CornerRadius="8"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    Padding="14,12">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Tamper &amp; delete protection"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock Text="Hide encrypted files and apply read-only + NTFS deny-write/delete permissions."
+                                   FontSize="11.5"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <ToggleSwitch x:Name="TamperProtectionToggle"
+                                  Grid.Column="1"
+                                  MinWidth="0"
+                                  OffContent=""
+                                  OnContent=""
+                                  VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
             <MenuFlyoutSeparator Margin="0,4"/>
 
             <!-- Windows Hello section -->

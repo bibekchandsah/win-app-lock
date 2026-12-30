@@ -90,6 +90,10 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
         // Delete original after adding (per-vault override, falls back to global setting)
         DeleteOriginalsToggle.IsOn = _registration.DeleteOriginalsAfterVerify
                                      ?? ServiceContainer.Settings.Vault.DeleteOriginalsAfterVerify;
+
+        // Tamper & delete protection (per-vault override, falls back to global setting)
+        TamperProtectionToggle.IsOn = _registration.TamperProtectionEnabled
+                                      ?? ServiceContainer.Settings.Vault.EnableTamperProtection;
     }
 
     private async Task RefreshHelloStatusAsync()
@@ -373,7 +377,10 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
             ServiceContainer.VaultSessionManager.Lock(_registration.Id);
 
         if (Directory.Exists(_registration.Path))
+        {
+            VaultProtectionService.RemoveProtection(_registration.Path);
             Directory.Delete(_registration.Path, recursive: true);
+        }
 
         ServiceContainer.Settings.Vault.Vaults.RemoveAll(v => v.Id == _registration.Id);
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
@@ -524,8 +531,18 @@ public sealed partial class PerVaultSettingsDialog : ContentDialog
         };
 
         _registration.DeleteOriginalsAfterVerify = DeleteOriginalsToggle.IsOn;
+        _registration.TamperProtectionEnabled = TamperProtectionToggle.IsOn;
 
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+        if (!string.IsNullOrEmpty(_registration.Path) && Directory.Exists(_registration.Path))
+        {
+            if (TamperProtectionToggle.IsOn)
+                VaultProtectionService.ApplyProtection(_registration.Path);
+            else
+                VaultProtectionService.RemoveProtection(_registration.Path);
+        }
+
         LogService.LogAction("Vault", $"Per-vault settings saved for '{_registration.Name}'.");
     }
 

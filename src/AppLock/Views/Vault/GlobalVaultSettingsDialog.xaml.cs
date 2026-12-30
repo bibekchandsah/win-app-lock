@@ -89,6 +89,9 @@ public sealed partial class GlobalVaultSettingsDialog : ContentDialog
 
         // 13. Size Padding
         SizePaddingSwitch.IsOn = _settings.EnableSizePadding;
+
+        // 14. Tamper & delete protection
+        TamperProtectionSwitch.IsOn = _settings.EnableTamperProtection;
     }
 
     private void SaveButton_Click(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -124,6 +127,7 @@ public sealed partial class GlobalVaultSettingsDialog : ContentDialog
         _settings.TempOverwriteOnDelete = TempOverwriteSwitch.IsOn;
         _settings.TrashDays = (int)Math.Max(0, TrashRetentionBox.Value);
         _settings.EnableSizePadding = SizePaddingSwitch.IsOn;
+        _settings.EnableTamperProtection = TamperProtectionSwitch.IsOn;
 
         // Update SendTo shortcut
         bool sendToWanted = SendToSwitch.IsOn;
@@ -136,6 +140,16 @@ public sealed partial class GlobalVaultSettingsDialog : ContentDialog
         ExplorerContextMenuService.SetEnabled(contextMenuWanted);
 
         ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+
+        // Apply or remove disk protection for all vaults that inherit the global setting.
+        foreach (var reg in _settings.Vaults)
+        {
+            if (string.IsNullOrEmpty(reg.Path) || !System.IO.Directory.Exists(reg.Path)) continue;
+            bool enabled = reg.TamperProtectionEnabled ?? _settings.EnableTamperProtection;
+            if (enabled) VaultProtectionService.ApplyProtection(reg.Path);
+            else VaultProtectionService.RemoveProtection(reg.Path);
+        }
+
         LogService.LogAction("Vault", "Global vault settings updated.");
     }
 }

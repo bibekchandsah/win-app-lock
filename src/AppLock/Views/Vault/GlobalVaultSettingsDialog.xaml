@@ -339,6 +339,23 @@
                                       MinWidth="0" OffContent="" OnContent=""
                                       VerticalAlignment="Center"/>
                     </Grid>
+
+                    <Border Style="{StaticResource VaultRowDividerStyle}"/>
+
+                    <Grid ColumnSpacing="16" Padding="0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Tamper &amp; delete protection" Style="{StaticResource VaultRowTitleStyle}"/>
+                            <TextBlock Text="Hide vault internals and apply read-only + NTFS deny-write/delete permissions." Style="{StaticResource VaultRowDescStyle}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="TamperProtectionSwitch"
+                                      Grid.Column="1"
+                                      MinWidth="0" OffContent="" OnContent=""
+                                      VerticalAlignment="Center"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 

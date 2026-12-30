@@ -354,98 +354,106 @@ public sealed class NotesService
     /// </summary>
     public IndexItem DeleteNoteToTrash(Guid noteId)
     {
-        var entry = GetNote(noteId) ?? throw new KeyNotFoundException($"Note {noteId} not found.");
-        string objFileName = GetBodyObjectFileName(entry.BodyObjectId);
-        string srcPath = VaultStorage.GetObjectPath(_session.VaultPath, objFileName, isTrash: false);
-        string trashPath = VaultStorage.GetObjectPath(_session.VaultPath, objFileName, isTrash: true);
-
-        bool movedFile = false;
-        if (entry.BodyObjectId != Guid.Empty && File.Exists(srcPath))
+        return VaultProtectionService.RunUnprotected(_session.VaultPath, () =>
         {
-            File.Move(srcPath, trashPath, overwrite: true);
-            movedFile = true;
-        }
+            var entry = GetNote(noteId) ?? throw new KeyNotFoundException($"Note {noteId} not found.");
+            string objFileName = GetBodyObjectFileName(entry.BodyObjectId);
+            string srcPath = VaultStorage.GetObjectPath(_session.VaultPath, objFileName, isTrash: false);
+            string trashPath = VaultStorage.GetObjectPath(_session.VaultPath, objFileName, isTrash: true);
 
-        var now = DateTime.UtcNow;
-        var trashName = string.IsNullOrWhiteSpace(entry.Title)
-            ? "Untitled note.md"
-            : (entry.Title.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? entry.Title : entry.Title + ".md");
-
-        var trashItem = new IndexItem
-        {
-            Id = entry.Id,
-            ParentId = null,
-            Name = trashName,
-            IsDirectory = false,
-            Size = entry.BodyPlaintextLength,
-            CreatedTimeUtc = entry.CreatedAtUtc,
-            ModifiedTimeUtc = entry.UpdatedAtUtc,
-            ContentType = NoteBodyContentType,
-            ObjectId = objFileName,
-            IsTrash = true,
-            DeletedTimeUtc = now,
-            NoteMetadataJson = System.Text.Json.JsonSerializer.Serialize(entry)
-        };
-
-        long oldRevision = _session.Index.Revision;
-        DateTime oldIndexUpdated = _session.Index.Updated;
-        int noteIndex = _session.Index.Notes.IndexOf(entry);
-
-        _session.Index.Notes.Remove(entry);
-        _session.Index.Items.Add(trashItem);
-        _session.Index.Revision = oldRevision + 1;
-        _session.Index.Updated = now;
-
-        try
-        {
-            VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey);
-        }
-        catch
-        {
-            _session.Index.Items.Remove(trashItem);
-            if (noteIndex >= 0 && noteIndex <= _session.Index.Notes.Count)
-                _session.Index.Notes.Insert(noteIndex, entry);
-            else
-                _session.Index.Notes.Add(entry);
-            _session.Index.Revision = oldRevision;
-            _session.Index.Updated = oldIndexUpdated;
-
-            if (movedFile && File.Exists(trashPath))
+            bool movedFile = false;
+            if (entry.BodyObjectId != Guid.Empty && File.Exists(srcPath))
             {
-                try { File.Move(trashPath, srcPath, overwrite: true); } catch { }
+                File.Move(srcPath, trashPath, overwrite: true);
+                movedFile = true;
             }
-            throw;
-        }
 
-        return trashItem;
+            var now = DateTime.UtcNow;
+            var trashName = string.IsNullOrWhiteSpace(entry.Title)
+                ? "Untitled note.md"
+                : (entry.Title.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? entry.Title : entry.Title + ".md");
+
+            var trashItem = new IndexItem
+            {
+                Id = entry.Id,
+                ParentId = null,
+                Name = trashName,
+                IsDirectory = false,
+                Size = entry.BodyPlaintextLength,
+                CreatedTimeUtc = entry.CreatedAtUtc,
+                ModifiedTimeUtc = entry.UpdatedAtUtc,
+                ContentType = NoteBodyContentType,
+                ObjectId = objFileName,
+                IsTrash = true,
+                DeletedTimeUtc = now,
+                NoteMetadataJson = System.Text.Json.JsonSerializer.Serialize(entry)
+            };
+
+            long oldRevision = _session.Index.Revision;
+            DateTime oldIndexUpdated = _session.Index.Updated;
+            int noteIndex = _session.Index.Notes.IndexOf(entry);
+
+            _session.Index.Notes.Remove(entry);
+            _session.Index.Items.Add(trashItem);
+            _session.Index.Revision = oldRevision + 1;
+            _session.Index.Updated = now;
+
+            try
+            {
+                VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey);
+            }
+            catch
+            {
+                _session.Index.Items.Remove(trashItem);
+                if (noteIndex >= 0 && noteIndex <= _session.Index.Notes.Count)
+                    _session.Index.Notes.Insert(noteIndex, entry);
+                else
+                    _session.Index.Notes.Add(entry);
+                _session.Index.Revision = oldRevision;
+                _session.Index.Updated = oldIndexUpdated;
+
+                if (movedFile && File.Exists(trashPath))
+                {
+                    try { File.Move(trashPath, srcPath, overwrite: true); } catch { }
+                }
+                throw;
+            }
+
+            return trashItem;
+        });
     }
 
     private void WriteBodyObjectAtomic(Guid objectId, byte[] plaintextBytes, out long plaintextLength)
     {
-        string objFileName = GetBodyObjectFileName(objectId);
-        string finalPath = VaultStorage.GetObjectPath(_session.VaultPath, objFileName, isTrash: false);
-        string tmpPath = finalPath + ".tmp";
-
-        _saveHook?.Invoke(NoteSaveStep.BeforeWriteTempBody);
-        try
+        long localLen = 0;
+        VaultProtectionService.RunUnprotected(_session.VaultPath, () =>
         {
-            using (var input = new MemoryStream(plaintextBytes, writable: false))
-            using (var output = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            string objFileName = GetBodyObjectFileName(objectId);
+            string finalPath = VaultStorage.GetObjectPath(_session.VaultPath, objFileName, isTrash: false);
+            string tmpPath = finalPath + ".tmp";
+
+            _saveHook?.Invoke(NoteSaveStep.BeforeWriteTempBody);
+            try
             {
-                var (len, _) = FileObjectWriter.WriteObject(input, output, _session.FekWrapKey, objectId);
-                output.Flush(flushToDisk: true);
-                plaintextLength = len;
-            }
-            _saveHook?.Invoke(NoteSaveStep.AfterWriteTempBody);
+                using (var input = new MemoryStream(plaintextBytes, writable: false))
+                using (var output = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    var (len, _) = FileObjectWriter.WriteObject(input, output, _session.FekWrapKey, objectId);
+                    output.Flush(flushToDisk: true);
+                    localLen = len;
+                }
+                _saveHook?.Invoke(NoteSaveStep.AfterWriteTempBody);
 
-            File.Move(tmpPath, finalPath, overwrite: true);
-            _saveHook?.Invoke(NoteSaveStep.AfterPromoteNewBody);
-        }
-        catch
-        {
-            try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
-            throw;
-        }
+                File.Move(tmpPath, finalPath, overwrite: true);
+                _saveHook?.Invoke(NoteSaveStep.AfterPromoteNewBody);
+            }
+            catch
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                throw;
+            }
+        });
+        plaintextLength = localLen;
     }
 
     private void TryDeleteObjectFile(Guid objectId)
@@ -453,8 +461,11 @@ public sealed class NotesService
         if (objectId == Guid.Empty) return;
         try
         {
-            string path = VaultStorage.GetObjectPath(_session.VaultPath, GetBodyObjectFileName(objectId), isTrash: false);
-            if (File.Exists(path)) File.Delete(path);
+            VaultProtectionService.RunUnprotected(_session.VaultPath, () =>
+            {
+                string path = VaultStorage.GetObjectPath(_session.VaultPath, GetBodyObjectFileName(objectId), isTrash: false);
+                if (File.Exists(path)) File.Delete(path);
+            });
         }
         catch { }
     }

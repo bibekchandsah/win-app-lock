@@ -20,6 +20,7 @@ public class VaultSettings
     public bool SendToEnabled { get; set; } = true;
     public bool ContextMenuEnabled { get; set; } = true;
     public bool EnableSizePadding { get; set; } = true;
+    public bool EnableTamperProtection { get; set; } = true;
     public bool RequireFreshAuth { get; set; } = true;
     public List<PasswordManagerEntry> PasswordManagers { get; set; } = new();
     public string ActivePasswordManagerUrl { get; set; } = string.Empty;
@@ -43,6 +44,7 @@ public class VaultRegistration
     public bool? SecurePreviewOnly { get; set; }
     public bool? ExcludeFromCapture { get; set; }   // per-vault screen capture protection override
     public bool? DeleteOriginalsAfterVerify { get; set; } // per-vault delete originals override
+    public bool? TamperProtectionEnabled { get; set; }    // per-vault tamper/delete protection override
     public int? TrashDays { get; set; }             // per-vault trash retention override (0 = immediate)
     public bool UsesAdminPassword { get; set; }
     public bool IsPasswordless { get; set; }

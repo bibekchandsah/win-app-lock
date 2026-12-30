@@ -34,9 +34,11 @@ public static class VaultStorage
         var tmpPath = Path.Combine(vaultPath, ConfigFileName + ".tmp");
 
         var json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(tmpPath, json);
-
-        AtomicReplace(tmpPath, configPath, bakPath);
+        VaultProtectionService.RunUnprotected(vaultPath, () =>
+        {
+            File.WriteAllText(tmpPath, json);
+            AtomicReplace(tmpPath, configPath, bakPath);
+        });
     }
 
     public static VaultConfig LoadConfig(string vaultPath, byte[]? configMacKey = null, bool fallbackToBak = true, bool allowFastTest = false)
@@ -105,8 +107,11 @@ public static class VaultStorage
         var bakPath = Path.Combine(vaultPath, IndexBakFileName);
         var tmpPath = Path.Combine(vaultPath, IndexFileName + ".tmp");
 
-        File.WriteAllBytes(tmpPath, encryptedBytes);
-        AtomicReplace(tmpPath, indexPath, bakPath);
+        VaultProtectionService.RunUnprotected(vaultPath, () =>
+        {
+            File.WriteAllBytes(tmpPath, encryptedBytes);
+            AtomicReplace(tmpPath, indexPath, bakPath);
+        });
     }
 
     public static VaultIndexData LoadIndex(string vaultPath, byte[] indexKey, Guid vaultId, long? expectedMinRevision = null, bool fallbackToBak = true)

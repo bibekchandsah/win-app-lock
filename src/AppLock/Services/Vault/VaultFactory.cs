@@ -157,6 +157,9 @@ public static class VaultFactory
                 Services.ServiceContainer.Settings.Vault.Vaults.Add(registration);
                 Services.ServiceContainer.SettingsStore.Save(Services.ServiceContainer.Settings);
 
+                if (VaultProtectionService.IsProtectionEnabledForVault(vaultPath))
+                    VaultProtectionService.ApplyProtection(vaultPath);
+
                 progress?.Report((100, "Done!"));
                 return registration;
             }
