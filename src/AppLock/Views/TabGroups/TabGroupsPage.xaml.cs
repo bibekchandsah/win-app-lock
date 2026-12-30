@@ -16,6 +16,7 @@ public sealed partial class TabGroupsPage : Page
     private List<CandidateWindowInfo> _candidates = new();
     private bool _syncingToggle;
     private bool _syncingSettings;
+    private bool _isLoaded;
 
     public TabGroupsPage()
     {
@@ -42,6 +43,7 @@ public sealed partial class TabGroupsPage : Page
         LoadRulesSettings();
         RefreshWindows();
         RefreshUiState();
+        _isLoaded = true;
     }
 
     private void TabGroupsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -77,7 +79,9 @@ public sealed partial class TabGroupsPage : Page
 
     private void SaveGroupingSettings()
     {
-        if (_syncingSettings) return;
+        if (!_isLoaded || _syncingSettings) return;
+        if (DragModeCombo == null || DragDelayCombo == null || CloseBehaviorCombo == null ||
+            MiddleClickCombo == null || WholeWindowDropToggle == null || SameAppOnlyToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
         if (DragModeCombo.SelectedIndex >= 0) s.DragGroupMode = (DragGroupMode)DragModeCombo.SelectedIndex;
         if (DragDelayCombo.SelectedIndex >= 0) s.DragDelayThreshold = (DragDelay)DragDelayCombo.SelectedIndex;
@@ -111,7 +115,9 @@ public sealed partial class TabGroupsPage : Page
 
     private void SaveAppearanceSettings()
     {
-        if (_syncingSettings) return;
+        if (!_isLoaded || _syncingSettings) return;
+        if (PlacementCombo == null || VisibilityCombo == null ||
+            BackgroundBarToggle == null || TallerTabsToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
         if (PlacementCombo.SelectedIndex >= 0) s.DefaultPlacement = (TabPlacement)PlacementCombo.SelectedIndex;
         if (VisibilityCombo.SelectedIndex >= 0) s.Visibility = (TabVisibility)VisibilityCombo.SelectedIndex;
@@ -143,7 +149,9 @@ public sealed partial class TabGroupsPage : Page
 
     private void SaveVerticalSettings()
     {
-        if (_syncingSettings) return;
+        if (!_isLoaded || _syncingSettings) return;
+        if (DefaultOrientationCombo == null || VerticalDockSideCombo == null ||
+            VerticalWidthSlider == null || VerticalPinnedToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
         if (DefaultOrientationCombo.SelectedIndex >= 0) s.DefaultOrientation = (TabOrientation)DefaultOrientationCombo.SelectedIndex;
         if (VerticalDockSideCombo.SelectedIndex >= 0) s.VerticalDockSide = (DockSide)VerticalDockSideCombo.SelectedIndex;
@@ -176,7 +184,9 @@ public sealed partial class TabGroupsPage : Page
 
     private void SaveTaskbarHotkeySettings()
     {
-        if (_syncingSettings) return;
+        if (!_isLoaded || _syncingSettings) return;
+        if (TaskbarModeCombo == null || CycleHotkeyBox == null ||
+            RenameHotkeyBox == null || CtrlTabToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
         if (TaskbarModeCombo.SelectedIndex >= 0) s.TaskbarButtons = (TaskbarButtonMode)TaskbarModeCombo.SelectedIndex;
         s.CycleHotkey = CycleHotkeyBox.Text?.Trim() ?? "Win+`";
@@ -228,7 +238,9 @@ public sealed partial class TabGroupsPage : Page
 
     private void RulesSetting_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_syncingSettings) return;
+        if (!_isLoaded || _syncingSettings) return;
+        if (AutoGroupIdenticalToggle == null || GroupOnModifierToggle == null ||
+            AllowListModeToggle == null || AllowBlankRulesToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
         s.AutoGroupIdenticalWindows = AutoGroupIdenticalToggle.IsOn;
         s.GroupNewWindowsOnModifierKey = GroupOnModifierToggle.IsOn;
@@ -545,7 +557,7 @@ public sealed partial class TabGroupsPage : Page
 
     private void EnabledToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_syncingToggle) return;
+        if (!_isLoaded || _syncingToggle) return;
         TabGroupManager.Shared.IsEnabled = EnabledToggle.IsOn;
         AppendLog(EnabledToggle.IsOn
             ? "Tab Groups enabled (window tracking hook started)."
