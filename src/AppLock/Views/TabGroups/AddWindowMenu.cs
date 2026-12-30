@@ -299,7 +299,7 @@ internal sealed class AddWindowMenu
         DeleteObject(pen);
     }
 
-    private static IntPtr ResolveIcon(IntPtr hwnd, int pid, out bool owned)
+    internal static IntPtr ResolveIcon(IntPtr hwnd, int pid, out bool owned)
     {
         owned = false;
         IntPtr icon = IntPtr.Zero;

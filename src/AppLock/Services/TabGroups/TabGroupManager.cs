@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using AppLock.Models.TabGroups;
 using AppLock.Views.TabGroups;
 
@@ -18,6 +19,7 @@ public sealed class TabGroupManager
     private readonly List<GroupHostWindow> _groups = new();
     private readonly WindowTrackingService _tracking = new();
     private readonly DragGroupDetectionService _dragDetection;
+    private readonly TitleHoverRevealService _hoverReveal;
 
     public event EventHandler? GroupsChanged;
     public event EventHandler<string>? LogMessage;
@@ -29,6 +31,60 @@ public sealed class TabGroupManager
             () => ServiceContainer.Settings.TabGroups,
             IsGroupHostWindow);
         _dragDetection.DropGroupRequested += OnDropGroupRequested;
+        _hoverReveal = new TitleHoverRevealService(
+            () => ServiceContainer.Settings.TabGroups,
+            IsGroupHostWindow,
+            IsWindowGrouped);
+        _hoverReveal.AddWindowRequested += OnHoverAddWindowRequested;
+    }
+
+    public bool IsWindowGrouped(IntPtr hWnd)
+    {
+        long handle = hWnd.ToInt64();
+        lock (_lock) return _groups.Any(g => g.Tabs.Any(t => t.Handle == handle));
+    }
+
+    private void OnHoverAddWindowRequested(object? sender, (IntPtr TargetHwnd, IntPtr StripHwnd) e)
+    {
+        try
+        {
+            var candidates = new WindowReparentingService().EnumerateCandidateWindows();
+            CandidateWindowInfo? target = null;
+            foreach (var c in candidates)
+            {
+                if (c.Handle == e.TargetHwnd)
+                {
+                    target = c;
+                    break;
+                }
+            }
+            if (target == null) return;
+
+            var settings = ServiceContainer.Settings.TabGroups;
+            var available = new List<CandidateWindowInfo>();
+            foreach (var c in candidates)
+            {
+                if (c.Handle == e.TargetHwnd) continue;
+                if (IsWindowGrouped(c.Handle)) continue;
+                if (!TabGroupRulesEngine.CanGroupWindow(settings, c.ProcessName, c.ClassName, out _)) continue;
+                available.Add(c);
+            }
+
+            GetCursorPos(out var pt);
+            var chosen = AddWindowMenu.Show(e.StripHwnd, pt.X, pt.Y, available);
+            if (chosen == null) return;
+            if (!WindowReparentingService.IsWindowAlive(e.TargetHwnd)) return;
+            if (IsWindowGrouped(e.TargetHwnd)) return;
+
+            var (host, logs) = CreateGroup(new[] { target, chosen });
+            LogMessage?.Invoke(this, host == null
+                ? $"Hover add failed: {string.Join(" | ", logs)}"
+                : $"Hover add created group {host.Id}: {string.Join(" | ", logs)}");
+        }
+        catch (Exception ex)
+        {
+            LogMessage?.Invoke(this, $"Hover add error: {ex.Message}");
+        }
     }
 
     private bool IsGroupHostWindow(IntPtr hWnd)
@@ -102,8 +158,20 @@ public sealed class TabGroupManager
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, out RECT pvParam, uint fWinIni);
 
     public int ActiveGroupCount
     {
@@ -126,6 +194,7 @@ public sealed class TabGroupManager
             {
                 _tracking.Start();
                 _dragDetection.Start();
+                _hoverReveal.Start();
             }
             else
             {
@@ -166,8 +235,28 @@ public sealed class TabGroupManager
 
         _tracking.Start();
         _dragDetection.Start();
+        _hoverReveal.Start();
 
-        var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement);
+        // Open the group where the first window already sits, so the window stays in place
+        // and only the tab strip is added above it.
+        int hostX = 140, hostY = 120, hostW = 1080, hostH = 700;
+        if (GetWindowRect(list[0].Handle, out var wr) && wr.Right > wr.Left && wr.Bottom > wr.Top)
+        {
+            hostW = Math.Max(520, wr.Right - wr.Left);
+            hostH = Math.Max(360, wr.Bottom - wr.Top);
+            hostX = wr.Left;
+            hostY = wr.Top;
+            if (SystemParametersInfoW(0x0030 /* SPI_GETWORKAREA */, 0, out var wa, 0) &&
+                wa.Right > wa.Left && wa.Bottom > wa.Top)
+            {
+                hostW = Math.Min(hostW, wa.Right - wa.Left);
+                hostH = Math.Min(hostH, wa.Bottom - wa.Top);
+                hostX = Math.Clamp(hostX, wa.Left, Math.Max(wa.Left, wa.Right - hostW));
+                hostY = Math.Clamp(hostY, wa.Top, Math.Max(wa.Top, wa.Bottom - hostH));
+            }
+        }
+
+        var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement, hostX, hostY, hostW, hostH);
         host.GroupClosed += (_, _) =>
         {
             lock (_lock) _groups.Remove(host);
@@ -203,6 +292,7 @@ public sealed class TabGroupManager
     {
         int restored = PanicRestoreService.Shared.RestoreAllWindows();
         lock (_lock) _groups.Clear();
+        _hoverReveal.Stop();
         _dragDetection.Stop();
         _tracking.Stop();
         GroupsChanged?.Invoke(this, EventArgs.Empty);
