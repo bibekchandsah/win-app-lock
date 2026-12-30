@@ -28,6 +28,7 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
     private const uint WS_CLIPCHILDREN = 0x02000000;
     private const uint WM_DESTROY = 0x0002;
+    private const uint WM_MOVE = 0x0003;
     private const uint WM_SIZE = 0x0005;
     private const uint WM_PAINT = 0x000F;
     private const uint WM_CLOSE = 0x0010;
@@ -222,7 +223,15 @@ public sealed class GroupHostWindow : IDisposable
     private void FocusActiveTab()
     {
         if (_tabs.Count == 0 || _activeIndex < 0 || _activeIndex >= _tabs.Count) return;
-        FocusForeignWindow(Handle, new IntPtr(_tabs[_activeIndex].Handle));
+        var active = _tabs[_activeIndex];
+        IntPtr activeHwnd = new(active.Handle);
+        if (active.IsOverlay)
+        {
+            // Office overlay tabs are top-level windows; activate them directly.
+            SetForegroundWindow(activeHwnd);
+            return;
+        }
+        FocusForeignWindow(Handle, activeHwnd);
     }
 
     private void FocusClickedHostedControl()
@@ -314,6 +323,7 @@ public sealed class GroupHostWindow : IDisposable
         _tracking.WindowTitleChanged += OnTrackedTitleChanged;
         _tracking.WindowDestroyed += OnTrackedWindowDestroyed;
         _tracking.ForegroundChanged += OnForegroundChanged;
+        _tracking.MoveSizeEnded += OnTrackedMoveSizeEnded;
 
         ShowWindow(Handle, SW_SHOW);
         UpdateWindow(Handle);
@@ -362,6 +372,15 @@ public sealed class GroupHostWindow : IDisposable
     private void OnForegroundChanged(object? sender, IntPtr hwnd)
     {
         if (_disposed || Handle == IntPtr.Zero) return;
+        if (hwnd != Handle)
+        {
+            int overlayIdx = _tabs.FindIndex(t => t.IsOverlay && t.Handle == hwnd.ToInt64());
+            if (overlayIdx >= 0)
+            {
+                if (IsZoomed(hwnd)) ShowWindow(hwnd, 9 /* SW_RESTORE */);
+                LayoutTabs();
+            }
+        }
         bool nowActive = hwnd == Handle || _tabs.Exists(t => new IntPtr(t.Handle) == hwnd);
         if (nowActive == _isActiveWindow) return;
         _isActiveWindow = nowActive;
@@ -475,6 +494,15 @@ public sealed class GroupHostWindow : IDisposable
         _tabs[idx].WindowTitle = e.NewTitle;
         if (idx == _activeIndex) UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
+    }
+
+    private void OnTrackedMoveSizeEnded(object? sender, IntPtr hWnd)
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        int idx = _tabs.FindIndex(t => t.IsOverlay && t.Handle == hWnd.ToInt64());
+        if (idx < 0) return;
+        // The user moved or resized the docked Office window; snap it back into the host area.
+        LayoutTabs();
     }
 
     private void OnTrackedWindowDestroyed(object? sender, IntPtr hWnd)
@@ -596,7 +624,10 @@ public sealed class GroupHostWindow : IDisposable
         for (int i = 0; i < _tabs.Count; i++)
         {
             bool visible = i == _activeIndex;
-            WindowReparentingService.PositionChildInHost(new IntPtr(_tabs[i].Handle), left, top, width, height, visible);
+            if (_tabs[i].IsOverlay)
+                WindowReparentingService.PositionOverlayInHost(new IntPtr(_tabs[i].Handle), Handle, left, top, width, height, visible);
+            else
+                WindowReparentingService.PositionChildInHost(new IntPtr(_tabs[i].Handle), left, top, width, height, visible);
         }
     }
 
@@ -619,6 +650,7 @@ public sealed class GroupHostWindow : IDisposable
         _tracking.WindowTitleChanged -= OnTrackedTitleChanged;
         _tracking.WindowDestroyed -= OnTrackedWindowDestroyed;
         _tracking.ForegroundChanged -= OnForegroundChanged;
+        _tracking.MoveSizeEnded -= OnTrackedMoveSizeEnded;
         foreach (var snap in _tabs)
             _tracking.Untrack(new IntPtr(snap.Handle));
         _tabs.Clear();
@@ -733,6 +765,7 @@ public sealed class GroupHostWindow : IDisposable
         _tracking.WindowTitleChanged -= OnTrackedTitleChanged;
         _tracking.WindowDestroyed -= OnTrackedWindowDestroyed;
         _tracking.ForegroundChanged -= OnForegroundChanged;
+        _tracking.MoveSizeEnded -= OnTrackedMoveSizeEnded;
         PanicRestoreService.Shared.UnregisterHostCloseCallback(_panicCloseCallback);
         RestoreAllHostedTabs();
 
@@ -1377,6 +1410,7 @@ public sealed class GroupHostWindow : IDisposable
                     self.OnDisplayOrDpiChanged();
                     return IntPtr.Zero;
                 case WM_SIZE:
+                case WM_MOVE:
                     self.LayoutTabs();
                     return IntPtr.Zero;
                 case WM_ERASEBKGND:

@@ -34,6 +34,11 @@ public sealed class ReparentedWindowSnapshot
     public string WindowTitle { get; set; } = string.Empty;
     public string ClassName { get; set; } = string.Empty;
     public TabPlacement Placement { get; set; }
+    /// <summary>
+    /// True for Office windows docked as owned top-level windows above the host
+    /// instead of being reparented with SetParent (Office does not lay out as a WS_CHILD).
+    /// </summary>
+    public bool IsOverlay { get; set; }
     public DateTime CapturedAtUtc { get; set; } = DateTime.UtcNow;
 }
 

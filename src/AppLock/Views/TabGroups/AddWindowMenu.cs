@@ -112,6 +112,10 @@ internal sealed class AddWindowMenu
             return;
         }
 
+        // Rounded window region so the popup matches the rounded tab cards.
+        IntPtr region = CreateRoundRectRgn(0, 0, _width + 1, _height + 1, 14, 14);
+        if (region != IntPtr.Zero) SetWindowRgn(_hwnd, region, true);
+
         _current = this;
         for (int i = 0; i < _items.Count; i++)
         {
@@ -222,22 +226,16 @@ internal sealed class AddWindowMenu
         IntPtr hdc = BeginPaint(_hwnd, out var ps);
         try
         {
-            var full = new RECT { Left = 0, Top = 0, Right = _width, Bottom = _height };
-            IntPtr bgBrush = CreateSolidBrush(0x001E1E1Eu); // #1E1E1E
-            FillRect(hdc, ref full, bgBrush);
+            // Rounded dark background (#1E1E1E) with 1px border (#3D3D3D).
+            IntPtr bgBrush = CreateSolidBrush(0x001E1E1Eu);
+            IntPtr borderPen = CreatePen(0, 1, 0x003D3D3Du);
+            IntPtr prevBrush = SelectObject(hdc, bgBrush);
+            IntPtr prevPen = SelectObject(hdc, borderPen);
+            RoundRect(hdc, 0, 0, _width, _height, 14, 14);
+            SelectObject(hdc, prevBrush);
+            SelectObject(hdc, prevPen);
             DeleteObject(bgBrush);
-
-            // 1px border (#3D3D3D)
-            IntPtr borderBrush = CreateSolidBrush(0x003D3D3Du);
-            var top = new RECT { Left = 0, Top = 0, Right = _width, Bottom = 1 };
-            var bottom = new RECT { Left = 0, Top = _height - 1, Right = _width, Bottom = _height };
-            var left = new RECT { Left = 0, Top = 0, Right = 1, Bottom = _height };
-            var right = new RECT { Left = _width - 1, Top = 0, Right = _width, Bottom = _height };
-            FillRect(hdc, ref top, borderBrush);
-            FillRect(hdc, ref bottom, borderBrush);
-            FillRect(hdc, ref left, borderBrush);
-            FillRect(hdc, ref right, borderBrush);
-            DeleteObject(borderBrush);
+            DeleteObject(borderPen);
 
             SetBkMode(hdc, TRANSPARENT);
             IntPtr oldFont = _font != IntPtr.Zero ? SelectObject(hdc, _font) : IntPtr.Zero;
@@ -525,6 +523,8 @@ internal sealed class AddWindowMenu
     [DllImport("gdi32.dll")] private static extern bool RoundRect(IntPtr hdc, int left, int top, int right, int bottom, int width, int height);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateSolidBrush(uint crColor);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
     [DllImport("gdi32.dll")] private static extern int SetBkMode(IntPtr hdc, int iBkMode);
     [DllImport("gdi32.dll")] private static extern uint SetTextColor(IntPtr hdc, uint color);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? lpModuleName);

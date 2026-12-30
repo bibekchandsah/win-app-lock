@@ -16,6 +16,7 @@ public sealed class WindowReparentingService
 {
     public const int GWL_STYLE = -16;
     public const int GWL_EXSTYLE = -20;
+    public const int GWLP_HWNDPARENT = -8;
 
     public const long WS_CAPTION = 0x00C00000L;
     public const long WS_THICKFRAME = 0x00040000L;
@@ -232,6 +233,12 @@ public sealed class WindowReparentingService
         if (IsIconic(childHwnd) || IsZoomed(childHwnd))
             ShowWindow(childHwnd, SW_RESTORE);
 
+        // Office (Word/Excel/PowerPoint) does not relayout its ribbon/worksheet when it is
+        // reparented as a WS_CHILD. Dock those windows as owned top-level windows instead,
+        // sitting exactly over the host content area below the tab strip.
+        if (IsOfficeWindowClass(className))
+            return ReparentAsOverlay(childHwnd, hostHwnd, snapshot, className);
+
         if (placement == TabPlacement.Integrated)
         {
             long newStyle = snapshot.OriginalStyle;
@@ -296,6 +303,33 @@ public sealed class WindowReparentingService
         };
     }
 
+    public static bool IsOfficeWindowClass(string className) =>
+        className is "XLMAIN" or "OpusApp" or "PPTFrameClass";
+
+    private ReparentOperationResult ReparentAsOverlay(
+        IntPtr childHwnd,
+        IntPtr hostHwnd,
+        ReparentedWindowSnapshot snapshot,
+        string className)
+    {
+        snapshot.IsOverlay = true;
+
+        // Keep the window top-level and all of its frame styles intact; make the host its owner
+        // so it stays above the host window and minimizes with it.
+        SetLastError(0);
+        SetWindowLongPtr(childHwnd, GWLP_HWNDPARENT, hostHwnd);
+        EnableWindow(childHwnd, true);
+        ShowWindow(childHwnd, SW_SHOW);
+
+        return new ReparentOperationResult
+        {
+            Succeeded = true,
+            LastWin32Error = 0,
+            Snapshot = snapshot,
+            Message = $"Docked {snapshot.ProcessName} ({className}) as an owned window above the host (Office overlay mode)."
+        };
+    }
+
     public bool RestoreWindow(ReparentedWindowSnapshot snapshot)
     {
         IntPtr hWnd = new(snapshot.Handle);
@@ -303,7 +337,15 @@ public sealed class WindowReparentingService
             return true; // Window was already closed externally; nothing left to strand.
 
         IntPtr targetParent = new(snapshot.OriginalParentHandle);
-        SetParent(hWnd, targetParent);
+        if (snapshot.IsOverlay)
+        {
+            // Overlay tabs stayed top-level and were owned by the host. Release that ownership.
+            SetWindowLongPtr(hWnd, GWLP_HWNDPARENT, targetParent);
+        }
+        else
+        {
+            SetParent(hWnd, targetParent);
+        }
 
         SetWindowLongPtr(hWnd, GWL_STYLE, new IntPtr(snapshot.OriginalStyle));
         SetWindowLongPtr(hWnd, GWL_EXSTYLE, new IntPtr(snapshot.OriginalExStyle));
@@ -344,6 +386,31 @@ public sealed class WindowReparentingService
                 Math.Max(80, height),
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
+    }
+
+    /// <summary>
+    /// Positions a top-level overlay tab (Office) over the host content area in screen coordinates.
+    /// </summary>
+    public static void PositionOverlayInHost(IntPtr childHwnd, IntPtr hostHwnd, int left, int top, int width, int height, bool visible)
+    {
+        if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd)) return;
+        if (!visible || IsIconic(hostHwnd))
+        {
+            ShowWindow(childHwnd, 0);
+            return;
+        }
+
+        var origin = new POINT();
+        ClientToScreen(hostHwnd, ref origin);
+        ShowWindow(childHwnd, 4 /* SW_SHOWNOACTIVATE */);
+        SetWindowPos(
+            childHwnd,
+            IntPtr.Zero,
+            origin.X + left,
+            origin.Y + top,
+            Math.Max(100, width),
+            Math.Max(80, height),
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
     public static string GetWindowTitle(IntPtr hWnd)
@@ -489,6 +556,9 @@ public sealed class WindowReparentingService
 
     [DllImport("user32.dll")]
     private static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
