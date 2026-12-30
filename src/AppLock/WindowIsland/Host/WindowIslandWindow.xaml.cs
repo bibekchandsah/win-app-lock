@@ -8210,7 +8210,7 @@ public sealed partial class WindowIslandWindow : Window
                     Text = "Rename",
                     Icon = new FontIcon { Glyph = "\uE8AC" }
                 };
-                renameItem.Click += async (_, _) => await ShowRenameNoteDialogAsync(targetNoteId, targetNoteTitle);
+                renameItem.Click += (_, _) => ShowRenameNoteOverlay(targetNoteId, targetNoteTitle);
                 ctx.Items.Add(renameItem);
 
                 var exportSub = new MenuFlyoutSubItem
@@ -8390,8 +8390,29 @@ public sealed partial class WindowIslandWindow : Window
         }
     }
 
+    private string? _renamingNoteId;
+
+    private void ShowRenameNoteOverlay(string noteId, string currentTitle)
+    {
+        if (NoteNewTitleOverlay == null || NoteNewTitleBox == null) return;
+        _renamingNoteId = noteId;
+        if (NoteNewTitleHeading != null) NoteNewTitleHeading.Text = "Rename Note";
+        if (NoteNewTitleCreateBtn != null) NoteNewTitleCreateBtn.Content = "Rename";
+        NoteNewTitleBox.Text = currentTitle;
+        NoteNewTitleBox.PlaceholderText = "Enter note heading...";
+        NoteNewTitleOverlay.Visibility = Visibility.Visible;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            NoteNewTitleBox.Focus(FocusState.Programmatic);
+            NoteNewTitleBox.SelectAll();
+        });
+    }
+
     private void NoteNewTitleCancel_Click(object sender, RoutedEventArgs e)
     {
+        _renamingNoteId = null;
+        if (NoteNewTitleHeading != null) NoteNewTitleHeading.Text = "New Note";
+        if (NoteNewTitleCreateBtn != null) NoteNewTitleCreateBtn.Content = "Create";
         if (NoteNewTitleOverlay != null)
         {
             NoteNewTitleOverlay.Visibility = Visibility.Collapsed;
@@ -8412,7 +8433,7 @@ public sealed partial class WindowIslandWindow : Window
         }
         else if (e.Key == Windows.System.VirtualKey.Escape)
         {
-            if (NoteNewTitleOverlay != null) NoteNewTitleOverlay.Visibility = Visibility.Collapsed;
+            NoteNewTitleCancel_Click(sender, new RoutedEventArgs());
             e.Handled = true;
         }
     }
@@ -8420,11 +8441,31 @@ public sealed partial class WindowIslandWindow : Window
     private void SubmitNewNoteTitle()
     {
         string title = NoteNewTitleBox.Text.Trim();
+        string? renamingId = _renamingNoteId;
+        _renamingNoteId = null;
+        if (NoteNewTitleHeading != null) NoteNewTitleHeading.Text = "New Note";
+        if (NoteNewTitleCreateBtn != null) NoteNewTitleCreateBtn.Content = "Create";
+        if (NoteNewTitleOverlay != null) NoteNewTitleOverlay.Visibility = Visibility.Collapsed;
+
+        if (!string.IsNullOrEmpty(renamingId))
+        {
+            if (!string.IsNullOrEmpty(title))
+            {
+                if (renamingId == _activeNoteId) FlushPendingNoteSave();
+                var existing = _notesStore?.Find(renamingId);
+                if (existing != null)
+                {
+                    _notesStore?.UpdateNote(renamingId, existing.Content, title);
+                }
+            }
+            NoteContentBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
         if (string.IsNullOrEmpty(title))
         {
             title = $"Note {(_notesStore?.Notes.Count ?? 0) + 1}";
         }
-        if (NoteNewTitleOverlay != null) NoteNewTitleOverlay.Visibility = Visibility.Collapsed;
         FlushPendingNoteSave();
         var note = _notesStore?.CreateNote(title);
         if (note != null)
@@ -9046,6 +9087,14 @@ public sealed partial class WindowIslandWindow : Window
         bool shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
+        // ── Ctrl+Alt+Up / Ctrl+Alt+Down: extend selection by line (VS Code style)
+        if ((e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && ctrl && alt && !shift)
+        {
+            ExtendNoteSelectionByLine(e.Key == VirtualKey.Up ? -1 : 1);
+            e.Handled = true;
+            return;
+        }
+
         // ── Shift+Alt+Up / Shift+Alt+Down: duplicate line(s) (VS Code style) ──
         if ((e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && alt && shift)
         {
@@ -9144,6 +9193,48 @@ public sealed partial class WindowIslandWindow : Window
                 e.Handled = true;
             }
         }
+    }
+
+    private void ExtendNoteSelectionByLine(int direction)
+    {
+        try
+        {
+            var doc = NoteContentBox.Document;
+            var sel = doc.Selection;
+            doc.GetText(TextGetOptions.None, out string fullText);
+            fullText = (fullText ?? string.Empty).TrimEnd('\0');
+            if (fullText.EndsWith('\r')) fullText = fullText[..^1];
+            var lines = fullText.Split('\r');
+            if (lines.Length == 0) return;
+
+            var lineStarts = new int[lines.Length];
+            int acc = 0;
+            for (int i = 0; i < lines.Length; i++) { lineStarts[i] = acc; acc += lines[i].Length + 1; }
+            int FindLine(int pos)
+            {
+                for (int i = 0; i < lines.Length; i++)
+                    if (pos <= lineStarts[i] + lines[i].Length || i == lines.Length - 1) return i;
+                return lines.Length - 1;
+            }
+
+            int selMin = Math.Min(sel.StartPosition, sel.EndPosition);
+            int selMax = Math.Max(sel.StartPosition, sel.EndPosition);
+            int first = FindLine(selMin);
+            int last = FindLine(selMax);
+            if (selMax > selMin && last > first && selMax == lineStarts[last]) last--;
+
+            if (direction < 0)
+            {
+                int newFirst = Math.Max(0, first - 1);
+                sel.SetRange(lineStarts[newFirst], lineStarts[last] + lines[last].Length);
+            }
+            else
+            {
+                int newLast = Math.Min(lines.Length - 1, last + 1);
+                sel.SetRange(lineStarts[first], lineStarts[newLast] + lines[newLast].Length);
+            }
+        }
+        catch (Exception ex) { WindowIslandHost.Log("ExtendNoteSelectionByLine: " + ex.Message); }
     }
 
     private void ScheduleNoteAutoSave()

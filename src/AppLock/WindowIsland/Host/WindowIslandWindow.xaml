@@ -3568,7 +3568,7 @@
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
                             <StackPanel Spacing="10">
-                                <TextBlock Text="New Note" FontWeight="SemiBold" FontSize="13" Foreground="{ThemeResource IslandTextStrong}"/>
+                                <TextBlock x:Name="NoteNewTitleHeading" Text="New Note" FontWeight="SemiBold" FontSize="13" Foreground="{ThemeResource IslandTextStrong}"/>
                                 <TextBox x:Name="NoteNewTitleBox"
                                          PlaceholderText="Enter note title..."
                                          FontSize="12"
