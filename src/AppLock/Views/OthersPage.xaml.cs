@@ -186,6 +186,8 @@ public sealed partial class OthersPage : Page
         ServiceContainer.KeyboardEnabledChanged += OnKeyboardEnabledChanged;
         ServiceContainer.SyncAuth.StateChanged -= OnSyncStateChanged;
         ServiceContainer.SyncAuth.StateChanged += OnSyncStateChanged;
+        AppLock.Services.TabGroups.TabGroupManager.Shared.GroupsChanged -= OnTabGroupsChanged;
+        AppLock.Services.TabGroups.TabGroupManager.Shared.GroupsChanged += OnTabGroupsChanged;
         ServiceContainer.CameraService.AccessChanged -= OnCameraAccessChanged;
         ServiceContainer.CameraService.AccessChanged += OnCameraAccessChanged;
 
@@ -200,6 +202,7 @@ public sealed partial class OthersPage : Page
         UpdateSpeedMeterCardState();
         UpdateWindowIslandCardState();
         UpdateSyncCardState();
+        UpdateTabGroupsCardState();
         RefreshFaceLockCardState();
         _ = RefreshCameraCardAsync();
     }
@@ -374,11 +377,22 @@ public sealed partial class OthersPage : Page
         ServiceContainer.SpeedMeterEnabledChanged -= OnSpeedMeterEnabledChanged;
         ServiceContainer.WindowIslandEnabledChanged -= OnWindowIslandEnabledChanged;
         ServiceContainer.SyncAuth.StateChanged -= OnSyncStateChanged;
+        AppLock.Services.TabGroups.TabGroupManager.Shared.GroupsChanged -= OnTabGroupsChanged;
         ServiceContainer.CameraService.AccessChanged -= OnCameraAccessChanged;
     }
 
     private void OnSyncStateChanged(object? sender, EventArgs e)
         => DispatcherQueue.TryEnqueue(UpdateSyncCardState);
+
+    private void OnTabGroupsChanged(object? sender, EventArgs e)
+        => DispatcherQueue?.TryEnqueue(UpdateTabGroupsCardState);
+
+    private void UpdateTabGroupsCardState()
+    {
+        var card = Cards.FirstOrDefault(c => c.Id == "tabgroups");
+        if (card is null) return;
+        card.Description = AppLock.Services.TabGroups.TabGroupManager.Shared.GetOthersCardSubtitle();
+    }
 
     /// <summary>
     /// The card only speaks up when something needs attention: not configured, signed out or an
@@ -641,7 +655,7 @@ public sealed partial class OthersPage : Page
                 Order = 95,
                 Icon = "\uE737",
                 Title = "Tab Groups",
-                Description = "Combine separate windows into tabs (Beta)",
+                Description = AppLock.Services.TabGroups.TabGroupManager.Shared.GetOthersCardSubtitle(),
                 Status = "Beta",
                 StatusVisibility = Visibility.Visible
             },
@@ -1080,7 +1094,19 @@ public class UtilityCard : INotifyPropertyChanged
     public int Order { get; set; }
     public string Icon { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
-    public string Description { get; set; } = string.Empty;
+    private string _description = string.Empty;
+    public string Description
+    {
+        get => _description;
+        set
+        {
+            if (_description != value)
+            {
+                _description = value;
+                OnPropertyChanged();
+            }
+        }
+    }
     
     // Visibility helpers - computed based on Id
     public bool IsBrightnessCard => Id == "brightness";

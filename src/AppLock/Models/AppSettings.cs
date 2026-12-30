@@ -84,6 +84,9 @@ public class AppSettings
     // Window Island (Windows Native WinUI 3 + Composition)
     public WindowIslandSettings WindowIsland { get; set; } = new();
 
+    // Tab Groups (Beta)
+    public AppLock.Models.TabGroups.TabGroupsSettings TabGroups { get; set; } = new();
+
     public ClipboardSettings Clipboard { get; set; } = new();
 
     // Ring Light

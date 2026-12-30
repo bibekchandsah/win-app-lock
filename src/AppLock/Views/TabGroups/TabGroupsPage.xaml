@@ -33,43 +33,69 @@
                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
                     </Border>
                 </StackPanel>
-                <TextBlock Text="Works with most apps. Some apps (games, admin-elevated apps, some Store apps) can't be grouped. Milestone 1 hosts the window-reparenting spike and panic restore path."
+                <TextBlock Text="Works with most apps. Some apps (games, admin-elevated apps, some Store apps) can't be grouped. Milestone 2 enables horizontal 'Place tabs above' grouping with live title tracking and manual group commands."
                            FontSize="13"
                            TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
 
-            <!-- Safety / Panic Restore Card (always visible) -->
+            <!-- Enable & Panic Restore Card -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="18">
-                <Grid ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                        <TextBlock Text="Panic restore"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock x:Name="PanicStatusText"
-                                   Text="No windows are currently reparented by AppLock."
-                                   FontSize="12"
-                                   TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    </StackPanel>
-                    <Button Grid.Column="1"
-                            x:Name="PanicRestoreButton"
-                            Content="Disable Tab Groups &amp; restore all windows"
-                            Click="PanicRestoreButton_Click"
-                            VerticalAlignment="Center"/>
-                </Grid>
+                <StackPanel Spacing="14">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Enable Tab Groups"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock x:Name="StatusSummaryText"
+                                       Text="Off"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1"
+                                      x:Name="EnabledToggle"
+                                      OffContent="Off"
+                                      OnContent="On"
+                                      Toggled="EnabledToggle_Toggled"/>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Panic restore"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock x:Name="PanicStatusText"
+                                       Text="No windows are currently reparented by AppLock."
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                x:Name="PanicRestoreButton"
+                                Content="Disable Tab Groups &amp; restore all windows"
+                                Click="PanicRestoreButton_Click"
+                                VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
             </Border>
 
-            <!-- Spike Prototype Card -->
+            <!-- Manual Group Creation Card (Place tabs above) -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -82,12 +108,12 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="Milestone 1 — Reparenting spike"
+                            <TextBlock Text="Create a tab group"
                                        FontSize="15"
                                        FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                             <TextBlock x:Name="ProcessIntegrityText"
-                                       Text="Checking AppLock process integrity level..."
+                                       Text="Mode: Horizontal — Place tabs above"
                                        FontSize="12"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
@@ -120,43 +146,45 @@
                         </StackPanel>
                     </Grid>
 
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="260"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <ComboBox Grid.Column="0"
-                                  x:Name="PlacementCombo"
-                                  Header="Horizontal tab placement"
-                                  HorizontalAlignment="Stretch"
-                                  SelectedIndex="0">
-                            <ComboBoxItem Content="Place tabs above (compatible)"/>
-                            <ComboBoxItem Content="Integrate into title bar"/>
-                        </ComboBox>
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="10"
-                                    VerticalAlignment="Bottom">
-                            <Button x:Name="GroupTwoButton"
-                                    Content="Group two windows"
-                                    Style="{ThemeResource AccentButtonStyle}"
-                                    Click="GroupTwoButton_Click"/>
-                            <Button x:Name="UngroupSpikeButton"
-                                    Content="Ungroup active spike"
-                                    IsEnabled="False"
-                                    Click="UngroupSpikeButton_Click"/>
-                        </StackPanel>
-                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="CreateGroupButton"
+                                Content="Group selected windows"
+                                Style="{ThemeResource AccentButtonStyle}"
+                                Click="CreateGroupButton_Click"/>
+                        <Button x:Name="CloseAllGroupsButton"
+                                Content="Ungroup all open groups"
+                                Click="CloseAllGroupsButton_Click"
+                                IsEnabled="False"/>
+                    </StackPanel>
 
-                    <TextBox x:Name="SpikeLogBox"
-                             Header="Spike diagnostic log"
+                    <TextBox x:Name="ActivityLogBox"
+                             Header="Activity log"
                              IsReadOnly="True"
                              AcceptsReturn="True"
                              TextWrapping="Wrap"
                              FontFamily="Consolas"
                              FontSize="12"
-                             Height="180"
+                             Height="160"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Active Groups Card -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="18">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Active groups"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <TextBlock x:Name="NoActiveGroupsText"
+                               Text="No tab groups are open right now."
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel x:Name="ActiveGroupsPanel" Spacing="8"/>
                 </StackPanel>
             </Border>
 
@@ -167,11 +195,11 @@
                     CornerRadius="8"
                     Padding="18">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Honest spike documentation"
+                    <TextBlock Text="What might not work"
                                FontSize="15"
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                    <TextBlock Text="Real test results, UIPI/UWP/DirectX/Electron behavior, and the vertical-tabs v1 recommendation are recorded in docs/tabgroups-spike.md and docs/tabgroups-compatibility.md."
+                    <TextBlock Text="UWP Store apps (e.g. Calculator), admin-elevated apps, and exclusive-fullscreen games cannot be reparented safely. See docs/tabgroups-spike.md and docs/tabgroups-compatibility.md for honest test results."
                                FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

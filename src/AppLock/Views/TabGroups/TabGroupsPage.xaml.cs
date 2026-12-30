@@ -14,7 +14,7 @@ public sealed partial class TabGroupsPage : Page
     private readonly WindowReparentingService _reparenting = new();
     private readonly StringBuilder _log = new();
     private List<CandidateWindowInfo> _candidates = new();
-    private SpikeHostWindow? _activeHost;
+    private bool _syncingToggle;
 
     public TabGroupsPage()
     {
@@ -25,39 +25,87 @@ public sealed partial class TabGroupsPage : Page
 
     private void TabGroupsPage_Loaded(object sender, RoutedEventArgs e)
     {
-        PanicRestoreService.Shared.StateChanged -= OnPanicStateChanged;
-        PanicRestoreService.Shared.StateChanged += OnPanicStateChanged;
+        PanicRestoreService.Shared.StateChanged -= OnStateChanged;
+        PanicRestoreService.Shared.StateChanged += OnStateChanged;
+        TabGroupManager.Shared.GroupsChanged -= OnStateChanged;
+        TabGroupManager.Shared.GroupsChanged += OnStateChanged;
 
         string integrity = WindowReparentingService.GetProcessIntegrityLabel(Environment.ProcessId, out _);
-        ProcessIntegrityText.Text = $"AppLock integrity level: {integrity}";
+        ProcessIntegrityText.Text = $"Mode: Horizontal (Place tabs above) · AppLock integrity: {integrity}";
         RefreshWindows();
-        UpdatePanicStatus();
+        RefreshUiState();
     }
 
     private void TabGroupsPage_Unloaded(object sender, RoutedEventArgs e)
     {
-        PanicRestoreService.Shared.StateChanged -= OnPanicStateChanged;
+        PanicRestoreService.Shared.StateChanged -= OnStateChanged;
+        TabGroupManager.Shared.GroupsChanged -= OnStateChanged;
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
         RefreshWindows();
-        UpdatePanicStatus();
+        RefreshUiState();
     }
 
-    private void OnPanicStateChanged(object? sender, EventArgs e)
+    private void OnStateChanged(object? sender, EventArgs e)
     {
-        DispatcherQueue?.TryEnqueue(UpdatePanicStatus);
+        DispatcherQueue?.TryEnqueue(RefreshUiState);
     }
 
-    private void UpdatePanicStatus()
+    private void RefreshUiState()
     {
-        int count = PanicRestoreService.Shared.TrackedCount;
-        PanicStatusText.Text = count == 0
+        _syncingToggle = true;
+        try
+        {
+            EnabledToggle.IsOn = TabGroupManager.Shared.IsEnabled;
+        }
+        finally
+        {
+            _syncingToggle = false;
+        }
+
+        StatusSummaryText.Text = TabGroupManager.Shared.GetOthersCardSubtitle();
+
+        int tracked = PanicRestoreService.Shared.TrackedCount;
+        PanicStatusText.Text = tracked == 0
             ? "No windows are currently reparented by AppLock."
-            : $"{count} window(s) currently reparented in active spike host(s). Click restore to undo immediately.";
-        UngroupSpikeButton.IsEnabled = _activeHost != null && _activeHost.Handle != IntPtr.Zero;
+            : $"{tracked} window(s) currently reparented. Click restore to undo immediately.";
+
+        var groups = TabGroupManager.Shared.GetActiveGroups();
+        CloseAllGroupsButton.IsEnabled = groups.Count > 0;
+        NoActiveGroupsText.Visibility = groups.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ActiveGroupsPanel.Children.Clear();
+
+        foreach (var group in groups)
+        {
+            var g = group;
+            var grid = new Grid { ColumnSpacing = 12 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var label = new TextBlock
+            {
+                Text = $"Group {g.Id} — {g.TabCount} tab(s) ({g.Placement})",
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 13
+            };
+            Grid.SetColumn(label, 0);
+
+            var ungroupBtn = new Button { Content = "Ungroup" };
+            ungroupBtn.Click += (_, _) =>
+            {
+                g.Dispose();
+                AppendLog($"Ungrouped group {g.Id} and restored its windows.");
+                RefreshWindows();
+            };
+            Grid.SetColumn(ungroupBtn, 1);
+
+            grid.Children.Add(label);
+            grid.Children.Add(ungroupBtn);
+            ActiveGroupsPanel.Children.Add(grid);
+        }
     }
 
     private void RefreshWindows()
@@ -80,7 +128,7 @@ public sealed partial class TabGroupsPage : Page
     {
         string timestamp = DateTime.Now.ToString("HH:mm:ss");
         _log.AppendLine($"[{timestamp}] {line}");
-        SpikeLogBox.Text = _log.ToString();
+        ActivityLogBox.Text = _log.ToString();
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
@@ -89,13 +137,24 @@ public sealed partial class TabGroupsPage : Page
         else Frame.Navigate(typeof(OthersPage));
     }
 
+    private void EnabledToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncingToggle) return;
+        TabGroupManager.Shared.IsEnabled = EnabledToggle.IsOn;
+        AppendLog(EnabledToggle.IsOn
+            ? "Tab Groups enabled (window tracking hook started)."
+            : "Tab Groups disabled — all windows restored.");
+        RefreshUiState();
+        RefreshWindows();
+    }
+
     private void RefreshWindowsButton_Click(object sender, RoutedEventArgs e)
     {
         RefreshWindows();
         AppendLog($"Refreshed window list: {_candidates.Count} candidate top-level window(s).");
     }
 
-    private void GroupTwoButton_Click(object sender, RoutedEventArgs e)
+    private void CreateGroupButton_Click(object sender, RoutedEventArgs e)
     {
         int i1 = FirstWindowCombo.SelectedIndex;
         int i2 = SecondWindowCombo.SelectedIndex;
@@ -112,53 +171,24 @@ public sealed partial class TabGroupsPage : Page
             return;
         }
 
-        var w1 = _candidates[i1];
-        var w2 = _candidates[i2];
-        var placement = PlacementCombo.SelectedIndex == 1 ? TabPlacement.Integrated : TabPlacement.Above;
-
-        _activeHost?.Dispose();
-        _activeHost = new SpikeHostWindow(placement);
-        _activeHost.HostClosed += (_, _) => DispatcherQueue?.TryEnqueue(() =>
-        {
-            _activeHost = null;
-            UpdatePanicStatus();
-        });
-
-        AppendLog($"Created spike host 0x{_activeHost.Handle.ToInt64():X} ({placement}).");
-
-        var r1 = _activeHost.AddWindow(w1.Handle);
-        AppendLog($"Window 1 ({w1.ProcessName}): {r1.Message}");
-
-        var r2 = _activeHost.AddWindow(w2.Handle);
-        AppendLog($"Window 2 ({w2.ProcessName}): {r2.Message}");
-
-        if (!r1.Succeeded && !r2.Succeeded)
-        {
-            AppendLog("Neither window could be reparented. Closing empty spike host.");
-            _activeHost.Dispose();
-            _activeHost = null;
-        }
-
-        UpdatePanicStatus();
+        var (_, logs) = TabGroupManager.Shared.CreateGroup(new[] { _candidates[i1], _candidates[i2] });
+        foreach (var line in logs) AppendLog(line);
+        RefreshUiState();
     }
 
-    private void UngroupSpikeButton_Click(object sender, RoutedEventArgs e)
+    private void CloseAllGroupsButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_activeHost != null)
-        {
-            _activeHost.Dispose();
-            _activeHost = null;
-            AppendLog("Ungrouped active spike host and restored windows.");
-        }
-        UpdatePanicStatus();
+        int restored = TabGroupManager.Shared.RestoreAllAndStop();
+        AppendLog($"Ungrouped all active groups: restored {restored} window(s).");
+        RefreshUiState();
+        RefreshWindows();
     }
 
     private void PanicRestoreButton_Click(object sender, RoutedEventArgs e)
     {
-        int restored = PanicRestoreService.Shared.RestoreAllWindows();
-        _activeHost = null;
-        AppendLog($"PANIC RESTORE executed: restored {restored} tracked window(s) and cleared crash manifest.");
-        UpdatePanicStatus();
+        int restored = TabGroupManager.Shared.DisableAndRestoreAll();
+        AppendLog($"PANIC RESTORE executed: Tab Groups disabled, restored {restored} tracked window(s).");
+        RefreshUiState();
         RefreshWindows();
     }
 }
