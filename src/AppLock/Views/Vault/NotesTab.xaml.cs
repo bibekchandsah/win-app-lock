@@ -169,6 +169,7 @@ public sealed partial class NotesTab : UserControl
     private string _loadedTitle = string.Empty;
     private string _loadedBody = string.Empty;
     private string _editorMode = "edit";
+    private bool _syncingRichBox;
     private string _lastSidebarTagsSignature = string.Empty;
     private int _previewLoadGeneration;
     private ScrollViewer? _editorScrollViewer;
@@ -748,6 +749,8 @@ public sealed partial class NotesTab : UserControl
             EditorPanel.Visibility = Visibility.Visible;
             NoteTitleBox.Text = entry.Title;
             NoteBodyBox.Text = body;
+            if (_editorMode == "auto" && NoteRichBox != null)
+                LoadMarkdownIntoRichBox(body);
             _loadedTitle = NormalizeLineEndings(NoteTitleBox.Text);
             _loadedBody = NormalizeLineEndings(NoteBodyBox.Text);
             RefreshEditorTagChips(entry);
@@ -1188,15 +1191,26 @@ public sealed partial class NotesTab : UserControl
             case "preview":
                 EditCol.Width = new GridLength(0);
                 NoteBodyBox.Visibility = Visibility.Collapsed;
+                NoteRichBox.Visibility = Visibility.Collapsed;
                 PreviewCol.Width = new GridLength(1, GridUnitType.Star);
                 PreviewPane.BorderThickness = new Thickness(0);
                 PreviewPane.Visibility = Visibility.Visible;
                 UpdateMarkdownPreview();
                 break;
             case "auto":
+                EditCol.Width = new GridLength(1, GridUnitType.Star);
+                NoteBodyBox.Visibility = Visibility.Collapsed;
+                NoteRichBox.Visibility = Visibility.Visible;
+                PreviewCol.Width = new GridLength(0);
+                PreviewPane.Visibility = Visibility.Collapsed;
+                LoadMarkdownIntoRichBox(NoteBodyBox.Text ?? string.Empty);
+                NoteRichBox.Focus(FocusState.Programmatic);
+                UpdateActiveStyleIndicators();
+                break;
             case "split":
                 EditCol.Width = new GridLength(1, GridUnitType.Star);
                 NoteBodyBox.Visibility = Visibility.Visible;
+                NoteRichBox.Visibility = Visibility.Collapsed;
                 PreviewCol.Width = new GridLength(1, GridUnitType.Star);
                 PreviewPane.BorderThickness = new Thickness(1, 0, 0, 0);
                 PreviewPane.Visibility = Visibility.Visible;
@@ -1206,10 +1220,169 @@ public sealed partial class NotesTab : UserControl
             default:
                 EditCol.Width = new GridLength(1, GridUnitType.Star);
                 NoteBodyBox.Visibility = Visibility.Visible;
+                NoteRichBox.Visibility = Visibility.Collapsed;
                 PreviewCol.Width = new GridLength(0);
                 PreviewPane.Visibility = Visibility.Collapsed;
                 break;
         }
+    }
+
+    private void LoadMarkdownIntoRichBox(string markdown)
+    {
+        if (NoteRichBox == null) return;
+        _syncingRichBox = true;
+        try
+        {
+            string rtf = BuildThemeAwareRtf(markdown);
+            NoteRichBox.Document.SetText(Microsoft.UI.Text.TextSetOptions.FormatRtf, rtf);
+        }
+        catch
+        {
+            NoteRichBox.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, markdown ?? string.Empty);
+        }
+        finally
+        {
+            _syncingRichBox = false;
+        }
+    }
+
+    private static string BuildThemeAwareRtf(string input)
+    {
+        string rtf = AppLock.WindowIsland.Host.WindowIslandWindow.MarkdownToRtf(input ?? string.Empty);
+        // Adapt default text color to current theme (Light vs Dark)
+        bool isLight = Application.Current?.RequestedTheme == ApplicationTheme.Light;
+        if (isLight && !string.IsNullOrEmpty(rtf))
+        {
+            rtf = rtf.Replace(@"\red255\green255\blue255;", @"\red24\green24\blue24;");
+        }
+        return rtf;
+    }
+
+    private string ReadRichBoxAsMarkdown()
+    {
+        if (NoteRichBox == null) return string.Empty;
+        NoteRichBox.Document.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out string rtf);
+        NoteRichBox.Document.GetText(Microsoft.UI.Text.TextGetOptions.None, out string plain);
+        if (string.IsNullOrWhiteSpace(plain)) return string.Empty;
+
+        // Convert basic inline RTF back to Markdown cleanly.
+        var sb = new System.Text.StringBuilder();
+        var doc = NoteRichBox.Document;
+        string rawPlain = plain.TrimEnd('\r');
+        int len = rawPlain.Length;
+        bool inBold = false, inItalic = false, inUnderline = false, inStrike = false;
+
+        int i = 0;
+        while (i < len)
+        {
+            char ch = rawPlain[i];
+            if (ch == '\r')
+            {
+                if (inStrike) { sb.Append("~~"); inStrike = false; }
+                if (inUnderline) { sb.Append("</u>"); inUnderline = false; }
+                if (inItalic) { sb.Append("*"); inItalic = false; }
+                if (inBold) { sb.Append("**"); inBold = false; }
+                sb.Append('\n');
+                i++;
+                continue;
+            }
+
+            var range = doc.GetRange(i, i + 1);
+            var fmt = range.CharacterFormat;
+            bool b = fmt.Bold == Microsoft.UI.Text.FormatEffect.On;
+            bool it = fmt.Italic == Microsoft.UI.Text.FormatEffect.On;
+            bool u = fmt.Underline != Microsoft.UI.Text.UnderlineType.None && fmt.Underline != Microsoft.UI.Text.UnderlineType.Undefined;
+            bool st = fmt.Strikethrough == Microsoft.UI.Text.FormatEffect.On;
+
+            // Close ended styles
+            if (inStrike && !st) { sb.Append("~~"); inStrike = false; }
+            if (inUnderline && !u) { sb.Append("</u>"); inUnderline = false; }
+            if (inItalic && !it) { sb.Append("*"); inItalic = false; }
+            if (inBold && !b) { sb.Append("**"); inBold = false; }
+
+            // Open newly started styles
+            if (!inBold && b) { sb.Append("**"); inBold = true; }
+            if (!inItalic && it) { sb.Append("*"); inItalic = true; }
+            if (!inUnderline && u) { sb.Append("<u>"); inUnderline = true; }
+            if (!inStrike && st) { sb.Append("~~"); inStrike = true; }
+
+            sb.Append(ch);
+            i++;
+        }
+
+        if (inStrike) sb.Append("~~");
+        if (inUnderline) sb.Append("</u>");
+        if (inItalic) sb.Append("*");
+        if (inBold) sb.Append("**");
+
+        return sb.ToString();
+    }
+
+    private void NoteRichBox_TextChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingEditor || _syncingRichBox || _activeNote == null) return;
+        _syncingRichBox = true;
+        try
+        {
+            string md = ReadRichBoxAsMarkdown();
+            NoteBodyBox.Text = md;
+        }
+        finally
+        {
+            _syncingRichBox = false;
+        }
+        if (NormalizeLineEndings(NoteTitleBox.Text) == _loadedTitle &&
+            NormalizeLineEndings(NoteBodyBox.Text) == _loadedBody)
+            return;
+        MarkDirtyAndScheduleSave();
+    }
+
+    private void NoteRichBox_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto") UpdateActiveStyleIndicators();
+    }
+
+    private void NoteRichBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (!ctrl) return;
+
+        if (e.Key == VirtualKey.B) { e.Handled = true; ApplyRichToggle("bold"); }
+        else if (e.Key == VirtualKey.I) { e.Handled = true; ApplyRichToggle("italic"); }
+        else if (e.Key == VirtualKey.U) { e.Handled = true; ApplyRichToggle("underline"); }
+    }
+
+    private void ApplyRichToggle(string style)
+    {
+        if (NoteRichBox == null) return;
+        var sel = NoteRichBox.Document.Selection;
+        var fmt = sel.CharacterFormat;
+        switch (style)
+        {
+            case "bold":
+                fmt.Bold = fmt.Bold == Microsoft.UI.Text.FormatEffect.On
+                    ? Microsoft.UI.Text.FormatEffect.Off
+                    : Microsoft.UI.Text.FormatEffect.On;
+                break;
+            case "italic":
+                fmt.Italic = fmt.Italic == Microsoft.UI.Text.FormatEffect.On
+                    ? Microsoft.UI.Text.FormatEffect.Off
+                    : Microsoft.UI.Text.FormatEffect.On;
+                break;
+            case "underline":
+                fmt.Underline = fmt.Underline == Microsoft.UI.Text.UnderlineType.Single
+                    ? Microsoft.UI.Text.UnderlineType.None
+                    : Microsoft.UI.Text.UnderlineType.Single;
+                break;
+            case "strike":
+                fmt.Strikethrough = fmt.Strikethrough == Microsoft.UI.Text.FormatEffect.On
+                    ? Microsoft.UI.Text.FormatEffect.Off
+                    : Microsoft.UI.Text.FormatEffect.On;
+                break;
+        }
+        NoteRichBox.Focus(FocusState.Programmatic);
+        UpdateActiveStyleIndicators();
     }
 
     private void NoteBodyBox_SelectionChanged(object sender, RoutedEventArgs e)
@@ -1220,6 +1393,22 @@ public sealed partial class NotesTab : UserControl
     private void UpdateActiveStyleIndicators()
     {
         if (FmtBoldBtn == null || NoteBodyBox == null) return;
+
+        if (_editorMode == "auto" && NoteRichBox != null)
+        {
+            var sel = NoteRichBox.Document.Selection;
+            var fmt = sel.CharacterFormat;
+            var pfmt = sel.ParagraphFormat;
+            FmtBoldBtn.IsChecked = fmt.Bold == Microsoft.UI.Text.FormatEffect.On;
+            FmtItalicBtn.IsChecked = fmt.Italic == Microsoft.UI.Text.FormatEffect.On;
+            FmtUnderlineBtn.IsChecked = fmt.Underline != Microsoft.UI.Text.UnderlineType.None && fmt.Underline != Microsoft.UI.Text.UnderlineType.Undefined;
+            FmtStrikeBtn.IsChecked = fmt.Strikethrough == Microsoft.UI.Text.FormatEffect.On;
+            FmtBulletBtn.IsChecked = pfmt.ListType == Microsoft.UI.Text.MarkerType.Bullet;
+            FmtNumberedBtn.IsChecked = pfmt.ListType == Microsoft.UI.Text.MarkerType.Arabic;
+            FmtChecklistBtn.IsChecked = false;
+            FmtCodeBtn.IsChecked = false;
+            return;
+        }
 
         string text = NoteBodyBox.Text ?? string.Empty;
         int start = Math.Clamp(NoteBodyBox.SelectionStart, 0, text.Length);
@@ -1240,9 +1429,12 @@ public sealed partial class NotesTab : UserControl
             return before && after;
         }
 
-        FmtBoldBtn.IsChecked = IsWrapped("**", "**");
-        bool singleItalic = IsWrapped("*", "*") && !IsWrapped("**", "**");
-        FmtItalicBtn.IsChecked = singleItalic;
+        bool isBoldItalic = IsWrapped("***", "***");
+        bool isBold = isBoldItalic || IsWrapped("**", "**");
+        bool isItalic = isBoldItalic || (IsWrapped("*", "*") && !IsWrapped("**", "**"));
+
+        FmtBoldBtn.IsChecked = isBold;
+        FmtItalicBtn.IsChecked = isItalic;
         FmtUnderlineBtn.IsChecked = IsWrapped("<u>", "</u>");
         FmtStrikeBtn.IsChecked = IsWrapped("~~", "~~");
         FmtCodeBtn.IsChecked = IsWrapped("`", "`");
@@ -1351,24 +1543,92 @@ public sealed partial class NotesTab : UserControl
         UpdateActiveStyleIndicators();
     }
 
-    private void FmtBold_Click(object sender, RoutedEventArgs e) => WrapSelection("**", "**", "bold text");
-    private void FmtItalic_Click(object sender, RoutedEventArgs e) => WrapSelection("*", "*", "italic text");
-    private void FmtUnderline_Click(object sender, RoutedEventArgs e) => WrapSelection("<u>", "</u>", "underlined text");
-    private void FmtStrike_Click(object sender, RoutedEventArgs e) => WrapSelection("~~", "~~", "strikethrough text");
+    private void FmtBold_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto") { ApplyRichToggle("bold"); return; }
+        WrapSelection("**", "**", "bold text");
+    }
+    private void FmtItalic_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto") { ApplyRichToggle("italic"); return; }
+        WrapSelection("*", "*", "italic text");
+    }
+    private void FmtUnderline_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto") { ApplyRichToggle("underline"); return; }
+        WrapSelection("<u>", "</u>", "underlined text");
+    }
+    private void FmtStrike_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto") { ApplyRichToggle("strike"); return; }
+        WrapSelection("~~", "~~", "strikethrough text");
+    }
     private void FmtCode_Click(object sender, RoutedEventArgs e) => WrapSelection("`", "`", "code");
     private void FmtLink_Click(object sender, RoutedEventArgs e) => WrapSelection("[", "](https://)", "link text");
-    private void FmtBulletList_Click(object sender, RoutedEventArgs e) => ToggleListPrefix("bullet");
-    private void FmtNumberedList_Click(object sender, RoutedEventArgs e) => ToggleListPrefix("numbered");
+    private void FmtBulletList_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto" && NoteRichBox != null)
+        {
+            var pf = NoteRichBox.Document.Selection.ParagraphFormat;
+            pf.ListType = pf.ListType == Microsoft.UI.Text.MarkerType.Bullet
+                ? Microsoft.UI.Text.MarkerType.None
+                : Microsoft.UI.Text.MarkerType.Bullet;
+            NoteRichBox.Focus(FocusState.Programmatic);
+            UpdateActiveStyleIndicators();
+            return;
+        }
+        ToggleListPrefix("bullet");
+    }
+    private void FmtNumberedList_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto" && NoteRichBox != null)
+        {
+            var pf = NoteRichBox.Document.Selection.ParagraphFormat;
+            pf.ListType = pf.ListType == Microsoft.UI.Text.MarkerType.Arabic
+                ? Microsoft.UI.Text.MarkerType.None
+                : Microsoft.UI.Text.MarkerType.Arabic;
+            NoteRichBox.Focus(FocusState.Programmatic);
+            UpdateActiveStyleIndicators();
+            return;
+        }
+        ToggleListPrefix("numbered");
+    }
     private void FmtChecklist_Click(object sender, RoutedEventArgs e) => ToggleListPrefix("checklist");
 
     private void FmtHighlightColor_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem item || item.Tag is not string hex) return;
+        if (_editorMode == "auto" && NoteRichBox != null)
+        {
+            string h = hex.TrimStart('#');
+            if (h.Length == 6 &&
+                byte.TryParse(h[0..2], System.Globalization.NumberStyles.HexNumber, null, out byte r) &&
+                byte.TryParse(h[2..4], System.Globalization.NumberStyles.HexNumber, null, out byte g) &&
+                byte.TryParse(h[4..6], System.Globalization.NumberStyles.HexNumber, null, out byte b))
+            {
+                NoteRichBox.Document.Selection.CharacterFormat.BackgroundColor = Windows.UI.Color.FromArgb(255, r, g, b);
+                NoteRichBox.Focus(FocusState.Programmatic);
+            }
+            return;
+        }
         WrapSelection($"<mark bg=\"{hex}\">", "</mark>", "highlighted text");
     }
 
     private void FmtRemoveHighlight_Click(object sender, RoutedEventArgs e)
     {
+        if (_editorMode == "auto" && NoteRichBox != null)
+        {
+            var sel = NoteRichBox.Document.Selection;
+            sel.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out string selRtf);
+            if (!string.IsNullOrEmpty(selRtf))
+            {
+                string stripped = System.Text.RegularExpressions.Regex.Replace(selRtf, @"\\(highlight|cb|chcbpat)\d+\s?", string.Empty);
+                sel.SetText(Microsoft.UI.Text.TextSetOptions.FormatRtf, stripped);
+            }
+            NoteRichBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
         int start = NoteBodyBox.SelectionStart;
         int len = NoteBodyBox.SelectionLength;
         string text = NoteBodyBox.Text ?? string.Empty;

@@ -71,7 +71,8 @@ public static class MarkdownService
         try
         {
             int nextTaskIndex = 0;
-            var doc = Markdown.Parse(markdown, Pipeline);
+            string normalized = NormalizeEmphasisWhitespace(markdown);
+            var doc = Markdown.Parse(normalized, Pipeline);
             foreach (var block in doc)
             {
                 var el = RenderBlock(block, onTaskToggled, attachmentLoader, ref nextTaskIndex);
@@ -1144,6 +1145,89 @@ public static class MarkdownService
             return Color.FromArgb(255, r, g, b);
         }
         return Color.FromArgb(255, 255, 230, 0);
+    }
+
+    /// <summary>
+    /// Moves leading/trailing whitespace outside emphasis delimiters so inputs like
+    /// "**bold text **" or "*italic *" or "~~strike ~~" still render as formatted text.
+    /// Skips fenced code blocks and inline code spans.
+    /// </summary>
+    private static string NormalizeEmphasisWhitespace(string markdown)
+    {
+        if (string.IsNullOrEmpty(markdown)) return markdown;
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        bool inFence = false;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string trimmed = lines[i].TrimStart();
+            if (trimmed.StartsWith("```") || trimmed.StartsWith("~~~"))
+            {
+                inFence = !inFence;
+                continue;
+            }
+            if (inFence) continue;
+
+            // Protect inline code spans
+            var codeSpans = new List<string>();
+            string line = Regex.Replace(lines[i], @"`[^`]+`", m =>
+            {
+                codeSpans.Add(m.Value);
+                return $"\u0001CODE{codeSpans.Count - 1}\u0002";
+            });
+
+            // ***bold italic***
+            line = Regex.Replace(line, @"\*\*\*([^\*\n]+?)\*\*\*", m =>
+            {
+                string raw = m.Groups[1].Value;
+                if (string.IsNullOrWhiteSpace(raw)) return m.Value;
+                string core = raw.Trim();
+                int lead = raw.IndexOf(core, StringComparison.Ordinal);
+                string pre = raw[..lead];
+                string post = raw[(lead + core.Length)..];
+                return $"{pre}***{core}***{post}";
+            });
+
+            // **bold**
+            line = Regex.Replace(line, @"(?<!\*)\*\*([^\*\n]+?)\*\*(?!\*)", m =>
+            {
+                string raw = m.Groups[1].Value;
+                if (string.IsNullOrWhiteSpace(raw)) return m.Value;
+                string core = raw.Trim();
+                int lead = raw.IndexOf(core, StringComparison.Ordinal);
+                string pre = raw[..lead];
+                string post = raw[(lead + core.Length)..];
+                return $"{pre}**{core}**{post}";
+            });
+
+            // *italic*
+            line = Regex.Replace(line, @"(?<!\*)\*(?!\*)([^\*\n]+?)(?<!\*)\*(?!\*)", m =>
+            {
+                string raw = m.Groups[1].Value;
+                if (string.IsNullOrWhiteSpace(raw)) return m.Value;
+                string core = raw.Trim();
+                int lead = raw.IndexOf(core, StringComparison.Ordinal);
+                string pre = raw[..lead];
+                string post = raw[(lead + core.Length)..];
+                return $"{pre}*{core}*{post}";
+            });
+
+            // ~~strikethrough~~
+            line = Regex.Replace(line, @"~~([^~\n]+?)~~", m =>
+            {
+                string raw = m.Groups[1].Value;
+                if (string.IsNullOrWhiteSpace(raw)) return m.Value;
+                string core = raw.Trim();
+                int lead = raw.IndexOf(core, StringComparison.Ordinal);
+                string pre = raw[..lead];
+                string post = raw[(lead + core.Length)..];
+                return $"{pre}~~{core}~~{post}";
+            });
+
+            // Restore inline code spans
+            line = Regex.Replace(line, @"\u0001CODE(\d+)\u0002", m => codeSpans[int.Parse(m.Groups[1].Value)]);
+            lines[i] = line;
+        }
+        return string.Join("\n", lines);
     }
 
     private static Brush? GetBrush(string key)

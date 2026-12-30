@@ -594,6 +594,21 @@
                                  KeyDown="Editor_KeyDown"
                                  AutomationProperties.Name="Note content"/>
 
+                        <RichEditBox Grid.Column="0"
+                                     x:Name="NoteRichBox"
+                                     Visibility="Collapsed"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     Padding="16,12"
+                                     FontSize="13.5"
+                                     PlaceholderText="Start writing…"
+                                     TextWrapping="Wrap"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     TextChanged="NoteRichBox_TextChanged"
+                                     SelectionChanged="NoteRichBox_SelectionChanged"
+                                     KeyDown="NoteRichBox_KeyDown"
+                                     AutomationProperties.Name="Rich note editor"/>
+
                         <Border Grid.Column="1"
                                 x:Name="PreviewPane"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
