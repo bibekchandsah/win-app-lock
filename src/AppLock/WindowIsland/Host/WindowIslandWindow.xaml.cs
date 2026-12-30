@@ -3501,6 +3501,15 @@ public sealed partial class WindowIslandWindow : Window
             }
 
             await Task.Delay(220);
+
+            // Only type into the foreground app if an editable text input box actually has focus.
+            // If the user is on a screen with no input box (e.g. WhatsApp profile), copy to clipboard instead.
+            if (!ToastReplyAutomation.IsFocusedElementEditableInput())
+            {
+                DispatcherQueue.TryEnqueue(() => CopyTextToClipboard(bufferedReply));
+                return;
+            }
+
             try
             {
                 if (!TrySendUnicodeText(bufferedReply))

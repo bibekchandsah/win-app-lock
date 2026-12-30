@@ -22,7 +22,10 @@ public static class ToastReplyAutomation
     private const int UIA_ButtonControlTypeId = 50000;
     private const int UIA_EditControlTypeId = 50004;
     private const int UIA_ListItemControlTypeId = 50007;
+    private const int UIA_DocumentControlTypeId = 50030;
     private const int UIA_WindowControlTypeId = 50032;
+
+    private const int UIA_ValueIsReadOnlyPropertyId = 30046;
 
     private const int UIA_InvokePatternId = 10000;
     private const int UIA_ValuePatternId = 10002;
@@ -137,6 +140,57 @@ public static class ToastReplyAutomation
         [PreserveSig] int Expand();
         [PreserveSig] int Collapse();
         [PreserveSig] int get_CurrentExpandCollapseState(out int retVal);
+    }
+
+    /// <summary>
+    /// Returns true only when the currently focused UI element in the foreground window
+    /// is an enabled, non-read-only text input box (Edit or editable Document).
+    /// Used before typing a reply so we don't type into a non-input screen (e.g. a profile page).
+    /// </summary>
+    public static bool IsFocusedElementEditableInput()
+    {
+        try
+        {
+            var type = Type.GetTypeFromCLSID(CLSID_CUIAutomation);
+            if (type == null) return false;
+            var uia = Activator.CreateInstance(type) as IUIAutomation;
+            if (uia == null) return false;
+
+            if (uia.GetFocusedElement(out var focused) != 0 || focused == null)
+                return false;
+
+            if (focused.get_CurrentIsEnabled(out int enabled) == 0 && enabled == 0)
+                return false;
+
+            if (focused.get_CurrentControlType(out int controlType) != 0)
+                return false;
+
+            if (controlType != UIA_EditControlTypeId && controlType != UIA_DocumentControlTypeId)
+                return false;
+
+            // If ValuePattern is exposed, verify it isn't read-only.
+            var valIid = typeof(IUIAutomationValuePattern).GUID;
+            if (focused.GetCurrentPatternAs(UIA_ValuePatternId, ref valIid, out object valObj) == 0 &&
+                valObj is IUIAutomationValuePattern valPattern)
+            {
+                if (valPattern.get_CurrentIsReadOnly(out int isReadOnly) == 0 && isReadOnly != 0)
+                    return false;
+                return true;
+            }
+
+            // Fallback check on the ValueIsReadOnly property (covers contenteditable / rich inputs).
+            if (focused.GetCurrentPropertyValue(UIA_ValueIsReadOnlyPropertyId, out object roVal) == 0 &&
+                roVal is bool ro && ro)
+            {
+                return false;
+            }
+
+            return controlType == UIA_EditControlTypeId;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void SendWinN()
