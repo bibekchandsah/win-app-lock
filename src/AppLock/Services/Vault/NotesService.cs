@@ -383,7 +383,8 @@ public sealed class NotesService
             ContentType = NoteBodyContentType,
             ObjectId = objFileName,
             IsTrash = true,
-            DeletedTimeUtc = now
+            DeletedTimeUtc = now,
+            NoteMetadataJson = System.Text.Json.JsonSerializer.Serialize(entry)
         };
 
         long oldRevision = _session.Index.Revision;

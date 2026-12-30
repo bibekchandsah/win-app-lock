@@ -26,6 +26,8 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
     public FontStyle TitleFontStyle => _lastTitleFontStyle;
     public Visibility PinnedVisibility => _lastPinnedVisibility;
     public Visibility SensitiveVisibility => _lastSensitiveVisibility;
+    public Visibility AttachmentVisibility => _lastAttachmentVisibility;
+    public string AttachmentTooltip => _lastAttachmentTooltip;
     public string PreviewText => _lastPreviewText;
     public string UpdatedDisplay => _lastUpdatedDisplay;
 
@@ -33,6 +35,8 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
     private FontStyle _lastTitleFontStyle;
     private Visibility _lastPinnedVisibility;
     private Visibility _lastSensitiveVisibility;
+    private Visibility _lastAttachmentVisibility;
+    private string _lastAttachmentTooltip;
     private string _lastPreviewText;
     private string _lastUpdatedDisplay;
 
@@ -43,6 +47,8 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         _lastTitleFontStyle = ComputeTitleFontStyle(entry);
         _lastPinnedVisibility = entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
         _lastSensitiveVisibility = entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
+        _lastAttachmentVisibility = (entry.AttachmentObjectIds?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _lastAttachmentTooltip = ComputeAttachmentTooltip(entry);
         _lastPreviewText = ComputePreview(entry, cachedPreview);
         _lastUpdatedDisplay = ComputeUpdatedDisplay(entry);
     }
@@ -55,6 +61,8 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         FontStyle newStyle = ComputeTitleFontStyle(entry);
         Visibility newPinned = entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
         Visibility newSensitive = entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
+        Visibility newAttach = (entry.AttachmentObjectIds?.Count ?? 0) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string newAttachTip = ComputeAttachmentTooltip(entry);
         string newPreview = ComputePreview(entry, cachedPreview);
         string newUpdated = ComputeUpdatedDisplay(entry);
 
@@ -62,8 +70,16 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
         if (_lastTitleFontStyle != newStyle) { _lastTitleFontStyle = newStyle; Raise(nameof(TitleFontStyle)); }
         if (_lastPinnedVisibility != newPinned) { _lastPinnedVisibility = newPinned; Raise(nameof(PinnedVisibility)); }
         if (_lastSensitiveVisibility != newSensitive) { _lastSensitiveVisibility = newSensitive; Raise(nameof(SensitiveVisibility)); }
+        if (_lastAttachmentVisibility != newAttach) { _lastAttachmentVisibility = newAttach; Raise(nameof(AttachmentVisibility)); }
+        if (_lastAttachmentTooltip != newAttachTip) { _lastAttachmentTooltip = newAttachTip; Raise(nameof(AttachmentTooltip)); }
         if (_lastPreviewText != newPreview) { _lastPreviewText = newPreview; Raise(nameof(PreviewText)); }
         if (_lastUpdatedDisplay != newUpdated) { _lastUpdatedDisplay = newUpdated; Raise(nameof(UpdatedDisplay)); }
+    }
+
+    private static string ComputeAttachmentTooltip(NoteIndexEntry entry)
+    {
+        int count = entry.AttachmentObjectIds?.Count ?? 0;
+        return count == 1 ? "1 attachment" : $"{count} attachments";
     }
 
     private static string ComputeTitle(NoteIndexEntry entry) =>
@@ -559,19 +575,117 @@ public sealed partial class NotesTab : UserControl
         RefreshNoteList();
     }
 
-    private async void NotesListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void NotesListView_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        if (_suppressListSelection) return;
-        if (NotesListView.SelectedItem is not NoteListItemVm vm || _notesService == null)
+        if (_notesService == null) return;
+        if (e.OriginalSource is not FrameworkElement fe || fe.DataContext is not NoteListItemVm vm)
             return;
 
-        if (_activeNote?.Id == vm.Id) return;
+        e.Handled = true;
+        if (_activeNote?.Id != vm.Id)
+        {
+            await OpenNoteAsync(vm.Entry);
+        }
 
+        var entry = _activeNote ?? vm.Entry;
+        var flyout = new MenuFlyout();
+
+        var pinItem = new MenuFlyoutItem
+        {
+            Text = entry.IsPinned ? "Unpin" : "Pin",
+            Icon = new FontIcon { Glyph = "\uE718" }
+        };
+        pinItem.Click += PinNoteMenuItem_Click;
+        flyout.Items.Add(pinItem);
+
+        var archiveItem = new MenuFlyoutItem
+        {
+            Text = entry.IsArchived ? "Restore" : "Archive",
+            Icon = new FontIcon { Glyph = "\uE7B8" }
+        };
+        archiveItem.Click += ArchiveNoteMenuItem_Click;
+        flyout.Items.Add(archiveItem);
+
+        var sensitiveItem = new MenuFlyoutItem
+        {
+            Text = entry.IsSensitive ? "Remove sensitive flag" : "Mark sensitive",
+            Icon = new FontIcon { Glyph = "\uE72E" }
+        };
+        sensitiveItem.Click += SensitiveNoteMenuItem_Click;
+        flyout.Items.Add(sensitiveItem);
+
+        var dupItem = new MenuFlyoutItem
+        {
+            Text = "Duplicate",
+            Icon = new FontIcon { Glyph = "\uE8C8" }
+        };
+        dupItem.Click += DuplicateNoteMenuItem_Click;
+        flyout.Items.Add(dupItem);
+
+        var attachItem = new MenuFlyoutItem
+        {
+            Text = "Attachments…",
+            Icon = new FontIcon { Glyph = "\uE723" }
+        };
+        attachItem.Click += AttachmentsMenuItem_Click;
+        flyout.Items.Add(attachItem);
+
+        var copyItem = new MenuFlyoutItem
+        {
+            Text = "Copy note",
+            Icon = new FontIcon { Glyph = "\uE8C8" }
+        };
+        copyItem.Click += CopyNoteMenuItem_Click;
+        flyout.Items.Add(copyItem);
+
+        var exportSub = new MenuFlyoutSubItem
+        {
+            Text = "Export as",
+            Icon = new FontIcon { Glyph = "\uEDE1" }
+        };
+        foreach (var (label, fmt) in new[] { ("Plain text (.txt)", "txt"), ("Markdown (.md)", "md"), ("Word document (.docx)", "docx"), ("PDF (.pdf)", "pdf") })
+        {
+            var mi = new MenuFlyoutItem { Text = label, Tag = fmt };
+            mi.Click += ExportNoteMenuItem_Click;
+            exportSub.Items.Add(mi);
+        }
+        flyout.Items.Add(exportSub);
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        var deleteItem = new MenuFlyoutItem
+        {
+            Text = "Delete",
+            Icon = new FontIcon { Glyph = "\uE74D" }
+        };
+        deleteItem.Click += DeleteNoteMenuItem_Click;
+        flyout.Items.Add(deleteItem);
+
+        flyout.ShowAt(fe, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+        {
+            Position = e.GetPosition(fe)
+        });
+    }
+
+    private async Task OpenNoteAsync(NoteIndexEntry entry)
+    {
+        if (_notesService == null) return;
         await FlushPendingSaveAsync();
+
+        _suppressListSelection = true;
+        try
+        {
+            var match = _displayedNotes.FirstOrDefault(v => v.Id == entry.Id);
+            if (!ReferenceEquals(NotesListView.SelectedItem, match))
+                NotesListView.SelectedItem = match;
+        }
+        finally
+        {
+            _suppressListSelection = false;
+        }
 
         try
         {
-            var entry = vm.Entry;
             string body = await Task.Run(() => _notesService.ReadNoteBody(entry));
             _searchService.SetCachedBody(entry.Id, body);
             if (!entry.IsSensitive)
@@ -580,15 +694,26 @@ public sealed partial class NotesTab : UserControl
         }
         catch
         {
-            _activeNote = vm.Entry;
+            _activeNote = entry;
             EditorEmptyState.Visibility = Visibility.Collapsed;
             EditorPanel.Visibility = Visibility.Visible;
             _loadingEditor = true;
-            NoteTitleBox.Text = vm.Entry.Title;
+            NoteTitleBox.Text = entry.Title;
             NoteBodyBox.Text = string.Empty;
             _loadingEditor = false;
             SetSaveStatus("Unable to decrypt note", isError: true, showChip: true);
         }
+    }
+
+    private async void NotesListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressListSelection) return;
+        if (NotesListView.SelectedItem is not NoteListItemVm vm || _notesService == null)
+            return;
+
+        if (_activeNote?.Id == vm.Id) return;
+
+        await OpenNoteAsync(vm.Entry);
     }
 
     private void NoteTitleBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -1277,6 +1402,7 @@ public sealed partial class NotesTab : UserControl
                     _session.Index.Updated = DateTime.UtcNow;
                     await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
                     RebuildAttachmentList();
+                    RefreshNoteList(selectNoteId: _activeNote?.Id);
                     VaultDataChanged?.Invoke(this, EventArgs.Empty);
                 };
                 Grid.SetColumn(removeBtn, 2);
@@ -1338,6 +1464,7 @@ public sealed partial class NotesTab : UserControl
                     _activeNote.AttachmentObjectIds.Add(addedItem.Id);
                     await Task.Run(() => VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey));
                 }
+                RefreshNoteList(selectNoteId: _activeNote?.Id);
                 VaultDataChanged?.Invoke(this, EventArgs.Empty);
                 SetSaveStatus("Attachment added", isError: false, showChip: true);
             }

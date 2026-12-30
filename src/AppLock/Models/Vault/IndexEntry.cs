@@ -62,4 +62,8 @@ public class IndexItem
 
     [JsonPropertyName("deletedTimeUtc")]
     public DateTime? DeletedTimeUtc { get; set; }
+
+    [JsonPropertyName("noteMetadataJson")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NoteMetadataJson { get; set; }
 }

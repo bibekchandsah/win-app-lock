@@ -390,21 +390,42 @@ public static class VaultOperations
 
         Guid.TryParseExact(Path.GetFileNameWithoutExtension(item.ObjectId ?? string.Empty), "N", out var bodyObjectId);
 
-        var restored = new NoteIndexEntry
+        NoteIndexEntry? restored = null;
+        if (!string.IsNullOrWhiteSpace(item.NoteMetadataJson))
         {
-            Id = item.Id,
-            Title = title,
-            Tags = new List<string>(),
-            CreatedAtUtc = item.CreatedTimeUtc,
-            UpdatedAtUtc = item.ModifiedTimeUtc,
-            IsPinned = false,
-            IsArchived = false,
-            IsSensitive = false,
-            BodyObjectId = bodyObjectId,
-            BodyPlaintextLength = item.Size,
-            AttachmentObjectIds = new List<Guid>(),
-            SchemaVersion = 1
-        };
+            try
+            {
+                restored = System.Text.Json.JsonSerializer.Deserialize<NoteIndexEntry>(item.NoteMetadataJson);
+            }
+            catch { }
+        }
+
+        if (restored != null)
+        {
+            restored.Id = item.Id;
+            if (bodyObjectId != Guid.Empty) restored.BodyObjectId = bodyObjectId;
+            restored.BodyPlaintextLength = item.Size;
+            restored.Tags = NotesService.NormalizeTags(restored.Tags);
+            restored.AttachmentObjectIds ??= new List<Guid>();
+        }
+        else
+        {
+            restored = new NoteIndexEntry
+            {
+                Id = item.Id,
+                Title = title,
+                Tags = new List<string>(),
+                CreatedAtUtc = item.CreatedTimeUtc,
+                UpdatedAtUtc = item.ModifiedTimeUtc,
+                IsPinned = false,
+                IsArchived = false,
+                IsSensitive = false,
+                BodyObjectId = bodyObjectId,
+                BodyPlaintextLength = item.Size,
+                AttachmentObjectIds = new List<Guid>(),
+                SchemaVersion = 1
+            };
+        }
 
         session.Index.Items.Remove(item);
         if (!session.Index.Notes.Exists(n => n.Id == restored.Id))

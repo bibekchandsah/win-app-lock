@@ -165,6 +165,7 @@
                           SelectionMode="Single"
                           Padding="4,0,4,6"
                           SelectionChanged="NotesListView_SelectionChanged"
+                          RightTapped="NotesListView_RightTapped"
                           AutomationProperties.Name="Notes list">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">
@@ -186,6 +187,7 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0"
                                                Text="{x:Bind DisplayTitle, Mode=OneWay}"
@@ -194,12 +196,18 @@
                                                FontStyle="{x:Bind TitleFontStyle, Mode=OneWay}"
                                                TextTrimming="CharacterEllipsis"/>
                                     <FontIcon Grid.Column="1"
+                                              Glyph="&#xE723;"
+                                              FontSize="10.5"
+                                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                              Visibility="{x:Bind AttachmentVisibility, Mode=OneWay}"
+                                              ToolTipService.ToolTip="{x:Bind AttachmentTooltip, Mode=OneWay}"/>
+                                    <FontIcon Grid.Column="2"
                                               Glyph="&#xE72E;"
                                               FontSize="10.5"
                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                               Visibility="{x:Bind SensitiveVisibility, Mode=OneWay}"
                                               ToolTipService.ToolTip="Sensitive note"/>
-                                    <FontIcon Grid.Column="2"
+                                    <FontIcon Grid.Column="3"
                                               Glyph="&#xE718;"
                                               FontSize="10.5"
                                               Foreground="{ThemeResource AccentFillColorDefaultBrush}"
@@ -374,17 +382,33 @@
                                 </Button.Flyout>
                             </Button>
                             </Grid>
-                            <!-- Inline tag chips + add tag box -->
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <StackPanel x:Name="EditorTagChipsPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"/>
-                                <TextBox x:Name="AddTagBox"
+                            <!-- Inline tag chips (horizontally scrollable) + add tag box -->
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ScrollViewer Grid.Column="0"
+                                              HorizontalScrollMode="Enabled"
+                                              HorizontalScrollBarVisibility="Auto"
+                                              VerticalScrollMode="Disabled"
+                                              VerticalScrollBarVisibility="Disabled"
+                                              VerticalAlignment="Center">
+                                    <StackPanel x:Name="EditorTagChipsPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Padding="0,2"/>
+                                </ScrollViewer>
+                                <TextBox Grid.Column="1"
+                                         x:Name="AddTagBox"
                                          PlaceholderText="+ Tag"
                                          Width="96"
+                                         MinHeight="24"
+                                         Height="24"
                                          FontSize="11.5"
-                                         Padding="6,2"
+                                         Padding="8,0"
+                                         VerticalAlignment="Center"
+                                         VerticalContentAlignment="Center"
                                          KeyDown="AddTagBox_KeyDown"
                                          AutomationProperties.Name="Add tag to note"/>
-                            </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </Border>
 
