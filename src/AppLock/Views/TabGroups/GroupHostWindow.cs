@@ -62,6 +62,7 @@ public sealed class GroupHostWindow : IDisposable
     private readonly List<(RECT Bounds, RECT CloseBounds)> _tabRects = new();
     private RECT _orientToggleRect;
     private RECT _collapseToggleRect;
+    private RECT _addTabRect;
     private readonly Action _panicCloseCallback;
     private int _activeIndex;
     private bool _disposed;
@@ -76,6 +77,7 @@ public sealed class GroupHostWindow : IDisposable
     private int _hoveredCloseIndex = -1;
     private bool _hoveredOrientToggle;
     private bool _hoveredCollapseToggle;
+    private bool _hoveredAddTab;
     private bool _trackingMouseLeave;
     private int _draggingTabIndex = -1;
     private int _dragStartX;
@@ -587,6 +589,7 @@ public sealed class GroupHostWindow : IDisposable
             _tabRects.Clear();
             _orientToggleRect = default;
             _collapseToggleRect = default;
+            _addTabRect = default;
 
             var settings = ServiceContainer.Settings.TabGroups;
             uint bgColor = settings.BackgroundBar ? 0x001E1E1Eu : 0x00171717u;
@@ -627,7 +630,7 @@ public sealed class GroupHostWindow : IDisposable
                 };
                 DrawOrientToggleIcon(hdc, _orientToggleRect, toVertical: true, hovered: _hoveredOrientToggle);
 
-                int maxTabAreaRight = _orientToggleRect.Left - 8;
+                int maxTabAreaRight = _orientToggleRect.Left - 38;
                 int x = 8;
                 for (int i = 0; i < _tabs.Count; i++)
                 {
@@ -685,6 +688,22 @@ public sealed class GroupHostWindow : IDisposable
 
                     x += tabWidth + 5;
                 }
+
+                // "+" Add-tab button placed right after the last tab (like a browser / Groupy)
+                int addBtnSize = Math.Min(28, stripHeight - 8);
+                int addLeft = Math.Min(x + 2, _orientToggleRect.Left - addBtnSize - 6);
+                _addTabRect = new RECT
+                {
+                    Left = addLeft,
+                    Top = (stripHeight - addBtnSize) / 2,
+                    Right = addLeft + addBtnSize,
+                    Bottom = (stripHeight + addBtnSize) / 2
+                };
+                if (_hoveredAddTab)
+                    DrawRoundedRect(hdc, _addTabRect, 6, 0x0038383Au, 0x00505054u);
+                if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
+                SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
+                DrawTextW(hdc, "+", 1, ref _addTabRect, 0x00000025);
             }
             finally
             {
@@ -835,6 +854,16 @@ public sealed class GroupHostWindow : IDisposable
 
             y += rowHeight;
         }
+
+        // "+" Add-tab button at the bottom of the vertical tab list
+        if (y + 34 <= clientH)
+        {
+            _addTabRect = new RECT { Left = sb.Left + 6, Top = y + 2, Right = sb.Right - 6, Bottom = y + 32 };
+            DrawRoundedRect(hdc, _addTabRect, 6, _hoveredAddTab ? 0x0038383Au : 0x00262628u, _hoveredAddTab ? 0x00505054u : 0x00343438u);
+            SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
+            string addLabel = _sidebarCollapsed ? "+" : "+ Add window";
+            DrawTextW(hdc, addLabel, addLabel.Length, ref _addTabRect, 0x00000025);
+        }
     }
 
     private void OnMouseMove(int x, int y)
@@ -920,14 +949,17 @@ public sealed class GroupHostWindow : IDisposable
         }
         bool newHoverOrient = _orientToggleRect.Right > _orientToggleRect.Left && PointInRect(x, y, _orientToggleRect);
         bool newHoverCollapse = _collapseToggleRect.Right > _collapseToggleRect.Left && PointInRect(x, y, _collapseToggleRect);
+        bool newHoverAdd = _addTabRect.Right > _addTabRect.Left && PointInRect(x, y, _addTabRect);
 
         if (newHoverTab != _hoveredTabIndex || newHoverClose != _hoveredCloseIndex ||
-            newHoverOrient != _hoveredOrientToggle || newHoverCollapse != _hoveredCollapseToggle)
+            newHoverOrient != _hoveredOrientToggle || newHoverCollapse != _hoveredCollapseToggle ||
+            newHoverAdd != _hoveredAddTab)
         {
             _hoveredTabIndex = newHoverTab;
             _hoveredCloseIndex = newHoverClose;
             _hoveredOrientToggle = newHoverOrient;
             _hoveredCollapseToggle = newHoverCollapse;
+            _hoveredAddTab = newHoverAdd;
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
 
@@ -985,12 +1017,13 @@ public sealed class GroupHostWindow : IDisposable
     private void OnMouseLeave()
     {
         _trackingMouseLeave = false;
-        if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle)
+        if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle || _hoveredAddTab)
         {
             _hoveredTabIndex = -1;
             _hoveredCloseIndex = -1;
             _hoveredOrientToggle = false;
             _hoveredCollapseToggle = false;
+            _hoveredAddTab = false;
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
     }
@@ -1006,6 +1039,12 @@ public sealed class GroupHostWindow : IDisposable
             _resizeStartX = x;
             _resizeStartWidth = _sidebarWidth;
             SetCapture(Handle);
+            return;
+        }
+
+        if (_addTabRect.Right > _addTabRect.Left && PointInRect(x, y, _addTabRect))
+        {
+            ShowAddWindowMenu();
             return;
         }
 
@@ -1043,6 +1082,48 @@ public sealed class GroupHostWindow : IDisposable
                 }
                 return;
             }
+        }
+    }
+
+    private void ShowAddWindowMenu()
+    {
+        var candidates = _reparenting.EnumerateCandidateWindows();
+        var settings = ServiceContainer.Settings.TabGroups;
+        var available = new List<CandidateWindowInfo>();
+        foreach (var c in candidates)
+        {
+            if (c.Handle == Handle || _tabs.Exists(t => t.Handle == c.Handle.ToInt64())) continue;
+            if (!TabGroupRulesEngine.CanGroupWindow(settings, c.ProcessName, c.ClassName, out _)) continue;
+            available.Add(c);
+        }
+
+        IntPtr hMenu = CreatePopupMenu();
+        if (hMenu == IntPtr.Zero) return;
+        try
+        {
+            if (available.Count == 0)
+            {
+                AppendMenuW(hMenu, 0x0001u /* MF_GRAYED */, IntPtr.Zero, "No eligible ungrouped windows");
+            }
+            else
+            {
+                for (int i = 0; i < available.Count; i++)
+                {
+                    AppendMenuW(hMenu, 0x0000u /* MF_STRING */, new IntPtr(100 + i), available[i].DisplayText);
+                }
+            }
+
+            GetCursorPos(out var pt);
+            uint cmd = TrackPopupMenu(hMenu, 0x0100u /* TPM_RETURNCMD */ | 0x0002u /* TPM_RIGHTBUTTON */, pt.X, pt.Y, 0, Handle, IntPtr.Zero);
+            if (cmd >= 100 && cmd < 100 + available.Count)
+            {
+                var chosen = available[(int)(cmd - 100)];
+                AddWindow(chosen.Handle);
+            }
+        }
+        finally
+        {
+            DestroyMenu(hMenu);
         }
     }
 
@@ -1234,6 +1315,10 @@ public sealed class GroupHostWindow : IDisposable
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
+    [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr hMenu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(IntPtr hMenu, uint uFlags, IntPtr uIDNewItem, string lpNewItem);
+    [DllImport("user32.dll")] private static extern uint TrackPopupMenu(IntPtr hMenu, uint uFlags, int x, int y, int nReserved, IntPtr hWnd, IntPtr prcRect);
     [DllImport("user32.dll")] private static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT lpEventTrack);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateFontW(

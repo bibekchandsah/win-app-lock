@@ -27,6 +27,15 @@ public sealed class WindowReparentingService
     public const long WS_MINIMIZEBOX = 0x00020000L;
     public const long WS_MAXIMIZEBOX = 0x00010000L;
     public const long WS_SYSMENU = 0x00080000L;
+    public const long WS_EX_WINDOWEDGE = 0x00000100L;
+    public const long WS_EX_CLIENTEDGE = 0x00000200L;
+
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWA_BORDER_COLOR = 34;
+    private const int DWMWCP_DEFAULT = 0;
+    private const int DWMWCP_DONOTROUND = 1;
+    private const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
+    private const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF);
 
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
@@ -224,19 +233,26 @@ public sealed class WindowReparentingService
         if (placement == TabPlacement.Integrated)
         {
             long newStyle = snapshot.OriginalStyle;
-            newStyle &= ~(WS_CAPTION | WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+            newStyle &= ~(WS_CAPTION | WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
             newStyle |= WS_CHILD;
             SetLastError(0);
             SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(newStyle));
         }
         else
         {
-            // "Place tabs above" keeps the child's native title bar intact.
-            long newStyle = snapshot.OriginalStyle & ~WS_POPUP;
+            // "Place tabs above" keeps the child's native title bar intact,
+            // but removes outer resize frame/rounded border so it fills the host edge-to-edge.
+            long newStyle = snapshot.OriginalStyle & ~(WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
             newStyle |= WS_CHILD;
             SetLastError(0);
             SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(newStyle));
         }
+
+        long newExStyle = snapshot.OriginalExStyle & ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE);
+        SetWindowLongPtr(childHwnd, GWL_EXSTYLE, new IntPtr(newExStyle));
+
+        // Disable Win11 DWM rounded corners & colored outer border on the hosted child.
+        TrySetDwmSquareBorderless(childHwnd, squareBorderless: true);
 
         SetLastError(0);
         IntPtr prevParent = SetParent(childHwnd, hostHwnd);
@@ -248,6 +264,7 @@ public sealed class WindowReparentingService
             // Roll back style immediately if SetParent did not take effect.
             SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(snapshot.OriginalStyle));
             SetWindowLongPtr(childHwnd, GWL_EXSTYLE, new IntPtr(snapshot.OriginalExStyle));
+            TrySetDwmSquareBorderless(childHwnd, squareBorderless: false);
             return new ReparentOperationResult
             {
                 Succeeded = false,
@@ -285,6 +302,7 @@ public sealed class WindowReparentingService
 
         SetWindowLongPtr(hWnd, GWL_STYLE, new IntPtr(snapshot.OriginalStyle));
         SetWindowLongPtr(hWnd, GWL_EXSTYLE, new IntPtr(snapshot.OriginalExStyle));
+        TrySetDwmSquareBorderless(hWnd, squareBorderless: false);
 
         int width = Math.Max(200, snapshot.OriginalRight - snapshot.OriginalLeft);
         int height = Math.Max(150, snapshot.OriginalBottom - snapshot.OriginalTop);
@@ -466,6 +484,21 @@ public sealed class WindowReparentingService
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    private static void TrySetDwmSquareBorderless(IntPtr hWnd, bool squareBorderless)
+    {
+        try
+        {
+            int corner = squareBorderless ? DWMWCP_DONOTROUND : DWMWCP_DEFAULT;
+            DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+            int border = squareBorderless ? DWMWA_COLOR_NONE : DWMWA_COLOR_DEFAULT;
+            DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref border, sizeof(int));
+        }
+        catch { }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     [DllImport("kernel32.dll")]
     private static extern void SetLastError(uint dwErrCode);
