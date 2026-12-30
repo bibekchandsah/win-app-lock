@@ -321,6 +321,20 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Tab Groups Card Template -->
+        <DataTemplate x:Key="TabGroupsTemplate" x:DataType="local:UtilityCard">
+            <StackPanel Spacing="10" Margin="0,8,0,0">
+                <TextBlock Text="Beta: Combine separate app windows into one tabbed window. Some apps (games, admin-elevated apps, some Store apps) can't be grouped."
+                           FontSize="11"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap"/>
+                <Button Content="Open Tab Groups (Beta)"
+                        Click="OpenTabGroups_Click"
+                        HorizontalAlignment="Left"
+                        AutomationProperties.Name="Open Tab Groups"/>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- Sync Card Template -->
         <DataTemplate x:Key="SyncTemplate" x:DataType="local:UtilityCard">
             <StackPanel Spacing="10" Margin="0,8,0,0">
@@ -423,6 +437,7 @@
                                            SpeedMeterTemplate="{StaticResource SpeedMeterTemplate}"
                                            PcCheckerTemplate="{StaticResource PcCheckerTemplate}"
                                            WindowIslandTemplate="{StaticResource WindowIslandTemplate}"
+                                           TabGroupsTemplate="{StaticResource TabGroupsTemplate}"
                                            SyncTemplate="{StaticResource SyncTemplate}"
                                            FaceLockTemplate="{StaticResource FaceLockTemplate}"
                                            CameraTemplate="{StaticResource CameraTemplate}"/>

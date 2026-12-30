@@ -1,0 +1,454 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using AppLock.Models.TabGroups;
+
+namespace AppLock.Services.TabGroups;
+
+/// <summary>
+/// Minimal Win32 window-reparenting engine used by the Tab Groups Milestone 1 spike.
+/// Records original parent, styles, and placement before calling SetParent so every window
+/// can be restored cleanly on ungroup or panic restore.
+/// </summary>
+public sealed class WindowReparentingService
+{
+    public const int GWL_STYLE = -16;
+    public const int GWL_EXSTYLE = -20;
+
+    public const long WS_CAPTION = 0x00C00000L;
+    public const long WS_THICKFRAME = 0x00040000L;
+    public const long WS_BORDER = 0x00800000L;
+    public const long WS_DLGFRAME = 0x00400000L;
+    public const long WS_CHILD = 0x40000000L;
+    public const long WS_POPUP = 0x80000000L;
+    public const long WS_VISIBLE = 0x10000000L;
+    public const long WS_MINIMIZEBOX = 0x00020000L;
+    public const long WS_MAXIMIZEBOX = 0x00010000L;
+    public const long WS_SYSMENU = 0x00080000L;
+
+    public const uint SWP_NOZORDER = 0x0004;
+    public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint SWP_FRAMECHANGED = 0x0020;
+    public const uint SWP_SHOWWINDOW = 0x0040;
+    public const uint SWP_ASYNCWINDOWPOS = 0x4000;
+
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint TOKEN_QUERY = 0x0008;
+    private const int TokenIntegrityLevel = 25;
+    private const int SW_RESTORE = 9;
+    private const int SW_SHOW = 5;
+
+    private const int SECURITY_MANDATORY_LOW_RID = 0x1000;
+    private const int SECURITY_MANDATORY_MEDIUM_RID = 0x2000;
+    private const int SECURITY_MANDATORY_HIGH_RID = 0x3000;
+    private const int SECURITY_MANDATORY_SYSTEM_RID = 0x4000;
+
+    public List<CandidateWindowInfo> EnumerateCandidateWindows()
+    {
+        var results = new List<CandidateWindowInfo>();
+        int currentPid = Environment.ProcessId;
+
+        EnumWindows((hWnd, _) =>
+        {
+            if (!IsWindowVisible(hWnd)) return true;
+
+            GetWindowThreadProcessId(hWnd, out uint pid);
+            if (pid == 0 || pid == currentPid) return true;
+
+            int len = GetWindowTextLengthW(hWnd);
+            if (len <= 0) return true;
+
+            string title = GetWindowTitle(hWnd);
+            if (string.IsNullOrWhiteSpace(title)) return true;
+
+            string className = GetWindowClassName(hWnd);
+            // Skip shell surfaces
+            if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                return true;
+
+            string procName = "Unknown";
+            try
+            {
+                using var proc = Process.GetProcessById((int)pid);
+                procName = proc.ProcessName;
+            }
+            catch { }
+
+            string integrity = GetProcessIntegrityLabel((int)pid, out int rid);
+            bool isElevated = rid >= SECURITY_MANDATORY_HIGH_RID;
+            bool isUwpFrame = string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase);
+
+            results.Add(new CandidateWindowInfo
+            {
+                Handle = hWnd,
+                ProcessId = (int)pid,
+                ProcessName = procName,
+                Title = title,
+                ClassName = className,
+                IntegrityLabel = integrity,
+                IsElevated = isElevated,
+                IsUwpFrame = isUwpFrame
+            });
+            return true;
+        }, IntPtr.Zero);
+
+        results.Sort((a, b) => string.Compare(a.ProcessName, b.ProcessName, StringComparison.OrdinalIgnoreCase));
+        return results;
+    }
+
+    public static bool IsCurrentProcessElevated()
+    {
+        GetProcessIntegrityLabel(Environment.ProcessId, out int rid);
+        return rid >= SECURITY_MANDATORY_HIGH_RID;
+    }
+
+    public static string GetProcessIntegrityLabel(int pid, out int rid)
+    {
+        rid = -1;
+        IntPtr hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (hProc == IntPtr.Zero) return "Restricted/Unknown";
+
+        IntPtr hToken = IntPtr.Zero;
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            if (!OpenProcessToken(hProc, TOKEN_QUERY, out hToken))
+                return "Unknown";
+
+            GetTokenInformation(hToken, TokenIntegrityLevel, IntPtr.Zero, 0, out uint needed);
+            if (needed == 0) return "Unknown";
+
+            buffer = Marshal.AllocHGlobal((int)needed);
+            if (!GetTokenInformation(hToken, TokenIntegrityLevel, buffer, needed, out _))
+                return "Unknown";
+
+            IntPtr sidPtr = Marshal.ReadIntPtr(buffer);
+            IntPtr countPtr = GetSidSubAuthorityCount(sidPtr);
+            byte count = Marshal.ReadByte(countPtr);
+            if (count == 0) return "Unknown";
+
+            IntPtr ridPtr = GetSidSubAuthority(sidPtr, (uint)(count - 1));
+            rid = Marshal.ReadInt32(ridPtr);
+
+            if (rid >= SECURITY_MANDATORY_SYSTEM_RID) return "System";
+            if (rid >= SECURITY_MANDATORY_HIGH_RID) return "High (Elevated)";
+            if (rid >= SECURITY_MANDATORY_MEDIUM_RID) return "Medium";
+            if (rid >= SECURITY_MANDATORY_LOW_RID) return "Low";
+            return $"RID 0x{rid:X}";
+        }
+        catch
+        {
+            return "Unknown";
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+            if (hToken != IntPtr.Zero) CloseHandle(hToken);
+            CloseHandle(hProc);
+        }
+    }
+
+    public ReparentedWindowSnapshot CaptureSnapshot(IntPtr hWnd, TabPlacement placement)
+    {
+        GetWindowThreadProcessId(hWnd, out uint pid);
+        string procName = "Unknown";
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            procName = p.ProcessName;
+        }
+        catch { }
+
+        var wp = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
+        GetWindowPlacement(hWnd, ref wp);
+
+        return new ReparentedWindowSnapshot
+        {
+            Handle = hWnd.ToInt64(),
+            OriginalParentHandle = GetParent(hWnd).ToInt64(),
+            OriginalStyle = GetWindowLongPtr(hWnd, GWL_STYLE).ToInt64(),
+            OriginalExStyle = GetWindowLongPtr(hWnd, GWL_EXSTYLE).ToInt64(),
+            OriginalLeft = wp.rcNormalPosition.Left,
+            OriginalTop = wp.rcNormalPosition.Top,
+            OriginalRight = wp.rcNormalPosition.Right,
+            OriginalBottom = wp.rcNormalPosition.Bottom,
+            OriginalShowCmd = (int)wp.showCmd,
+            ProcessId = (int)pid,
+            ProcessName = procName,
+            WindowTitle = GetWindowTitle(hWnd),
+            ClassName = GetWindowClassName(hWnd),
+            Placement = placement,
+            CapturedAtUtc = DateTime.UtcNow
+        };
+    }
+
+    public ReparentOperationResult ReparentIntoHost(
+        IntPtr childHwnd,
+        IntPtr hostHwnd,
+        TabPlacement placement,
+        int contentLeft,
+        int contentTop,
+        int contentWidth,
+        int contentHeight)
+    {
+        if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd))
+            return new ReparentOperationResult { Succeeded = false, Message = "Target window handle is invalid or already closed." };
+
+        if (hostHwnd == IntPtr.Zero || !IsWindow(hostHwnd))
+            return new ReparentOperationResult { Succeeded = false, Message = "Host window handle is invalid." };
+
+        GetWindowThreadProcessId(childHwnd, out uint childPid);
+        string childIntegrity = GetProcessIntegrityLabel((int)childPid, out int childRid);
+        string hostIntegrity = GetProcessIntegrityLabel(Environment.ProcessId, out int hostRid);
+
+        // UIPI integrity check — report clearly rather than silently failing or crashing.
+        if (childRid >= 0 && hostRid >= 0 && childRid > hostRid)
+        {
+            return new ReparentOperationResult
+            {
+                Succeeded = false,
+                LastWin32Error = 5, // ERROR_ACCESS_DENIED
+                Message = $"Blocked by UIPI: target integrity is {childIntegrity}, AppLock is {hostIntegrity}."
+            };
+        }
+
+        string className = GetWindowClassName(childHwnd);
+        var snapshot = CaptureSnapshot(childHwnd, placement);
+
+        // Restore minimized/maximized windows before reparenting so coordinates are sane.
+        if (IsIconic(childHwnd) || IsZoomed(childHwnd))
+            ShowWindow(childHwnd, SW_RESTORE);
+
+        if (placement == TabPlacement.Integrated)
+        {
+            long newStyle = snapshot.OriginalStyle;
+            newStyle &= ~(WS_CAPTION | WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+            newStyle |= WS_CHILD;
+            SetLastError(0);
+            SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(newStyle));
+        }
+        else
+        {
+            // "Place tabs above" keeps the child's native title bar intact.
+            long newStyle = snapshot.OriginalStyle & ~WS_POPUP;
+            newStyle |= WS_CHILD;
+            SetLastError(0);
+            SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(newStyle));
+        }
+
+        SetLastError(0);
+        IntPtr prevParent = SetParent(childHwnd, hostHwnd);
+        int setParentErr = Marshal.GetLastWin32Error();
+        IntPtr actualParent = GetParent(childHwnd);
+
+        if (actualParent != hostHwnd)
+        {
+            // Roll back style immediately if SetParent did not take effect.
+            SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(snapshot.OriginalStyle));
+            SetWindowLongPtr(childHwnd, GWL_EXSTYLE, new IntPtr(snapshot.OriginalExStyle));
+            return new ReparentOperationResult
+            {
+                Succeeded = false,
+                LastWin32Error = setParentErr,
+                Message = $"SetParent failed for {snapshot.ProcessName} ({className}). GetLastError={setParentErr}, actualParent=0x{actualParent.ToInt64():X}, prevParent=0x{prevParent.ToInt64():X}."
+            };
+        }
+
+        bool moved = SetWindowPos(
+            childHwnd,
+            IntPtr.Zero,
+            contentLeft,
+            contentTop,
+            Math.Max(100, contentWidth),
+            Math.Max(80, contentHeight),
+            SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
+
+        return new ReparentOperationResult
+        {
+            Succeeded = true,
+            LastWin32Error = setParentErr,
+            Snapshot = snapshot,
+            Message = $"Reparented {snapshot.ProcessName} ({className}) in {placement} mode. SetWindowPos={moved}."
+        };
+    }
+
+    public bool RestoreWindow(ReparentedWindowSnapshot snapshot)
+    {
+        IntPtr hWnd = new(snapshot.Handle);
+        if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
+            return true; // Window was already closed externally; nothing left to strand.
+
+        IntPtr targetParent = new(snapshot.OriginalParentHandle);
+        SetParent(hWnd, targetParent);
+
+        SetWindowLongPtr(hWnd, GWL_STYLE, new IntPtr(snapshot.OriginalStyle));
+        SetWindowLongPtr(hWnd, GWL_EXSTYLE, new IntPtr(snapshot.OriginalExStyle));
+
+        int width = Math.Max(200, snapshot.OriginalRight - snapshot.OriginalLeft);
+        int height = Math.Max(150, snapshot.OriginalBottom - snapshot.OriginalTop);
+
+        SetWindowPos(
+            hWnd,
+            IntPtr.Zero,
+            snapshot.OriginalLeft,
+            snapshot.OriginalTop,
+            width,
+            height,
+            SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+
+        if (snapshot.OriginalShowCmd == 3) // SW_SHOWMAXIMIZED
+            ShowWindow(hWnd, 3);
+        else
+            ShowWindow(hWnd, SW_SHOW);
+
+        return GetParent(hWnd) == targetParent;
+    }
+
+    public static void PositionChildInHost(IntPtr childHwnd, int left, int top, int width, int height, bool visible)
+    {
+        if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd)) return;
+        ShowWindow(childHwnd, visible ? SW_SHOW : 0);
+        if (visible)
+        {
+            SetWindowPos(
+                childHwnd,
+                IntPtr.Zero,
+                left,
+                top,
+                Math.Max(100, width),
+                Math.Max(80, height),
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+
+    public static string GetWindowTitle(IntPtr hWnd)
+    {
+        int len = GetWindowTextLengthW(hWnd);
+        if (len <= 0) return string.Empty;
+        var sb = new StringBuilder(len + 1);
+        _ = GetWindowTextW(hWnd, sb, sb.Capacity);
+        return sb.ToString();
+    }
+
+    public static string GetWindowClassName(IntPtr hWnd)
+    {
+        var sb = new StringBuilder(256);
+        int len = GetClassNameW(hWnd, sb, sb.Capacity);
+        return len > 0 ? sb.ToString() : string.Empty;
+    }
+
+    public static bool IsWindowAlive(IntPtr hWnd) => hWnd != IntPtr.Zero && IsWindow(hWnd);
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X, Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINDOWPLACEMENT
+    {
+        public uint length;
+        public uint flags;
+        public uint showCmd;
+        public POINT ptMinPosition;
+        public POINT ptMaxPosition;
+        public RECT rcNormalPosition;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLengthW(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : new IntPtr(GetWindowLong32(hWnd, nIndex));
+
+    private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) =>
+        IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong) : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    [DllImport("kernel32.dll")]
+    private static extern void SetLastError(uint dwErrCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(
+        IntPtr TokenHandle,
+        int TokenInformationClass,
+        IntPtr TokenInformation,
+        uint TokenInformationLength,
+        out uint ReturnLength);
+
+    [DllImport("advapi32.dll")]
+    private static extern IntPtr GetSidSubAuthorityCount(IntPtr pSid);
+
+    [DllImport("advapi32.dll")]
+    private static extern IntPtr GetSidSubAuthority(IntPtr pSid, uint nSubAuthority);
+}

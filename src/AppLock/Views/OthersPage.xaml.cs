@@ -26,6 +26,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
     public DataTemplate? SpeedMeterTemplate { get; set; }
     public DataTemplate? PcCheckerTemplate { get; set; }
     public DataTemplate? WindowIslandTemplate { get; set; }
+    public DataTemplate? TabGroupsTemplate { get; set; }
     public DataTemplate? SyncTemplate { get; set; }
     public DataTemplate? FaceLockTemplate { get; set; }
     public DataTemplate? CameraTemplate { get; set; }
@@ -48,6 +49,7 @@ public class CardContentTemplateSelector : DataTemplateSelector
                 "speedmeter" => SpeedMeterTemplate,
                 "pcchecker" => PcCheckerTemplate,
                 "windowisland" => WindowIslandTemplate, // Windows Native Island
+                "tabgroups" => TabGroupsTemplate,
                 "sync" => SyncTemplate,
                 "facelock" => FaceLockTemplate,
                 "camera" => CameraTemplate,
@@ -635,6 +637,16 @@ public sealed partial class OthersPage : Page
             },
             new UtilityCard
             {
+                Id = "tabgroups",
+                Order = 95,
+                Icon = "\uE737",
+                Title = "Tab Groups",
+                Description = "Combine separate windows into tabs (Beta)",
+                Status = "Beta",
+                StatusVisibility = Visibility.Visible
+            },
+            new UtilityCard
+            {
                 Id = "camera",
                 Order = 55,
                 Icon = "\uE714", // Camera glyph
@@ -689,6 +701,10 @@ public sealed partial class OthersPage : Page
             else if (card.Id == "windowisland")
             {
                 Frame.Navigate(typeof(WindowIslandSettingsPage));
+            }
+            else if (card.Id == "tabgroups")
+            {
+                Frame.Navigate(typeof(Views.TabGroups.TabGroupsPage));
             }
             else if (card.Id == "clipboard")
             {
@@ -797,6 +813,11 @@ public sealed partial class OthersPage : Page
     private void OpenWindowIslandSettings_Click(object sender, RoutedEventArgs e)
     {
         Frame.Navigate(typeof(WindowIslandSettingsPage));
+    }
+
+    private void OpenTabGroups_Click(object sender, RoutedEventArgs e)
+    {
+        Frame.Navigate(typeof(Views.TabGroups.TabGroupsPage));
     }
 
     private void WindowIslandToggle_Toggled(object sender, RoutedEventArgs e)

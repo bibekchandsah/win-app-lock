@@ -389,7 +389,8 @@ public sealed partial class MainWindow : Window
                         pageType == typeof(CameraPage) ||
                         pageType == typeof(FaceLockPage) ||
                         pageType == typeof(HardwareTestsPage) ||
-                        pageType == typeof(Views.WindowIslandSettingsPage);
+                        pageType == typeof(Views.WindowIslandSettingsPage) ||
+                        pageType == typeof(Views.TabGroups.TabGroupsPage);
 
         bool isDark = IsDarkMode;
         var windowAccentColor = GetWindowAccentColor();
@@ -794,6 +795,7 @@ public sealed partial class MainWindow : Window
         [typeof(BrightnessPage)]           = ("Brightness",         "Display",   "\uE706", "screen display monitors brightness dim"),
         [typeof(EyeCarePage)]              = ("Eye Care",           "Display",   "\uE7C8", "eye care screen warm filter blue light"),
         [typeof(WindowIslandSettingsPage)] = ("Window Island",      "Island",    "\uE78B", "island notch floating bar widget overlay"),
+        [typeof(Views.TabGroups.TabGroupsPage)] = ("Tab Groups",    "Windows",   "\uE737", "tab groups beta reparent combine windows"),
         [typeof(ClipboardSettingsPage)]    = ("Clipboard Settings", "Clipboard", "\uE77F", "clipboard history copy paste settings"),
         [typeof(ClipboardHistoryPage)]     = ("Clipboard History",  "Clipboard", "\uE8C8", "clipboard items list copies history"),
         [typeof(VolumeMixerSettingsPage)]  = ("Volume Mixer",       "Audio",     "\uE767", "audio volume per app mixer sound"),

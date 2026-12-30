@@ -45,6 +45,9 @@ public partial class App : Application
         // Refresh a Run entry written by an older build so the next sign-in opens in the tray.
         AppLock.Services.ServiceContainer.StartupService.UpdateStartupCommandLine();
 
+        // Recover any windows left reparented by a previous unclean shutdown.
+        AppLock.Services.TabGroups.PanicRestoreService.Shared.RecoverFromCrashManifestIfPresent();
+
         // Check for command-line arguments (--minimized for startup)
         var cmdArgs = Environment.GetCommandLineArgs();
         var startMinimized = cmdArgs.Any(arg => arg.Equals("--minimized", StringComparison.OrdinalIgnoreCase) || 
