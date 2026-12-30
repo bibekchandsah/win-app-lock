@@ -3478,11 +3478,15 @@ public sealed partial class WindowIslandWindow : Window
             if (sentInline) return;
 
             // Option 2 fallback: Activate the source app and type the buffered reply into its focused input box.
+            // Give Windows a brief moment if Notification Center just closed via Escape.
+            if (_settings.NotificationsReplyUseActionCenter)
+                await Task.Delay(120);
+
             nint fgBeforeActivate = GetForegroundWindow();
             DispatcherQueue.TryEnqueue(() => TryActivateSourceApp(appName, primaryId, title));
 
             bool focusedTarget = false;
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < 24; i++)
             {
                 await Task.Delay(75);
                 nint fg = GetForegroundWindow();
@@ -3490,6 +3494,11 @@ public sealed partial class WindowIslandWindow : Window
                 {
                     focusedTarget = true;
                     break;
+                }
+                if (i == 6)
+                {
+                    // Retry once in case Notification Center finished dismissing right after the first call.
+                    DispatcherQueue.TryEnqueue(() => TryActivateSourceApp(appName, primaryId, title));
                 }
             }
 
@@ -3500,25 +3509,7 @@ public sealed partial class WindowIslandWindow : Window
                 return;
             }
 
-            // Wait briefly for the target app (especially WebView2/WhatsApp) to settle focus onto an input box.
-            bool inputFocused = false;
-            for (int attempt = 0; attempt < 6; attempt++)
-            {
-                await Task.Delay(attempt == 0 ? 220 : 100);
-                if (ToastReplyAutomation.IsFocusedElementEditableInput())
-                {
-                    inputFocused = true;
-                    break;
-                }
-            }
-
-            // If no editable text input box has focus (e.g. WhatsApp profile page), copy to clipboard instead.
-            if (!inputFocused)
-            {
-                DispatcherQueue.TryEnqueue(() => CopyTextToClipboard(bufferedReply));
-                return;
-            }
-
+            await Task.Delay(220);
             try
             {
                 if (!TrySendUnicodeText(bufferedReply))
@@ -11530,6 +11521,54 @@ public sealed partial class WindowIslandWindow : Window
         return false;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(nint hWnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hWnd, out uint processId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    private static void ForceForegroundWindow(nint target)
+    {
+        if (target == nint.Zero) return;
+        if (IsIconic(target))
+            ShowWindow(target, 9 /* SW_RESTORE */);
+
+        // First attempt normal foreground activation.
+        if (SetForegroundWindow(target) && GetForegroundWindow() == target)
+            return;
+
+        // After Win+N / Escape closes Notification Center, Windows may hold a foreground lock.
+        // Attach input queues briefly with the current foreground window and target so
+        // SetForegroundWindow reliably transfers focus.
+        nint fg = GetForegroundWindow();
+        uint fgThread = fg != nint.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
+        uint targetThread = GetWindowThreadProcessId(target, out _);
+        uint curThread = GetCurrentThreadId();
+        bool attachedFg = false;
+        bool attachedTarget = false;
+        try
+        {
+            if (fgThread != 0 && fgThread != curThread)
+                attachedFg = AttachThreadInput(curThread, fgThread, true);
+            if (targetThread != 0 && targetThread != curThread && targetThread != fgThread)
+                attachedTarget = AttachThreadInput(curThread, targetThread, true);
+
+            BringWindowToTop(target);
+            SetForegroundWindow(target);
+        }
+        finally
+        {
+            if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
+            if (attachedFg) AttachThreadInput(curThread, fgThread, false);
+        }
+    }
+
     private static void TryActivateSourceApp(string appName, string? primaryId, string? notificationTitle = null)
     {
         try
@@ -11625,9 +11664,7 @@ public sealed partial class WindowIslandWindow : Window
             nint target = exactMatch != nint.Zero ? exactMatch : titleMatch;
             if (target != nint.Zero)
             {
-                if (IsIconic(target))
-                    ShowWindow(target, 9 /* SW_RESTORE */);
-                SetForegroundWindow(target);
+                ForceForegroundWindow(target);
                 return;
             }
 
