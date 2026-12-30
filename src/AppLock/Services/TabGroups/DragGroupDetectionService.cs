@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using AppLock.Models.TabGroups;
+using AppLock.Views.TabGroups;
+using Microsoft.UI.Dispatching;
 
 namespace AppLock.Services.TabGroups;
 
@@ -24,7 +26,12 @@ public sealed class DragGroupDetectionService : IDisposable
     private readonly WindowTrackingService _tracking;
     private readonly Func<TabGroupsSettings> _getSettings;
     private readonly Func<IntPtr, bool> _isGroupHost;
+    private readonly Func<IntPtr, (TabPlacement Placement, TabOrientation Orientation)?>? _getHostInfo;
     private Timer? _pollTimer;
+    private DispatcherQueue? _dispatcher;
+    private DragDropIndicator? _indicator;
+    private bool _indicatorVisible;
+    private bool _sourceAllowed = true;
     private IntPtr _draggedHwnd;
     private IntPtr _hoveredTargetHwnd;
     private DateTime _hoverStartUtc;
@@ -36,17 +43,20 @@ public sealed class DragGroupDetectionService : IDisposable
     public DragGroupDetectionService(
         WindowTrackingService tracking,
         Func<TabGroupsSettings> getSettings,
-        Func<IntPtr, bool> isGroupHost)
+        Func<IntPtr, bool> isGroupHost,
+        Func<IntPtr, (TabPlacement Placement, TabOrientation Orientation)?>? getHostInfo = null)
     {
         _tracking = tracking;
         _getSettings = getSettings;
         _isGroupHost = isGroupHost;
+        _getHostInfo = getHostInfo;
     }
 
     public void Start()
     {
         if (_disposed || _running) return;
         _running = true;
+        _dispatcher = DispatcherQueue.GetForCurrentThread();
         _tracking.MoveSizeStarted += OnMoveSizeStarted;
         _tracking.MoveSizeEnded += OnMoveSizeEnded;
     }
@@ -58,6 +68,7 @@ public sealed class DragGroupDetectionService : IDisposable
         _tracking.MoveSizeStarted -= OnMoveSizeStarted;
         _tracking.MoveSizeEnded -= OnMoveSizeEnded;
         StopPolling();
+        StopIndicator();
     }
 
     private void OnMoveSizeStarted(object? sender, IntPtr hwnd)
@@ -65,10 +76,16 @@ public sealed class DragGroupDetectionService : IDisposable
         var settings = _getSettings();
         if (!settings.Enabled || settings.DragGroupMode == DragGroupMode.Off) return;
         if (hwnd == IntPtr.Zero || _isGroupHost(hwnd)) return;
+        StopIndicator();
 
         // Ensure it is a top-level visible window from another process.
         GetWindowThreadProcessId(hwnd, out uint pid);
         if (pid == 0 || pid == Environment.ProcessId) return;
+
+        string sourceProc = GetProcessName(hwnd);
+        string sourceClass = WindowReparentingService.GetWindowClassName(hwnd);
+        _sourceAllowed = TabGroupRulesEngine.CanGroupWindow(settings, sourceProc, sourceClass, out _);
+        if (!_sourceAllowed) return;
 
         lock (_lock)
         {
@@ -98,6 +115,7 @@ public sealed class DragGroupDetectionService : IDisposable
             hoverStart = _hoverStartUtc;
             StopPollingLocked();
         }
+        StopIndicator();
 
         if (source == IntPtr.Zero || target == IntPtr.Zero || source == target) return;
 
@@ -134,7 +152,10 @@ public sealed class DragGroupDetectionService : IDisposable
         }
 
         if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0)
+        {
+            StopIndicator();
             return;
+        }
 
         if (!GetCursorPos(out var pt)) return;
 
@@ -149,6 +170,129 @@ public sealed class DragGroupDetectionService : IDisposable
                 _hoverStartUtc = hit != IntPtr.Zero ? DateTime.UtcNow : DateTime.MinValue;
             }
         }
+
+        UpdateIndicator(dragged, hit, settings);
+    }
+
+    private static double RequiredDelayMs(TabGroupsSettings settings) => settings.DragDelayThreshold switch
+    {
+        DragDelay.Instant => 0,
+        DragDelay.ThirdSecond => 333,
+        DragDelay.OneSecond => 1000,
+        _ => 333
+    };
+
+    private static string GetProcessName(IntPtr hWnd)
+    {
+        try
+        {
+            GetWindowThreadProcessId(hWnd, out uint pid);
+            if (pid == 0) return string.Empty;
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private void UpdateIndicator(IntPtr source, IntPtr target, TabGroupsSettings settings)
+    {
+        if (target == IntPtr.Zero || source == IntPtr.Zero || source == target || !_sourceAllowed)
+        {
+            StopIndicator();
+            return;
+        }
+
+        if (settings.DragGroupMode == DragGroupMode.ModifierKey && !IsShiftPressed() && !IsCtrlPressed())
+        {
+            StopIndicator();
+            return;
+        }
+
+        if (settings.SameAppOnlyUnlessShift && !IsShiftPressed() && !AreSameProcess(source, target))
+        {
+            StopIndicator();
+            return;
+        }
+
+        double requiredMs = RequiredDelayMs(settings);
+        bool ready;
+        lock (_lock)
+        {
+            ready = _hoverStartUtc != DateTime.MinValue &&
+                (DateTime.UtcNow - _hoverStartUtc).TotalMilliseconds >= requiredMs;
+        }
+        if (!ready)
+        {
+            StopIndicator();
+            return;
+        }
+
+        bool isHost = _isGroupHost(target);
+        if (!isHost)
+        {
+            string targetProc = GetProcessName(target);
+            string targetClass = WindowReparentingService.GetWindowClassName(target);
+            if (!TabGroupRulesEngine.CanGroupWindow(settings, targetProc, targetClass, out _))
+            {
+                StopIndicator();
+                return;
+            }
+        }
+
+        if (!GetWindowRect(target, out var r)) { StopIndicator(); return; }
+        int x = r.Left;
+        int y = r.Top;
+        int w = Math.Max(1, r.Right - r.Left);
+        int h = Math.Max(1, r.Bottom - r.Top);
+
+        bool integrated;
+        if (isHost)
+        {
+            var info = _getHostInfo?.Invoke(target);
+            integrated = info.HasValue &&
+                info.Value.Placement == TabPlacement.Integrated &&
+                info.Value.Orientation == TabOrientation.Horizontal;
+        }
+        else
+        {
+            integrated = settings.DefaultPlacement == TabPlacement.Integrated &&
+                WindowReparentingService.CanSafelyIntegrate(target, out _);
+        }
+
+        string title = integrated ? WindowReparentingService.GetWindowTitle(source) : string.Empty;
+        if (integrated && string.IsNullOrWhiteSpace(title))
+            title = GetProcessName(source);
+
+        void Apply()
+        {
+            if (_draggedHwnd != source) return;
+            _indicator ??= new DragDropIndicator();
+            if (integrated)
+                _indicator.ShowIntegratedPreview(x, y, w, h, source, title, isHost);
+            else
+                _indicator.ShowInsertOverlay(x, y, w, h);
+            _indicatorVisible = true;
+        }
+
+        var dq = _dispatcher;
+        if (dq != null) dq.TryEnqueue(Apply);
+        else Apply();
+    }
+
+    private void StopIndicator()
+    {
+        if (!_indicatorVisible && _indicator == null) return;
+        void Apply()
+        {
+            _indicator?.Hide();
+            _indicatorVisible = false;
+        }
+        var dq = _dispatcher;
+        if (dq != null) dq.TryEnqueue(Apply);
+        else Apply();
     }
 
     private IntPtr FindDropTargetUnderCursor(POINT pt, IntPtr draggedHwnd, bool wholeWindow)

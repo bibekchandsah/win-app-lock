@@ -97,6 +97,7 @@ public sealed class GroupHostWindow : IDisposable
     private bool _dragMoved;
     private IntPtr _fontRegular;
     private IntPtr _fontSemibold;
+    private IntPtr _compositeIcon;
     private readonly Dictionary<long, (IntPtr Icon, bool Owned)> _tabIcons = new();
 
     private const uint WM_GETICON = 0x007F;
@@ -670,6 +671,43 @@ public sealed class GroupHostWindow : IDisposable
                 DestroyIcon(entry.Icon);
         }
         _tabIcons.Clear();
+        if (_compositeIcon != IntPtr.Zero)
+        {
+            DestroyIcon(_compositeIcon);
+            _compositeIcon = IntPtr.Zero;
+        }
+    }
+
+    private IntPtr BuildCompositeTaskbarIcon()
+    {
+        try
+        {
+            int count = Math.Min(4, _tabs.Count);
+            if (count <= 1) return IntPtr.Zero;
+
+            using var bmp = new System.Drawing.Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                g.Clear(System.Drawing.Color.Transparent);
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                const int cell = 16;
+                for (int i = 0; i < count; i++)
+                {
+                    IntPtr icon = GetTabIcon(_tabs[i]);
+                    if (icon == IntPtr.Zero) continue;
+                    using var appIcon = System.Drawing.Icon.FromHandle(icon);
+                    using var appBmp = appIcon.ToBitmap();
+                    int col = i % 2;
+                    int row = i / 2;
+                    g.DrawImage(appBmp, new System.Drawing.Rectangle(col * cell, row * cell, cell, cell));
+                }
+            }
+            return bmp.GetHicon();
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
     }
 
     private static bool IsReplacingNativeTabs(ReparentedWindowSnapshot tab) =>
@@ -699,6 +737,21 @@ public sealed class GroupHostWindow : IDisposable
         if (_tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count)
         {
             IntPtr activeIcon = GetTabIcon(_tabs[_activeIndex]);
+            if (ServiceContainer.Settings.TabGroups.TaskbarButtons == TaskbarButtonMode.ShowCombined && _tabs.Count > 1)
+            {
+                IntPtr composite = BuildCompositeTaskbarIcon();
+                if (composite != IntPtr.Zero)
+                {
+                    if (_compositeIcon != IntPtr.Zero) DestroyIcon(_compositeIcon);
+                    _compositeIcon = composite;
+                    activeIcon = composite;
+                }
+            }
+            else if (_compositeIcon != IntPtr.Zero)
+            {
+                DestroyIcon(_compositeIcon);
+                _compositeIcon = IntPtr.Zero;
+            }
             if (activeIcon != IntPtr.Zero)
             {
                 SendMessageW(Handle, WM_SETICON, new IntPtr(ICON_SMALL), activeIcon);

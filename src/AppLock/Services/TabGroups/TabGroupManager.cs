@@ -29,7 +29,8 @@ public sealed class TabGroupManager
         _dragDetection = new DragGroupDetectionService(
             _tracking,
             () => ServiceContainer.Settings.TabGroups,
-            IsGroupHostWindow);
+            IsGroupHostWindow,
+            GetHostInfo);
         _dragDetection.DropGroupRequested += OnDropGroupRequested;
         _hoverReveal = new TitleHoverRevealService(
             () => ServiceContainer.Settings.TabGroups,
@@ -90,6 +91,15 @@ public sealed class TabGroupManager
     private bool IsGroupHostWindow(IntPtr hWnd)
     {
         lock (_lock) return _groups.Exists(g => g.Handle == hWnd);
+    }
+
+    private (TabPlacement Placement, TabOrientation Orientation)? GetHostInfo(IntPtr hWnd)
+    {
+        lock (_lock)
+        {
+            var group = _groups.Find(g => g.Handle == hWnd);
+            return group == null ? null : (group.Placement, group.Orientation);
+        }
     }
 
     private void OnDropGroupRequested(object? sender, (IntPtr SourceHwnd, IntPtr TargetHwnd) e)
