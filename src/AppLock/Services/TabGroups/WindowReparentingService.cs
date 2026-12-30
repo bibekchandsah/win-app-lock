@@ -27,6 +27,8 @@ public sealed class WindowReparentingService
     public const long WS_MINIMIZEBOX = 0x00020000L;
     public const long WS_MAXIMIZEBOX = 0x00010000L;
     public const long WS_SYSMENU = 0x00080000L;
+    public const long WS_MAXIMIZE = 0x01000000L;
+    public const long WS_MINIMIZE = 0x20000000L;
     public const long WS_EX_WINDOWEDGE = 0x00000100L;
     public const long WS_EX_CLIENTEDGE = 0x00000200L;
 
@@ -233,7 +235,7 @@ public sealed class WindowReparentingService
         if (placement == TabPlacement.Integrated)
         {
             long newStyle = snapshot.OriginalStyle;
-            newStyle &= ~(WS_CAPTION | WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+            newStyle &= ~(WS_CAPTION | WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_MAXIMIZE | WS_MINIMIZE);
             newStyle |= WS_CHILD;
             SetLastError(0);
             SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(newStyle));
@@ -242,7 +244,9 @@ public sealed class WindowReparentingService
         {
             // "Place tabs above" keeps the child's native title bar intact,
             // but removes outer resize frame/rounded border so it fills the host edge-to-edge.
-            long newStyle = snapshot.OriginalStyle & ~(WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
+            // Max/minimize flags must go, otherwise a formerly maximized window (Office apps
+            // open maximized by default) stays larger than the host content area and is clipped.
+            long newStyle = snapshot.OriginalStyle & ~(WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MAXIMIZE | WS_MINIMIZE);
             newStyle |= WS_CHILD;
             SetLastError(0);
             SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(newStyle));
@@ -273,6 +277,7 @@ public sealed class WindowReparentingService
             };
         }
 
+        EnableWindow(childHwnd, true);
         bool moved = SetWindowPos(
             childHwnd,
             IntPtr.Zero,
@@ -280,7 +285,7 @@ public sealed class WindowReparentingService
             contentTop,
             Math.Max(100, contentWidth),
             Math.Max(80, contentHeight),
-            SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
+            SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
 
         return new ReparentOperationResult
         {
@@ -481,6 +486,9 @@ public sealed class WindowReparentingService
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);

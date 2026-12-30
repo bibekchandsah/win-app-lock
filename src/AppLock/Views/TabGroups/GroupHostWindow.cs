@@ -32,7 +32,9 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_PAINT = 0x000F;
     private const uint WM_CLOSE = 0x0010;
     private const uint WM_ERASEBKGND = 0x0014;
+    private const uint WM_PARENTNOTIFY = 0x0210;
     private const uint WM_LBUTTONDOWN = 0x0201;
+    private const uint WM_LBUTTONDBLCLK = 0x0203;
     private const uint WM_LBUTTONUP = 0x0202;
     private const uint WM_MOUSEMOVE = 0x0200;
     private const uint WM_MOUSELEAVE = 0x02A3;
@@ -47,6 +49,8 @@ public sealed class GroupHostWindow : IDisposable
     private const int TRANSPARENT = 1;
     private const int PS_SOLID = 0;
     private const uint TME_LEAVE = 0x00000002;
+    private const uint WM_FOCUS_HOSTED = 0x8000 + 0x22;
+    private const int WH_MOUSE_LL = 14;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_FRAMECHANGED = 0x0020;
@@ -55,6 +59,8 @@ public sealed class GroupHostWindow : IDisposable
     private static bool _classRegistered;
     private static WndProcDelegate? _wndProcRef;
     private static readonly Dictionary<IntPtr, GroupHostWindow> _instances = new();
+    private static IntPtr _mouseHook;
+    private static LowLevelMouseProc? _mouseHookProcRef;
 
     private readonly WindowReparentingService _reparenting = new();
     private readonly WindowTrackingService _tracking;
@@ -202,6 +208,40 @@ public sealed class GroupHostWindow : IDisposable
         SwitchToTab(next);
     }
 
+    private static void FocusForeignWindow(IntPtr host, IntPtr target)
+    {
+        if (target == IntPtr.Zero) return;
+        uint tid = GetWindowThreadProcessId(target, out _);
+        uint cur = GetCurrentThreadId();
+        bool attached = tid != 0 && tid != cur && AttachThreadInput(cur, tid, true);
+        SetForegroundWindow(host);
+        SetFocus(target);
+        if (attached) AttachThreadInput(cur, tid, false);
+    }
+
+    private void FocusActiveTab()
+    {
+        if (_tabs.Count == 0 || _activeIndex < 0 || _activeIndex >= _tabs.Count) return;
+        FocusForeignWindow(Handle, new IntPtr(_tabs[_activeIndex].Handle));
+    }
+
+    private void FocusClickedHostedControl()
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        GetCursorPos(out var pt);
+        IntPtr target = WindowFromPoint(pt);
+        FocusHostedTarget(target);
+    }
+
+    private void FocusHostedTarget(IntPtr target)
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        if (target == IntPtr.Zero || target == Handle) return;
+        // Only forward focus into windows that belong to this group host.
+        if (GetAncestor(target, 2 /* GA_ROOT */) != Handle) return;
+        FocusForeignWindow(Handle, target);
+    }
+
     private static uint ParseColorRefBgr(string? hex, uint fallbackBgr = 0x00D47800u)
     {
         if (string.IsNullOrWhiteSpace(hex)) return fallbackBgr;
@@ -267,6 +307,7 @@ public sealed class GroupHostWindow : IDisposable
         _fontSemibold = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
 
         _instances[Handle] = this;
+        EnsureMouseHook();
         _panicCloseCallback = DisposeWithoutRestoringAgain;
         PanicRestoreService.Shared.RegisterHostCloseCallback(_panicCloseCallback);
 
@@ -276,6 +317,46 @@ public sealed class GroupHostWindow : IDisposable
 
         ShowWindow(Handle, SW_SHOW);
         UpdateWindow(Handle);
+    }
+
+    /// <summary>
+    /// Low-level mouse hook: forwards keyboard focus into the clicked hosted control.
+    /// Without this, cross-process child windows receive the click but never take keyboard focus.
+    /// </summary>
+    private static void EnsureMouseHook()
+    {
+        if (_mouseHook != IntPtr.Zero) return;
+        _mouseHookProcRef ??= StaticMouseHook;
+        _mouseHook = SetWindowsHookExW(WH_MOUSE_LL, _mouseHookProcRef, GetModuleHandleW(null), 0);
+    }
+
+    private static void ReleaseMouseHookIfUnused()
+    {
+        if (_instances.Count > 0 || _mouseHook == IntPtr.Zero) return;
+        UnhookWindowsHookEx(_mouseHook);
+        _mouseHook = IntPtr.Zero;
+    }
+
+    private static IntPtr StaticMouseHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && wParam == new IntPtr(WM_LBUTTONDOWN))
+        {
+            try
+            {
+                int x = Marshal.ReadInt32(lParam);
+                int y = Marshal.ReadInt32(lParam, 4);
+                var pt = new POINT { X = x, Y = y };
+                IntPtr target = WindowFromPoint(pt);
+                if (target != IntPtr.Zero)
+                {
+                    IntPtr root = GetAncestor(target, 2 /* GA_ROOT */);
+                    if (_instances.ContainsKey(root))
+                        PostMessageW(root, WM_FOCUS_HOSTED, target, IntPtr.Zero);
+                }
+            }
+            catch { }
+        }
+        return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
     }
 
     private void OnForegroundChanged(object? sender, IntPtr hwnd)
@@ -345,6 +426,7 @@ public sealed class GroupHostWindow : IDisposable
             UpdateHostTitle();
             InvalidateRect(Handle, IntPtr.Zero, false);
             TabsChanged?.Invoke(this, EventArgs.Empty);
+            FocusActiveTab();
         }
 
         return result;
@@ -358,6 +440,7 @@ public sealed class GroupHostWindow : IDisposable
         TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
         UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
+        FocusActiveTab();
     }
 
     public void DetachTabAt(int index)
@@ -547,6 +630,7 @@ public sealed class GroupHostWindow : IDisposable
             _instances.Remove(h);
             DestroyWindow(h);
         }
+        ReleaseMouseHookIfUnused();
         GroupClosed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -663,6 +747,7 @@ public sealed class GroupHostWindow : IDisposable
             _instances.Remove(h);
             DestroyWindow(h);
         }
+        ReleaseMouseHookIfUnused();
         GroupClosed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1211,34 +1296,10 @@ public sealed class GroupHostWindow : IDisposable
             available.Add(c);
         }
 
-        IntPtr hMenu = CreatePopupMenu();
-        if (hMenu == IntPtr.Zero) return;
-        try
-        {
-            if (available.Count == 0)
-            {
-                AppendMenuW(hMenu, 0x0001u /* MF_GRAYED */, IntPtr.Zero, "No eligible ungrouped windows");
-            }
-            else
-            {
-                for (int i = 0; i < available.Count; i++)
-                {
-                    AppendMenuW(hMenu, 0x0000u /* MF_STRING */, new IntPtr(100 + i), available[i].DisplayText);
-                }
-            }
-
-            GetCursorPos(out var pt);
-            uint cmd = TrackPopupMenu(hMenu, 0x0100u /* TPM_RETURNCMD */ | 0x0002u /* TPM_RIGHTBUTTON */, pt.X, pt.Y, 0, Handle, IntPtr.Zero);
-            if (cmd >= 100 && cmd < 100 + available.Count)
-            {
-                var chosen = available[(int)(cmd - 100)];
-                AddWindow(chosen.Handle);
-            }
-        }
-        finally
-        {
-            DestroyMenu(hMenu);
-        }
+        GetCursorPos(out var pt);
+        var chosen = AddWindowMenu.Show(Handle, pt.X, pt.Y, available);
+        if (chosen != null)
+            AddWindow(chosen.Handle);
     }
 
     private void OnLeftButtonUp()
@@ -1339,6 +1400,14 @@ public sealed class GroupHostWindow : IDisposable
                 case WM_LBUTTONUP:
                     self.OnLeftButtonUp();
                     return IntPtr.Zero;
+                case WM_PARENTNOTIFY:
+                    int notifyEvent = (int)(wParam.ToInt64() & 0xFFFF);
+                    if (notifyEvent == WM_LBUTTONDOWN || notifyEvent == WM_LBUTTONDBLCLK)
+                        self.FocusClickedHostedControl();
+                    break;
+                case WM_FOCUS_HOSTED:
+                    self.FocusHostedTarget(wParam);
+                    return IntPtr.Zero;
                 case WM_MBUTTONDOWN:
                     int mx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                     int my = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
@@ -1406,6 +1475,18 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern IntPtr SetCapture(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT lpPoint);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookExW(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool UpdateWindow(IntPtr hWnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
