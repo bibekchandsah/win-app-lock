@@ -170,6 +170,7 @@ public static class ToastReplyAutomation
         {
             object? uiaObj = null;
             bool openedCenter = false;
+            bool sent = false;
             nint prevForeground = GetForegroundWindow();
             try
             {
@@ -182,7 +183,10 @@ public static class ToastReplyAutomation
 
                 // 1. First try any already-visible toast banner or already-open Notification Center.
                 if (TryReplyInVisibleNotifications(uia, root, appName, title, replyText))
+                {
+                    sent = true;
                     return true;
+                }
 
                 // Respect user preference to never pop open Notification Center.
                 if (!allowOpenNotificationCenter)
@@ -197,6 +201,7 @@ public static class ToastReplyAutomation
                     await Task.Delay(50);
                     if (TryReplyInVisibleNotifications(uia, root, appName, title, replyText))
                     {
+                        sent = true;
                         await Task.Delay(80);
                         SendEscape();
                         await Task.Delay(60);
@@ -204,9 +209,10 @@ public static class ToastReplyAutomation
                     }
                 }
 
-                // Nothing matched — close Notification Center so the fallback can focus the app cleanly.
+                // Nothing matched — close Notification Center and give it time to dismiss cleanly
+                // before Option 2 activates the source app and pastes.
                 SendEscape();
-                await Task.Delay(60);
+                await Task.Delay(180);
                 return false;
             }
             catch
@@ -219,7 +225,9 @@ public static class ToastReplyAutomation
             }
             finally
             {
-                if (openedCenter && prevForeground != nint.Zero)
+                // Only restore previous foreground if we actually sent inline;
+                // when falling back to Option 2, we are about to activate the source app next.
+                if (openedCenter && sent && prevForeground != nint.Zero)
                 {
                     try { SetForegroundWindow(prevForeground); } catch { }
                 }

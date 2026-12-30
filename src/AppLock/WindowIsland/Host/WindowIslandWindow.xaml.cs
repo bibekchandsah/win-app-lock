@@ -3402,14 +3402,15 @@ public sealed partial class WindowIslandWindow : Window
             if (sentInline) return;
 
             // Option 2 fallback: Activate the source app and auto-paste via Ctrl+V.
+            nint fgBeforeActivate = GetForegroundWindow();
             DispatcherQueue.TryEnqueue(() => TryActivateSourceApp(appName, primaryId, title));
 
             bool focusedTarget = false;
-            for (int i = 0; i < 16; i++)
+            for (int i = 0; i < 20; i++)
             {
                 await Task.Delay(75);
                 nint fg = GetForegroundWindow();
-                if (fg != nint.Zero && fg != islandHwnd)
+                if (fg != nint.Zero && fg != islandHwnd && (fg != fgBeforeActivate || i >= 8))
                 {
                     focusedTarget = true;
                     break;
@@ -3418,7 +3419,7 @@ public sealed partial class WindowIslandWindow : Window
 
             if (!focusedTarget) return;
 
-            await Task.Delay(180);
+            await Task.Delay(220);
             try { SendCtrlVKeystroke(); } catch { }
         });
     }
