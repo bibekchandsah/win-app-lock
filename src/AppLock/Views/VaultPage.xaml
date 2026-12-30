@@ -21,7 +21,7 @@
         <!-- Command Bar -->
         <CommandBar Grid.Row="0" DefaultLabelPosition="Right" HorizontalAlignment="Stretch" Background="Transparent">
             <AppBarButton x:Name="AllNotesButton" Label="Notes" Click="AllNotesButton_Click"
-                          ToolTipService.ToolTip="View all notes across unlocked vaults (requires admin password)">
+                          ToolTipService.ToolTip="View all notes across unlocked vaults">
                 <AppBarButton.Icon>
                     <FontIcon Glyph="&#xE70B;"/>
                 </AppBarButton.Icon>

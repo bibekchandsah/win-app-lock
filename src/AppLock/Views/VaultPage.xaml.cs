@@ -71,16 +71,8 @@ public sealed partial class VaultPage : Page
 
     // ---- All Notes ----------------------------------------------------
 
-    private async void AllNotesButton_Click(object sender, RoutedEventArgs e)
+    private void AllNotesButton_Click(object sender, RoutedEventArgs e)
     {
-        var authDlg = new AuthDialog(ServiceContainer.AuthService)
-        {
-            XamlRoot = this.XamlRoot,
-            IntroText = "Enter your admin password to view all notes."
-        };
-        await authDlg.ShowAsync();
-        if (!authDlg.IsAuthenticated) return;
-
         Frame.Navigate(typeof(AllNotesPage));
     }
 
