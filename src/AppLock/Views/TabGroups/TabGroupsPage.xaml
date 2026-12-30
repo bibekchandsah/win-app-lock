@@ -169,6 +169,75 @@
                 </StackPanel>
             </Border>
 
+            <!-- Grouping & Closing Behavior Card (Milestone 3) -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="18">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Drag-to-group &amp; closing behavior"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0"
+                                  x:Name="DragModeCombo"
+                                  Header="Manual grouping by drag and drop"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="GroupingSetting_Changed">
+                            <ComboBoxItem Content="Always group when dropped on title bar"/>
+                            <ComboBoxItem Content="Hold Shift or Ctrl to group"/>
+                            <ComboBoxItem Content="Off"/>
+                        </ComboBox>
+                        <ComboBox Grid.Column="1"
+                                  x:Name="DragDelayCombo"
+                                  Header="Hold delay threshold"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="GroupingSetting_Changed">
+                            <ComboBoxItem Content="Instant"/>
+                            <ComboBoxItem Content="Held for ~1/3 second"/>
+                            <ComboBoxItem Content="Held for ~1 second"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0"
+                                  x:Name="CloseBehaviorCombo"
+                                  Header="Close button behavior (hold Ctrl to override)"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="GroupingSetting_Changed">
+                            <ComboBoxItem Content="Closes the entire group"/>
+                            <ComboBoxItem Content="Closes only the active window"/>
+                        </ComboBox>
+                        <ComboBox Grid.Column="1"
+                                  x:Name="MiddleClickCombo"
+                                  Header="Middle-click on a tab"
+                                  HorizontalAlignment="Stretch"
+                                  SelectionChanged="GroupingSetting_Changed">
+                            <ComboBoxItem Content="Nothing"/>
+                            <ComboBoxItem Content="Detach / close tab"/>
+                        </ComboBox>
+                    </Grid>
+
+                    <ToggleSwitch x:Name="WholeWindowDropToggle"
+                                  Header="Use the entire window as a drop target (default: title bar only)"
+                                  Toggled="GroupingSetting_Toggled"/>
+                    <ToggleSwitch x:Name="SameAppOnlyToggle"
+                                  Header="Only allow windows from the same app unless Shift is held"
+                                  Toggled="GroupingSetting_Toggled"/>
+                </StackPanel>
+            </Border>
+
             <!-- Active Groups Card -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

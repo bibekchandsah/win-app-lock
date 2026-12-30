@@ -11,6 +11,7 @@ namespace AppLock.Services.TabGroups;
 public sealed class WindowTrackingService : IDisposable
 {
     private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    private const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A;
     private const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
     private const uint EVENT_OBJECT_DESTROY = 0x8001;
     private const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
@@ -27,6 +28,7 @@ public sealed class WindowTrackingService : IDisposable
     private bool _disposed;
 
     public event EventHandler<IntPtr>? ForegroundChanged;
+    public event EventHandler<IntPtr>? MoveSizeStarted;
     public event EventHandler<IntPtr>? MoveSizeEnded;
     public event EventHandler<(IntPtr Handle, string NewTitle)>? WindowTitleChanged;
     public event EventHandler<IntPtr>? WindowDestroyed;
@@ -43,7 +45,7 @@ public sealed class WindowTrackingService : IDisposable
         if (_disposed || IsRunning) return;
         uint flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         _foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _callback, 0, 0, flags);
-        _moveSizeHook = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, _callback, 0, 0, flags);
+        _moveSizeHook = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, _callback, 0, 0, flags);
         _objectHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, _callback, 0, 0, flags);
     }
 
@@ -80,6 +82,11 @@ public sealed class WindowTrackingService : IDisposable
         {
             case EVENT_SYSTEM_FOREGROUND:
                 ForegroundChanged?.Invoke(this, hwnd);
+                break;
+
+            case EVENT_SYSTEM_MOVESIZESTART:
+                if (idObject == OBJID_WINDOW)
+                    MoveSizeStarted?.Invoke(this, hwnd);
                 break;
 
             case EVENT_SYSTEM_MOVESIZEEND:

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AppLock.Models.TabGroups;
+using AppLock.Services;
 using AppLock.Services.TabGroups;
 
 namespace AppLock.Views.TabGroups;
@@ -25,6 +26,7 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_CLOSE = 0x0010;
     private const uint WM_ERASEBKGND = 0x0014;
     private const uint WM_LBUTTONDOWN = 0x0201;
+    private const uint WM_MBUTTONDOWN = 0x0207;
     private const int SW_SHOW = 5;
     private const int TRANSPARENT = 1;
 
@@ -333,6 +335,38 @@ public sealed class GroupHostWindow : IDisposable
         }
     }
 
+    private void OnMiddleButtonDown(int x, int y)
+    {
+        if (y > TabStripHeight) return;
+        if (ServiceContainer.Settings.TabGroups.MiddleClickTab != MiddleClickTabAction.CloseTab) return;
+
+        for (int i = 0; i < _tabHitRects.Count; i++)
+        {
+            var hit = _tabHitRects[i];
+            if (x >= hit.Left && x <= hit.Right)
+            {
+                DetachTabAt(i);
+                return;
+            }
+        }
+    }
+
+    private void OnCloseRequested()
+    {
+        bool ctrlHeld = DragGroupDetectionService.IsCtrlPressed();
+        var behavior = ServiceContainer.Settings.TabGroups.CloseBehavior;
+
+        // If configured to close only active window, or Ctrl is held as override for ClosesGroup:
+        bool closeSingleOnly = behavior == CloseBehavior.ClosesWindowOnly ? !ctrlHeld : ctrlHeld;
+        if (closeSingleOnly && _tabs.Count > 1 && _activeIndex >= 0 && _activeIndex < _tabs.Count)
+        {
+            DetachTabAt(_activeIndex);
+            return;
+        }
+
+        Dispose();
+    }
+
     private static void EnsureClassRegistered()
     {
         if (_classRegistered) return;
@@ -369,8 +403,13 @@ public sealed class GroupHostWindow : IDisposable
                     int y = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
                     self.OnLeftButtonDown(x, y);
                     return IntPtr.Zero;
+                case WM_MBUTTONDOWN:
+                    int mx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
+                    int my = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+                    self.OnMiddleButtonDown(mx, my);
+                    return IntPtr.Zero;
                 case WM_CLOSE:
-                    self.Dispose();
+                    self.OnCloseRequested();
                     return IntPtr.Zero;
                 case WM_DESTROY:
                     _instances.Remove(hWnd);

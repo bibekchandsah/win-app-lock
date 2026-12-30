@@ -15,6 +15,7 @@ public sealed partial class TabGroupsPage : Page
     private readonly StringBuilder _log = new();
     private List<CandidateWindowInfo> _candidates = new();
     private bool _syncingToggle;
+    private bool _syncingSettings;
 
     public TabGroupsPage()
     {
@@ -29,9 +30,12 @@ public sealed partial class TabGroupsPage : Page
         PanicRestoreService.Shared.StateChanged += OnStateChanged;
         TabGroupManager.Shared.GroupsChanged -= OnStateChanged;
         TabGroupManager.Shared.GroupsChanged += OnStateChanged;
+        TabGroupManager.Shared.LogMessage -= OnManagerLogMessage;
+        TabGroupManager.Shared.LogMessage += OnManagerLogMessage;
 
         string integrity = WindowReparentingService.GetProcessIntegrityLabel(Environment.ProcessId, out _);
         ProcessIntegrityText.Text = $"Mode: Horizontal (Place tabs above) · AppLock integrity: {integrity}";
+        LoadGroupingSettings();
         RefreshWindows();
         RefreshUiState();
     }
@@ -40,7 +44,48 @@ public sealed partial class TabGroupsPage : Page
     {
         PanicRestoreService.Shared.StateChanged -= OnStateChanged;
         TabGroupManager.Shared.GroupsChanged -= OnStateChanged;
+        TabGroupManager.Shared.LogMessage -= OnManagerLogMessage;
     }
+
+    private void OnManagerLogMessage(object? sender, string message)
+    {
+        DispatcherQueue?.TryEnqueue(() => AppendLog(message));
+    }
+
+    private void LoadGroupingSettings()
+    {
+        _syncingSettings = true;
+        try
+        {
+            var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+            DragModeCombo.SelectedIndex = (int)s.DragGroupMode;
+            DragDelayCombo.SelectedIndex = (int)s.DragDelayThreshold;
+            CloseBehaviorCombo.SelectedIndex = (int)s.CloseBehavior;
+            MiddleClickCombo.SelectedIndex = (int)s.MiddleClickTab;
+            WholeWindowDropToggle.IsOn = s.UseWholeWindowAsDropTarget;
+            SameAppOnlyToggle.IsOn = s.SameAppOnlyUnlessShift;
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+    }
+
+    private void SaveGroupingSettings()
+    {
+        if (_syncingSettings) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        if (DragModeCombo.SelectedIndex >= 0) s.DragGroupMode = (DragGroupMode)DragModeCombo.SelectedIndex;
+        if (DragDelayCombo.SelectedIndex >= 0) s.DragDelayThreshold = (DragDelay)DragDelayCombo.SelectedIndex;
+        if (CloseBehaviorCombo.SelectedIndex >= 0) s.CloseBehavior = (CloseBehavior)CloseBehaviorCombo.SelectedIndex;
+        if (MiddleClickCombo.SelectedIndex >= 0) s.MiddleClickTab = (MiddleClickTabAction)MiddleClickCombo.SelectedIndex;
+        s.UseWholeWindowAsDropTarget = WholeWindowDropToggle.IsOn;
+        s.SameAppOnlyUnlessShift = SameAppOnlyToggle.IsOn;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+    }
+
+    private void GroupingSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveGroupingSettings();
+    private void GroupingSetting_Toggled(object sender, RoutedEventArgs e) => SaveGroupingSettings();
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {

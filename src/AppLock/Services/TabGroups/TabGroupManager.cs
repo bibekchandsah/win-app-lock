@@ -17,8 +17,59 @@ public sealed class TabGroupManager
     private readonly object _lock = new();
     private readonly List<GroupHostWindow> _groups = new();
     private readonly WindowTrackingService _tracking = new();
+    private readonly DragGroupDetectionService _dragDetection;
 
     public event EventHandler? GroupsChanged;
+    public event EventHandler<string>? LogMessage;
+
+    public TabGroupManager()
+    {
+        _dragDetection = new DragGroupDetectionService(
+            _tracking,
+            () => ServiceContainer.Settings.TabGroups,
+            IsGroupHostWindow);
+        _dragDetection.DropGroupRequested += OnDropGroupRequested;
+    }
+
+    private bool IsGroupHostWindow(IntPtr hWnd)
+    {
+        lock (_lock) return _groups.Exists(g => g.Handle == hWnd);
+    }
+
+    private void OnDropGroupRequested(object? sender, (IntPtr SourceHwnd, IntPtr TargetHwnd) e)
+    {
+        GroupHostWindow? targetHost;
+        lock (_lock) targetHost = _groups.FirstOrDefault(g => g.Handle == e.TargetHwnd);
+
+        if (targetHost != null)
+        {
+            var res = targetHost.AddWindow(e.SourceHwnd);
+            LogMessage?.Invoke(this, $"Drag-to-group into {targetHost.Id}: {res.Message}");
+            GroupsChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        // Neither is a group host yet — create a new group hosting both.
+        var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement);
+        host.GroupClosed += (_, _) =>
+        {
+            lock (_lock) _groups.Remove(host);
+            GroupsChanged?.Invoke(this, EventArgs.Empty);
+        };
+
+        var r1 = host.AddWindow(e.TargetHwnd);
+        var r2 = host.AddWindow(e.SourceHwnd);
+        if (host.TabCount == 0)
+        {
+            host.Dispose();
+            LogMessage?.Invoke(this, $"Drag-to-group failed: {r1.Message} | {r2.Message}");
+            return;
+        }
+
+        lock (_lock) _groups.Add(host);
+        LogMessage?.Invoke(this, $"Drag-to-group created {host.Id}: {r1.Message} | {r2.Message}");
+        GroupsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public int ActiveGroupCount
     {
@@ -40,6 +91,7 @@ public sealed class TabGroupManager
             if (value)
             {
                 _tracking.Start();
+                _dragDetection.Start();
             }
             else
             {
@@ -79,6 +131,7 @@ public sealed class TabGroupManager
             IsEnabled = true;
 
         _tracking.Start();
+        _dragDetection.Start();
 
         var host = new GroupHostWindow(_tracking, TabPlacement.Above);
         host.GroupClosed += (_, _) =>
@@ -111,6 +164,7 @@ public sealed class TabGroupManager
     {
         int restored = PanicRestoreService.Shared.RestoreAllWindows();
         lock (_lock) _groups.Clear();
+        _dragDetection.Stop();
         _tracking.Stop();
         GroupsChanged?.Invoke(this, EventArgs.Empty);
         return restored;
