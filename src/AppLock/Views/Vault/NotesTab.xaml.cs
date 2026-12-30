@@ -1251,9 +1251,9 @@ public sealed partial class NotesTab : UserControl
     {
         // WinUI TextBox uses standalone '\r' for line breaks; MarkdownToRtf only converts \r\n and \n.
         string normalized = (input ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
-        // Render checklists visually in Auto mode
-        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"(?m)^(\s*)[-*+]\s+\[ \]\s*", "$1\u2610 ");
-        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"(?m)^(\s*)[-*+]\s+\[[xX]\]\s*", "$1\u2611 ");
+        // Render checklists visually using Window Island's ○ / ✔ markers
+        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"(?m)^(\s*)[-*+]\s+\[ \]\s*", "$1\u25CB ");
+        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"(?m)^(\s*)[-*+]\s+\[[xX]\]\s*", "$1\u2714 ");
         string rtf = AppLock.WindowIsland.Host.WindowIslandWindow.MarkdownToRtf(normalized);
         // Adapt default text color to current theme (Light vs Dark)
         bool isLight = Application.Current?.RequestedTheme == ApplicationTheme.Light;
@@ -1322,8 +1322,8 @@ public sealed partial class NotesTab : UserControl
         if (inBold) sb.Append("**");
 
         string md = sb.ToString();
-        md = System.Text.RegularExpressions.Regex.Replace(md, @"(?m)^(\s*)\u2610\s*", "$1- [ ] ");
-        md = System.Text.RegularExpressions.Regex.Replace(md, @"(?m)^(\s*)\u2611\s*", "$1- [x] ");
+        md = System.Text.RegularExpressions.Regex.Replace(md, @"(?m)^(\s*)(?:\u25CB|\u2610)\s*", "$1- [ ] ");
+        md = System.Text.RegularExpressions.Regex.Replace(md, @"(?m)^(\s*)(?:\u2714|\u25CF|\u2611)\s*", "$1- [x] ");
         return md;
     }
 
@@ -1355,11 +1355,118 @@ public sealed partial class NotesTab : UserControl
     {
         bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+        // Enter continuation & double-Enter exit for ○ / ✔ checklists (matching Window Island Note tab)
+        if (e.Key == VirtualKey.Enter && !ctrl && NoteRichBox != null)
+        {
+            var sel = NoteRichBox.Document.Selection;
+            if (sel.Length == 0)
+            {
+                var lineRange = sel.GetClone();
+                lineRange.Expand(Microsoft.UI.Text.TextRangeUnit.Paragraph);
+                lineRange.GetText(Microsoft.UI.Text.TextGetOptions.None, out string lineText);
+                string trimmed = lineText.TrimStart();
+                int indentLen = lineText.Length - trimmed.Length;
+                string indent = lineText.Substring(0, indentLen);
+                string body = trimmed.TrimEnd('\r', '\n');
+
+                if (body == "\u25CB" || body == "\u25CB " || body == "\u2714" || body == "\u2714 " || body == "\u25CF" || body == "\u2610" || body == "\u2611")
+                {
+                    e.Handled = true;
+                    lineRange.SetText(Microsoft.UI.Text.TextSetOptions.None, "\r");
+                    sel.SetRange(lineRange.StartPosition, lineRange.StartPosition);
+                    UpdateActiveStyleIndicators();
+                    return;
+                }
+                if (IsRichChecklistPrefix(body))
+                {
+                    e.Handled = true;
+                    string insert = "\r" + indent + "\u25CB ";
+                    sel.SetText(Microsoft.UI.Text.TextSetOptions.None, insert);
+                    int nextPos = sel.StartPosition + insert.Length;
+                    sel.SetRange(nextPos, nextPos);
+                    sel.CharacterFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
+                    UpdateActiveStyleIndicators();
+                    return;
+                }
+            }
+        }
+
         if (!ctrl) return;
 
-        if (e.Key == VirtualKey.B) { e.Handled = true; ApplyRichToggle("bold"); }
+        if (e.Key == VirtualKey.Enter && NoteRichBox != null)
+        {
+            var sel = NoteRichBox.Document.Selection;
+            var lineRange = sel.GetClone();
+            lineRange.Expand(Microsoft.UI.Text.TextRangeUnit.Paragraph);
+            lineRange.GetText(Microsoft.UI.Text.TextGetOptions.None, out string lineText);
+            if (IsRichChecklistPrefix(lineText.TrimStart()))
+            {
+                e.Handled = true;
+                ToggleRichChecklistLine(lineRange, lineText);
+                return;
+            }
+        }
+        else if (e.Key == VirtualKey.B) { e.Handled = true; ApplyRichToggle("bold"); }
         else if (e.Key == VirtualKey.I) { e.Handled = true; ApplyRichToggle("italic"); }
         else if (e.Key == VirtualKey.U) { e.Handled = true; ApplyRichToggle("underline"); }
+    }
+
+    private static bool IsRichChecklistPrefix(string trimmed) =>
+        trimmed.StartsWith("\u25CB ") || trimmed.StartsWith("\u2714 ") || trimmed.StartsWith("\u25CF ") ||
+        trimmed.StartsWith("\u2610 ") || trimmed.StartsWith("\u2611 ");
+
+    private void ToggleRichChecklistLine(Microsoft.UI.Text.ITextRange range, string lineText)
+    {
+        if (NoteRichBox == null) return;
+        string trimmed = lineText.TrimStart();
+        int indentLen = lineText.Length - trimmed.Length;
+        string indent = lineText.Substring(0, indentLen);
+        string body = trimmed.TrimEnd('\r', '\n');
+        string trailingBreak = trimmed.Substring(body.Length);
+        bool isLight = Application.Current?.RequestedTheme == ApplicationTheme.Light;
+        var normalFg = isLight ? Windows.UI.Color.FromArgb(255, 24, 24, 24) : Windows.UI.Color.FromArgb(255, 240, 240, 240);
+        var mutedFg = isLight ? Windows.UI.Color.FromArgb(160, 80, 80, 80) : Windows.UI.Color.FromArgb(160, 200, 200, 200);
+        var accent = Windows.UI.Color.FromArgb(255, 76, 175, 80);
+
+        if (body.StartsWith("\u25CB ") || body.StartsWith("\u2610 "))
+        {
+            string content = body.Length > 2 ? body.Substring(2) : string.Empty;
+            range.SetText(Microsoft.UI.Text.TextSetOptions.None, indent + "\u2714 " + content + trailingBreak);
+            var markerRange = NoteRichBox.Document.GetRange(range.StartPosition + indentLen, range.StartPosition + indentLen + 1);
+            markerRange.CharacterFormat.ForegroundColor = accent;
+            markerRange.CharacterFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
+            if (content.Length > 0)
+            {
+                int ts = range.StartPosition + indentLen + 2;
+                var tr = NoteRichBox.Document.GetRange(ts, ts + content.Length);
+                tr.CharacterFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.On;
+                tr.CharacterFormat.ForegroundColor = mutedFg;
+            }
+        }
+        else if (body.StartsWith("\u2714 ") || body.StartsWith("\u25CF ") || body.StartsWith("\u2611 "))
+        {
+            string content = body.Length > 2 ? body.Substring(2) : string.Empty;
+            range.SetText(Microsoft.UI.Text.TextSetOptions.None, indent + "\u25CB " + content + trailingBreak);
+            var markerRange = NoteRichBox.Document.GetRange(range.StartPosition + indentLen, range.StartPosition + indentLen + 1);
+            markerRange.CharacterFormat.ForegroundColor = mutedFg;
+            markerRange.CharacterFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
+            if (content.Length > 0)
+            {
+                int ts = range.StartPosition + indentLen + 2;
+                var tr = NoteRichBox.Document.GetRange(ts, ts + content.Length);
+                tr.CharacterFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
+                tr.CharacterFormat.ForegroundColor = normalFg;
+            }
+        }
+        else
+        {
+            range.SetText(Microsoft.UI.Text.TextSetOptions.None, indent + "\u25CB " + body + trailingBreak);
+            var markerRange = NoteRichBox.Document.GetRange(range.StartPosition + indentLen, range.StartPosition + indentLen + 1);
+            markerRange.CharacterFormat.ForegroundColor = mutedFg;
+            markerRange.CharacterFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
+        }
+        UpdateActiveStyleIndicators();
     }
 
     private void ApplyRichToggle(string style)
@@ -1421,7 +1528,7 @@ public sealed partial class NotesTab : UserControl
                 var lineRange = sel.GetClone();
                 lineRange.Expand(Microsoft.UI.Text.TextRangeUnit.Paragraph);
                 lineRange.GetText(Microsoft.UI.Text.TextGetOptions.None, out string pText);
-                FmtChecklistBtn.IsChecked = pText.TrimStart().StartsWith('\u2610') || pText.TrimStart().StartsWith('\u2611');
+                FmtChecklistBtn.IsChecked = IsRichChecklistPrefix(pText.TrimStart());
             }
             catch
             {
@@ -1649,22 +1756,17 @@ public sealed partial class NotesTab : UserControl
             para.Expand(Microsoft.UI.Text.TextRangeUnit.Paragraph);
             para.GetText(Microsoft.UI.Text.TextGetOptions.None, out string pText);
             string trimmed = pText.TrimStart();
-            if (trimmed.StartsWith("\u2610 ") || trimmed.StartsWith("\u2611 "))
+            if (IsRichChecklistPrefix(trimmed))
             {
-                int idx = pText.IndexOf(trimmed[0]);
-                var prefixRange = NoteRichBox.Document.GetRange(para.StartPosition + idx, para.StartPosition + idx + 2);
-                prefixRange.Delete(Microsoft.UI.Text.TextRangeUnit.Character, 1);
-            }
-            else if (trimmed.StartsWith('\u2610') || trimmed.StartsWith('\u2611'))
-            {
-                int idx = pText.IndexOf(trimmed[0]);
-                var prefixRange = NoteRichBox.Document.GetRange(para.StartPosition + idx, para.StartPosition + idx + 1);
-                prefixRange.Delete(Microsoft.UI.Text.TextRangeUnit.Character, 1);
+                // Toggle off checklist prefix (preserving indent and text)
+                int idx = pText.Length - trimmed.Length;
+                string body = trimmed.Substring(2);
+                para.SetText(Microsoft.UI.Text.TextSetOptions.None, pText.Substring(0, idx) + body);
+                para.CharacterFormat.Strikethrough = Microsoft.UI.Text.FormatEffect.Off;
             }
             else
             {
-                var insertRange = NoteRichBox.Document.GetRange(para.StartPosition, para.StartPosition);
-                insertRange.SetText(Microsoft.UI.Text.TextSetOptions.None, "\u2610 ");
+                ToggleRichChecklistLine(para, pText);
             }
             NoteRichBox.Focus(FocusState.Programmatic);
             UpdateActiveStyleIndicators();
@@ -1677,10 +1779,11 @@ public sealed partial class NotesTab : UserControl
     {
         if (_editorMode == "auto" && NoteRichBox != null)
         {
-            var bg = NoteRichBox.Document.Selection.CharacterFormat.BackgroundColor;
+            var sel = NoteRichBox.Document.Selection;
+            var bg = sel.CharacterFormat.BackgroundColor;
             bool isHighlighted = bg.A > 0 && !(bg.R == 0 && bg.G == 0 && bg.B == 0);
             if (isHighlighted)
-                FmtRemoveHighlight_Click(sender, e);
+                ClearRichSelectionHighlight(sel);
             else
                 ApplyHighlightHex(_activeHighlightHex);
             UpdateActiveStyleIndicators();
@@ -1693,6 +1796,37 @@ public sealed partial class NotesTab : UserControl
         else
             WrapSelection($"<mark bg=\"{_activeHighlightHex}\">", "</mark>", "highlighted text");
         UpdateActiveStyleIndicators();
+    }
+
+    private void ClearRichSelectionHighlight(Microsoft.UI.Text.ITextSelection sel)
+    {
+        if (NoteRichBox == null) return;
+        if (sel.Length == 0)
+        {
+            var fmt = sel.CharacterFormat;
+            var bold = fmt.Bold;
+            var italic = fmt.Italic;
+            var underline = fmt.Underline;
+            var strike = fmt.Strikethrough;
+            // Resetting to default format restores CFE_AUTOBACKCOLOR instead of RGB(0,0,0)
+            sel.CharacterFormat = NoteRichBox.Document.GetDefaultCharacterFormat();
+            fmt = sel.CharacterFormat;
+            fmt.Bold = bold;
+            fmt.Italic = italic;
+            fmt.Underline = underline;
+            fmt.Strikethrough = strike;
+            return;
+        }
+
+        int start = sel.StartPosition;
+        int end = sel.EndPosition;
+        sel.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out string selRtf);
+        if (!string.IsNullOrEmpty(selRtf))
+        {
+            string stripped = System.Text.RegularExpressions.Regex.Replace(selRtf, @"\\(highlight|cb|chcbpat)\d+\s?", string.Empty);
+            sel.SetText(Microsoft.UI.Text.TextSetOptions.FormatRtf, stripped);
+            sel.SetRange(start, Math.Min(end, start + sel.StoryLength));
+        }
     }
 
     private void ApplyHighlightHex(string hex)
@@ -1728,14 +1862,9 @@ public sealed partial class NotesTab : UserControl
     {
         if (_editorMode == "auto" && NoteRichBox != null)
         {
-            var sel = NoteRichBox.Document.Selection;
-            sel.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out string selRtf);
-            if (!string.IsNullOrEmpty(selRtf))
-            {
-                string stripped = System.Text.RegularExpressions.Regex.Replace(selRtf, @"\\(highlight|cb|chcbpat)\d+\s?", string.Empty);
-                sel.SetText(Microsoft.UI.Text.TextSetOptions.FormatRtf, stripped);
-            }
+            ClearRichSelectionHighlight(NoteRichBox.Document.Selection);
             NoteRichBox.Focus(FocusState.Programmatic);
+            UpdateActiveStyleIndicators();
             return;
         }
 
