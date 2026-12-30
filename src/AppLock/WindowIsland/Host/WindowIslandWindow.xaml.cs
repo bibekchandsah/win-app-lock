@@ -8013,10 +8013,24 @@ public sealed partial class WindowIslandWindow : Window
         UpdateNoteSaveStatusVisual(true);
     }
 
+    private string? _draggingNoteId;
+    private int _draggingNoteOrigIdx = -1;
+    private int _draggingNoteTargetIdx = -1;
+    private double _draggingNoteStartX;
+    private bool _draggingNoteMoved;
+    private Button? _draggingNoteBtn;
+    private bool _suppressNextNoteClick;
+
     private void RefreshNotesUI()
     {
         if (_notesStore == null) return;
         var notes = _notesStore.Notes;
+
+        _draggingNoteId = null;
+        _draggingNoteBtn = null;
+        _draggingNoteMoved = false;
+        _draggingNoteOrigIdx = -1;
+        _draggingNoteTargetIdx = -1;
 
         NoteTabStrip.Children.Clear();
 
@@ -8035,6 +8049,7 @@ public sealed partial class WindowIslandWindow : Window
         }
 
         var accent = GetSystemAccentColor();
+        var accentBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, accent.R, accent.G, accent.B));
         for (int noteIdx = 0; noteIdx < notes.Count; noteIdx++)
         {
             var note = notes[noteIdx];
@@ -8050,17 +8065,23 @@ public sealed partial class WindowIslandWindow : Window
                     ? new SolidColorBrush(Windows.UI.Color.FromArgb(50, accent.R, accent.G, accent.B))
                     : new SolidColorBrush(AdaptiveSurfaceColor(15)),
                 Foreground = isAct
-                    ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, accent.R, accent.G, accent.B))
+                    ? accentBrush
                     : new SolidColorBrush(AdaptiveInkColor(180)),
-                Tag = note.Id,
-                CanDrag = notes.Count > 1,
-                AllowDrop = notes.Count > 1
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Colors.Transparent),
+                RenderTransform = new TranslateTransform(),
+                Tag = note.Id
             };
             ToolTipService.SetToolTip(btn, notes.Count > 1
                 ? "Click to open · Drag or right-click to reorder"
                 : note.Title);
             btn.Click += (s, _) =>
             {
+                if (_suppressNextNoteClick)
+                {
+                    _suppressNextNoteClick = false;
+                    return;
+                }
                 if (s is Button b && b.Tag is string nid)
                 {
                     if (_activeNoteId != nid)
@@ -8075,33 +8096,107 @@ public sealed partial class WindowIslandWindow : Window
             if (notes.Count > 1)
             {
                 string dragId = note.Id;
-                btn.DragStarting += (_, args) =>
+                btn.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, pe) =>
                 {
-                    args.Data.SetText(dragId);
-                    args.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
-                };
-                btn.DragOver += (_, args) =>
+                    if (!pe.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
+                    _draggingNoteId = dragId;
+                    _draggingNoteOrigIdx = currentIdx;
+                    _draggingNoteTargetIdx = currentIdx;
+                    _draggingNoteStartX = pe.GetCurrentPoint(NoteTabStrip).Position.X;
+                    _draggingNoteMoved = false;
+                    _draggingNoteBtn = btn;
+                    btn.CapturePointer(pe.Pointer);
+                }), true);
+
+                btn.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, pe) =>
                 {
-                    args.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
-                    args.DragUIOverride.IsCaptionVisible = false;
-                    args.DragUIOverride.IsGlyphVisible = false;
-                };
-                btn.Drop += (_, args) =>
-                {
-                    if (args.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                    if (_draggingNoteBtn != btn || _draggingNoteId != dragId) return;
+                    double curX = pe.GetCurrentPoint(NoteTabStrip).Position.X;
+                    double dx = curX - _draggingNoteStartX;
+
+                    if (!_draggingNoteMoved)
                     {
-                        _ = args.DataView.GetTextAsync().AsTask().ContinueWith(t =>
-                        {
-                            if (t.Status == TaskStatus.RanToCompletion && !string.IsNullOrEmpty(t.Result))
-                            {
-                                DispatcherQueue.TryEnqueue(() =>
-                                {
-                                    _notesStore?.MoveNote(t.Result, currentIdx);
-                                });
-                            }
-                        });
+                        if (Math.Abs(dx) < 6) return;
+                        _draggingNoteMoved = true;
+                        btn.Opacity = 0.85;
+                        Canvas.SetZIndex(btn, 10);
                     }
-                };
+
+                    if (btn.RenderTransform is TranslateTransform tt)
+                        tt.X = dx;
+
+                    // Determine drop index based on cursor X across sibling tabs
+                    int newTarget = _draggingNoteOrigIdx;
+                    int tabCount = NoteTabStrip.Children.Count;
+                    for (int i = 0; i < tabCount; i++)
+                    {
+                        if (NoteTabStrip.Children[i] is not FrameworkElement el) continue;
+                        var pt = el.TransformToVisual(NoteTabStrip).TransformPoint(new Windows.Foundation.Point(0, 0));
+                        double center = pt.X + el.ActualWidth * 0.5;
+                        if (i < _draggingNoteOrigIdx && curX < center)
+                        {
+                            newTarget = i;
+                            break;
+                        }
+                        if (i > _draggingNoteOrigIdx && curX > center)
+                        {
+                            newTarget = i;
+                        }
+                    }
+
+                    if (newTarget != _draggingNoteTargetIdx)
+                    {
+                        _draggingNoteTargetIdx = newTarget;
+                        for (int i = 0; i < tabCount; i++)
+                        {
+                            if (NoteTabStrip.Children[i] is Button other)
+                            {
+                                bool isTarget = (i == newTarget && i != _draggingNoteOrigIdx);
+                                other.BorderBrush = isTarget
+                                    ? accentBrush
+                                    : new SolidColorBrush(Colors.Transparent);
+                            }
+                        }
+                    }
+                }), true);
+
+                void EndNoteDrag(PointerRoutedEventArgs pe)
+                {
+                    if (_draggingNoteBtn != btn || _draggingNoteId != dragId) return;
+                    try { btn.ReleasePointerCapture(pe.Pointer); } catch { }
+
+                    bool wasMoved = _draggingNoteMoved;
+                    int origIdx = _draggingNoteOrigIdx;
+                    int targetIdx = _draggingNoteTargetIdx;
+                    string idToMove = dragId;
+
+                    _draggingNoteId = null;
+                    _draggingNoteBtn = null;
+                    _draggingNoteMoved = false;
+                    _draggingNoteOrigIdx = -1;
+                    _draggingNoteTargetIdx = -1;
+
+                    btn.Opacity = 1.0;
+                    Canvas.SetZIndex(btn, 0);
+                    if (btn.RenderTransform is TranslateTransform tt) tt.X = 0;
+                    for (int i = 0; i < NoteTabStrip.Children.Count; i++)
+                    {
+                        if (NoteTabStrip.Children[i] is Button other)
+                            other.BorderBrush = new SolidColorBrush(Colors.Transparent);
+                    }
+
+                    if (wasMoved)
+                    {
+                        _suppressNextNoteClick = true;
+                        if (targetIdx >= 0 && targetIdx != origIdx)
+                        {
+                            _notesStore?.MoveNote(idToMove, targetIdx);
+                        }
+                    }
+                }
+
+                btn.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, pe) => EndNoteDrag(pe)), true);
+                btn.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, pe) => EndNoteDrag(pe)), true);
 
                 var ctx = new MenuFlyout();
                 if (currentIdx > 0)
