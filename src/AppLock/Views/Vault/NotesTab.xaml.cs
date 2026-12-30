@@ -22,40 +22,60 @@ public sealed class NoteListItemVm : INotifyPropertyChanged
 
     public NoteIndexEntry Entry { get; private set; }
     public Guid Id => Entry.Id;
-    public string DisplayTitle => string.IsNullOrWhiteSpace(Entry.Title) ? "Untitled note" : Entry.Title;
-    public FontStyle TitleFontStyle => string.IsNullOrWhiteSpace(Entry.Title) ? FontStyle.Italic : FontStyle.Normal;
-    public Visibility PinnedVisibility => Entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility SensitiveVisibility => Entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
-    public string PreviewText { get; private set; }
-    public string UpdatedDisplay => Entry.UpdatedAtUtc.ToLocalTime() is var local && local.Date == DateTime.Today
-        ? $"Today, {local:h:mm tt}"
-        : local.ToString("MMM d, yyyy");
+    public string DisplayTitle => _lastTitle;
+    public FontStyle TitleFontStyle => _lastTitleFontStyle;
+    public Visibility PinnedVisibility => _lastPinnedVisibility;
+    public Visibility SensitiveVisibility => _lastSensitiveVisibility;
+    public string PreviewText => _lastPreviewText;
+    public string UpdatedDisplay => _lastUpdatedDisplay;
+
+    private string _lastTitle;
+    private FontStyle _lastTitleFontStyle;
+    private Visibility _lastPinnedVisibility;
+    private Visibility _lastSensitiveVisibility;
+    private string _lastPreviewText;
+    private string _lastUpdatedDisplay;
 
     public NoteListItemVm(NoteIndexEntry entry, string? cachedPreview)
     {
         Entry = entry;
-        PreviewText = ComputePreview(entry, cachedPreview);
+        _lastTitle = ComputeTitle(entry);
+        _lastTitleFontStyle = ComputeTitleFontStyle(entry);
+        _lastPinnedVisibility = entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
+        _lastSensitiveVisibility = entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
+        _lastPreviewText = ComputePreview(entry, cachedPreview);
+        _lastUpdatedDisplay = ComputeUpdatedDisplay(entry);
     }
 
     public void UpdateFrom(NoteIndexEntry entry, string? cachedPreview)
     {
-        string prevTitle = DisplayTitle;
-        FontStyle prevStyle = TitleFontStyle;
-        Visibility prevPinned = PinnedVisibility;
-        Visibility prevSensitive = SensitiveVisibility;
-        string prevPreview = PreviewText;
-        string prevUpdated = UpdatedDisplay;
-
         Entry = entry;
-        PreviewText = ComputePreview(entry, cachedPreview);
 
-        if (prevTitle != DisplayTitle) Raise(nameof(DisplayTitle));
-        if (prevStyle != TitleFontStyle) Raise(nameof(TitleFontStyle));
-        if (prevPinned != PinnedVisibility) Raise(nameof(PinnedVisibility));
-        if (prevSensitive != SensitiveVisibility) Raise(nameof(SensitiveVisibility));
-        if (prevPreview != PreviewText) Raise(nameof(PreviewText));
-        if (prevUpdated != UpdatedDisplay) Raise(nameof(UpdatedDisplay));
+        string newTitle = ComputeTitle(entry);
+        FontStyle newStyle = ComputeTitleFontStyle(entry);
+        Visibility newPinned = entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
+        Visibility newSensitive = entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
+        string newPreview = ComputePreview(entry, cachedPreview);
+        string newUpdated = ComputeUpdatedDisplay(entry);
+
+        if (_lastTitle != newTitle) { _lastTitle = newTitle; Raise(nameof(DisplayTitle)); }
+        if (_lastTitleFontStyle != newStyle) { _lastTitleFontStyle = newStyle; Raise(nameof(TitleFontStyle)); }
+        if (_lastPinnedVisibility != newPinned) { _lastPinnedVisibility = newPinned; Raise(nameof(PinnedVisibility)); }
+        if (_lastSensitiveVisibility != newSensitive) { _lastSensitiveVisibility = newSensitive; Raise(nameof(SensitiveVisibility)); }
+        if (_lastPreviewText != newPreview) { _lastPreviewText = newPreview; Raise(nameof(PreviewText)); }
+        if (_lastUpdatedDisplay != newUpdated) { _lastUpdatedDisplay = newUpdated; Raise(nameof(UpdatedDisplay)); }
     }
+
+    private static string ComputeTitle(NoteIndexEntry entry) =>
+        string.IsNullOrWhiteSpace(entry.Title) ? "Untitled note" : entry.Title;
+
+    private static FontStyle ComputeTitleFontStyle(NoteIndexEntry entry) =>
+        string.IsNullOrWhiteSpace(entry.Title) ? FontStyle.Italic : FontStyle.Normal;
+
+    private static string ComputeUpdatedDisplay(NoteIndexEntry entry) =>
+        entry.UpdatedAtUtc.ToLocalTime() is var local && local.Date == DateTime.Today
+            ? $"Today, {local:h:mm tt}"
+            : local.ToString("MMM d, yyyy");
 
     private static string ComputePreview(NoteIndexEntry entry, string? cachedPreview)
     {
@@ -81,11 +101,14 @@ public sealed partial class NotesTab : UserControl
     private string? _selectedTag;
     private string _sortOrder = "updated";
     private bool _loadingEditor;
+    private bool _suppressListSelection;
     private bool _isDirty;
     private bool _isSaving;
     private string _loadedTitle = string.Empty;
     private string _loadedBody = string.Empty;
     private string _editorMode = "edit";
+    private string _lastSidebarTagsSignature = string.Empty;
+    private int _previewLoadGeneration;
     private DispatcherTimer? _autosaveTimer;
 
     private static string NormalizeLineEndings(string? text) =>
@@ -113,15 +136,20 @@ public sealed partial class NotesTab : UserControl
         _notesService = new NotesService(session);
         _searchService.Clear();
         _previewCache.Clear();
+        _lastSidebarTagsSignature = string.Empty;
+        _previewLoadGeneration++;
         _selectedTag = null;
         _activeNote = null;
         ShowEmptyEditor();
         RefreshNoteList();
+        _ = LoadMissingPreviewsAsync(_previewLoadGeneration);
     }
 
     public void ClearSession()
     {
         _autosaveTimer?.Stop();
+        _previewLoadGeneration++;
+        _lastSidebarTagsSignature = string.Empty;
         _searchService.Clear();
         _previewCache.Clear();
         _selectedTag = null;
@@ -132,6 +160,47 @@ public sealed partial class NotesTab : UserControl
         SidebarTagsPanel.Children.Clear();
         TagsSectionHeader.Visibility = Visibility.Collapsed;
         ShowEmptyEditor();
+    }
+
+    private async Task LoadMissingPreviewsAsync(int generation)
+    {
+        var service = _notesService;
+        if (service == null) return;
+
+        var missing = service.GetAllNotes()
+            .Where(n => !n.IsSensitive && !_previewCache.ContainsKey(n.Id))
+            .ToList();
+        if (missing.Count == 0) return;
+
+        var results = await Task.Run(() =>
+        {
+            var list = new List<(NoteIndexEntry Entry, string Body, string Preview)>(missing.Count);
+            foreach (var entry in missing)
+            {
+                if (generation != _previewLoadGeneration) break;
+                try
+                {
+                    string body = service.ReadNoteBody(entry);
+                    list.Add((entry, body, MakePreview(body)));
+                }
+                catch
+                {
+                    // Skip unreadable objects; fallback size display remains.
+                }
+            }
+            return list;
+        });
+
+        if (generation != _previewLoadGeneration || _notesService != service) return;
+
+        foreach (var (entry, body, preview) in results)
+        {
+            _searchService.SetCachedBody(entry.Id, body);
+            _previewCache[entry.Id] = preview;
+
+            var vm = _displayedNotes.FirstOrDefault(v => v.Id == entry.Id);
+            vm?.UpdateFrom(entry, preview);
+        }
     }
 
     public async Task FlushPendingSaveAsync()
@@ -146,7 +215,6 @@ public sealed partial class NotesTab : UserControl
     private void RefreshSidebarTags(IReadOnlyList<NoteIndexEntry> all)
     {
         if (SidebarTagsPanel == null || TagsSectionHeader == null) return;
-        SidebarTagsPanel.Children.Clear();
 
         var tagCounts = all
             .Where(n => !n.IsArchived)
@@ -155,6 +223,13 @@ public sealed partial class NotesTab : UserControl
             .Select(g => (Tag: g.First(), Count: g.Count()))
             .OrderBy(t => t.Tag, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        string sig = $"{_activeFilter}|{_selectedTag}|" + string.Join(";", tagCounts.Select(t => $"{t.Tag}:{t.Count}"));
+        if (string.Equals(sig, _lastSidebarTagsSignature, StringComparison.Ordinal))
+            return;
+        _lastSidebarTagsSignature = sig;
+
+        SidebarTagsPanel.Children.Clear();
 
         TagsSectionHeader.Visibility = tagCounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (tag, count) in tagCounts)
@@ -332,7 +407,18 @@ public sealed partial class NotesTab : UserControl
                 var existing = _displayedNotes[existingIdx];
                 existing.UpdateFrom(entry, preview);
                 if (existingIdx != i)
-                    _displayedNotes.Move(existingIdx, i);
+                {
+                    _suppressListSelection = true;
+                    try
+                    {
+                        _displayedNotes.RemoveAt(existingIdx);
+                        _displayedNotes.Insert(i, existing);
+                    }
+                    finally
+                    {
+                        _suppressListSelection = false;
+                    }
+                }
             }
             else
             {
@@ -355,7 +441,16 @@ public sealed partial class NotesTab : UserControl
         {
             var match = _displayedNotes.FirstOrDefault(v => v.Id == targetId.Value);
             if (!ReferenceEquals(NotesListView.SelectedItem, match))
-                NotesListView.SelectedItem = match;
+            {
+                _suppressListSelection = true;
+                try { NotesListView.SelectedItem = match; }
+                finally { _suppressListSelection = false; }
+            }
+        }
+
+        if (list.Any(n => !n.IsSensitive && !_previewCache.ContainsKey(n.Id)))
+        {
+            _ = LoadMissingPreviewsAsync(_previewLoadGeneration);
         }
     }
 
@@ -466,6 +561,7 @@ public sealed partial class NotesTab : UserControl
 
     private async void NotesListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_suppressListSelection) return;
         if (NotesListView.SelectedItem is not NoteListItemVm vm || _notesService == null)
             return;
 
@@ -1097,11 +1193,13 @@ public sealed partial class NotesTab : UserControl
             string body = NoteBodyBox.Text ?? string.Empty;
             var tags = _activeNote.Tags.ToList();
             bool isSensitive = _activeNote.IsSensitive;
-            var copy = await Task.Run(() => _notesService.CreateNote(copyTitle, body, tags, isSensitive));
+            var service = _notesService;
+            var copy = await Task.Run(() => service.CreateNote(copyTitle, body, tags, isSensitive));
+            if (_notesService != service) return;
             _searchService.SetCachedBody(copy.Id, body);
             if (!copy.IsSensitive) _previewCache[copy.Id] = MakePreview(body);
-            RefreshNoteList(selectNoteId: copy.Id);
             ShowEditorFor(copy, body);
+            RefreshNoteList(selectNoteId: copy.Id);
             VaultDataChanged?.Invoke(this, EventArgs.Empty);
         }
         catch

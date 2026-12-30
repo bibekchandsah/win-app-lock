@@ -101,10 +101,14 @@ public sealed partial class UnlockVaultDialog : ContentDialog
         ErrorText.Visibility = Visibility.Collapsed;
     }
 
-    private void PasswordBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private async void PasswordBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
         if (e.Key == Windows.System.VirtualKey.Enter)
-            _ = TryUnlockAsync();
+        {
+            e.Handled = true;
+            if (await TryUnlockAsync())
+                Hide();
+        }
     }
 
     private void RecoveryKeyBox_TextChanged(object sender, TextChangedEventArgs e)

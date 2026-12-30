@@ -64,11 +64,17 @@ public sealed class NotesService
         return result;
     }
 
-    public IReadOnlyList<NoteIndexEntry> GetAllNotes() =>
-        _session.Index.Notes.ToList();
+    public IReadOnlyList<NoteIndexEntry> GetAllNotes()
+    {
+        lock (_session)
+            return _session.Index.Notes.ToList();
+    }
 
-    public NoteIndexEntry? GetNote(Guid noteId) =>
-        _session.Index.Notes.FirstOrDefault(n => n.Id == noteId);
+    public NoteIndexEntry? GetNote(Guid noteId)
+    {
+        lock (_session)
+            return _session.Index.Notes.FirstOrDefault(n => n.Id == noteId);
+    }
 
     public NoteIndexEntry CreateNote(
         string title = "",
@@ -100,25 +106,28 @@ public sealed class NotesService
                 SchemaVersion = 1
             };
 
-            long prevRevision = _session.Index.Revision;
-            DateTime prevUpdated = _session.Index.Updated;
-            _session.Index.Notes.Add(entry);
-            _session.Index.Revision = prevRevision + 1;
-            _session.Index.Updated = now;
+            lock (_session)
+            {
+                long prevRevision = _session.Index.Revision;
+                DateTime prevUpdated = _session.Index.Updated;
+                _session.Index.Notes.Add(entry);
+                _session.Index.Revision = prevRevision + 1;
+                _session.Index.Updated = now;
 
-            try
-            {
-                _saveHook?.Invoke(NoteSaveStep.BeforeWriteIndex);
-                VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey);
-                _saveHook?.Invoke(NoteSaveStep.AfterWriteIndex);
-            }
-            catch
-            {
-                _session.Index.Notes.Remove(entry);
-                _session.Index.Revision = prevRevision;
-                _session.Index.Updated = prevUpdated;
-                TryDeleteObjectFile(bodyObjectId);
-                throw;
+                try
+                {
+                    _saveHook?.Invoke(NoteSaveStep.BeforeWriteIndex);
+                    VaultStorage.SaveIndex(_session.VaultPath, _session.Index, _session.IndexKey);
+                    _saveHook?.Invoke(NoteSaveStep.AfterWriteIndex);
+                }
+                catch
+                {
+                    _session.Index.Notes.Remove(entry);
+                    _session.Index.Revision = prevRevision;
+                    _session.Index.Updated = prevUpdated;
+                    TryDeleteObjectFile(bodyObjectId);
+                    throw;
+                }
             }
 
             return entry;
