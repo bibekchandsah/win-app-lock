@@ -69,7 +69,15 @@ public sealed class GroupHostWindow : IDisposable
     {
         if (_disposed || Handle == IntPtr.Zero) return;
         LayoutTabs();
+        TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
         InvalidateRect(Handle, IntPtr.Zero, false);
+    }
+
+    public void CycleTab(int delta = 1)
+    {
+        if (_tabs.Count <= 1) return;
+        int next = (_activeIndex + delta + _tabs.Count) % _tabs.Count;
+        SwitchToTab(next);
     }
 
     private static uint ParseColorRefBgr(string? hex, uint fallbackBgr = 0x00D47800u)
@@ -205,6 +213,7 @@ public sealed class GroupHostWindow : IDisposable
             PanicRestoreService.Shared.Track(result.Snapshot);
             _activeIndex = _tabs.Count - 1;
             LayoutTabs();
+            TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
             UpdateHostTitle();
             InvalidateRect(Handle, IntPtr.Zero, false);
             TabsChanged?.Invoke(this, EventArgs.Empty);
@@ -218,6 +227,7 @@ public sealed class GroupHostWindow : IDisposable
         if (index < 0 || index >= _tabs.Count) return;
         _activeIndex = index;
         LayoutTabs();
+        TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
         UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
     }
@@ -229,6 +239,7 @@ public sealed class GroupHostWindow : IDisposable
         _tabs.RemoveAt(index);
         _tracking.Untrack(new IntPtr(snap.Handle));
         PanicRestoreService.Shared.Untrack(snap.Handle);
+        TaskbarButtonService.Shared.RestoreTab(new IntPtr(snap.Handle));
         _reparenting.RestoreWindow(snap);
 
         if (_tabs.Count == 0)
@@ -307,6 +318,7 @@ public sealed class GroupHostWindow : IDisposable
         {
             _tracking.Untrack(new IntPtr(snap.Handle));
             PanicRestoreService.Shared.Untrack(snap.Handle);
+            TaskbarButtonService.Shared.RestoreTab(new IntPtr(snap.Handle));
             _reparenting.RestoreWindow(snap);
         }
         _tabs.Clear();

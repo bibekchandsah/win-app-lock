@@ -37,6 +37,7 @@ public sealed partial class TabGroupsPage : Page
         ProcessIntegrityText.Text = $"Mode: Horizontal (Place tabs above) · AppLock integrity: {integrity}";
         LoadGroupingSettings();
         LoadAppearanceSettings();
+        LoadTaskbarHotkeySettings();
         RefreshWindows();
         RefreshUiState();
     }
@@ -120,6 +121,54 @@ public sealed partial class TabGroupsPage : Page
 
     private void AppearanceSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveAppearanceSettings();
     private void AppearanceSetting_Toggled(object sender, RoutedEventArgs e) => SaveAppearanceSettings();
+
+    private void LoadTaskbarHotkeySettings()
+    {
+        _syncingSettings = true;
+        try
+        {
+            var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+            TaskbarModeCombo.SelectedIndex = (int)s.TaskbarButtons;
+            CycleHotkeyBox.Text = s.CycleHotkey;
+            RenameHotkeyBox.Text = s.RenameTabHotkey;
+            CtrlTabToggle.IsOn = s.CtrlTabSwitchesTabs;
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+    }
+
+    private void SaveTaskbarHotkeySettings()
+    {
+        if (_syncingSettings) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        if (TaskbarModeCombo.SelectedIndex >= 0) s.TaskbarButtons = (TaskbarButtonMode)TaskbarModeCombo.SelectedIndex;
+        s.CycleHotkey = CycleHotkeyBox.Text?.Trim() ?? "Win+`";
+        s.RenameTabHotkey = RenameHotkeyBox.Text?.Trim() ?? "Ctrl+Shift+F1";
+        s.CtrlTabSwitchesTabs = CtrlTabToggle.IsOn;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        TabGroupManager.Shared.RefreshAllAppearances();
+    }
+
+    private void TaskbarHotkeySetting_Changed(object sender, SelectionChangedEventArgs e) => SaveTaskbarHotkeySettings();
+    private void TaskbarHotkeySetting_Toggled(object sender, RoutedEventArgs e) => SaveTaskbarHotkeySettings();
+
+    private void CheckCycleHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        SaveTaskbarHotkeySettings();
+        var (ok, msg) = TabGroupsHotkeyService.CheckHotkeyConflict(CycleHotkeyBox.Text?.Trim());
+        CycleHotkeyStatusText.Text = msg;
+        AppendLog($"Cycle hotkey check ({(ok ? "OK" : "CONFLICT")}): {msg}");
+    }
+
+    private void CheckRenameHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        SaveTaskbarHotkeySettings();
+        var (ok, msg) = TabGroupsHotkeyService.CheckHotkeyConflict(RenameHotkeyBox.Text?.Trim());
+        RenameHotkeyStatusText.Text = msg;
+        AppendLog($"Rename hotkey check ({(ok ? "OK" : "CONFLICT")}): {msg}");
+    }
 
     private void RenderAccentColors()
     {

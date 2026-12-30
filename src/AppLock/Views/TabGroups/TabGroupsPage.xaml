@@ -169,6 +169,71 @@
                 </StackPanel>
             </Border>
 
+            <!-- Taskbar & Hotkeys Card (Milestone 6) -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="18">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Taskbar &amp; hotkeys"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+
+                    <ComboBox x:Name="TaskbarModeCombo"
+                              Header="Taskbar button behavior"
+                              HorizontalAlignment="Stretch"
+                              SelectionChanged="TaskbarHotkeySetting_Changed">
+                        <ComboBoxItem Content="Show all buttons (default)"/>
+                        <ComboBoxItem Content="Show only active window"/>
+                        <ComboBoxItem Content="Show one combined button"/>
+                    </ComboBox>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 x:Name="CycleHotkeyBox"
+                                 Header="Cycle tabs hotkey (recommend an unused key near Esc/1)"
+                                 PlaceholderText="Win+`"/>
+                        <Button Grid.Column="1"
+                                Content="Check conflict"
+                                VerticalAlignment="Bottom"
+                                Click="CheckCycleHotkey_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="CycleHotkeyStatusText"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 x:Name="RenameHotkeyBox"
+                                 Header="Rename tab hotkey"
+                                 PlaceholderText="Ctrl+Shift+F1"/>
+                        <Button Grid.Column="1"
+                                Content="Check conflict"
+                                VerticalAlignment="Bottom"
+                                Click="CheckRenameHotkey_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="RenameHotkeyStatusText"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <ToggleSwitch x:Name="CtrlTabToggle"
+                                  Header="Allow Ctrl+Tab to switch group tabs (skips browsers &amp; IDEs)"
+                                  Toggled="TaskbarHotkeySetting_Toggled"/>
+                </StackPanel>
+            </Border>
+
             <!-- Tab Appearance & Accent Colors Card (Milestone 4) -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

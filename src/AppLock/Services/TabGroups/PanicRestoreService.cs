@@ -95,6 +95,8 @@ public sealed class PanicRestoreService
             catch { }
         }
 
+        TaskbarButtonService.Shared.RestoreAllHidden();
+
         foreach (var close in callbacks)
         {
             try { close(); } catch { }
