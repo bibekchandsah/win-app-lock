@@ -170,6 +170,7 @@ public sealed partial class NotesTab : UserControl
     private string _loadedBody = string.Empty;
     private string _editorMode = "edit";
     private bool _syncingRichBox;
+    private string _activeHighlightHex = "#FFE600";
     private string _lastSidebarTagsSignature = string.Empty;
     private int _previewLoadGeneration;
     private ScrollViewer? _editorScrollViewer;
@@ -1248,7 +1249,12 @@ public sealed partial class NotesTab : UserControl
 
     private static string BuildThemeAwareRtf(string input)
     {
-        string rtf = AppLock.WindowIsland.Host.WindowIslandWindow.MarkdownToRtf(input ?? string.Empty);
+        // WinUI TextBox uses standalone '\r' for line breaks; MarkdownToRtf only converts \r\n and \n.
+        string normalized = (input ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
+        // Render checklists visually in Auto mode
+        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"(?m)^(\s*)[-*+]\s+\[ \]\s*", "$1\u2610 ");
+        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"(?m)^(\s*)[-*+]\s+\[[xX]\]\s*", "$1\u2611 ");
+        string rtf = AppLock.WindowIsland.Host.WindowIslandWindow.MarkdownToRtf(normalized);
         // Adapt default text color to current theme (Light vs Dark)
         bool isLight = Application.Current?.RequestedTheme == ApplicationTheme.Light;
         if (isLight && !string.IsNullOrEmpty(rtf))
@@ -1315,7 +1321,10 @@ public sealed partial class NotesTab : UserControl
         if (inItalic) sb.Append("*");
         if (inBold) sb.Append("**");
 
-        return sb.ToString();
+        string md = sb.ToString();
+        md = System.Text.RegularExpressions.Regex.Replace(md, @"(?m)^(\s*)\u2610\s*", "$1- [ ] ");
+        md = System.Text.RegularExpressions.Regex.Replace(md, @"(?m)^(\s*)\u2611\s*", "$1- [x] ");
+        return md;
     }
 
     private void NoteRichBox_TextChanged(object sender, RoutedEventArgs e)
@@ -1405,7 +1414,19 @@ public sealed partial class NotesTab : UserControl
             FmtStrikeBtn.IsChecked = fmt.Strikethrough == Microsoft.UI.Text.FormatEffect.On;
             FmtBulletBtn.IsChecked = pfmt.ListType == Microsoft.UI.Text.MarkerType.Bullet;
             FmtNumberedBtn.IsChecked = pfmt.ListType == Microsoft.UI.Text.MarkerType.Arabic;
-            FmtChecklistBtn.IsChecked = false;
+            var bg = fmt.BackgroundColor;
+            FmtHighlightBtn.IsChecked = bg.A > 0 && !(bg.R == 0 && bg.G == 0 && bg.B == 0);
+            try
+            {
+                var lineRange = sel.GetClone();
+                lineRange.Expand(Microsoft.UI.Text.TextRangeUnit.Paragraph);
+                lineRange.GetText(Microsoft.UI.Text.TextGetOptions.None, out string pText);
+                FmtChecklistBtn.IsChecked = pText.TrimStart().StartsWith('\u2610') || pText.TrimStart().StartsWith('\u2611');
+            }
+            catch
+            {
+                FmtChecklistBtn.IsChecked = false;
+            }
             FmtCodeBtn.IsChecked = false;
             return;
         }
@@ -1449,6 +1470,25 @@ public sealed partial class NotesTab : UserControl
         FmtChecklistBtn.IsChecked = isChecklist;
         FmtBulletBtn.IsChecked = isBullet;
         FmtNumberedBtn.IsChecked = isNumbered;
+
+        // Detect <mark ...> highlight around cursor/selection in Edit/Split mode
+        bool inMark = false;
+        if (len > 0 && System.Text.RegularExpressions.Regex.IsMatch(selected, @"^<mark(?:\s+bg=[""']#[0-9a-fA-F]{6}[""'])?[^>]*>.*</mark>$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline))
+        {
+            inMark = true;
+        }
+        else
+        {
+            int lastOpen = text.LastIndexOf("<mark", start, StringComparison.OrdinalIgnoreCase);
+            if (lastOpen >= 0)
+            {
+                int lastCloseBefore = text.LastIndexOf("</mark>", start, StringComparison.OrdinalIgnoreCase);
+                int nextClose = text.IndexOf("</mark>", start, StringComparison.OrdinalIgnoreCase);
+                if (lastOpen > lastCloseBefore && nextClose >= start)
+                    inMark = true;
+            }
+        }
+        FmtHighlightBtn.IsChecked = inMark;
     }
 
     private void WrapSelection(string prefix, string suffix, string placeholder)
@@ -1584,34 +1624,104 @@ public sealed partial class NotesTab : UserControl
         if (_editorMode == "auto" && NoteRichBox != null)
         {
             var pf = NoteRichBox.Document.Selection.ParagraphFormat;
-            pf.ListType = pf.ListType == Microsoft.UI.Text.MarkerType.Arabic
-                ? Microsoft.UI.Text.MarkerType.None
-                : Microsoft.UI.Text.MarkerType.Arabic;
+            if (pf.ListType == Microsoft.UI.Text.MarkerType.Arabic)
+            {
+                pf.ListType = Microsoft.UI.Text.MarkerType.None;
+            }
+            else
+            {
+                pf.ListType = Microsoft.UI.Text.MarkerType.Arabic;
+                pf.ListStart = 1;
+                pf.ListStyle = Microsoft.UI.Text.MarkerStyle.Period;
+            }
             NoteRichBox.Focus(FocusState.Programmatic);
             UpdateActiveStyleIndicators();
             return;
         }
         ToggleListPrefix("numbered");
     }
-    private void FmtChecklist_Click(object sender, RoutedEventArgs e) => ToggleListPrefix("checklist");
-
-    private void FmtHighlightColor_Click(object sender, RoutedEventArgs e)
+    private void FmtChecklist_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuFlyoutItem item || item.Tag is not string hex) return;
         if (_editorMode == "auto" && NoteRichBox != null)
         {
-            string h = hex.TrimStart('#');
-            if (h.Length == 6 &&
-                byte.TryParse(h[0..2], System.Globalization.NumberStyles.HexNumber, null, out byte r) &&
-                byte.TryParse(h[2..4], System.Globalization.NumberStyles.HexNumber, null, out byte g) &&
-                byte.TryParse(h[4..6], System.Globalization.NumberStyles.HexNumber, null, out byte b))
+            var sel = NoteRichBox.Document.Selection;
+            var para = sel.GetClone();
+            para.Expand(Microsoft.UI.Text.TextRangeUnit.Paragraph);
+            para.GetText(Microsoft.UI.Text.TextGetOptions.None, out string pText);
+            string trimmed = pText.TrimStart();
+            if (trimmed.StartsWith("\u2610 ") || trimmed.StartsWith("\u2611 "))
+            {
+                int idx = pText.IndexOf(trimmed[0]);
+                var prefixRange = NoteRichBox.Document.GetRange(para.StartPosition + idx, para.StartPosition + idx + 2);
+                prefixRange.Delete(Microsoft.UI.Text.TextRangeUnit.Character, 1);
+            }
+            else if (trimmed.StartsWith('\u2610') || trimmed.StartsWith('\u2611'))
+            {
+                int idx = pText.IndexOf(trimmed[0]);
+                var prefixRange = NoteRichBox.Document.GetRange(para.StartPosition + idx, para.StartPosition + idx + 1);
+                prefixRange.Delete(Microsoft.UI.Text.TextRangeUnit.Character, 1);
+            }
+            else
+            {
+                var insertRange = NoteRichBox.Document.GetRange(para.StartPosition, para.StartPosition);
+                insertRange.SetText(Microsoft.UI.Text.TextSetOptions.None, "\u2610 ");
+            }
+            NoteRichBox.Focus(FocusState.Programmatic);
+            UpdateActiveStyleIndicators();
+            return;
+        }
+        ToggleListPrefix("checklist");
+    }
+
+    private void FmtHighlightToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorMode == "auto" && NoteRichBox != null)
+        {
+            var bg = NoteRichBox.Document.Selection.CharacterFormat.BackgroundColor;
+            bool isHighlighted = bg.A > 0 && !(bg.R == 0 && bg.G == 0 && bg.B == 0);
+            if (isHighlighted)
+                FmtRemoveHighlight_Click(sender, e);
+            else
+                ApplyHighlightHex(_activeHighlightHex);
+            UpdateActiveStyleIndicators();
+            return;
+        }
+
+        // Edit/Split mode toggle
+        if (FmtHighlightBtn.IsChecked == false)
+            FmtRemoveHighlight_Click(sender, e);
+        else
+            WrapSelection($"<mark bg=\"{_activeHighlightHex}\">", "</mark>", "highlighted text");
+        UpdateActiveStyleIndicators();
+    }
+
+    private void ApplyHighlightHex(string hex)
+    {
+        _activeHighlightHex = hex;
+        string h = hex.TrimStart('#');
+        if (h.Length == 6 &&
+            byte.TryParse(h[0..2], System.Globalization.NumberStyles.HexNumber, null, out byte r) &&
+            byte.TryParse(h[2..4], System.Globalization.NumberStyles.HexNumber, null, out byte g) &&
+            byte.TryParse(h[4..6], System.Globalization.NumberStyles.HexNumber, null, out byte b))
+        {
+            if (FmtHighlightSwatch != null)
+                FmtHighlightSwatch.Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, r, g, b));
+
+            if (_editorMode == "auto" && NoteRichBox != null)
             {
                 NoteRichBox.Document.Selection.CharacterFormat.BackgroundColor = Windows.UI.Color.FromArgb(255, r, g, b);
                 NoteRichBox.Focus(FocusState.Programmatic);
             }
-            return;
         }
-        WrapSelection($"<mark bg=\"{hex}\">", "</mark>", "highlighted text");
+    }
+
+    private void FmtHighlightColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem item || item.Tag is not string hex) return;
+        ApplyHighlightHex(hex);
+        if (_editorMode != "auto")
+            WrapSelection($"<mark bg=\"{hex}\">", "</mark>", "highlighted text");
+        UpdateActiveStyleIndicators();
     }
 
     private void FmtRemoveHighlight_Click(object sender, RoutedEventArgs e)
