@@ -775,6 +775,138 @@
                 </StackPanel>
             </Border>
 
+            <!-- Advanced Tab Settings Card -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="18">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Advanced tab settings"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Should tabs show individual close buttons?"
+                                   FontSize="13"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ComboBox x:Name="CloseButtonsCombo"
+                                  Width="460"
+                                  HorizontalAlignment="Left"
+                                  SelectionChanged="AdvancedSetting_Changed">
+                            <ComboBoxItem Content="Always show close buttons"/>
+                            <ComboBoxItem Content="Only show a close button on the active tab"/>
+                            <ComboBoxItem Content="Never show close buttons"/>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="Do not paint a tab when only one tab exists for the group" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="This is not used for windows where Tab Groups is replacing the native tabs." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1" x:Name="HideSingleTabToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Make it easier to tell tabs apart by painting the window's icon on the tab" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="ShowTabIconsToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Allow each tab to have a different length based on caption text" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="VariableTabWidthToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Hide the caption text in the title bar of grouped windows with non custom title bars" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="HideCaptionTextToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Show preview flyouts of inactive tabs on hover" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="ShowPreviewOnHoverToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Show a close all tabs button on the tab bar when tabs are above the window" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="ShowCloseAllButtonToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Hide the menu button on the left of the tabs" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="HideMenuButtonToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Tabs should have square corners rather than rounded ones" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="SquareTabsToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not show the drop down arrow next to the new tab button" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="HideNewTabArrowToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not animate tabs" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="DisableTabAnimationsToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not draw line under integrated tab bar" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="HideIntegratedUnderlineToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Grouping & Closing Behavior Card (Milestone 3) -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

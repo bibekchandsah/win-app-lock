@@ -39,6 +39,7 @@ public sealed partial class TabGroupsPage : Page
         ProcessIntegrityText.Text = $"Mode: Horizontal (Place tabs above) · AppLock integrity: {integrity}";
         LoadGroupingSettings();
         LoadAppearanceSettings();
+        LoadAdvancedSettings();
         LoadVerticalSettings();
         LoadTaskbarHotkeySettings();
         LoadRulesSettings();
@@ -126,6 +127,60 @@ public sealed partial class TabGroupsPage : Page
     }
 
     private void AppearanceSetting_Toggled(object sender, RoutedEventArgs e) => SaveAppearanceSettings();
+
+    private void LoadAdvancedSettings()
+    {
+        _syncingSettings = true;
+        try
+        {
+            var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+            CloseButtonsCombo.SelectedIndex = (int)s.TabCloseButtons;
+            HideSingleTabToggle.IsOn = s.HideSingleTab;
+            ShowTabIconsToggle.IsOn = s.ShowTabIcons;
+            VariableTabWidthToggle.IsOn = s.VariableTabWidth;
+            HideCaptionTextToggle.IsOn = s.HideCaptionText;
+            ShowPreviewOnHoverToggle.IsOn = s.ShowPreviewOnHover;
+            ShowCloseAllButtonToggle.IsOn = s.ShowCloseAllButton;
+            HideMenuButtonToggle.IsOn = s.HideMenuButton;
+            SquareTabsToggle.IsOn = s.SquareTabs;
+            HideNewTabArrowToggle.IsOn = s.HideNewTabArrow;
+            DisableTabAnimationsToggle.IsOn = s.DisableTabAnimations;
+            HideIntegratedUnderlineToggle.IsOn = s.HideIntegratedUnderline;
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+    }
+
+    private void SaveAdvancedSettings()
+    {
+        if (!_isLoaded || _syncingSettings) return;
+        if (CloseButtonsCombo == null || HideSingleTabToggle == null || ShowTabIconsToggle == null ||
+            VariableTabWidthToggle == null || HideCaptionTextToggle == null || ShowPreviewOnHoverToggle == null ||
+            ShowCloseAllButtonToggle == null || HideMenuButtonToggle == null || SquareTabsToggle == null ||
+            HideNewTabArrowToggle == null || DisableTabAnimationsToggle == null || HideIntegratedUnderlineToggle == null)
+            return;
+
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        if (CloseButtonsCombo.SelectedIndex >= 0) s.TabCloseButtons = (CloseButtonMode)CloseButtonsCombo.SelectedIndex;
+        s.HideSingleTab = HideSingleTabToggle.IsOn;
+        s.ShowTabIcons = ShowTabIconsToggle.IsOn;
+        s.VariableTabWidth = VariableTabWidthToggle.IsOn;
+        s.HideCaptionText = HideCaptionTextToggle.IsOn;
+        s.ShowPreviewOnHover = ShowPreviewOnHoverToggle.IsOn;
+        s.ShowCloseAllButton = ShowCloseAllButtonToggle.IsOn;
+        s.HideMenuButton = HideMenuButtonToggle.IsOn;
+        s.SquareTabs = SquareTabsToggle.IsOn;
+        s.HideNewTabArrow = HideNewTabArrowToggle.IsOn;
+        s.DisableTabAnimations = DisableTabAnimationsToggle.IsOn;
+        s.HideIntegratedUnderline = HideIntegratedUnderlineToggle.IsOn;
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        TabGroupManager.Shared.RefreshAllAppearances();
+    }
+
+    private void AdvancedSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveAdvancedSettings();
+    private void AdvancedSetting_Toggled(object sender, RoutedEventArgs e) => SaveAdvancedSettings();
 
     private void UpdateOptionCards()
     {

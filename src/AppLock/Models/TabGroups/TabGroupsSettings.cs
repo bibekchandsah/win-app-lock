@@ -10,6 +10,7 @@ public enum DragDelay { Instant, ThirdSecond, OneSecond }
 public enum MiddleClickTabAction { None, CloseTab }
 public enum DockSide { Left, Right }
 public enum NativeTabHandling { Replace, KeepBoth }
+public enum CloseButtonMode { AlwaysShow, ActiveTabOnly, NeverShow }
 
 public sealed class TabGroupRule
 {
@@ -57,6 +58,20 @@ public sealed class TabGroupsSettings
     public TabVisibility Visibility { get; set; } = TabVisibility.AlwaysVisible;
     public bool BackgroundBar { get; set; } = true;
     public bool TallerTabs { get; set; }
+
+    // Advanced tab settings
+    public CloseButtonMode TabCloseButtons { get; set; } = CloseButtonMode.ActiveTabOnly;
+    public bool HideSingleTab { get; set; }
+    public bool ShowTabIcons { get; set; } = true;
+    public bool VariableTabWidth { get; set; }
+    public bool HideCaptionText { get; set; }
+    public bool ShowPreviewOnHover { get; set; } = true;
+    public bool ShowCloseAllButton { get; set; } = true;
+    public bool HideMenuButton { get; set; }
+    public bool SquareTabs { get; set; }
+    public bool HideNewTabArrow { get; set; }
+    public bool DisableTabAnimations { get; set; }
+    public bool HideIntegratedUnderline { get; set; }
     public TaskbarButtonMode TaskbarButtons { get; set; } = TaskbarButtonMode.ShowAll;
     public int VerticalSidebarWidth { get; set; } = 240;
     public DockSide VerticalDockSide { get; set; } = DockSide.Left;
