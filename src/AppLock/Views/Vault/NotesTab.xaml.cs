@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -15,15 +16,17 @@ using Windows.UI.Text;
 
 namespace AppLock.Views.Vault;
 
-public sealed class NoteListItemVm
+public sealed class NoteListItemVm : INotifyPropertyChanged
 {
-    public NoteIndexEntry Entry { get; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public NoteIndexEntry Entry { get; private set; }
     public Guid Id => Entry.Id;
     public string DisplayTitle => string.IsNullOrWhiteSpace(Entry.Title) ? "Untitled note" : Entry.Title;
     public FontStyle TitleFontStyle => string.IsNullOrWhiteSpace(Entry.Title) ? FontStyle.Italic : FontStyle.Normal;
     public Visibility PinnedVisibility => Entry.IsPinned ? Visibility.Visible : Visibility.Collapsed;
     public Visibility SensitiveVisibility => Entry.IsSensitive ? Visibility.Visible : Visibility.Collapsed;
-    public string PreviewText { get; }
+    public string PreviewText { get; private set; }
     public string UpdatedDisplay => Entry.UpdatedAtUtc.ToLocalTime() is var local && local.Date == DateTime.Today
         ? $"Today, {local:h:mm tt}"
         : local.ToString("MMM d, yyyy");
@@ -31,19 +34,37 @@ public sealed class NoteListItemVm
     public NoteListItemVm(NoteIndexEntry entry, string? cachedPreview)
     {
         Entry = entry;
-        if (entry.IsSensitive)
-        {
-            PreviewText = "Sensitive note";
-        }
-        else if (!string.IsNullOrWhiteSpace(cachedPreview))
-        {
-            PreviewText = cachedPreview;
-        }
-        else
-        {
-            PreviewText = entry.BodyPlaintextLength > 0 ? $"{entry.BodyPlaintextLength} bytes" : "Empty note";
-        }
+        PreviewText = ComputePreview(entry, cachedPreview);
     }
+
+    public void UpdateFrom(NoteIndexEntry entry, string? cachedPreview)
+    {
+        string prevTitle = DisplayTitle;
+        FontStyle prevStyle = TitleFontStyle;
+        Visibility prevPinned = PinnedVisibility;
+        Visibility prevSensitive = SensitiveVisibility;
+        string prevPreview = PreviewText;
+        string prevUpdated = UpdatedDisplay;
+
+        Entry = entry;
+        PreviewText = ComputePreview(entry, cachedPreview);
+
+        if (prevTitle != DisplayTitle) Raise(nameof(DisplayTitle));
+        if (prevStyle != TitleFontStyle) Raise(nameof(TitleFontStyle));
+        if (prevPinned != PinnedVisibility) Raise(nameof(PinnedVisibility));
+        if (prevSensitive != SensitiveVisibility) Raise(nameof(SensitiveVisibility));
+        if (prevPreview != PreviewText) Raise(nameof(PreviewText));
+        if (prevUpdated != UpdatedDisplay) Raise(nameof(UpdatedDisplay));
+    }
+
+    private static string ComputePreview(NoteIndexEntry entry, string? cachedPreview)
+    {
+        if (entry.IsSensitive) return "Sensitive note";
+        if (!string.IsNullOrWhiteSpace(cachedPreview)) return cachedPreview;
+        return entry.BodyPlaintextLength > 0 ? $"{entry.BodyPlaintextLength} bytes" : "Empty note";
+    }
+
+    private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
 public sealed partial class NotesTab : UserControl
@@ -62,8 +83,15 @@ public sealed partial class NotesTab : UserControl
     private bool _loadingEditor;
     private bool _isDirty;
     private bool _isSaving;
+    private string _loadedTitle = string.Empty;
+    private string _loadedBody = string.Empty;
     private string _editorMode = "edit";
     private DispatcherTimer? _autosaveTimer;
+
+    private static string NormalizeLineEndings(string? text) =>
+        (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
+
+    public void RefreshNotes() => RefreshNoteList();
 
     public event EventHandler? VaultDataChanged;
 
@@ -276,11 +304,40 @@ public sealed partial class NotesTab : UserControl
             sortOrder: _sortOrder,
             bodyLoader: entry => _notesService.ReadNoteBody(entry));
 
-        _displayedNotes.Clear();
-        foreach (var entry in list)
+        // Smooth in-place diff update (no full list clear/flicker or scroll reset).
+        var targetIds = new HashSet<Guid>(list.Select(e => e.Id));
+        for (int i = _displayedNotes.Count - 1; i >= 0; i--)
         {
+            if (!targetIds.Contains(_displayedNotes[i].Id))
+                _displayedNotes.RemoveAt(i);
+        }
+
+        for (int i = 0; i < list.Count; i++)
+        {
+            var entry = list[i];
             _previewCache.TryGetValue(entry.Id, out var preview);
-            _displayedNotes.Add(new NoteListItemVm(entry, preview));
+
+            int existingIdx = -1;
+            for (int j = i; j < _displayedNotes.Count; j++)
+            {
+                if (_displayedNotes[j].Id == entry.Id)
+                {
+                    existingIdx = j;
+                    break;
+                }
+            }
+
+            if (existingIdx >= 0)
+            {
+                var existing = _displayedNotes[existingIdx];
+                existing.UpdateFrom(entry, preview);
+                if (existingIdx != i)
+                    _displayedNotes.Move(existingIdx, i);
+            }
+            else
+            {
+                _displayedNotes.Insert(i, new NoteListItemVm(entry, preview));
+            }
         }
 
         bool hasItems = _displayedNotes.Count > 0;
@@ -297,7 +354,8 @@ public sealed partial class NotesTab : UserControl
         if (targetId.HasValue)
         {
             var match = _displayedNotes.FirstOrDefault(v => v.Id == targetId.Value);
-            NotesListView.SelectedItem = match;
+            if (!ReferenceEquals(NotesListView.SelectedItem, match))
+                NotesListView.SelectedItem = match;
         }
     }
 
@@ -319,11 +377,14 @@ public sealed partial class NotesTab : UserControl
             EditorPanel.Visibility = Visibility.Visible;
             NoteTitleBox.Text = entry.Title;
             NoteBodyBox.Text = body;
+            _loadedTitle = NormalizeLineEndings(NoteTitleBox.Text);
+            _loadedBody = NormalizeLineEndings(NoteBodyBox.Text);
             RefreshEditorTagChips(entry);
             UpdateMarkdownPreview();
             UpdateOverflowMenuLabels(entry);
             SetSaveStatus("Saved", isError: false, showChip: true);
             _isDirty = false;
+            _autosaveTimer?.Stop();
         }
         finally
         {
@@ -437,6 +498,9 @@ public sealed partial class NotesTab : UserControl
     private void NoteTitleBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_loadingEditor || _activeNote == null) return;
+        if (NormalizeLineEndings(NoteTitleBox.Text) == _loadedTitle &&
+            NormalizeLineEndings(NoteBodyBox.Text) == _loadedBody)
+            return;
         MarkDirtyAndScheduleSave();
     }
 
@@ -444,6 +508,9 @@ public sealed partial class NotesTab : UserControl
     {
         if (_loadingEditor || _activeNote == null) return;
         if (_editorMode != "edit") UpdateMarkdownPreview();
+        if (NormalizeLineEndings(NoteTitleBox.Text) == _loadedTitle &&
+            NormalizeLineEndings(NoteBodyBox.Text) == _loadedBody)
+            return;
         MarkDirtyAndScheduleSave();
     }
 
@@ -649,6 +716,8 @@ public sealed partial class NotesTab : UserControl
             if (_activeNote?.Id == noteId)
             {
                 _activeNote = updated;
+                _loadedTitle = NormalizeLineEndings(title);
+                _loadedBody = NormalizeLineEndings(body);
                 _isDirty = false;
                 SetSaveStatus("Saved", isError: false, showChip: true);
             }
@@ -1025,11 +1094,15 @@ public sealed partial class NotesTab : UserControl
             string copyTitle = string.IsNullOrWhiteSpace(_activeNote.Title)
                 ? "Untitled note (copy)"
                 : $"{_activeNote.Title} (copy)";
-            var copy = await Task.Run(() => _notesService.CreateNote(copyTitle, NoteBodyBox.Text, _activeNote.Tags, _activeNote.IsSensitive));
-            _searchService.SetCachedBody(copy.Id, NoteBodyBox.Text);
-            if (!copy.IsSensitive) _previewCache[copy.Id] = MakePreview(NoteBodyBox.Text);
+            string body = NoteBodyBox.Text ?? string.Empty;
+            var tags = _activeNote.Tags.ToList();
+            bool isSensitive = _activeNote.IsSensitive;
+            var copy = await Task.Run(() => _notesService.CreateNote(copyTitle, body, tags, isSensitive));
+            _searchService.SetCachedBody(copy.Id, body);
+            if (!copy.IsSensitive) _previewCache[copy.Id] = MakePreview(body);
             RefreshNoteList(selectNoteId: copy.Id);
-            ShowEditorFor(copy, NoteBodyBox.Text);
+            ShowEditorFor(copy, body);
+            VaultDataChanged?.Invoke(this, EventArgs.Empty);
         }
         catch
         {

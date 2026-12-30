@@ -177,11 +177,9 @@ public static class MarkdownService
                     target.Add(MakeRun(lit.Content.ToString(), isBold, isItalic, isStrike));
                     break;
 
-                case LineBreakInline lb:
-                    if (lb.IsHard)
-                        target.Add(new LineBreak());
-                    else
-                        target.Add(MakeRun(" ", isBold, isItalic, isStrike));
+                case LineBreakInline:
+                    // Treat single Enter newlines as visible line breaks in note preview.
+                    target.Add(new LineBreak());
                     break;
 
                 case CodeInline code:

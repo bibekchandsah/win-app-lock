@@ -346,11 +346,69 @@ public static class VaultOperations
             var item = session.Index.Items.Find(i => i.Id == itemId);
             if (item == null) return;
 
-            RestoreSubtreeFromTrash(session, item);
+            if (!item.IsDirectory &&
+                string.Equals(item.ContentType, NotesService.NoteBodyContentType, StringComparison.OrdinalIgnoreCase))
+            {
+                RestoreNoteFromTrash(session, item);
+            }
+            else
+            {
+                RestoreSubtreeFromTrash(session, item);
+            }
+
             session.Index.Revision++;
             session.Index.Updated = DateTime.UtcNow;
             VaultStorage.SaveIndex(session.VaultPath, session.Index, session.IndexKey);
         }
+    }
+
+    private static void RestoreNoteFromTrash(VaultSession session, IndexItem item)
+    {
+        if (!string.IsNullOrEmpty(item.ObjectId))
+        {
+            try
+            {
+                var srcPath = VaultStorage.GetObjectPath(session.VaultPath, item.ObjectId, isTrash: true);
+                var dstPath = VaultStorage.GetObjectPath(session.VaultPath, item.ObjectId, isTrash: false);
+                if (File.Exists(srcPath))
+                {
+                    if (File.Exists(dstPath)) File.Delete(dstPath);
+                    File.Move(srcPath, dstPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.LogAction("Vault", $"Restore note from trash failed for obj '{item.ObjectId}': {ex.Message}");
+            }
+        }
+
+        string title = item.Name ?? string.Empty;
+        if (string.Equals(title, "Untitled note.md", StringComparison.OrdinalIgnoreCase))
+            title = string.Empty;
+        else if (title.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            title = title[..^3];
+
+        Guid.TryParseExact(Path.GetFileNameWithoutExtension(item.ObjectId ?? string.Empty), "N", out var bodyObjectId);
+
+        var restored = new NoteIndexEntry
+        {
+            Id = item.Id,
+            Title = title,
+            Tags = new List<string>(),
+            CreatedAtUtc = item.CreatedTimeUtc,
+            UpdatedAtUtc = item.ModifiedTimeUtc,
+            IsPinned = false,
+            IsArchived = false,
+            IsSensitive = false,
+            BodyObjectId = bodyObjectId,
+            BodyPlaintextLength = item.Size,
+            AttachmentObjectIds = new List<Guid>(),
+            SchemaVersion = 1
+        };
+
+        session.Index.Items.Remove(item);
+        if (!session.Index.Notes.Exists(n => n.Id == restored.Id))
+            session.Index.Notes.Add(restored);
     }
 
     private static void RestoreSubtreeFromTrash(VaultSession session, IndexItem item)

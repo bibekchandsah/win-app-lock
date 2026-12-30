@@ -188,32 +188,32 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0"
-                                               Text="{x:Bind DisplayTitle}"
+                                               Text="{x:Bind DisplayTitle, Mode=OneWay}"
                                                FontSize="13"
                                                FontWeight="SemiBold"
-                                               FontStyle="{x:Bind TitleFontStyle}"
+                                               FontStyle="{x:Bind TitleFontStyle, Mode=OneWay}"
                                                TextTrimming="CharacterEllipsis"/>
                                     <FontIcon Grid.Column="1"
                                               Glyph="&#xE72E;"
                                               FontSize="10.5"
                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                              Visibility="{x:Bind SensitiveVisibility}"
+                                              Visibility="{x:Bind SensitiveVisibility, Mode=OneWay}"
                                               ToolTipService.ToolTip="Sensitive note"/>
                                     <FontIcon Grid.Column="2"
                                               Glyph="&#xE718;"
                                               FontSize="10.5"
                                               Foreground="{ThemeResource AccentFillColorDefaultBrush}"
-                                              Visibility="{x:Bind PinnedVisibility}"
+                                              Visibility="{x:Bind PinnedVisibility, Mode=OneWay}"
                                               ToolTipService.ToolTip="Pinned"/>
                                 </Grid>
                                 <TextBlock Grid.Row="1"
-                                           Text="{x:Bind PreviewText}"
+                                           Text="{x:Bind PreviewText, Mode=OneWay}"
                                            FontSize="11.5"
                                            MaxLines="1"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                 <TextBlock Grid.Row="2"
-                                           Text="{x:Bind UpdatedDisplay}"
+                                           Text="{x:Bind UpdatedDisplay, Mode=OneWay}"
                                            FontSize="10.5"
                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             </Grid>

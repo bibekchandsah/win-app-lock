@@ -97,6 +97,7 @@ public sealed partial class VaultBrowserPage : Page
         FilesContentGrid.Visibility = Visibility.Collapsed;
         FilesProgressPanel.Visibility = Visibility.Collapsed;
         NotesTabControl.Visibility = Visibility.Visible;
+        NotesTabControl.RefreshNotes();
     }
 
     private void NotesTabControl_VaultDataChanged(object? sender, EventArgs e)
@@ -833,6 +834,7 @@ public sealed partial class VaultBrowserPage : Page
             VaultOperations.RestoreFromTrash(ViewModel.Session, item.Id);
         }
         ViewModel.Refresh();
+        NotesTabControl.RefreshNotes();
     }
 
     private async void EmptyTrashButton_Click(object sender, RoutedEventArgs e)
@@ -928,6 +930,7 @@ public sealed partial class VaultBrowserPage : Page
             {
                 VaultOperations.RestoreFromTrash(ViewModel.Session, item.Id);
                 ViewModel.Refresh();
+                NotesTabControl.RefreshNotes();
             };
             flyout.Items.Add(restoreItem);
 
