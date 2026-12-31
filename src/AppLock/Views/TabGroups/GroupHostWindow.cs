@@ -868,7 +868,7 @@ public sealed class GroupHostWindow : IDisposable
         GetContentBounds(clientW, clientH, out int left, out int top, out int width, out int height);
 
         bool replaceNative = ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace;
-        int nativeTabCrop = replaceNative ? Math.Max(32, 40 * (int)GetHostDpi() / 96) : 0;
+        int nativeTabCrop = Math.Max(32, 40 * (int)GetHostDpi() / 96);
         for (int i = 0; i < _tabs.Count; i++)
         {
             bool visible = i == _activeIndex;
@@ -879,9 +879,11 @@ public sealed class GroupHostWindow : IDisposable
             }
             else
             {
-                // Replace mode hides the native Explorer/Notepad tab row by moving
-                // the hosted content up under the merged caption, clipped by the host.
-                int crop = replaceNative && WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName) ? nativeTabCrop : 0;
+                // Hide the native Explorer/Notepad tab row in replace mode and in
+                // integrated placement, so the host tabs do not appear twice.
+                bool hideNativeTabs = WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName) &&
+                    (replaceNative || tab.Placement == TabPlacement.Integrated);
+                int crop = hideNativeTabs ? nativeTabCrop : 0;
                 WindowReparentingService.PositionChildInHost(new IntPtr(tab.Handle), left, top, width, height, visible, crop);
             }
         }

@@ -352,6 +352,7 @@ public sealed class WindowReparentingService
 
         SetWindowLongPtr(hWnd, GWL_STYLE, new IntPtr(snapshot.OriginalStyle));
         SetWindowLongPtr(hWnd, GWL_EXSTYLE, new IntPtr(snapshot.OriginalExStyle));
+        SetWindowRgn(hWnd, IntPtr.Zero, true);
         TrySetDwmSquareBorderless(hWnd, squareBorderless: false);
 
         int width = Math.Max(200, snapshot.OriginalRight - snapshot.OriginalLeft);
@@ -380,15 +381,32 @@ public sealed class WindowReparentingService
         ShowWindow(childHwnd, visible ? SW_SHOW : 0);
         if (visible)
         {
-            // Positive cropTop moves the child up so its native tab bar sits
-            // above the visible host content area and is clipped by the host.
+            int crop = Math.Max(0, cropTop);
+            int w = Math.Max(100, width);
+            int h = Math.Max(80, height);
+            if (crop > 0)
+            {
+                // Move the child up by crop pixels and clip that top part with a window
+                // region. The native Explorer/Notepad tab row is then hidden, and the
+                // window still fills the host content area from its top edge.
+                IntPtr rgn = CreateRectRgn(0, crop, w, h + crop);
+                if (rgn != IntPtr.Zero)
+                {
+                    if (SetWindowRgn(childHwnd, rgn, true) == 0)
+                        DeleteObject(rgn);
+                }
+            }
+            else
+            {
+                SetWindowRgn(childHwnd, IntPtr.Zero, true);
+            }
             SetWindowPos(
                 childHwnd,
                 IntPtr.Zero,
                 left,
-                top - Math.Max(0, cropTop),
-                Math.Max(100, width),
-                Math.Max(80, height) + Math.Max(0, cropTop),
+                top - crop,
+                w,
+                h + crop,
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
     }
@@ -579,6 +597,12 @@ public sealed class WindowReparentingService
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
