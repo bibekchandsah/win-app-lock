@@ -128,7 +128,7 @@ public sealed class GroupHostWindow : IDisposable
     private bool _suppressChildSync;
     private IntPtr _draggingChildHwnd;
     private IntPtr _compositeIcon;
-    private readonly Dictionary<long, (IntPtr Icon, bool Owned)> _tabIcons = new();
+    private readonly Dictionary<long, (IntPtr Icon, bool Owned, long Tick)> _tabIcons = new();
     private readonly Dictionary<long, (IntPtr Bitmap, int Width, int Height)> _tabThumbnails = new();
 
     private const uint WM_GETICON = 0x007F;
@@ -734,6 +734,8 @@ public sealed class GroupHostWindow : IDisposable
         if (idx < 0) return;
 
         _tabs[idx].WindowTitle = e.NewTitle;
+        // File Explorer and other apps swap their HICON when navigating between views/tabs.
+        InvalidateTabIcon(e.Handle.ToInt64());
         if (idx == _activeIndex) UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
     }
@@ -886,10 +888,27 @@ public sealed class GroupHostWindow : IDisposable
         TabsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private void InvalidateTabIcon(long handle)
+    {
+        if (_tabIcons.TryGetValue(handle, out var entry))
+        {
+            if (entry.Owned && entry.Icon != IntPtr.Zero)
+                DestroyIcon(entry.Icon);
+            _tabIcons.Remove(handle);
+        }
+    }
+
     private IntPtr GetTabIcon(ReparentedWindowSnapshot tab)
     {
+        long now = Environment.TickCount64;
         if (_tabIcons.TryGetValue(tab.Handle, out var cached))
-            return cached.Icon;
+        {
+            // Keep extracted exe fallback only briefly when no live HICON was available;
+            // re-query live window icons periodically so dynamic icons (e.g. File Explorer
+            // folder icons, browser tab icons) never stay stale or point at destroyed HICONs.
+            if (cached.Icon != IntPtr.Zero && now - cached.Tick < 400)
+                return cached.Icon;
+        }
 
         IntPtr hChild = new(tab.Handle);
         IntPtr icon = IntPtr.Zero;
@@ -906,6 +925,13 @@ public sealed class GroupHostWindow : IDisposable
                 icon = GetClassLongPtrW(hChild, GCLP_HICONSM);
             if (icon == IntPtr.Zero)
                 icon = GetClassLongPtrW(hChild, GCLP_HICON);
+        }
+
+        if (icon == IntPtr.Zero && cached.Icon != IntPtr.Zero && cached.Owned)
+        {
+            // Reuse existing owned exe fallback icon instead of re-extracting from disk.
+            _tabIcons[tab.Handle] = (cached.Icon, true, now);
+            return cached.Icon;
         }
 
         if (icon == IntPtr.Zero && tab.ProcessId > 0)
@@ -938,7 +964,10 @@ public sealed class GroupHostWindow : IDisposable
             catch { }
         }
 
-        _tabIcons[tab.Handle] = (icon, owned);
+        if (cached.Owned && cached.Icon != IntPtr.Zero && cached.Icon != icon)
+            DestroyIcon(cached.Icon);
+
+        _tabIcons[tab.Handle] = (icon, owned, now);
         return icon;
     }
 
