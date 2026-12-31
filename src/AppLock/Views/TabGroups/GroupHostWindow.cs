@@ -153,8 +153,9 @@ public sealed class GroupHostWindow : IDisposable
         _hoverRevealed = false;
         // Horizontal layout uses the merged custom caption; vertical uses the standard frame.
         SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0020);
+        ApplyDarkWindowFrame();
         LayoutTabs();
-        InvalidateRect(Handle, IntPtr.Zero, false);
+        RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0400 | 0x0001 | 0x0004 | 0x0100); // RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW
         TabsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -2872,7 +2873,7 @@ public sealed class GroupHostWindow : IDisposable
                     return IntPtr.Zero;
                 case WM_ACTIVATE:
                     self.UpdateActiveStateFromForeground();
-                    return IntPtr.Zero;
+                    break; // Let DefWindowProc repaint the native caption bar & min/max/close buttons.
                 case WM_NCCALCSIZE:
                     if (wParam != IntPtr.Zero && lParam != IntPtr.Zero && self.Orientation == TabOrientation.Horizontal)
                         return self.OnNcCalcSize(lParam);
@@ -3079,6 +3080,7 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+    [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
     [DllImport("user32.dll")] private static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
     [DllImport("user32.dll")] private static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
