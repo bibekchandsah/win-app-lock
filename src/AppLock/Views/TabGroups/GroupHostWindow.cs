@@ -124,6 +124,7 @@ public sealed class GroupHostWindow : IDisposable
     private bool _dragMoved;
     private IntPtr _fontRegular;
     private IntPtr _fontSemibold;
+    private uint _fontDpi;
     private IntPtr _compositeIcon;
     private readonly Dictionary<long, (IntPtr Icon, bool Owned)> _tabIcons = new();
     private readonly Dictionary<long, (IntPtr Bitmap, int Width, int Height)> _tabThumbnails = new();
@@ -417,9 +418,7 @@ public sealed class GroupHostWindow : IDisposable
 
         ApplyDarkWindowFrame();
         ApplyGroupAppUserModelId();
-        _fontRegular = CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-        _fontSemibold = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-        _fontCaption = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe MDL2 Assets");
+        EnsureFontsForDpi();
 
         _instances[Handle] = this;
         // WM_NCCALCSIZE was not handled during CreateWindowExW yet (the instance
@@ -1595,9 +1594,53 @@ public sealed class GroupHostWindow : IDisposable
         return DefWindowProcW(Handle, msg, wParam, lParam);
     }
 
+    private double GetDpiScale()
+    {
+        uint dpi = 96;
+        try
+        {
+            if (Handle != IntPtr.Zero)
+            {
+                uint d = GetDpiForWindow(Handle);
+                if (d >= 96) dpi = d;
+            }
+        }
+        catch { }
+        return dpi / 96.0;
+    }
+
+    private void EnsureFontsForDpi()
+    {
+        uint dpi = 96;
+        try
+        {
+            if (Handle != IntPtr.Zero)
+            {
+                uint d = GetDpiForWindow(Handle);
+                if (d >= 96) dpi = d;
+            }
+        }
+        catch { }
+
+        if (_fontDpi == dpi && _fontRegular != IntPtr.Zero) return;
+        _fontDpi = dpi;
+        double scale = dpi / 96.0;
+        int textPx = Math.Max(13, (int)Math.Round(13 * scale));
+        int capPx = Math.Max(10, (int)Math.Round(10 * scale));
+
+        if (_fontRegular != IntPtr.Zero) DeleteObject(_fontRegular);
+        if (_fontSemibold != IntPtr.Zero) DeleteObject(_fontSemibold);
+        if (_fontCaption != IntPtr.Zero) DeleteObject(_fontCaption);
+
+        _fontRegular = CreateFontW(-textPx, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _fontSemibold = CreateFontW(-textPx, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _fontCaption = CreateFontW(-capPx, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe MDL2 Assets");
+    }
+
     private void OnDisplayOrDpiChanged()
     {
         if (_disposed || Handle == IntPtr.Zero) return;
+        EnsureFontsForDpi();
 
         // If the monitor this host was on disconnected, bring the host back to primary screen.
         if (MonitorFromWindow(Handle, MONITOR_DEFAULTTONULL) == IntPtr.Zero)
@@ -1636,6 +1679,10 @@ public sealed class GroupHostWindow : IDisposable
         uint accentColor,
         TabGroupsSettings settings)
     {
+        EnsureFontsForDpi();
+        double dpiScale = GetDpiScale();
+        int iconSize = Math.Max(16, (int)Math.Round(16 * dpiScale));
+
         // Paint custom dark title bar with icon, title, and reliable min/max/close buttons
         // (avoids Windows 11 DWM dropping min/max buttons on non-client frame transitions).
         int capH = VerticalCaptionHeight;
@@ -1666,13 +1713,15 @@ public sealed class GroupHostWindow : IDisposable
             IntPtr titleIcon = GetTabIcon(_tabs[_activeIndex]);
             if (titleIcon != IntPtr.Zero)
             {
-                DrawIconEx(hdc, 10, (capH - 16) / 2, titleIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
-                capTextLeft = 32;
+                int tIconSize = Math.Min(capH - 8, iconSize);
+                DrawIconEx(hdc, 10, (capH - tIconSize) / 2, titleIcon, tIconSize, tIconSize, 0, IntPtr.Zero, DI_NORMAL);
+                capTextLeft = 10 + tIconSize + 8;
             }
         }
         string capTitle = _tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count
             ? $"{_tabs[_activeIndex].WindowTitle} — Tab Group ({_tabs.Count}) [Beta]"
             : "AppLock Tab Group (Beta)";
+        if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
         SetTextColor(hdc, 0x00EAEAEAu);
         var capText = new RECT { Left = capTextLeft, Top = 0, Right = Math.Max(capTextLeft + 20, clientW - captionButtonsWidth - 8), Bottom = capH };
         DrawTextW(hdc, capTitle, capTitle.Length, ref capText, 0x00008824);
@@ -1715,7 +1764,13 @@ public sealed class GroupHostWindow : IDisposable
         if (_sidebarCollapsed)
         {
             _collapseToggleRect = new RECT { Left = sb.Left + 6, Top = headerTop + 4, Right = sb.Right - 6, Bottom = headerBottom - 4 };
-            SetTextColor(hdc, 0x00EAEAEAu);
+            DrawRoundedRect(
+                hdc,
+                _collapseToggleRect,
+                6,
+                _hoveredCollapseToggle ? 0x00454545u : 0x002E2E2Eu,
+                _hoveredCollapseToggle ? 0x00606060u : 0x003D3D3Du);
+            SetTextColor(hdc, _hoveredCollapseToggle ? 0x00FFFFFFu : 0x00EAEAEAu);
             DrawTextW(hdc, dockRight ? "«" : "»", 1, ref _collapseToggleRect, 0x00000025);
         }
         else
@@ -1795,14 +1850,17 @@ public sealed class GroupHostWindow : IDisposable
             }
 
             IntPtr rowIcon = settings.ShowTabIcons ? GetTabIcon(_tabs[i]) : IntPtr.Zero;
+            if (_fontRegular != IntPtr.Zero || _fontSemibold != IntPtr.Zero)
+                SelectObject(hdc, active && _fontSemibold != IntPtr.Zero ? _fontSemibold : _fontRegular);
             SetTextColor(hdc, active ? 0x00FFFFFFu : 0x00CCCCCCu);
             if (_sidebarCollapsed)
             {
                 if (rowIcon != IntPtr.Zero)
                 {
-                    int iconX = rowRect.Left + (rowRect.Right - rowRect.Left - 16) / 2;
-                    int iconY = rowRect.Top + (rowRect.Bottom - rowRect.Top - 16) / 2;
-                    DrawIconEx(hdc, iconX, iconY, rowIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
+                    int cIconSize = Math.Min(Math.Max(16, rowRect.Right - rowRect.Left - 10), iconSize);
+                    int iconX = rowRect.Left + (rowRect.Right - rowRect.Left - cIconSize) / 2;
+                    int iconY = rowRect.Top + (rowRect.Bottom - rowRect.Top - cIconSize) / 2;
+                    DrawIconEx(hdc, iconX, iconY, rowIcon, cIconSize, cIconSize, 0, IntPtr.Zero, DI_NORMAL);
                 }
                 else
                 {
@@ -1816,9 +1874,10 @@ public sealed class GroupHostWindow : IDisposable
                 int vTextLeft = rowRect.Left + 10;
                 if (rowIcon != IntPtr.Zero)
                 {
-                    int iconY = rowRect.Top + (rowRect.Bottom - rowRect.Top - 16) / 2;
-                    DrawIconEx(hdc, rowRect.Left + 8, iconY, rowIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
-                    vTextLeft = rowRect.Left + 29;
+                    int rIconSize = Math.Min(rowRect.Bottom - rowRect.Top - 8, iconSize);
+                    int iconY = rowRect.Top + (rowRect.Bottom - rowRect.Top - rIconSize) / 2;
+                    DrawIconEx(hdc, rowRect.Left + 8, iconY, rowIcon, rIconSize, rIconSize, 0, IntPtr.Zero, DI_NORMAL);
+                    vTextLeft = rowRect.Left + 8 + rIconSize + 7;
                 }
                 int vTextRight = showClose ? closeRect.Left - 4 : rowRect.Right - 6;
                 var textRect = new RECT { Left = vTextLeft, Top = rowRect.Top, Right = vTextRight, Bottom = rowRect.Bottom };
@@ -1855,6 +1914,17 @@ public sealed class GroupHostWindow : IDisposable
             ClientToScreen(Handle, ref addPt);
             _buttonTooltip ??= new TabHostTooltip();
             _buttonTooltip.Show(addPt.X, addPt.Y, "New tab & actions");
+            return;
+        }
+
+        // Tooltip for the close-all "×" button
+        if (_hoveredCloseAll && _closeAllRect.Right > _closeAllRect.Left)
+        {
+            _previewFlyout?.Hide();
+            var caPt = new POINT { X = _closeAllRect.Left, Y = _closeAllRect.Bottom + 4 };
+            ClientToScreen(Handle, ref caPt);
+            _buttonTooltip ??= new TabHostTooltip();
+            _buttonTooltip.Show(caPt.X, caPt.Y, "Close all tabs");
             return;
         }
 
@@ -2012,7 +2082,7 @@ public sealed class GroupHostWindow : IDisposable
             newHoverMin != _hoveredMin || newHoverMax != _hoveredMax || newHoverCaptionClose != _hoveredClose)
         {
             bool tabChanged = newHoverTab != _hoveredTabIndex;
-            bool tipTargetChanged = newHoverClose != _hoveredCloseIndex || newHoverAdd != _hoveredAddTab;
+            bool tipTargetChanged = newHoverClose != _hoveredCloseIndex || newHoverAdd != _hoveredAddTab || newHoverCloseAll != _hoveredCloseAll;
             _hoveredTabIndex = newHoverTab;
             _hoveredCloseIndex = newHoverClose;
             _hoveredOrientToggle = newHoverOrient;
@@ -2027,7 +2097,7 @@ public sealed class GroupHostWindow : IDisposable
             if (tipTargetChanged)
             {
                 _buttonTooltip?.Hide();
-                if (newHoverAdd || newHoverClose >= 0)
+                if (newHoverAdd || newHoverClose >= 0 || newHoverCloseAll)
                     RearmMouseHoverTrack();
             }
 
