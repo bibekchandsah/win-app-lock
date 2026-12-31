@@ -38,6 +38,9 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_ACTIVATE = 0x0006;
     private const uint WM_NCCALCSIZE = 0x0083;
     private const uint WM_NCHITTEST = 0x0084;
+    private const uint WM_NCMOUSEMOVE = 0x00A0;
+    private const uint WM_NCLBUTTONDOWN = 0x00A1;
+    private const uint WM_NCMOUSELEAVE = 0x02A2;
     private const uint WM_ERASEBKGND = 0x0014;
     private const uint WM_PARENTNOTIFY = 0x0210;
     private const uint WM_LBUTTONDOWN = 0x0201;
@@ -393,6 +396,12 @@ public sealed class GroupHostWindow : IDisposable
         _fontCaption = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe MDL2 Assets");
 
         _instances[Handle] = this;
+        // WM_NCCALCSIZE was not handled during CreateWindowExW yet (the instance
+        // was not registered then). Force it now so the merged caption applies
+        // before the window is shown for the first time.
+        if (Orientation == TabOrientation.Horizontal)
+            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
+                0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
         EnsureMouseHook();
         _panicCloseCallback = DisposeWithoutRestoringAgain;
         PanicRestoreService.Shared.RegisterHostCloseCallback(_panicCloseCallback);
@@ -1398,6 +1407,9 @@ public sealed class GroupHostWindow : IDisposable
             int cap = GetCaptionHeight();
             if (pt.Y >= 0 && pt.Y < cap)
             {
+                // Return the system maximize-button hit code so Windows 11 can show
+                // snap layouts when the mouse hovers our custom maximize button.
+                if (PointInRect(pt.X, pt.Y, _maxRect)) return new IntPtr(9); // HTMAXBUTTON
                 bool onControl =
                     PointInRect(pt.X, pt.Y, _closeRect) || PointInRect(pt.X, pt.Y, _maxRect) || PointInRect(pt.X, pt.Y, _minRect) ||
                     PointInRect(pt.X, pt.Y, _addTabRect) || PointInRect(pt.X, pt.Y, _tabMenuRect) ||
@@ -2045,6 +2057,35 @@ public sealed class GroupHostWindow : IDisposable
                     break;
                 case WM_NCHITTEST:
                     return self.OnNcHitTest(lParam, msg, wParam);
+                case WM_NCLBUTTONDOWN:
+                    // Maximize button is HTMAXBUTTON so Windows 11 shows snap layouts on hover.
+                    if (wParam.ToInt64() == 9)
+                    {
+                        PostMessageW(self.Handle, WM_SYSCOMMAND, new IntPtr(self.IsHostMaximized() ? 0xF120 : 0xF030), IntPtr.Zero);
+                        return IntPtr.Zero;
+                    }
+                    break;
+                case WM_NCMOUSEMOVE:
+                {
+                    int ncx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
+                    int ncy = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+                    var ncPt = new POINT { X = ncx, Y = ncy };
+                    ScreenToClient(self.Handle, ref ncPt);
+                    bool overMax = self._maxRect.Right > self._maxRect.Left && PointInRect(ncPt.X, ncPt.Y, self._maxRect);
+                    if (overMax != self._hoveredMax)
+                    {
+                        self._hoveredMax = overMax;
+                        InvalidateRect(self.Handle, IntPtr.Zero, false);
+                    }
+                    return IntPtr.Zero;
+                }
+                case WM_NCMOUSELEAVE:
+                    if (self._hoveredMax)
+                    {
+                        self._hoveredMax = false;
+                        InvalidateRect(self.Handle, IntPtr.Zero, false);
+                    }
+                    return IntPtr.Zero;
                 case WM_SIZE:
                 case WM_MOVE:
                     self.LayoutTabs();
