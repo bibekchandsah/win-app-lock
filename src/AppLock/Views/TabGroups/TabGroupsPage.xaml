@@ -1053,41 +1053,42 @@
                     <Button Content="Save block/allow lists"
                             Click="SaveListsButton_Click"
                             HorizontalAlignment="Left"/>
-
-                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-
-                    <TextBlock Text="Saved groups (relaunches apps only — does not restore unsaved documents)"
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" x:Name="SaveGroupNameBox" PlaceholderText="Saved group name (e.g. Daily Workspace)"/>
-                        <Button Grid.Column="1" Content="Save first active group" Click="SaveActiveGroup_Click"/>
-                    </Grid>
-                    <StackPanel x:Name="SavedGroupsPanel" Spacing="6"/>
                 </StackPanel>
             </Border>
 
-            <!-- Active Groups Card -->
+            <!-- Active & Saved Groups Card (Merged) -->
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="18">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Active groups"
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Active &amp; saved groups"
                                FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+
+                    <TextBlock Text="Active groups"
+                               FontSize="13"
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                     <TextBlock x:Name="NoActiveGroupsText"
                                Text="No tab groups are open right now."
                                FontSize="12"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <StackPanel x:Name="ActiveGroupsPanel" Spacing="8"/>
+                    <StackPanel x:Name="ActiveGroupsPanel" Spacing="10"/>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <TextBlock Text="Saved groups"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="Saves Explorer folder paths and active browser URLs, then relaunches &amp; regroups them automatically."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel x:Name="SavedGroupsPanel" Spacing="8"/>
                 </StackPanel>
             </Border>
 

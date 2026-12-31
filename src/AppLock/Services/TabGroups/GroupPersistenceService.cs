@@ -329,33 +329,67 @@ public sealed class GroupPersistenceService
         return null;
     }
 
-    #region Minimal IUIAutomation COM interop
+    #region Minimal IUIAutomation COM interop (exact slot layout from UIAutomationClient.h)
 
     [ComImport, Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IUIAutomation
     {
-        void _VtblGap1_3();
-        IUIAutomationElement ElementFromHandle(IntPtr hwnd);
-        void _VtblGap2_19();
-        IUIAutomationCondition CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
+        // IUnknown occupies slots 0..2
+        void Slot03_CompareElements();
+        void Slot04_CompareRuntimeIds();
+        void Slot05_GetRootElement();
+        [return: MarshalAs(UnmanagedType.Interface)]
+        IUIAutomationElement ElementFromHandle(IntPtr hwnd); // slot 6
+        void Slot07_ElementFromPoint();
+        void Slot08_GetFocusedElement();
+        void Slot09_GetRootElementBuildCache();
+        void Slot10_ElementFromHandleBuildCache();
+        void Slot11_ElementFromPointBuildCache();
+        void Slot12_GetFocusedElementBuildCache();
+        void Slot13_CreateTreeWalker();
+        void Slot14_get_ControlViewWalker();
+        void Slot15_get_ContentViewWalker();
+        void Slot16_get_RawViewWalker();
+        void Slot17_get_RawViewCondition();
+        void Slot18_get_ControlViewCondition();
+        void Slot19_get_ContentViewCondition();
+        void Slot20_CreateCacheRequest();
+        void Slot21_CreateTrueCondition();
+        void Slot22_CreateFalseCondition();
+        [return: MarshalAs(UnmanagedType.Interface)]
+        IUIAutomationCondition CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value); // slot 23
     }
 
     [ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IUIAutomationElement
     {
-        void _VtblGap1_3();
-        IUIAutomationElement FindFirst(int scope, IUIAutomationCondition condition);
-        IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition);
-        void _VtblGap2_10();
+        // IUnknown occupies slots 0..2
+        void Slot03_SetFocus();
+        void Slot04_GetRuntimeId();
+        [return: MarshalAs(UnmanagedType.Interface)]
+        IUIAutomationElement FindFirst(int scope, IUIAutomationCondition condition); // slot 5
+        [return: MarshalAs(UnmanagedType.Interface)]
+        IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition); // slot 6
+        void Slot07_FindFirstBuildCache();
+        void Slot08_FindAllBuildCache();
+        void Slot09_BuildUpdatedCache();
+        void Slot10_GetCurrentPropertyValue();
+        void Slot11_GetCurrentPropertyValueEx();
+        void Slot12_GetCachedPropertyValue();
+        void Slot13_GetCachedPropertyValueEx();
+        void Slot14_GetCurrentPatternAs();
+        void Slot15_GetCachedPatternAs();
         [return: MarshalAs(UnmanagedType.IUnknown)]
-        object GetCurrentPattern(int patternId);
+        object GetCurrentPattern(int patternId); // slot 16
     }
 
     [ComImport, Guid("14314595-B4BC-4055-95F2-58F2E42C9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IUIAutomationElementArray
     {
-        int Length { get; }
-        IUIAutomationElement GetElement(int index);
+        // IUnknown occupies slots 0..2
+        int Length { get; } // slot 3
+        [return: MarshalAs(UnmanagedType.Interface)]
+        IUIAutomationElement GetElement(int index); // slot 4
     }
 
     [ComImport, Guid("352FFBA8-0973-437C-A61F-F64CAFD81DF9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -364,8 +398,9 @@ public sealed class GroupPersistenceService
     [ComImport, Guid("A94CD8B1-0844-4CD6-9D2D-640537AB39E9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IUIAutomationValuePattern
     {
-        void SetValue([MarshalAs(UnmanagedType.BStr)] string val);
-        string CurrentValue { [return: MarshalAs(UnmanagedType.BStr)] get; }
+        // IUnknown occupies slots 0..2
+        void SetValue([MarshalAs(UnmanagedType.BStr)] string val); // slot 3
+        string CurrentValue { [return: MarshalAs(UnmanagedType.BStr)] get; } // slot 4
     }
 
     #endregion

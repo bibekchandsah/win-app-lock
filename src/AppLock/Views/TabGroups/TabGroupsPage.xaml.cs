@@ -476,27 +476,6 @@ public sealed partial class TabGroupsPage : Page
             AppendLog($"Saved lists: {s.BlockedAppIds.Count} blocked, {s.AllowedAppIdsOnly.Count} allowed.");
     }
 
-    private void SaveActiveGroup_Click(object sender, RoutedEventArgs e)
-    {
-        var groups = TabGroupManager.Shared.GetActiveGroups();
-        if (groups.Count == 0)
-        {
-            AppendLog("No active tab group to save.");
-            return;
-        }
-
-        var saved = GroupPersistenceService.SaveGroup(groups[0], SaveGroupNameBox.Text);
-        if (saved == null)
-        {
-            AppendLog("Could not capture executable paths for the active group.");
-            return;
-        }
-
-        SaveGroupNameBox.Text = string.Empty;
-        RenderSavedGroups();
-        AppendLog($"Saved group '{saved.Name}' ({saved.Members.Count} app(s)).");
-    }
-
     private void RenderSavedGroups()
     {
         SavedGroupsPanel.Children.Clear();
@@ -515,23 +494,28 @@ public sealed partial class TabGroupsPage : Page
         foreach (var g in list)
         {
             var group = g;
-            var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var card = new Border
+            {
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
+                BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 10, 12, 10)
+            };
 
-            var details = group.Members
-                .OrderBy(m => m.TabOrder)
-                .Select(m => string.IsNullOrWhiteSpace(m.TargetPath)
-                    ? System.IO.Path.GetFileNameWithoutExtension(m.ProcessPath)
-                    : $"{System.IO.Path.GetFileNameWithoutExtension(m.ProcessPath)}: {m.TargetPath}");
+            var stack = new StackPanel { Spacing = 6 };
+            var headerRow = new Grid { ColumnSpacing = 8 };
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
             var title = new TextBlock
             {
-                Text = $"{group.Name} ({group.Members.Count} app(s))",
-                FontSize = 12,
+                Text = $"{group.Name} ({group.Members.Count} app(s), {group.Orientation})",
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            ToolTipService.SetToolTip(title, string.Join("\n", details));
             Grid.SetColumn(title, 0);
 
             var launchBtn = new Button { Content = "Relaunch & Group" };
@@ -559,10 +543,29 @@ public sealed partial class TabGroupsPage : Page
             };
             Grid.SetColumn(removeBtn, 2);
 
-            row.Children.Add(title);
-            row.Children.Add(launchBtn);
-            row.Children.Add(removeBtn);
-            SavedGroupsPanel.Children.Add(row);
+            headerRow.Children.Add(title);
+            headerRow.Children.Add(launchBtn);
+            headerRow.Children.Add(removeBtn);
+            stack.Children.Add(headerRow);
+
+            var details = group.Members
+                .OrderBy(m => m.TabOrder)
+                .Select(m =>
+                {
+                    string proc = System.IO.Path.GetFileNameWithoutExtension(m.ProcessPath);
+                    string label = !string.IsNullOrWhiteSpace(m.CustomTitle) ? $"{m.CustomTitle} ({proc})" : proc;
+                    return string.IsNullOrWhiteSpace(m.TargetPath) ? $"• {label}" : $"• {label} — {m.TargetPath}";
+                });
+            stack.Children.Add(new TextBlock
+            {
+                Text = string.Join("\n", details),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+            });
+
+            card.Child = stack;
+            SavedGroupsPanel.Children.Add(card);
         }
     }
 
@@ -791,16 +794,28 @@ public sealed partial class TabGroupsPage : Page
         foreach (var group in groups)
         {
             var g = group;
-            var grid = new Grid { ColumnSpacing = 8 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var card = new Border
+            {
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
+                BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 10, 12, 10)
+            };
+
+            var stack = new StackPanel { Spacing = 8 };
+
+            var headerRow = new Grid { ColumnSpacing = 8 };
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var label = new TextBlock
             {
                 Text = $"Group {g.Id} — {g.TabCount} tab(s) ({g.Orientation}, {g.Placement})",
                 VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 13
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
             };
             Grid.SetColumn(label, 0);
 
@@ -825,10 +840,56 @@ public sealed partial class TabGroupsPage : Page
             };
             Grid.SetColumn(ungroupBtn, 2);
 
-            grid.Children.Add(label);
-            grid.Children.Add(orientBtn);
-            grid.Children.Add(ungroupBtn);
-            ActiveGroupsPanel.Children.Add(grid);
+            headerRow.Children.Add(label);
+            headerRow.Children.Add(orientBtn);
+            headerRow.Children.Add(ungroupBtn);
+            stack.Children.Add(headerRow);
+
+            var contents = g.Tabs.Select(t =>
+            {
+                string title = !string.IsNullOrWhiteSpace(t.CustomTitle) ? t.CustomTitle! : t.WindowTitle;
+                if (string.IsNullOrWhiteSpace(title)) return $"• {t.ProcessName}";
+                return $"• {title} ({t.ProcessName})";
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = string.Join("\n", contents),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+            });
+
+            var saveRow = new Grid { ColumnSpacing = 8 };
+            saveRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            saveRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var nameBox = new TextBox
+            {
+                PlaceholderText = "Name this group to save (e.g. Daily Workspace)"
+            };
+            Grid.SetColumn(nameBox, 0);
+
+            var saveBtn = new Button { Content = "Save this group" };
+            saveBtn.Click += (_, _) =>
+            {
+                var saved = GroupPersistenceService.SaveGroup(g, nameBox.Text);
+                if (saved == null)
+                {
+                    AppendLog($"Could not capture executable paths for group {g.Id}.");
+                    return;
+                }
+                nameBox.Text = string.Empty;
+                RenderSavedGroups();
+                AppendLog($"Saved group '{saved.Name}' ({saved.Members.Count} app(s)).");
+            };
+            Grid.SetColumn(saveBtn, 1);
+
+            saveRow.Children.Add(nameBox);
+            saveRow.Children.Add(saveBtn);
+            stack.Children.Add(saveRow);
+
+            card.Child = stack;
+            ActiveGroupsPanel.Children.Add(card);
         }
     }
 
