@@ -151,9 +151,15 @@ public sealed class GroupHostWindow : IDisposable
         Orientation = orientation;
         _resizingSidebar = false;
         _hoverRevealed = false;
+        _hoveredMin = false;
+        _hoveredMax = false;
+        _hoveredClose = false;
+        _minRect = default;
+        _maxRect = default;
+        _closeRect = default;
+        ApplyDarkWindowFrame();
         // Horizontal layout uses the merged custom caption; vertical uses the standard frame.
         SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0020);
-        ApplyDarkWindowFrame();
         LayoutTabs();
         RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0400 | 0x0001 | 0x0004 | 0x0100); // RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW
         TabsChanged?.Invoke(this, EventArgs.Empty);
@@ -2882,13 +2888,14 @@ public sealed class GroupHostWindow : IDisposable
                     return self.OnNcHitTest(lParam, msg, wParam);
                 case WM_NCLBUTTONDOWN:
                     // Maximize button is HTMAXBUTTON so Windows 11 shows snap layouts on hover.
-                    if (wParam.ToInt64() == 9)
+                    if (self.Orientation == TabOrientation.Horizontal && wParam.ToInt64() == 9)
                     {
                         PostMessageW(self.Handle, WM_SYSCOMMAND, new IntPtr(self.IsHostMaximized() ? 0xF120 : 0xF030), IntPtr.Zero);
                         return IntPtr.Zero;
                     }
                     break;
                 case WM_NCMOUSEMOVE:
+                    if (self.Orientation != TabOrientation.Horizontal) break;
                 {
                     int ncx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                     int ncy = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
@@ -2903,6 +2910,7 @@ public sealed class GroupHostWindow : IDisposable
                     return IntPtr.Zero;
                 }
                 case WM_NCMOUSELEAVE:
+                    if (self.Orientation != TabOrientation.Horizontal) break;
                     if (self._hoveredMax)
                     {
                         self._hoveredMax = false;
