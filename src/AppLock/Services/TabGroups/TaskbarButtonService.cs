@@ -41,12 +41,18 @@ public sealed class TaskbarButtonService
     }
 
     public void ApplyGroupButtons(
+        IntPtr hostHwnd,
         IReadOnlyList<ReparentedWindowSnapshot> tabs,
         int activeIndex,
         TaskbarButtonMode mode)
     {
         var tbl = GetTaskbarList();
         if (tbl == null) return;
+
+        // Only the combined mode uses the group window's own taskbar button.
+        // In the other modes the real app windows show their own buttons.
+        if (hostHwnd != IntPtr.Zero && WindowReparentingService.IsWindowAlive(hostHwnd))
+            SetTabVisible(tbl, hostHwnd, mode == TaskbarButtonMode.ShowCombined);
 
         for (int i = 0; i < tabs.Count; i++)
         {

@@ -205,7 +205,7 @@ public sealed class GroupHostWindow : IDisposable
         if (_disposed || Handle == IntPtr.Zero) return;
         UpdateHostTitle();
         LayoutTabs();
-        TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
+        TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
         InvalidateRect(Handle, IntPtr.Zero, false);
     }
 
@@ -528,7 +528,7 @@ public sealed class GroupHostWindow : IDisposable
                 ShowWindow(childHwnd, 0 /* SW_HIDE */);
                 LayoutTabs();
             }
-            TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
+            TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
             UpdateHostTitle();
             InvalidateRect(Handle, IntPtr.Zero, false);
             TabsChanged?.Invoke(this, EventArgs.Empty);
@@ -543,7 +543,7 @@ public sealed class GroupHostWindow : IDisposable
         if (index < 0 || index >= _tabs.Count) return;
         _activeIndex = index;
         LayoutTabs();
-        TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
+        TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
         UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
         FocusActiveTab();
@@ -942,7 +942,7 @@ public sealed class GroupHostWindow : IDisposable
 
         _activeIndex = Math.Clamp(_activeIndex, 0, _tabs.Count - 1);
         LayoutTabs();
-        TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
+        TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
         UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
         TabsChanged?.Invoke(this, EventArgs.Empty);
