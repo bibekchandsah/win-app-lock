@@ -328,8 +328,9 @@
                         </Grid.ColumnDefinitions>
                         <TextBox Grid.Column="0"
                                  x:Name="CycleHotkeyBox"
-                                 Header="Cycle tabs hotkey (recommend an unused key near Esc/1)"
-                                 PlaceholderText="Win+`"/>
+                                 Header="Switch / cycle tabs hotkey (hold Shift to go backward)"
+                                 PlaceholderText="Ctrl+Tab"
+                                 TextChanged="HotkeyBox_TextChanged"/>
                         <Button Grid.Column="1"
                                 Content="Check conflict"
                                 VerticalAlignment="Bottom"
@@ -347,8 +348,9 @@
                         </Grid.ColumnDefinitions>
                         <TextBox Grid.Column="0"
                                  x:Name="RenameHotkeyBox"
-                                 Header="Rename tab hotkey"
-                                 PlaceholderText="Ctrl+Shift+F1"/>
+                                 Header="Rename active tab hotkey"
+                                 PlaceholderText="Ctrl+Shift+F1"
+                                 TextChanged="HotkeyBox_TextChanged"/>
                         <Button Grid.Column="1"
                                 Content="Check conflict"
                                 VerticalAlignment="Bottom"
@@ -358,10 +360,6 @@
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-
-                    <ToggleSwitch x:Name="CtrlTabToggle"
-                                  Header="Allow Ctrl+Tab to switch group tabs (skips browsers &amp; IDEs)"
-                                  Toggled="TaskbarHotkeySetting_Toggled"/>
                 </StackPanel>
             </Border>
 

@@ -824,11 +824,42 @@ public sealed class GroupHostWindow : IDisposable
         }
     }
 
+    public const uint WM_APP_RENAME_TAB = 0x8001;
+
+    private static string GetTabDisplayLabel(ReparentedWindowSnapshot tab)
+    {
+        if (!string.IsNullOrWhiteSpace(tab.CustomTitle))
+            return tab.CustomTitle!;
+        return string.IsNullOrWhiteSpace(tab.WindowTitle)
+            ? tab.ProcessName
+            : tab.WindowTitle;
+    }
+
+    public void RequestRenameActiveTab()
+    {
+        if (_disposed || Handle == IntPtr.Zero || _tabs.Count == 0) return;
+        PostMessageW(Handle, WM_APP_RENAME_TAB, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private void PromptRenameActiveTab()
+    {
+        if (_disposed || Handle == IntPtr.Zero || _activeIndex < 0 || _activeIndex >= _tabs.Count) return;
+        var tab = _tabs[_activeIndex];
+        string current = GetTabDisplayLabel(tab);
+        var (accepted, reset, newTitle) = RenameTabDialog.Show(Handle, current, tab.WindowTitle);
+        if (!accepted) return;
+
+        tab.CustomTitle = reset || string.IsNullOrWhiteSpace(newTitle) ? null : newTitle;
+        UpdateHostTitle();
+        InvalidateRect(Handle, IntPtr.Zero, false);
+        TabsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void UpdateHostTitle()
     {
         if (Handle == IntPtr.Zero) return;
         string title = _tabs.Count > 0 && _activeIndex < _tabs.Count
-            ? $"{_tabs[_activeIndex].WindowTitle} — Tab Group ({_tabs.Count}) [Beta]"
+            ? $"{GetTabDisplayLabel(_tabs[_activeIndex])} — Tab Group ({_tabs.Count}) [Beta]"
             : "AppLock Tab Group (Beta)";
         if (ServiceContainer.Settings.TabGroups.HideCaptionText) title = string.Empty;
         SetWindowTextW(Handle, title);
@@ -1257,9 +1288,7 @@ public sealed class GroupHostWindow : IDisposable
                         _ => true
                     };
 
-                    string label = string.IsNullOrWhiteSpace(_tabs[i].WindowTitle)
-                        ? _tabs[i].ProcessName
-                        : _tabs[i].WindowTitle;
+                    string label = GetTabDisplayLabel(_tabs[i]);
                     if (label.Length > 30) label = label[..27] + "...";
 
                     int tabWidth = settings.VariableTabWidth
@@ -1581,9 +1610,7 @@ public sealed class GroupHostWindow : IDisposable
             }
             else
             {
-                string label = string.IsNullOrWhiteSpace(_tabs[i].WindowTitle)
-                    ? _tabs[i].ProcessName
-                    : _tabs[i].WindowTitle;
+                string label = GetTabDisplayLabel(_tabs[i]);
                 int vTextLeft = rowRect.Left + 10;
                 if (rowIcon != IntPtr.Zero)
                 {
@@ -2046,6 +2073,9 @@ public sealed class GroupHostWindow : IDisposable
             {
                 switch (msg)
                 {
+                case WM_APP_RENAME_TAB:
+                    self.PromptRenameActiveTab();
+                    return IntPtr.Zero;
                 case WM_DISPLAYCHANGE:
                 case WM_DPICHANGED:
                     self.OnDisplayOrDpiChanged();

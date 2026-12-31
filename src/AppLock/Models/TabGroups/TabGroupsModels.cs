@@ -32,6 +32,7 @@ public sealed class ReparentedWindowSnapshot
     public int ProcessId { get; set; }
     public string ProcessName { get; set; } = string.Empty;
     public string WindowTitle { get; set; } = string.Empty;
+    public string? CustomTitle { get; set; }
     public string ClassName { get; set; } = string.Empty;
     public TabPlacement Placement { get; set; }
     /// <summary>

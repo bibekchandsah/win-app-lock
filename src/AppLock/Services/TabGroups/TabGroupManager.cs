@@ -279,17 +279,27 @@ public sealed class TabGroupManager
                     bool win = (GetAsyncKeyState(VK_LWIN_KEY) & 0x8000) != 0 ||
                                (GetAsyncKeyState(VK_RWIN_KEY) & 0x8000) != 0;
 
-                    // Ctrl+Tab / Ctrl+Shift+Tab switch tabs in the active group.
-                    if (settings.CtrlTabSwitchesTabs && info.vkCode == VK_TAB_KEY && ctrl && !alt)
+                    // Configurable switch/cycle tabs hotkey (default Ctrl+Tab).
+                    // If the configured chord does not require Shift, holding Shift switches backward.
+                    if (TabGroupsHotkeyService.TryParseHotkey(settings.CycleHotkey, out uint mods, out uint vk, out _)
+                        && info.vkCode == vk)
                     {
-                        if (CycleActiveGroupTab(shift ? -1 : 1)) return new IntPtr(1);
+                        bool shiftOptional = (mods & 0x0004) == 0;
+                        if (ModifiersMatch(mods, ctrl, alt, shift, win))
+                        {
+                            if (CycleActiveGroupTab(1)) return new IntPtr(1);
+                        }
+                        else if (shiftOptional && shift && ModifiersMatch(mods | 0x0004, ctrl, alt, shift, win))
+                        {
+                            if (CycleActiveGroupTab(-1)) return new IntPtr(1);
+                        }
                     }
 
-                    // Configurable cycle hotkey (default Win+`).
-                    if (TabGroupsHotkeyService.TryParseHotkey(settings.CycleHotkey, out uint mods, out uint vk, out _)
-                        && info.vkCode == vk && ModifiersMatch(mods, ctrl, alt, shift, win))
+                    // Configurable rename active tab hotkey (default Ctrl+Shift+F1).
+                    if (TabGroupsHotkeyService.TryParseHotkey(settings.RenameTabHotkey, out uint rMods, out uint rVk, out _)
+                        && info.vkCode == rVk && ModifiersMatch(rMods, ctrl, alt, shift, win))
                     {
-                        if (CycleActiveGroupTab(1)) return new IntPtr(1);
+                        if (RenameActiveGroupTab()) return new IntPtr(1);
                     }
                 }
             }
@@ -304,6 +314,20 @@ public sealed class TabGroupManager
         if (((mods & 0x0001) != 0) != alt) return false;
         if (((mods & 0x0004) != 0) != shift) return false;
         if (((mods & 0x0008) != 0) != win) return false;
+        return true;
+    }
+
+    private bool RenameActiveGroupTab()
+    {
+        IntPtr fg = GetForegroundWindow();
+        GroupHostWindow? host;
+        lock (_lock)
+        {
+            host = _groups.FirstOrDefault(g => g.Handle == fg ||
+                g.Tabs.Any(t => t.IsOverlay && t.Handle == fg.ToInt64()));
+        }
+        if (host == null) return false;
+        host.RequestRenameActiveTab();
         return true;
     }
 

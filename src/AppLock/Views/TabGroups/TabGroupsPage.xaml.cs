@@ -318,9 +318,8 @@ public sealed partial class TabGroupsPage : Page
         {
             var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
             UpdateTaskbarCards();
-            CycleHotkeyBox.Text = s.CycleHotkey;
-            RenameHotkeyBox.Text = s.RenameTabHotkey;
-            CtrlTabToggle.IsOn = s.CtrlTabSwitchesTabs;
+            CycleHotkeyBox.Text = string.IsNullOrWhiteSpace(s.CycleHotkey) ? "Ctrl+Tab" : s.CycleHotkey;
+            RenameHotkeyBox.Text = string.IsNullOrWhiteSpace(s.RenameTabHotkey) ? "Ctrl+Shift+F1" : s.RenameTabHotkey;
         }
         finally
         {
@@ -331,17 +330,15 @@ public sealed partial class TabGroupsPage : Page
     private void SaveTaskbarHotkeySettings()
     {
         if (!_isLoaded || _syncingSettings) return;
-        if (CycleHotkeyBox == null ||
-            RenameHotkeyBox == null || CtrlTabToggle == null) return;
+        if (CycleHotkeyBox == null || RenameHotkeyBox == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
-        s.CycleHotkey = CycleHotkeyBox.Text?.Trim() ?? "Win+`";
+        s.CycleHotkey = CycleHotkeyBox.Text?.Trim() ?? "Ctrl+Tab";
         s.RenameTabHotkey = RenameHotkeyBox.Text?.Trim() ?? "Ctrl+Shift+F1";
-        s.CtrlTabSwitchesTabs = CtrlTabToggle.IsOn;
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
         TabGroupManager.Shared.RefreshAllAppearances();
     }
 
-    private void TaskbarHotkeySetting_Toggled(object sender, RoutedEventArgs e) => SaveTaskbarHotkeySettings();
+    private void HotkeyBox_TextChanged(object sender, TextChangedEventArgs e) => SaveTaskbarHotkeySettings();
 
     private void UpdateTaskbarCards()
     {
