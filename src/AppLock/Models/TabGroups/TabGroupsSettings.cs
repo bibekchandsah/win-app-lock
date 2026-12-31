@@ -87,6 +87,7 @@ public sealed class TabGroupsSettings
     public MiddleClickTabAction MiddleClickTab { get; set; } = MiddleClickTabAction.None;
 
     public string CycleHotkey { get; set; } = "Ctrl+Tab";
+    public bool CycleHotkeyDefaultMigrated { get; set; }
     public string RenameTabHotkey { get; set; } = "Ctrl+Shift+F1";
     public bool CtrlTabSwitchesTabs { get; set; } = true;
     public List<string> CtrlNtOptInAppIds { get; set; } = new();

@@ -318,6 +318,16 @@ public sealed partial class TabGroupsPage : Page
         {
             var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
             UpdateTaskbarCards();
+            if (!s.CycleHotkeyDefaultMigrated)
+            {
+                s.CycleHotkeyDefaultMigrated = true;
+                if (string.IsNullOrWhiteSpace(s.CycleHotkey) ||
+                    string.Equals(s.CycleHotkey.Trim(), "Win+`", StringComparison.OrdinalIgnoreCase))
+                {
+                    s.CycleHotkey = "Ctrl+Tab";
+                }
+                AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+            }
             CycleHotkeyBox.Text = string.IsNullOrWhiteSpace(s.CycleHotkey) ? "Ctrl+Tab" : s.CycleHotkey;
             RenameHotkeyBox.Text = string.IsNullOrWhiteSpace(s.RenameTabHotkey) ? "Ctrl+Shift+F1" : s.RenameTabHotkey;
         }

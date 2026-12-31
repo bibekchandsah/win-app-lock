@@ -109,6 +109,7 @@ public sealed class GroupHostWindow : IDisposable
     private bool _hoveredClose;
     private IntPtr _fontCaption;
     private TabPreviewFlyout? _previewFlyout;
+    private int _previewShownForTab = -1;
     private bool _trackingMouseLeave;
     private int _draggingTabIndex = -1;
     private int _dragStartX;
@@ -841,16 +842,18 @@ public sealed class GroupHostWindow : IDisposable
         PostMessageW(Handle, WM_APP_RENAME_TAB, IntPtr.Zero, IntPtr.Zero);
     }
 
-    private void PromptRenameActiveTab()
+    private void PromptRenameActiveTab() => PromptRenameTab(_activeIndex);
+
+    private void PromptRenameTab(int index)
     {
-        if (_disposed || Handle == IntPtr.Zero || _activeIndex < 0 || _activeIndex >= _tabs.Count) return;
-        var tab = _tabs[_activeIndex];
+        if (_disposed || Handle == IntPtr.Zero || index < 0 || index >= _tabs.Count) return;
+        var tab = _tabs[index];
         string current = GetTabDisplayLabel(tab);
         var (accepted, reset, newTitle) = RenameTabDialog.Show(Handle, current, tab.WindowTitle);
         if (!accepted) return;
 
         tab.CustomTitle = reset || string.IsNullOrWhiteSpace(newTitle) ? null : newTitle;
-        UpdateHostTitle();
+        if (index == _activeIndex) UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
         TabsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1645,31 +1648,45 @@ public sealed class GroupHostWindow : IDisposable
         var settings = ServiceContainer.Settings.TabGroups;
         if (!settings.ShowPreviewOnHover) return;
         int idx = _hoveredTabIndex;
-        if (idx < 0 || idx >= _tabs.Count || idx == _activeIndex) return;
+        if (idx < 0 || idx >= _tabs.Count || idx >= _tabRects.Count || idx == _activeIndex) return;
         var tab = _tabs[idx];
-        if (string.IsNullOrWhiteSpace(tab.WindowTitle)) return;
+        string displayTitle = GetTabDisplayLabel(tab);
         var bounds = _tabRects[idx].Bounds;
-        var pt = new POINT { X = bounds.Left, Y = bounds.Bottom + 4 };
+
+        POINT pt;
+        if (Orientation == TabOrientation.Vertical)
+        {
+            bool dockRight = settings.VerticalDockSide == DockSide.Right;
+            pt = new POINT { X = dockRight ? bounds.Left - 324 : bounds.Right + 6, Y = bounds.Top };
+        }
+        else
+        {
+            pt = new POINT { X = bounds.Left, Y = bounds.Bottom + 4 };
+        }
+
         ClientToScreen(Handle, ref pt);
         _previewFlyout ??= new TabPreviewFlyout();
-        _previewFlyout.ShowFor(pt.X, pt.Y, new IntPtr(tab.Handle), tab.WindowTitle, tab.ProcessName, GetTabIcon(tab));
+        _previewFlyout.ShowFor(pt.X, pt.Y, new IntPtr(tab.Handle), displayTitle, tab.ProcessName, GetTabIcon(tab));
+        _previewShownForTab = idx;
+    }
+
+    private void RearmMouseHoverTrack()
+    {
+        var tme = new TRACKMOUSEEVENT
+        {
+            cbSize = (uint)Marshal.SizeOf<TRACKMOUSEEVENT>(),
+            dwFlags = TME_LEAVE | TME_HOVER,
+            hwndTrack = Handle,
+            dwHoverTime = 350
+        };
+        TrackMouseEvent(ref tme);
+        _trackingMouseLeave = true;
     }
 
     private void OnMouseMove(int x, int y)
     {
-        _previewFlyout?.Hide();
         if (!_trackingMouseLeave)
-        {
-            var tme = new TRACKMOUSEEVENT
-            {
-                cbSize = (uint)Marshal.SizeOf<TRACKMOUSEEVENT>(),
-                dwFlags = TME_LEAVE | TME_HOVER,
-                hwndTrack = Handle,
-                dwHoverTime = 450
-            };
-            TrackMouseEvent(ref tme);
-            _trackingMouseLeave = true;
-        }
+            RearmMouseHoverTrack();
 
         GetClientRect(Handle, out var rect);
         int clientW = Math.Max(100, rect.Right - rect.Left);
@@ -1757,6 +1774,7 @@ public sealed class GroupHostWindow : IDisposable
             newHoverAdd != _hoveredAddTab || newHoverTabMenu != _hoveredTabMenu || newHoverCloseAll != _hoveredCloseAll ||
             newHoverMin != _hoveredMin || newHoverMax != _hoveredMax || newHoverCaptionClose != _hoveredClose)
         {
+            bool tabChanged = newHoverTab != _hoveredTabIndex;
             _hoveredTabIndex = newHoverTab;
             _hoveredCloseIndex = newHoverClose;
             _hoveredOrientToggle = newHoverOrient;
@@ -1767,6 +1785,18 @@ public sealed class GroupHostWindow : IDisposable
             _hoveredMin = newHoverMin;
             _hoveredMax = newHoverMax;
             _hoveredClose = newHoverCaptionClose;
+
+            if (tabChanged)
+            {
+                if (_previewShownForTab != -1 && newHoverTab != _previewShownForTab)
+                {
+                    _previewFlyout?.Hide();
+                    _previewShownForTab = -1;
+                }
+                if (newHoverTab >= 0 && newHoverTab != _activeIndex && ServiceContainer.Settings.TabGroups.ShowPreviewOnHover)
+                    RearmMouseHoverTrack();
+            }
+
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
 
@@ -1817,6 +1847,7 @@ public sealed class GroupHostWindow : IDisposable
     {
         _trackingMouseLeave = false;
         _previewFlyout?.Hide();
+        _previewShownForTab = -1;
         if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle || _hoveredAddTab || _hoveredTabMenu || _hoveredCloseAll || _hoveredMin || _hoveredMax || _hoveredClose)
         {
             _hoveredTabIndex = -1;
@@ -1937,15 +1968,22 @@ public sealed class GroupHostWindow : IDisposable
             AddWindow(chosen.Handle);
     }
 
-    private void ShowTabActionsMenu()
+    private void ShowTabActionsMenu(int targetIndex = -1)
     {
-        bool hasActive = _activeIndex >= 0 && _activeIndex < _tabs.Count;
+        _previewFlyout?.Hide();
+        _previewShownForTab = -1;
+        int idx = targetIndex >= 0 && targetIndex < _tabs.Count ? targetIndex : _activeIndex;
+        bool hasTarget = idx >= 0 && idx < _tabs.Count;
+        string renameShortcut = string.IsNullOrWhiteSpace(ServiceContainer.Settings.TabGroups.RenameTabHotkey)
+            ? string.Empty
+            : ServiceContainer.Settings.TabGroups.RenameTabHotkey;
         var items = new List<TabActionItem>
         {
-            new("Close tab", "Alt + F4", hasActive),
+            new("Rename tab", renameShortcut, hasTarget),
+            new("Close tab", "Alt + F4", hasTarget),
             new("Close other tabs", string.Empty, _tabs.Count > 1),
-            new("Close tabs to the left", string.Empty, hasActive && _activeIndex > 0),
-            new("Close tabs to the right", string.Empty, hasActive && _activeIndex < _tabs.Count - 1),
+            new("Close tabs to the left", string.Empty, hasTarget && idx > 0),
+            new("Close tabs to the right", string.Empty, hasTarget && idx < _tabs.Count - 1),
             new("Close all windows in this group", string.Empty, _tabs.Count > 0),
             new("Ungroup this group", string.Empty, _tabs.Count > 0),
         };
@@ -1956,21 +1994,24 @@ public sealed class GroupHostWindow : IDisposable
         switch (choice)
         {
             case 0:
-                CloseTabAt(_activeIndex);
+                PromptRenameTab(idx);
                 break;
             case 1:
-                CloseTabsExcept(_activeIndex);
+                CloseTabAt(idx);
                 break;
             case 2:
-                for (int i = 0; i < _activeIndex && i < _tabs.Count; i++) CloseTabAt(i);
+                CloseTabsExcept(idx);
                 break;
             case 3:
-                for (int i = _activeIndex + 1; i < _tabs.Count; i++) CloseTabAt(i);
+                for (int i = 0; i < idx && i < _tabs.Count; i++) CloseTabAt(i);
                 break;
             case 4:
-                CloseAllTabs();
+                for (int i = idx + 1; i < _tabs.Count; i++) CloseTabAt(i);
                 break;
             case 5:
+                CloseAllTabs();
+                break;
+            case 6:
                 UngroupAll();
                 break;
         }
@@ -2153,8 +2194,17 @@ public sealed class GroupHostWindow : IDisposable
                     self.OnLeftButtonUp();
                     return IntPtr.Zero;
                 case WM_RBUTTONUP:
-                    self.ShowTabActionsMenu();
+                {
+                    int rx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
+                    int ry = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+                    int hitIdx = -1;
+                    for (int i = 0; i < self._tabRects.Count; i++)
+                    {
+                        if (PointInRect(rx, ry, self._tabRects[i].Bounds)) { hitIdx = i; break; }
+                    }
+                    self.ShowTabActionsMenu(hitIdx);
                     return IntPtr.Zero;
+                }
                 case WM_PARENTNOTIFY:
                     int notifyEvent = (int)(wParam.ToInt64() & 0xFFFF);
                     if (notifyEvent == WM_LBUTTONDOWN || notifyEvent == WM_LBUTTONDBLCLK)
