@@ -1525,6 +1525,26 @@ public sealed class GroupHostWindow : IDisposable
             int sy = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
             var pt = new POINT { X = sx, Y = sy };
             ScreenToClient(Handle, ref pt);
+
+            // Handle 8-way resize borders when not maximized (WM_NCCALCSIZE covers the full window).
+            if (!IsZoomed(Handle) && GetClientRect(Handle, out var client))
+            {
+                const int border = 7;
+                bool left = pt.X >= 0 && pt.X < border;
+                bool right = pt.X <= client.Right && pt.X >= client.Right - border;
+                bool top = pt.Y >= 0 && pt.Y < border;
+                bool bottom = pt.Y <= client.Bottom && pt.Y >= client.Bottom - border;
+
+                if (top && left) return new IntPtr(13);     // HTTOPLEFT
+                if (top && right) return new IntPtr(14);    // HTTOPRIGHT
+                if (bottom && left) return new IntPtr(16);  // HTBOTTOMLEFT
+                if (bottom && right) return new IntPtr(17); // HTBOTTOMRIGHT
+                if (left) return new IntPtr(10);            // HTLEFT
+                if (right) return new IntPtr(11);           // HTRIGHT
+                if (top) return new IntPtr(12);             // HTTOP
+                if (bottom) return new IntPtr(15);          // HTBOTTOM
+            }
+
             int cap = GetCaptionHeight();
             if (pt.Y >= 0 && pt.Y < cap)
             {

@@ -34,6 +34,8 @@ public sealed class TabGroupRulesEngine
                 string.Equals(b?.Trim(), "notepad", StringComparison.OrdinalIgnoreCase));
         }
 
+        if (settings.DefaultBlockListInitialized) return;
+        settings.DefaultBlockListInitialized = true;
         if (settings.BlockedAppIds.Count > 0) return;
         settings.BlockedAppIds.AddRange(DefaultBlockedApps);
     }

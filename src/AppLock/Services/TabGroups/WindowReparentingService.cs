@@ -67,7 +67,7 @@ public sealed class WindowReparentingService
             if (!IsWindowVisible(hWnd)) return true;
 
             GetWindowThreadProcessId(hWnd, out uint pid);
-            if (pid == 0 || pid == currentPid) return true;
+            if (pid == 0) return true;
 
             int len = GetWindowTextLengthW(hWnd);
             if (len <= 0) return true;
@@ -76,8 +76,14 @@ public sealed class WindowReparentingService
             if (string.IsNullOrWhiteSpace(title)) return true;
 
             string className = GetWindowClassName(hWnd);
-            // Skip shell surfaces
+            // Skip shell surfaces and Tab Groups' own host/menu/tooltip windows.
             if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                return true;
+            if (className.StartsWith("AppLock_TabGroups_", StringComparison.OrdinalIgnoreCase))
+                return true;
+            // For our own process, skip floating helper overlays like Window Island;
+            // let the main AppLock window be governed by TabGroupRulesEngine (block/allow list).
+            if (pid == currentPid && string.Equals(title, "Window Island", StringComparison.OrdinalIgnoreCase))
                 return true;
 
             string procName = "Unknown";

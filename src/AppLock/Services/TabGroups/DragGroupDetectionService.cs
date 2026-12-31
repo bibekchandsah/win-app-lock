@@ -78,12 +78,13 @@ public sealed class DragGroupDetectionService : IDisposable
         if (hwnd == IntPtr.Zero || _isGroupHost(hwnd)) return;
         StopIndicator();
 
-        // Ensure it is a top-level visible window from another process.
+        // Ensure it is a top-level visible window (not a Tab Groups host/overlay).
         GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == 0 || pid == Environment.ProcessId) return;
+        if (pid == 0) return;
 
         string sourceProc = GetProcessName(hwnd);
         string sourceClass = WindowReparentingService.GetWindowClassName(hwnd);
+        if (sourceClass.StartsWith("AppLock_TabGroups_", StringComparison.OrdinalIgnoreCase)) return;
         _sourceAllowed = TabGroupRulesEngine.CanGroupWindow(settings, sourceProc, sourceClass, out _);
         if (!_sourceAllowed) return;
 
