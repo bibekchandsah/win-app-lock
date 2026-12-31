@@ -10,7 +10,7 @@ public enum DragDelay { Instant, ThirdSecond, OneSecond }
 public enum MiddleClickTabAction { None, CloseTab }
 public enum DockSide { Left, Right }
 public enum NativeTabHandling { Replace, KeepBoth }
-public enum CloseButtonMode { AlwaysShow, ActiveTabOnly, NeverShow }
+public enum CloseButtonMode { AlwaysShow, ActiveTabOnly, NeverShow, OnHover }
 
 public sealed class TabGroupRule
 {
@@ -88,7 +88,7 @@ public sealed class TabGroupsSettings
 
     public string CycleHotkey { get; set; } = "Win+`";
     public string RenameTabHotkey { get; set; } = "Ctrl+Shift+F1";
-    public bool CtrlTabSwitchesTabs { get; set; }
+    public bool CtrlTabSwitchesTabs { get; set; } = true;
     public List<string> CtrlNtOptInAppIds { get; set; } = new();
 
     public bool AutoGroupIdenticalWindows { get; set; }

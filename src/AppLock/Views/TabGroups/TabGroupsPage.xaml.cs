@@ -416,11 +416,24 @@ public sealed partial class TabGroupsPage : Page
 
     private void SaveListsButton_Click(object sender, RoutedEventArgs e)
     {
+        SaveAppLists(log: true);
+    }
+
+    private void ListsTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SaveAppLists(log: false);
+    }
+
+    private void SaveAppLists(bool log)
+    {
+        if (!_isLoaded || _syncingSettings) return;
+        if (BlockedAppsBox == null || AllowedAppsBox == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
         s.BlockedAppIds = ParseCsv(BlockedAppsBox.Text);
         s.AllowedAppIdsOnly = ParseCsv(AllowedAppsBox.Text);
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
-        AppendLog($"Saved lists: {s.BlockedAppIds.Count} blocked, {s.AllowedAppIdsOnly.Count} allowed.");
+        if (log)
+            AppendLog($"Saved lists: {s.BlockedAppIds.Count} blocked, {s.AllowedAppIdsOnly.Count} allowed.");
     }
 
     private void SaveActiveGroup_Click(object sender, RoutedEventArgs e)
@@ -503,10 +516,10 @@ public sealed partial class TabGroupsPage : Page
     {
         var list = new List<string>();
         if (string.IsNullOrWhiteSpace(input)) return list;
-        foreach (var part in input.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var part in input.Split(new[] { ',', ';', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (!string.IsNullOrWhiteSpace(part))
-                list.Add(part);
+                list.Add(part.Trim());
         }
         return list;
     }

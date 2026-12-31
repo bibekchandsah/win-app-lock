@@ -227,6 +227,30 @@ public sealed class GroupHostWindow : IDisposable
     public void RefreshAppearance()
     {
         if (_disposed || Handle == IntPtr.Zero) return;
+        var settings = ServiceContainer.Settings.TabGroups;
+
+        // Apply a changed sidebar width to open vertical groups right away.
+        if (Orientation == TabOrientation.Vertical && !_resizingSidebar)
+            _sidebarWidth = Math.Clamp(settings.VerticalSidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+
+        // Apply a changed default placement to open groups right away.
+        if (settings.DefaultPlacement != Placement)
+        {
+            Placement = settings.DefaultPlacement;
+            foreach (var tab in _tabs)
+            {
+                if (tab.IsOverlay) continue;
+                var hwnd = new IntPtr(tab.Handle);
+                if (!WindowReparentingService.IsWindowAlive(hwnd)) continue;
+                var placement = Placement;
+                if (placement == TabPlacement.Integrated &&
+                    !WindowReparentingService.CanSafelyIntegrate(hwnd, out _))
+                    placement = TabPlacement.Above;
+                tab.Placement = placement;
+                WindowReparentingService.ApplyPlacementStyle(hwnd, tab, placement);
+            }
+        }
+
         UpdateHostTitle();
         LayoutTabs();
         TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
@@ -330,7 +354,7 @@ public sealed class GroupHostWindow : IDisposable
 
     public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
     public IntPtr Handle { get; private set; }
-    public TabPlacement Placement { get; }
+    public TabPlacement Placement { get; private set; }
     public int TabCount => _tabs.Count;
     public IReadOnlyList<ReparentedWindowSnapshot> Tabs => _tabs;
 
@@ -546,17 +570,18 @@ public sealed class GroupHostWindow : IDisposable
             }
         }
 
-        int stripHeight = TabStripHeight;
         GetClientRect(Handle, out var rect);
-        int contentWidth = Math.Max(200, rect.Right - rect.Left);
-        int contentHeight = Math.Max(150, rect.Bottom - rect.Top - stripHeight);
+        GetContentBounds(
+            Math.Max(100, rect.Right - rect.Left),
+            Math.Max(80, rect.Bottom - rect.Top),
+            out int contentLeft, out int contentTop, out int contentWidth, out int contentHeight);
 
         var result = _reparenting.ReparentIntoHost(
             childHwnd,
             Handle,
             effectivePlacement,
-            0,
-            stripHeight,
+            contentLeft,
+            contentTop,
             contentWidth,
             contentHeight);
 
@@ -833,14 +858,30 @@ public sealed class GroupHostWindow : IDisposable
         int clientH = Math.Max(80, rect.Bottom - rect.Top);
         GetContentBounds(clientW, clientH, out int left, out int top, out int width, out int height);
 
+        bool replaceNative = ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace;
+        int nativeTabCrop = replaceNative ? Math.Max(32, 40 * (int)GetHostDpi() / 96) : 0;
         for (int i = 0; i < _tabs.Count; i++)
         {
             bool visible = i == _activeIndex;
-            if (_tabs[i].IsOverlay)
-                WindowReparentingService.PositionOverlayInHost(new IntPtr(_tabs[i].Handle), Handle, left, top, width, height, visible);
+            var tab = _tabs[i];
+            if (tab.IsOverlay)
+            {
+                WindowReparentingService.PositionOverlayInHost(new IntPtr(tab.Handle), Handle, left, top, width, height, visible);
+            }
             else
-                WindowReparentingService.PositionChildInHost(new IntPtr(_tabs[i].Handle), left, top, width, height, visible);
+            {
+                // Replace mode hides the native Explorer/Notepad tab row by moving
+                // the hosted content up under the merged caption, clipped by the host.
+                int crop = replaceNative && WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName) ? nativeTabCrop : 0;
+                WindowReparentingService.PositionChildInHost(new IntPtr(tab.Handle), left, top, width, height, visible, crop);
+            }
         }
+    }
+
+    private uint GetHostDpi()
+    {
+        try { return GetDpiForWindow(Handle); }
+        catch { return 96; }
     }
 
     private void RestoreAllHostedTabs()
@@ -1201,6 +1242,7 @@ public sealed class GroupHostWindow : IDisposable
                         CloseButtonMode.AlwaysShow => true,
                         CloseButtonMode.ActiveTabOnly => active,
                         CloseButtonMode.NeverShow => false,
+                        CloseButtonMode.OnHover => hovered,
                         _ => true
                     };
 
@@ -1480,11 +1522,13 @@ public sealed class GroupHostWindow : IDisposable
         {
             if (y > clientH - 8) break;
             bool active = i == _activeIndex;
+            bool hovered = i == _hoveredTabIndex;
             bool showClose = settings.TabCloseButtons switch
             {
                 CloseButtonMode.AlwaysShow => true,
                 CloseButtonMode.ActiveTabOnly => active,
                 CloseButtonMode.NeverShow => false,
+                CloseButtonMode.OnHover => hovered,
                 _ => true
             };
             var rowRect = new RECT { Left = sb.Left + 4, Top = y, Right = sb.Right - 4, Bottom = y + rowHeight - 2 };
@@ -1493,9 +1537,9 @@ public sealed class GroupHostWindow : IDisposable
                 : new RECT { Left = rowRect.Right - CloseGlyphWidth - 2, Top = rowRect.Top, Right = rowRect.Right, Bottom = rowRect.Bottom };
             _tabRects.Add((rowRect, closeRect));
 
-            IntPtr rowBrush = CreateSolidBrush(active ? BlendBgr(accentColor, 0x00303030u, 28) : 0x002B2B2Bu);
-            FillRect(hdc, ref rowRect, rowBrush);
-            DeleteObject(rowBrush);
+            uint rowFill = active ? BlendBgr(accentColor, 0x00303030u, 28) : (hovered ? 0x00333336u : 0x002B2B2Bu);
+            uint rowBorder = active ? accentColor : (hovered ? 0x00454548u : 0x00333336u);
+            DrawRoundedRect(hdc, rowRect, settings.SquareTabs ? 0 : 6, rowFill, rowBorder);
 
             if (active)
             {
@@ -2211,6 +2255,7 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern uint TrackPopupMenu(IntPtr hMenu, uint uFlags, int x, int y, int nReserved, IntPtr hWnd, IntPtr prcRect);
     [DllImport("user32.dll")] private static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT lpEventTrack);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateFontW(

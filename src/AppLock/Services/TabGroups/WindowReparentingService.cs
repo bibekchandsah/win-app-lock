@@ -374,21 +374,47 @@ public sealed class WindowReparentingService
         return GetParent(hWnd) == targetParent;
     }
 
-    public static void PositionChildInHost(IntPtr childHwnd, int left, int top, int width, int height, bool visible)
+    public static void PositionChildInHost(IntPtr childHwnd, int left, int top, int width, int height, bool visible, int cropTop = 0)
     {
         if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd)) return;
         ShowWindow(childHwnd, visible ? SW_SHOW : 0);
         if (visible)
         {
+            // Positive cropTop moves the child up so its native tab bar sits
+            // above the visible host content area and is clipped by the host.
             SetWindowPos(
                 childHwnd,
                 IntPtr.Zero,
                 left,
-                top,
+                top - Math.Max(0, cropTop),
                 Math.Max(100, width),
-                Math.Max(80, height),
+                Math.Max(80, height) + Math.Max(0, cropTop),
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
+    }
+
+    /// <summary>
+    /// Re-applies the child window style for a placement change (Above vs Integrated)
+    /// without restoring or recreating the hosted window.
+    /// </summary>
+    public static void ApplyPlacementStyle(IntPtr childHwnd, ReparentedWindowSnapshot snapshot, TabPlacement placement)
+    {
+        if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd) || snapshot.IsOverlay) return;
+        long newStyle = snapshot.OriginalStyle;
+        if (placement == TabPlacement.Integrated)
+        {
+            newStyle &= ~(WS_CAPTION | WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_MAXIMIZE | WS_MINIMIZE);
+            newStyle |= WS_CHILD;
+        }
+        else
+        {
+            newStyle &= ~(WS_POPUP | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MAXIMIZE | WS_MINIMIZE);
+            newStyle |= WS_CHILD;
+        }
+        SetLastError(0);
+        SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(newStyle));
+        SetWindowPos(childHwnd, IntPtr.Zero, 0, 0, 0, 0,
+            0x0002 | 0x0001 | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 
     /// <summary>

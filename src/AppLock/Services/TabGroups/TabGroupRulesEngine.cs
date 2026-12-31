@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using AppLock.Models.TabGroups;
 
@@ -53,10 +54,7 @@ public sealed class TabGroupRulesEngine
 
         if (settings.AllowListModeEnabled)
         {
-            bool allowed = settings.AllowedAppIdsOnly.Any(a =>
-                !string.IsNullOrWhiteSpace(a) &&
-                string.Equals(a.Trim(), processName, StringComparison.OrdinalIgnoreCase));
-            if (!allowed)
+            if (!MatchesAppList(settings.AllowedAppIdsOnly, processName))
             {
                 reason = $"{processName} is not in the allowed-apps list.";
                 return false;
@@ -64,10 +62,7 @@ public sealed class TabGroupRulesEngine
         }
         else
         {
-            bool blocked = settings.BlockedAppIds.Any(b =>
-                !string.IsNullOrWhiteSpace(b) &&
-                string.Equals(b.Trim(), processName, StringComparison.OrdinalIgnoreCase));
-            if (blocked)
+            if (MatchesAppList(settings.BlockedAppIds, processName))
             {
                 reason = $"{processName} is excluded by the Tab Groups block list.";
                 return false;
@@ -78,8 +73,7 @@ public sealed class TabGroupRulesEngine
         {
             if (!rule.NeverGroup) continue;
             if (rule.AppIds.Count == 0 && !settings.AllowBlankCatchAllRules) continue;
-            if (rule.AppIds.Count == 0 ||
-                rule.AppIds.Any(a => string.Equals(a.Trim(), processName, StringComparison.OrdinalIgnoreCase)))
+            if (rule.AppIds.Count == 0 || MatchesAppList(rule.AppIds, processName))
             {
                 reason = $"Blocked by custom rule '{rule.Name}'.";
                 return false;
@@ -88,6 +82,38 @@ public sealed class TabGroupRulesEngine
 
         reason = string.Empty;
         return true;
+    }
+
+    /// <summary>
+    /// Matches a process name against list entries. Accepts names with or without
+    /// ".exe", full paths, and class names such as CabinetWClass.
+    /// </summary>
+    public static bool MatchesAppList(IEnumerable<string> entries, string processName)
+    {
+        string proc = NormalizeAppName(processName);
+        foreach (var raw in entries)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            string entry = NormalizeAppName(raw);
+            if (entry.Length == 0) continue;
+            if (string.Equals(entry, proc, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    private static string NormalizeAppName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        string text = value.Trim().Trim('"');
+        try
+        {
+            string fileName = Path.GetFileName(text);
+            if (!string.IsNullOrEmpty(fileName)) text = fileName;
+        }
+        catch { }
+        if (text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            text = text[..^4];
+        return text.Trim();
     }
 
     public static bool ShouldGroupTogether(TabGroupsSettings settings, string processA, string processB)
@@ -101,8 +127,8 @@ public sealed class TabGroupRulesEngine
                 continue;
             }
 
-            bool hasA = rule.AppIds.Any(a => string.Equals(a.Trim(), processA, StringComparison.OrdinalIgnoreCase));
-            bool hasB = rule.AppIds.Any(a => string.Equals(a.Trim(), processB, StringComparison.OrdinalIgnoreCase));
+            bool hasA = MatchesAppList(rule.AppIds, processA);
+            bool hasB = MatchesAppList(rule.AppIds, processB);
             if (hasA && hasB) return true;
         }
 

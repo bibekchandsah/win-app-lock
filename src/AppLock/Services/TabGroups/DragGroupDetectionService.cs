@@ -307,8 +307,9 @@ public sealed class DragGroupDetectionService : IDisposable
             if (pt.X < rect.Left || pt.X > rect.Right || pt.Y < rect.Top || pt.Y > rect.Bottom)
                 return true;
 
-            // A grouped window accepts a drop anywhere on it, not only on its title bar.
-            if (!wholeWindow && !isHost)
+            // Unless the whole-window option is on, only the title bar (or the
+            // merged caption row of a group host) accepts a drop.
+            if (!wholeWindow)
             {
                 int titleBottom = rect.Top + TitleBarHeightFallback;
                 if (pt.Y > titleBottom) return true;

@@ -812,6 +812,7 @@
                             <ComboBoxItem Content="Always show close buttons"/>
                             <ComboBoxItem Content="Only show a close button on the active tab"/>
                             <ComboBoxItem Content="Never show close buttons"/>
+                            <ComboBoxItem Content="Only show a close button on mouseover"/>
                         </ComboBox>
                     </StackPanel>
 
@@ -1018,10 +1019,12 @@
                     <TextBox x:Name="BlockedAppsBox"
                              Header="Blocked apps (comma-separated process names)"
                              TextWrapping="Wrap"
+                             TextChanged="ListsTextBox_TextChanged"
                              PlaceholderText="AppLock, ApplicationFrameHost, SystemSettings"/>
                     <TextBox x:Name="AllowedAppsBox"
                              Header="Allowed apps (used only when allow-list mode is enabled)"
                              TextWrapping="Wrap"
+                             TextChanged="ListsTextBox_TextChanged"
                              PlaceholderText="e.g. calc, mspaint"/>
                     <Button Content="Save block/allow lists"
                             Click="SaveListsButton_Click"

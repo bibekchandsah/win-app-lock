@@ -228,7 +228,121 @@ public sealed class TabGroupManager
         _tracking.Start();
         _dragDetection.Start();
         _hoverReveal.Start();
+        StartHotkeys();
     }
+
+    private const int WH_KEYBOARD_LL = 13;
+    private const int WM_KEYDOWN = 0x0100;
+    private const int WM_SYSKEYDOWN = 0x0104;
+    private const int VK_TAB_KEY = 0x09;
+    private const int VK_CONTROL_KEY = 0x11;
+    private const int VK_MENU_KEY = 0x12;
+    private const int VK_SHIFT_KEY = 0x10;
+    private const int VK_LWIN_KEY = 0x5B;
+    private const int VK_RWIN_KEY = 0x5C;
+
+    private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+    private LowLevelKeyboardProc? _keyboardProc;
+    private IntPtr _keyboardHook;
+
+    private void StartHotkeys()
+    {
+        if (_keyboardHook != IntPtr.Zero) return;
+        try
+        {
+            _keyboardProc ??= OnKeyboardHook;
+            _keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, _keyboardProc, GetModuleHandleW(null), 0);
+        }
+        catch { _keyboardHook = IntPtr.Zero; }
+    }
+
+    private void StopHotkeys()
+    {
+        if (_keyboardHook == IntPtr.Zero) return;
+        try { UnhookWindowsHookEx(_keyboardHook); } catch { }
+        _keyboardHook = IntPtr.Zero;
+    }
+
+    private IntPtr OnKeyboardHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (nCode >= 0 && (wParam == new IntPtr(WM_KEYDOWN) || wParam == new IntPtr(WM_SYSKEYDOWN)))
+            {
+                var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                var settings = ServiceContainer.Settings.TabGroups;
+                if (settings.Enabled)
+                {
+                    bool ctrl = (GetAsyncKeyState(VK_CONTROL_KEY) & 0x8000) != 0;
+                    bool alt = (GetAsyncKeyState(VK_MENU_KEY) & 0x8000) != 0;
+                    bool shift = (GetAsyncKeyState(VK_SHIFT_KEY) & 0x8000) != 0;
+                    bool win = (GetAsyncKeyState(VK_LWIN_KEY) & 0x8000) != 0 ||
+                               (GetAsyncKeyState(VK_RWIN_KEY) & 0x8000) != 0;
+
+                    // Ctrl+Tab / Ctrl+Shift+Tab switch tabs in the active group.
+                    if (settings.CtrlTabSwitchesTabs && info.vkCode == VK_TAB_KEY && ctrl && !alt)
+                    {
+                        if (CycleActiveGroupTab(shift ? -1 : 1)) return new IntPtr(1);
+                    }
+
+                    // Configurable cycle hotkey (default Win+`).
+                    if (TabGroupsHotkeyService.TryParseHotkey(settings.CycleHotkey, out uint mods, out uint vk, out _)
+                        && info.vkCode == vk && ModifiersMatch(mods, ctrl, alt, shift, win))
+                    {
+                        if (CycleActiveGroupTab(1)) return new IntPtr(1);
+                    }
+                }
+            }
+        }
+        catch { }
+        return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+    }
+
+    private static bool ModifiersMatch(uint mods, bool ctrl, bool alt, bool shift, bool win)
+    {
+        if (((mods & 0x0002) != 0) != ctrl) return false;
+        if (((mods & 0x0001) != 0) != alt) return false;
+        if (((mods & 0x0004) != 0) != shift) return false;
+        if (((mods & 0x0008) != 0) != win) return false;
+        return true;
+    }
+
+    private bool CycleActiveGroupTab(int delta)
+    {
+        IntPtr fg = GetForegroundWindow();
+        GroupHostWindow? host;
+        lock (_lock)
+        {
+            host = _groups.FirstOrDefault(g => g.Handle == fg ||
+                g.Tabs.Any(t => t.IsOverlay && t.Handle == fg.ToInt64()));
+        }
+        if (host == null) return false;
+        host.CycleTab(delta);
+        return true;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookExW(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandleW(string? lpModuleName);
 
     public string GetOthersCardSubtitle()
     {
@@ -261,6 +375,7 @@ public sealed class TabGroupManager
         _tracking.Start();
         _dragDetection.Start();
         _hoverReveal.Start();
+        StartHotkeys();
 
         // Open the group where the first window already sits, so the window stays in place
         // and only the tab strip is added above it.
@@ -319,6 +434,7 @@ public sealed class TabGroupManager
         lock (_lock) _groups.Clear();
         _hoverReveal.Stop();
         _dragDetection.Stop();
+        StopHotkeys();
         _tracking.Stop();
         GroupsChanged?.Invoke(this, EventArgs.Empty);
         return restored;
