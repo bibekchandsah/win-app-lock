@@ -51,6 +51,9 @@ public partial class App : Application
         // Recover any windows left reparented by a previous unclean shutdown.
         AppLock.Services.TabGroups.PanicRestoreService.Shared.RecoverFromCrashManifestIfPresent();
 
+        // Start Tab Groups right away when it was left enabled in the last session.
+        AppLock.Services.TabGroups.TabGroupManager.Shared.EnsureStarted();
+
         // Always restore reparented windows on clean exit or unhandled crash.
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {

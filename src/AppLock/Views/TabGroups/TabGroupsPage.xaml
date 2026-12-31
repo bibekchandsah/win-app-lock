@@ -99,11 +99,14 @@
                                        TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
-                        <Button Grid.Column="1"
-                                x:Name="PanicRestoreButton"
-                                Content="Disable Tab Groups &amp; restore all windows"
-                                Click="PanicRestoreButton_Click"
-                                VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="RestoreAllWindowsButton"
+                                    Content="Restore all windows"
+                                    Click="RestoreAllWindowsButton_Click"/>
+                            <Button x:Name="PanicRestoreButton"
+                                    Content="Disable Tab Groups &amp; restore all windows"
+                                    Click="PanicRestoreButton_Click"/>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>

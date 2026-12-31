@@ -202,10 +202,31 @@ internal sealed class DragDropIndicator : IDisposable
         }
     }
 
+    private static uint ResolveAccentBgr()
+    {
+        try
+        {
+            var colors = AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors;
+            if (colors.Count > 0)
+            {
+                string clean = (colors[0].Hex ?? string.Empty).Trim().TrimStart('#');
+                if (clean.Length == 6)
+                {
+                    byte r = Convert.ToByte(clean[..2], 16);
+                    byte g = Convert.ToByte(clean.Substring(2, 2), 16);
+                    byte b = Convert.ToByte(clean.Substring(4, 2), 16);
+                    return (uint)((b << 16) | (g << 8) | r);
+                }
+            }
+        }
+        catch { }
+        return 0x00D47800u; // Windows Blue #0078D4
+    }
+
     private void PaintTint(IntPtr hdc, int width, int height)
     {
         var full = new RECT { Left = 0, Top = 0, Right = width, Bottom = height };
-        IntPtr brush = CreateSolidBrush(0x00A6D66Fu); // light green #6FD6A6
+        IntPtr brush = CreateSolidBrush(ResolveAccentBgr());
         FillRect(hdc, ref full, brush);
         DeleteObject(brush);
     }
@@ -213,13 +234,13 @@ internal sealed class DragDropIndicator : IDisposable
     private void PaintLabel(IntPtr hdc, int width, int height)
     {
         var full = new RECT { Left = 0, Top = 0, Right = width, Bottom = height };
-        IntPtr brush = CreateSolidBrush(0x00A6D66Fu);
+        IntPtr brush = CreateSolidBrush(ResolveAccentBgr());
         FillRect(hdc, ref full, brush);
         DeleteObject(brush);
 
         SetBkMode(hdc, TRANSPARENT);
         IntPtr oldFont = _fontSemibold != IntPtr.Zero ? SelectObject(hdc, _fontSemibold) : IntPtr.Zero;
-        SetTextColor(hdc, 0x00101F18u);
+        SetTextColor(hdc, 0x00FFFFFFu);
         string label = "Insert into group here";
         DrawTextW(hdc, label, label.Length, ref full, DS_CENTER);
         if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
@@ -274,6 +295,12 @@ internal sealed class DragDropIndicator : IDisposable
 
             var arrowRect = new RECT { Left = lineX + 4, Top = 0, Right = Math.Min(width - 4, lineX + 24), Bottom = height };
             DrawTextW(hdc, "v", 1, ref arrowRect, DS_CENTER);
+
+            // Accent underline shows that the dropped window joins this group.
+            var accent = new RECT { Left = tabRect.Left + 10, Top = tabRect.Bottom - 2, Right = tabRect.Right - 10, Bottom = tabRect.Bottom };
+            IntPtr accentBrush = CreateSolidBrush(ResolveAccentBgr());
+            FillRect(hdc, ref accent, accentBrush);
+            DeleteObject(accentBrush);
         }
         finally
         {

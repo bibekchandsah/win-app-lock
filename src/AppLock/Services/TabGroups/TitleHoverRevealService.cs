@@ -35,6 +35,7 @@ public sealed class TitleHoverRevealService : IDisposable
     private IntPtr _suppressedHwnd;
     private IntPtr _stripTarget;
     private bool _stripVisible;
+    private bool _menuOpen;
     private bool _running;
     private bool _disposed;
 
@@ -108,6 +109,8 @@ public sealed class TitleHoverRevealService : IDisposable
     private void Poll()
     {
         if (!_running || _disposed) return;
+        // Keep the strip on screen while the user picks a window from the "+" list.
+        if (_menuOpen) return;
         var settings = _getSettings();
         if (!settings.Enabled) return;
 
@@ -237,22 +240,55 @@ public sealed class TitleHoverRevealService : IDisposable
     {
         lock (_lock)
         {
+            // Keep the hovered title strip visible until the "+" list closes.
+            _menuOpen = true;
+            _stripVisible = true;
+            _stripTarget = target;
+            _hoverHwnd = IntPtr.Zero;
+        }
+
+        void RunMenu()
+        {
+            try
+            {
+                if (_running) AddWindowRequested?.Invoke(this, (target, stripHwnd));
+            }
+            finally
+            {
+                FinishAddMenu(target);
+            }
+        }
+
+        var queue = _dispatcher;
+        if (!_running)
+        {
+            FinishAddMenu(target);
+            return;
+        }
+        if (queue != null)
+            queue.TryEnqueue(RunMenu);
+        else
+            RunMenu();
+    }
+
+    private void FinishAddMenu(IntPtr target)
+    {
+        lock (_lock)
+        {
+            _menuOpen = false;
             _stripVisible = false;
             _stripTarget = IntPtr.Zero;
             _suppressedHwnd = target;
             _hoverHwnd = IntPtr.Zero;
         }
-        _strip?.Hide();
-
         var queue = _dispatcher;
-        if (!_running) return;
         if (queue != null)
             queue.TryEnqueue(() =>
             {
-                if (_running) AddWindowRequested?.Invoke(this, (target, stripHwnd));
+                if (!_menuOpen) _strip?.Hide();
             });
         else
-            AddWindowRequested?.Invoke(this, (target, stripHwnd));
+            _strip?.Hide();
     }
 
     private void OnStripCloseClicked(IntPtr target)

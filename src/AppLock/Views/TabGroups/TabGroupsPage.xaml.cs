@@ -641,6 +641,7 @@ public sealed partial class TabGroupsPage : Page
 
         var groups = TabGroupManager.Shared.GetActiveGroups();
         CloseAllGroupsButton.IsEnabled = groups.Count > 0;
+        RestoreAllWindowsButton.IsEnabled = groups.Count > 0 || tracked > 0;
         NoActiveGroupsText.Visibility = groups.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ActiveGroupsPanel.Children.Clear();
 
@@ -758,8 +759,16 @@ public sealed partial class TabGroupsPage : Page
 
     private void CloseAllGroupsButton_Click(object sender, RoutedEventArgs e)
     {
-        int restored = TabGroupManager.Shared.RestoreAllAndStop();
+        int restored = TabGroupManager.Shared.RestoreAllGroupsOnly();
         AppendLog($"Ungrouped all active groups: restored {restored} window(s).");
+        RefreshUiState();
+        RefreshWindows();
+    }
+
+    private void RestoreAllWindowsButton_Click(object sender, RoutedEventArgs e)
+    {
+        int restored = TabGroupManager.Shared.RestoreAllGroupsOnly();
+        AppendLog($"Restored all grouped windows without disabling Tab Groups: {restored} window(s).");
         RefreshUiState();
         RefreshWindows();
     }

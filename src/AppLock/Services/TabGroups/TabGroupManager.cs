@@ -196,23 +196,38 @@ public sealed class TabGroupManager
         get => ServiceContainer.Settings.TabGroups.Enabled;
         set
         {
-            if (ServiceContainer.Settings.TabGroups.Enabled == value) return;
-            ServiceContainer.Settings.TabGroups.Enabled = value;
-            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+            bool wasEnabled = ServiceContainer.Settings.TabGroups.Enabled;
+            if (wasEnabled != value)
+            {
+                ServiceContainer.Settings.TabGroups.Enabled = value;
+                ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+            }
 
             if (value)
             {
-                _tracking.Start();
-                _dragDetection.Start();
-                _hoverReveal.Start();
+                // Always start the services, even when the saved setting is already on.
+                EnsureStarted();
             }
-            else
+            else if (wasEnabled)
             {
                 RestoreAllAndStop();
             }
 
-            GroupsChanged?.Invoke(this, EventArgs.Empty);
+            if (wasEnabled != value)
+                GroupsChanged?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    /// <summary>
+    /// Starts window tracking, drag detection and hover reveal when Tab Groups is on.
+    /// Call at app startup so a saved "on" setting works without toggling it again.
+    /// </summary>
+    public void EnsureStarted()
+    {
+        if (!ServiceContainer.Settings.TabGroups.Enabled) return;
+        _tracking.Start();
+        _dragDetection.Start();
+        _hoverReveal.Start();
     }
 
     public string GetOthersCardSubtitle()
@@ -305,6 +320,17 @@ public sealed class TabGroupManager
         _hoverReveal.Stop();
         _dragDetection.Stop();
         _tracking.Stop();
+        GroupsChanged?.Invoke(this, EventArgs.Empty);
+        return restored;
+    }
+
+    /// <summary>
+    /// Restores every grouped window but keeps Tab Groups enabled and its services running.
+    /// </summary>
+    public int RestoreAllGroupsOnly()
+    {
+        int restored = PanicRestoreService.Shared.RestoreAllWindows();
+        lock (_lock) _groups.Clear();
         GroupsChanged?.Invoke(this, EventArgs.Empty);
         return restored;
     }
