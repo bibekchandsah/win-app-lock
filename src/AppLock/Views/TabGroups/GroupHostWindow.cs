@@ -1633,10 +1633,13 @@ public sealed class GroupHostWindow : IDisposable
 
     private static IntPtr StaticWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
-        if (_instances.TryGetValue(hWnd, out var self))
+        // An exception that leaves a native window callback terminates the whole app.
+        try
         {
-            switch (msg)
+            if (_instances.TryGetValue(hWnd, out var self))
             {
+                switch (msg)
+                {
                 case WM_DISPLAYCHANGE:
                 case WM_DPICHANGED:
                     self.OnDisplayOrDpiChanged();
@@ -1682,13 +1685,18 @@ public sealed class GroupHostWindow : IDisposable
                     int my = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
                     self.OnMiddleButtonDown(mx, my);
                     return IntPtr.Zero;
-                case WM_CLOSE:
-                    self.OnCloseRequested();
-                    return IntPtr.Zero;
-                case WM_DESTROY:
-                    _instances.Remove(hWnd);
-                    return IntPtr.Zero;
+                    case WM_CLOSE:
+                        self.OnCloseRequested();
+                        return IntPtr.Zero;
+                    case WM_DESTROY:
+                        _instances.Remove(hWnd);
+                        return IntPtr.Zero;
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[GroupHostWindow] WndProc error: {ex.Message}");
         }
         return DefWindowProcW(hWnd, msg, wParam, lParam);
     }

@@ -2023,6 +2023,14 @@ public sealed partial class MainWindow : Window
             return 0; // Prevent Win32 window destruction
         }
 
+        // Windows shutdown or logoff: ungroup first so the hosted apps stay open.
+        const uint WM_QUERYENDSESSION = 0x0011;
+        const uint WM_ENDSESSION = 0x0016;
+        if (uMsg == WM_QUERYENDSESSION || (uMsg == WM_ENDSESSION && wParam != 0))
+        {
+            try { AppLock.Services.TabGroups.TabGroupManager.Shared.RestoreAllAndStop(); } catch { }
+        }
+
         if (uMsg == WM_HOTKEY)
         {
             int hotkeyId = (int)wParam;
@@ -3048,6 +3056,9 @@ public sealed partial class MainWindow : Window
     private void MainWindow_ActualClose()
     {
         if (Interlocked.Exchange(ref _actualCloseDone, 1) != 0) return;
+
+        // Ungroup every hosted window before AppLock exits; destroying a host would close its tabs.
+        try { AppLock.Services.TabGroups.TabGroupManager.Shared.RestoreAllAndStop(); } catch { }
 
         // Signal authorized exit to watchdog and restore process DACL
         AppLock.Services.ProcessProtectionService.SignalAuthorizedExit();

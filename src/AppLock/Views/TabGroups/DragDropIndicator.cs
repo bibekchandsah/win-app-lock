@@ -313,40 +313,48 @@ internal sealed class DragDropIndicator : IDisposable
 
     private static IntPtr StaticWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
-        if (_instances.TryGetValue(hWnd, out var entry))
+        // An exception that leaves a native window callback terminates the whole app.
+        try
         {
-            var self = entry.Owner;
-            switch (msg)
+            if (_instances.TryGetValue(hWnd, out var entry))
             {
-                case WM_ERASEBKGND:
-                    return new IntPtr(1);
-                case WM_MOUSEACTIVATE:
-                    return new IntPtr(3);
-                case WM_NCHITTEST:
-                    return new IntPtr(-1); // HTTRANSPARENT
-                case WM_PAINT:
-                    IntPtr hdc = BeginPaint(hWnd, out var ps);
-                    try
-                    {
-                        GetClientRect(hWnd, out var rc);
-                        int w = Math.Max(1, rc.Right - rc.Left);
-                        int h = Math.Max(1, rc.Bottom - rc.Top);
-                        if (entry.Kind == Kind.Tint) self.PaintTint(hdc, w, h);
-                        else if (entry.Kind == Kind.Label) self.PaintLabel(hdc, w, h);
-                        else self.PaintPreview(hdc, w, h);
-                    }
-                    finally
-                    {
-                        EndPaint(hWnd, ref ps);
-                    }
-                    return IntPtr.Zero;
-                case WM_DESTROY:
-                    _instances.Remove(hWnd);
-                    if (entry.Kind == Kind.Tint) self._tintHwnd = IntPtr.Zero;
-                    else if (entry.Kind == Kind.Label) self._labelHwnd = IntPtr.Zero;
-                    else self._previewHwnd = IntPtr.Zero;
-                    return IntPtr.Zero;
+                var self = entry.Owner;
+                switch (msg)
+                {
+                    case WM_ERASEBKGND:
+                        return new IntPtr(1);
+                    case WM_MOUSEACTIVATE:
+                        return new IntPtr(3);
+                    case WM_NCHITTEST:
+                        return new IntPtr(-1); // HTTRANSPARENT
+                    case WM_PAINT:
+                        IntPtr hdc = BeginPaint(hWnd, out var ps);
+                        try
+                        {
+                            GetClientRect(hWnd, out var rc);
+                            int w = Math.Max(1, rc.Right - rc.Left);
+                            int h = Math.Max(1, rc.Bottom - rc.Top);
+                            if (entry.Kind == Kind.Tint) self.PaintTint(hdc, w, h);
+                            else if (entry.Kind == Kind.Label) self.PaintLabel(hdc, w, h);
+                            else self.PaintPreview(hdc, w, h);
+                        }
+                        finally
+                        {
+                            EndPaint(hWnd, ref ps);
+                        }
+                        return IntPtr.Zero;
+                    case WM_DESTROY:
+                        _instances.Remove(hWnd);
+                        if (entry.Kind == Kind.Tint) self._tintHwnd = IntPtr.Zero;
+                        else if (entry.Kind == Kind.Label) self._labelHwnd = IntPtr.Zero;
+                        else self._previewHwnd = IntPtr.Zero;
+                        return IntPtr.Zero;
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[DragDropIndicator] WndProc error: {ex.Message}");
         }
         return DefWindowProcW(hWnd, msg, wParam, lParam);
     }
@@ -419,7 +427,7 @@ internal sealed class DragDropIndicator : IDisposable
     [DllImport("gdi32.dll")] private static extern bool RoundRect(IntPtr hdc, int left, int top, int right, int bottom, int width, int height);
     [DllImport("gdi32.dll")] private static extern bool MoveToEx(IntPtr hdc, int x, int y, IntPtr lppt);
     [DllImport("gdi32.dll")] private static extern bool LineTo(IntPtr hdc, int x, int y);
-    [DllImport("gdi32.dll")] private static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
+    [DllImport("user32.dll")] private static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateSolidBrush(uint crColor);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
     [DllImport("gdi32.dll")] private static extern int SetBkMode(IntPtr hdc, int iBkMode);

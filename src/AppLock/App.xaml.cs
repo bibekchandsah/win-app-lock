@@ -16,6 +16,9 @@ public partial class App : Application
             System.Diagnostics.Debug.WriteLine($"[CRITICAL] Unhandled Exception: {e.Message}");
             System.Diagnostics.Debug.WriteLine(e.Exception);
 
+            // A crash must not close grouped windows with the app.
+            try { AppLock.Services.TabGroups.TabGroupManager.Shared.RestoreAllAndStop(); } catch { }
+
             // Handled exceptions would otherwise leave the window half-built with no trace of why.
             try
             {
