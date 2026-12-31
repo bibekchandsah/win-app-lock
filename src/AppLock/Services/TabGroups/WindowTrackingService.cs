@@ -43,7 +43,9 @@ public sealed class WindowTrackingService : IDisposable
     public void Start()
     {
         if (_disposed || IsRunning) return;
-        uint flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        // Do not skip our own process: the group host window belongs to it,
+        // and its foreground events are needed to show or hide the tab strip.
+        uint flags = WINEVENT_OUTOFCONTEXT;
         _foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _callback, 0, 0, flags);
         _moveSizeHook = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, _callback, 0, 0, flags);
         _objectHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, _callback, 0, 0, flags);

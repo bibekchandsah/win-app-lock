@@ -16,6 +16,8 @@ public sealed class GroupHostWindow : IDisposable
     private const string HostClassName = "AppLock_TabGroups_Host_v1";
     private const int DefaultTabStripHeight = 36;
     private const int TallerTabStripHeight = 46;
+    private const int CaptionFallbackHeight = 32;
+    private const int CaptionButtonWidth = 46;
     private const int TabPaddingX = 12;
     private const int CloseGlyphWidth = 22;
     private const int CollapsedRailWidth = 44;
@@ -32,6 +34,10 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_SIZE = 0x0005;
     private const uint WM_PAINT = 0x000F;
     private const uint WM_CLOSE = 0x0010;
+    private const uint WM_SYSCOMMAND = 0x0112;
+    private const uint WM_ACTIVATE = 0x0006;
+    private const uint WM_NCCALCSIZE = 0x0083;
+    private const uint WM_NCHITTEST = 0x0084;
     private const uint WM_ERASEBKGND = 0x0014;
     private const uint WM_PARENTNOTIFY = 0x0210;
     private const uint WM_LBUTTONDOWN = 0x0201;
@@ -92,6 +98,13 @@ public sealed class GroupHostWindow : IDisposable
     private bool _hoveredCloseAll;
     private bool _hoveredTabMenu;
     private RECT _tabMenuRect;
+    private RECT _minRect;
+    private RECT _maxRect;
+    private RECT _closeRect;
+    private bool _hoveredMin;
+    private bool _hoveredMax;
+    private bool _hoveredClose;
+    private IntPtr _fontCaption;
     private TabPreviewFlyout? _previewFlyout;
     private bool _trackingMouseLeave;
     private int _draggingTabIndex = -1;
@@ -126,6 +139,8 @@ public sealed class GroupHostWindow : IDisposable
         Orientation = orientation;
         _resizingSidebar = false;
         _hoverRevealed = false;
+        // Horizontal layout uses the merged custom caption; vertical uses the standard frame.
+        SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0020);
         LayoutTabs();
         InvalidateRect(Handle, IntPtr.Zero, false);
         TabsChanged?.Invoke(this, EventArgs.Empty);
@@ -154,11 +169,17 @@ public sealed class GroupHostWindow : IDisposable
             return;
         }
 
-        int stripHeight = TabStripHeight;
+        int captionHeight = GetCaptionHeight();
         left = 0;
-        top = stripHeight;
+        top = captionHeight;
         width = Math.Max(100, clientW);
-        height = Math.Max(80, clientH - stripHeight);
+        height = Math.Max(80, clientH - captionHeight);
+    }
+
+    private int GetCaptionHeight()
+    {
+        int strip = TabStripHeight;
+        return strip > 0 ? strip : CaptionFallbackHeight;
     }
 
     private RECT GetSidebarRect(int clientW, int clientH)
@@ -345,6 +366,7 @@ public sealed class GroupHostWindow : IDisposable
         ApplyGroupAppUserModelId();
         _fontRegular = CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         _fontSemibold = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _fontCaption = CreateFontW(-10, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe MDL2 Assets");
 
         _instances[Handle] = this;
         EnsureMouseHook();
@@ -473,7 +495,12 @@ public sealed class GroupHostWindow : IDisposable
                 LayoutTabs();
             }
         }
-        bool nowActive = hwnd == Handle || _tabs.Exists(t => new IntPtr(t.Handle) == hwnd);
+        UpdateActiveState(hwnd == Handle || _tabs.Exists(t => new IntPtr(t.Handle) == hwnd));
+    }
+
+    private void UpdateActiveState(bool nowActive)
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
         if (nowActive == _isActiveWindow) return;
         _isActiveWindow = nowActive;
         if (ServiceContainer.Settings.TabGroups.Visibility == TabVisibility.ShowOnActive)
@@ -482,6 +509,13 @@ public sealed class GroupHostWindow : IDisposable
             LayoutTabs();
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
+    }
+
+    private void UpdateActiveStateFromForeground()
+    {
+        IntPtr fg = GetForegroundWindow();
+        bool nowActive = fg == Handle || _tabs.Exists(t => new IntPtr(t.Handle) == fg);
+        UpdateActiveState(nowActive);
     }
 
     public ReparentOperationResult AddWindow(IntPtr childHwnd)
@@ -893,6 +927,40 @@ public sealed class GroupHostWindow : IDisposable
         catch { }
     }
 
+    private void DrawCaptionButtons(IntPtr hdc, int captionHeight)
+    {
+        uint glyphFormat = 0x00000025; // DT_CENTER | DT_VCENTER | DT_SINGLELINE
+        if (_hoveredClose)
+        {
+            IntPtr b = CreateSolidBrush(0x001C2BC4u); // #C42B1C
+            FillRect(hdc, ref _closeRect, b);
+            DeleteObject(b);
+        }
+        else if (_hoveredMax)
+        {
+            IntPtr b = CreateSolidBrush(0x0038383Au);
+            FillRect(hdc, ref _maxRect, b);
+            DeleteObject(b);
+        }
+        else if (_hoveredMin)
+        {
+            IntPtr b = CreateSolidBrush(0x0038383Au);
+            FillRect(hdc, ref _minRect, b);
+            DeleteObject(b);
+        }
+
+        if (_fontCaption != IntPtr.Zero) SelectObject(hdc, _fontCaption);
+        string closeGlyph = "\uE8BB";
+        string maxGlyph = IsHostMaximized() ? "\uE923" : "\uE922";
+        string minGlyph = "\uE921";
+
+        SetTextColor(hdc, _hoveredClose ? 0x00FFFFFFu : 0x00E0E0E0u);
+        DrawTextW(hdc, closeGlyph, closeGlyph.Length, ref _closeRect, glyphFormat);
+        SetTextColor(hdc, 0x00E0E0E0u);
+        DrawTextW(hdc, maxGlyph, maxGlyph.Length, ref _maxRect, glyphFormat);
+        DrawTextW(hdc, minGlyph, minGlyph.Length, ref _minRect, glyphFormat);
+    }
+
     private void DrawRoundedRect(IntPtr hdc, RECT r, int radius, uint fillBgr, uint borderBgr)
     {
         IntPtr brush = CreateSolidBrush(fillBgr);
@@ -984,6 +1052,7 @@ public sealed class GroupHostWindow : IDisposable
 
         if (_fontRegular != IntPtr.Zero) { DeleteObject(_fontRegular); _fontRegular = IntPtr.Zero; }
         if (_fontSemibold != IntPtr.Zero) { DeleteObject(_fontSemibold); _fontSemibold = IntPtr.Zero; }
+        if (_fontCaption != IntPtr.Zero) { DeleteObject(_fontCaption); _fontCaption = IntPtr.Zero; }
         ClearIconCache();
         _previewFlyout?.Dispose();
         _previewFlyout = null;
@@ -1013,6 +1082,9 @@ public sealed class GroupHostWindow : IDisposable
             _addTabRect = default;
             _tabMenuRect = default;
             _closeAllRect = default;
+            _minRect = default;
+            _maxRect = default;
+            _closeRect = default;
 
             var settings = ServiceContainer.Settings.TabGroups;
             uint bgColor = settings.BackgroundBar ? 0x001E1E1Eu : 0x00171717u;
@@ -1028,13 +1100,20 @@ public sealed class GroupHostWindow : IDisposable
                     return;
                 }
 
-                int stripHeight = TabStripHeight;
-                if (stripHeight <= 0) return;
+                bool tabsVisible = TabStripHeight > 0;
+                int stripHeight = tabsVisible ? TabStripHeight : CaptionFallbackHeight;
 
                 var stripRect = new RECT { Left = 0, Top = 0, Right = width, Bottom = stripHeight };
                 IntPtr bgBrush = CreateSolidBrush(bgColor);
                 FillRect(hdc, ref stripRect, bgBrush);
                 DeleteObject(bgBrush);
+
+                // Caption buttons on the merged title bar row.
+                int captionButtonsWidth = CaptionButtonWidth * 3;
+                _closeRect = new RECT { Left = width - CaptionButtonWidth, Top = 0, Right = width, Bottom = stripHeight };
+                _maxRect = new RECT { Left = width - CaptionButtonWidth * 2, Top = 0, Right = width - CaptionButtonWidth, Bottom = stripHeight };
+                _minRect = new RECT { Left = width - captionButtonsWidth, Top = 0, Right = width - CaptionButtonWidth * 2, Bottom = stripHeight };
+                DrawCaptionButtons(hdc, stripHeight);
 
                 // Subtle bottom border line separating strip from hosted child
                 if (!(settings.HideIntegratedUnderline && Placement == TabPlacement.Integrated))
@@ -1045,13 +1124,27 @@ public sealed class GroupHostWindow : IDisposable
                     DeleteObject(lineBrush);
                 }
 
+                if (!tabsVisible)
+                {
+                    // Tabs are hidden: show the window title in the caption row instead.
+                    if (_fontSemibold != IntPtr.Zero) SelectObject(hdc, _fontSemibold);
+                    SetTextColor(hdc, 0x00EAEAEAu);
+                    string capTitle = _tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count
+                        ? _tabs[_activeIndex].WindowTitle
+                        : "Tab Group";
+                    if (capTitle.Length > 60) capTitle = capTitle[..57] + "...";
+                    var capText = new RECT { Left = 12, Top = 0, Right = Math.Max(40, width - captionButtonsWidth - 6), Bottom = stripHeight };
+                    DrawTextW(hdc, capTitle, capTitle.Length, ref capText, 0x00008824);
+                    return;
+                }
+
                 // Per-group orientation toggle button (vector icon — never missing glyph box)
                 int toggleSize = Math.Min(28, stripHeight - 8);
                 _orientToggleRect = new RECT
                 {
-                    Left = Math.Max(6, width - toggleSize - 8),
+                    Left = Math.Max(6, width - captionButtonsWidth - toggleSize - 8),
                     Top = (stripHeight - toggleSize) / 2,
-                    Right = Math.Max(34, width - 8),
+                    Right = Math.Max(34, width - captionButtonsWidth - 8),
                     Bottom = (stripHeight + toggleSize) / 2
                 };
                 DrawOrientToggleIcon(hdc, _orientToggleRect, toVertical: true, hovered: _hoveredOrientToggle);
@@ -1202,6 +1295,67 @@ public sealed class GroupHostWindow : IDisposable
         {
             EndPaint(Handle, ref ps);
         }
+    }
+
+    private IntPtr OnNcCalcSize(IntPtr lParam)
+    {
+        // Horizontal layout: merge the caption and tab strip. The client area covers
+        // the whole window so we can draw tabs in the caption row. Resize borders still
+        // work through the default non-client hit test.
+        try
+        {
+            if (IsZoomed(Handle))
+            {
+                var p = Marshal.PtrToStructure<NCCALCSIZE_PARAMS>(lParam);
+                IntPtr mon = MonitorFromWindow(Handle, 2 /* MONITOR_DEFAULTTONEAREST */);
+                if (mon != IntPtr.Zero)
+                {
+                    var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                    if (GetMonitorInfoW(mon, ref mi))
+                    {
+                        p.rgrc[0] = mi.rcWork;
+                        Marshal.StructureToPtr(p, lParam, false);
+                    }
+                }
+            }
+            // Non-maximized: leave the proposed window rect so the full window is client.
+            return IntPtr.Zero;
+        }
+        catch { return IntPtr.Zero; }
+    }
+
+    private IntPtr OnNcHitTest(IntPtr lParam, uint msg, IntPtr wParam)
+    {
+        if (Orientation != TabOrientation.Horizontal || Handle == IntPtr.Zero)
+            return DefWindowProcW(Handle, msg, wParam, lParam);
+        try
+        {
+            int sx = unchecked((short)(lParam.ToInt64() & 0xFFFF));
+            int sy = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+            var pt = new POINT { X = sx, Y = sy };
+            ScreenToClient(Handle, ref pt);
+            int cap = GetCaptionHeight();
+            if (pt.Y >= 0 && pt.Y < cap)
+            {
+                bool onControl =
+                    PointInRect(pt.X, pt.Y, _closeRect) || PointInRect(pt.X, pt.Y, _maxRect) || PointInRect(pt.X, pt.Y, _minRect) ||
+                    PointInRect(pt.X, pt.Y, _addTabRect) || PointInRect(pt.X, pt.Y, _tabMenuRect) ||
+                    PointInRect(pt.X, pt.Y, _orientToggleRect) || PointInRect(pt.X, pt.Y, _closeAllRect) ||
+                    PointInRect(pt.X, pt.Y, _collapseToggleRect);
+                if (!onControl)
+                {
+                    foreach (var hit in _tabRects)
+                    {
+                        if (PointInRect(pt.X, pt.Y, hit.Bounds)) { onControl = true; break; }
+                    }
+                }
+                if (onControl) return new IntPtr(1); // HTCLIENT
+                return new IntPtr(2); // HTCAPTION: drag, double-click maximize, snap
+            }
+            if (IsZoomed(Handle)) return new IntPtr(1);
+        }
+        catch { }
+        return DefWindowProcW(Handle, msg, wParam, lParam);
     }
 
     private void OnDisplayOrDpiChanged()
@@ -1490,10 +1644,14 @@ public sealed class GroupHostWindow : IDisposable
         bool newHoverAdd = _addTabRect.Right > _addTabRect.Left && PointInRect(x, y, _addTabRect);
         bool newHoverTabMenu = _tabMenuRect.Right > _tabMenuRect.Left && PointInRect(x, y, _tabMenuRect);
         bool newHoverCloseAll = _closeAllRect.Right > _closeAllRect.Left && PointInRect(x, y, _closeAllRect);
+        bool newHoverMin = _minRect.Right > _minRect.Left && PointInRect(x, y, _minRect);
+        bool newHoverMax = _maxRect.Right > _maxRect.Left && PointInRect(x, y, _maxRect);
+        bool newHoverCaptionClose = _closeRect.Right > _closeRect.Left && PointInRect(x, y, _closeRect);
 
         if (newHoverTab != _hoveredTabIndex || newHoverClose != _hoveredCloseIndex ||
             newHoverOrient != _hoveredOrientToggle || newHoverCollapse != _hoveredCollapseToggle ||
-            newHoverAdd != _hoveredAddTab || newHoverTabMenu != _hoveredTabMenu || newHoverCloseAll != _hoveredCloseAll)
+            newHoverAdd != _hoveredAddTab || newHoverTabMenu != _hoveredTabMenu || newHoverCloseAll != _hoveredCloseAll ||
+            newHoverMin != _hoveredMin || newHoverMax != _hoveredMax || newHoverCaptionClose != _hoveredClose)
         {
             _hoveredTabIndex = newHoverTab;
             _hoveredCloseIndex = newHoverClose;
@@ -1502,6 +1660,9 @@ public sealed class GroupHostWindow : IDisposable
             _hoveredAddTab = newHoverAdd;
             _hoveredTabMenu = newHoverTabMenu;
             _hoveredCloseAll = newHoverCloseAll;
+            _hoveredMin = newHoverMin;
+            _hoveredMax = newHoverMax;
+            _hoveredClose = newHoverCaptionClose;
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
 
@@ -1552,7 +1713,7 @@ public sealed class GroupHostWindow : IDisposable
     {
         _trackingMouseLeave = false;
         _previewFlyout?.Hide();
-        if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle || _hoveredAddTab || _hoveredTabMenu || _hoveredCloseAll)
+        if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle || _hoveredAddTab || _hoveredTabMenu || _hoveredCloseAll || _hoveredMin || _hoveredMax || _hoveredClose)
         {
             _hoveredTabIndex = -1;
             _hoveredCloseIndex = -1;
@@ -1561,6 +1722,9 @@ public sealed class GroupHostWindow : IDisposable
             _hoveredAddTab = false;
             _hoveredTabMenu = false;
             _hoveredCloseAll = false;
+            _hoveredMin = false;
+            _hoveredMax = false;
+            _hoveredClose = false;
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
     }
@@ -1569,6 +1733,23 @@ public sealed class GroupHostWindow : IDisposable
     {
         GetClientRect(Handle, out var rect);
         int clientW = Math.Max(100, rect.Right - rect.Left);
+
+        // Caption buttons on the merged title bar.
+        if (_closeRect.Right > _closeRect.Left && PointInRect(x, y, _closeRect))
+        {
+            PostMessageW(Handle, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            return;
+        }
+        if (_maxRect.Right > _maxRect.Left && PointInRect(x, y, _maxRect))
+        {
+            PostMessageW(Handle, WM_SYSCOMMAND, new IntPtr(IsHostMaximized() ? 0xF120 : 0xF030), IntPtr.Zero);
+            return;
+        }
+        if (_minRect.Right > _minRect.Left && PointInRect(x, y, _minRect))
+        {
+            PostMessageW(Handle, WM_SYSCOMMAND, new IntPtr(0xF020), IntPtr.Zero);
+            return;
+        }
 
         if (Orientation == TabOrientation.Vertical && IsOnSidebarResizeEdge(x, clientW))
         {
@@ -1792,6 +1973,15 @@ public sealed class GroupHostWindow : IDisposable
                 case WM_DPICHANGED:
                     self.OnDisplayOrDpiChanged();
                     return IntPtr.Zero;
+                case WM_ACTIVATE:
+                    self.UpdateActiveStateFromForeground();
+                    return IntPtr.Zero;
+                case WM_NCCALCSIZE:
+                    if (wParam != IntPtr.Zero && lParam != IntPtr.Zero && self.Orientation == TabOrientation.Horizontal)
+                        return self.OnNcCalcSize(lParam);
+                    break;
+                case WM_NCHITTEST:
+                    return self.OnNcHitTest(lParam, msg, wParam);
                 case WM_SIZE:
                 case WM_MOVE:
                     self.LayoutTabs();
@@ -1873,6 +2063,23 @@ public sealed class GroupHostWindow : IDisposable
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NCCALCSIZE_PARAMS
+    {
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
+        public RECT[] rgrc;
+        public IntPtr lppos;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct PAINTSTRUCT
@@ -1978,6 +2185,8 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenuW(IntPtr hMenu, uint uFlags, IntPtr uIDNewItem, string lpNewItem);
     [DllImport("user32.dll")] private static extern uint TrackPopupMenu(IntPtr hMenu, uint uFlags, int x, int y, int nReserved, IntPtr hWnd, IntPtr prcRect);
     [DllImport("user32.dll")] private static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT lpEventTrack);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateFontW(
         int cHeight, int cWidth, int cEscapement, int cOrientation, int cWeight,
