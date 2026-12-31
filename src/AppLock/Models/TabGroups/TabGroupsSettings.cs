@@ -100,5 +100,6 @@ public sealed class TabGroupsSettings
     public bool AllowBlankCatchAllRules { get; set; }
     public List<TabGroupRule> CustomRules { get; set; } = new();
     public List<SavedGroup> SavedGroups { get; set; } = new();
+    public string? SelectedAccentColorId { get; set; }
     public List<NamedTabColor> AccentColors { get; set; } = new();
 }

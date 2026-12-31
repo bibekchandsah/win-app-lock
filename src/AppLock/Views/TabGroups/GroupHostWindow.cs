@@ -331,9 +331,13 @@ public sealed class GroupHostWindow : IDisposable
 
     private uint GetActiveAccentColorBgr()
     {
-        var colors = ServiceContainer.Settings.TabGroups.AccentColors;
-        if (colors.Count > 0)
-            return ParseColorRefBgr(colors[0].Hex);
+        var s = ServiceContainer.Settings.TabGroups;
+        if (!string.IsNullOrWhiteSpace(s.SelectedAccentColorId))
+        {
+            var selected = s.AccentColors.Find(c => string.Equals(c.Id, s.SelectedAccentColorId, StringComparison.OrdinalIgnoreCase));
+            if (selected != null)
+                return ParseColorRefBgr(selected.Hex);
+        }
         // Use the Windows accent color the user picked in Windows Settings.
         try
         {
@@ -1414,19 +1418,22 @@ public sealed class GroupHostWindow : IDisposable
                 DrawTextW(hdc, "+", 1, ref _addTabRect, 0x00000025);
 
                 // Dropdown button for tab actions (close variants and ungroup).
-                int menuSize = Math.Min(24, stripHeight - 10);
-                int menuLeft = Math.Min(_addTabRect.Right + 2, _orientToggleRect.Left - menuSize - 6);
-                _tabMenuRect = new RECT
+                if (!settings.HideNewTabArrow)
                 {
-                    Left = menuLeft,
-                    Top = (stripHeight - menuSize) / 2,
-                    Right = menuLeft + menuSize,
-                    Bottom = (stripHeight + menuSize) / 2
-                };
-                if (_hoveredTabMenu)
-                    DrawRoundedRect(hdc, _tabMenuRect, 6, 0x0038383Au, 0x00505054u);
-                SetTextColor(hdc, _hoveredTabMenu ? 0x00FFFFFFu : 0x00CCCCCCu);
-                DrawTextW(hdc, "\u25BE", 1, ref _tabMenuRect, 0x00000025);
+                    int menuSize = Math.Min(24, stripHeight - 10);
+                    int menuLeft = Math.Min(_addTabRect.Right + 2, _orientToggleRect.Left - menuSize - 6);
+                    _tabMenuRect = new RECT
+                    {
+                        Left = menuLeft,
+                        Top = (stripHeight - menuSize) / 2,
+                        Right = menuLeft + menuSize,
+                        Bottom = (stripHeight + menuSize) / 2
+                    };
+                    if (_hoveredTabMenu)
+                        DrawRoundedRect(hdc, _tabMenuRect, 6, 0x0038383Au, 0x00505054u);
+                    SetTextColor(hdc, _hoveredTabMenu ? 0x00FFFFFFu : 0x00CCCCCCu);
+                    DrawTextW(hdc, "\u25BE", 1, ref _tabMenuRect, 0x00000025);
+                }
             }
             finally
             {

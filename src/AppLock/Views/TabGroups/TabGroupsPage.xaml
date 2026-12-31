@@ -878,15 +878,6 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Hide the menu button on the left of the tabs" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="HideMenuButtonToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
-
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Tabs should have square corners rather than rounded ones" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                         <ToggleSwitch Grid.Column="1" x:Name="SquareTabsToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
                     </Grid>

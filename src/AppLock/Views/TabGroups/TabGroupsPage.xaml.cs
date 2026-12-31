@@ -142,7 +142,6 @@ public sealed partial class TabGroupsPage : Page
             ShowPreviewOnHoverToggle.IsOn = s.ShowPreviewOnHover;
             ShowHoverBarToggle.IsOn = s.ShowHoverBar;
             ShowCloseAllButtonToggle.IsOn = s.ShowCloseAllButton;
-            HideMenuButtonToggle.IsOn = s.HideMenuButton;
             SquareTabsToggle.IsOn = s.SquareTabs;
             HideNewTabArrowToggle.IsOn = s.HideNewTabArrow;
             DisableTabAnimationsToggle.IsOn = s.DisableTabAnimations;
@@ -159,7 +158,7 @@ public sealed partial class TabGroupsPage : Page
         if (!_isLoaded || _syncingSettings) return;
         if (CloseButtonsCombo == null || HideSingleTabToggle == null || ShowTabIconsToggle == null ||
             VariableTabWidthToggle == null || HideCaptionTextToggle == null || ShowPreviewOnHoverToggle == null ||
-            ShowCloseAllButtonToggle == null || HideMenuButtonToggle == null || SquareTabsToggle == null ||
+            ShowCloseAllButtonToggle == null || SquareTabsToggle == null ||
             HideNewTabArrowToggle == null || DisableTabAnimationsToggle == null || HideIntegratedUnderlineToggle == null ||
             ShowHoverBarToggle == null)
             return;
@@ -173,7 +172,6 @@ public sealed partial class TabGroupsPage : Page
         s.ShowPreviewOnHover = ShowPreviewOnHoverToggle.IsOn;
         s.ShowHoverBar = ShowHoverBarToggle.IsOn;
         s.ShowCloseAllButton = ShowCloseAllButtonToggle.IsOn;
-        s.HideMenuButton = HideMenuButtonToggle.IsOn;
         s.SquareTabs = SquareTabsToggle.IsOn;
         s.HideNewTabArrow = HideNewTabArrowToggle.IsOn;
         s.DisableTabAnimations = DisableTabAnimationsToggle.IsOn;
@@ -534,59 +532,129 @@ public sealed partial class TabGroupsPage : Page
     private void RenderAccentColors()
     {
         AccentColorsPanel.Children.Clear();
-        var colors = AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors;
-        if (colors.Count == 0)
-        {
-            AccentColorsPanel.Children.Add(new TextBlock
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        var colors = s.AccentColors;
+        string? selectedId = s.SelectedAccentColorId;
+        bool usingSystem = string.IsNullOrWhiteSpace(selectedId) || !colors.Exists(c => c.Id == selectedId);
+
+        // Built-in "System PC accent" row so users can always switch back without deleting custom colors.
+        var systemAccent = MainWindow.GetWindowAccentColor();
+        AccentColorsPanel.Children.Add(BuildAccentColorRow(
+            swatchColor: systemAccent,
+            label: "Windows PC accent (default)",
+            isSelected: usingSystem,
+            onSelect: () =>
             {
-                Text = "Default Windows Blue (#0078D4) is active. Add a named color above to customize.",
-                FontSize = 11,
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
-            });
-            return;
-        }
+                s.SelectedAccentColorId = null;
+                AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+                RenderAccentColors();
+                TabGroupManager.Shared.RefreshAllAppearances();
+            },
+            onRemove: null));
 
         foreach (var color in colors)
         {
             var c = color;
-            var row = new Grid { ColumnSpacing = 10 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var swatch = new Border
-            {
-                Width = 18,
-                Height = 18,
-                CornerRadius = new CornerRadius(4),
-                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(ParseColor(c.Hex)),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(swatch, 0);
-
-            var text = new TextBlock
-            {
-                Text = $"{c.Name} ({c.Hex})",
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(text, 1);
-
-            var deleteBtn = new Button { Content = "Remove" };
-            deleteBtn.Click += (_, _) =>
-            {
-                AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors.Remove(c);
-                AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
-                RenderAccentColors();
-                TabGroupManager.Shared.RefreshAllAppearances();
-            };
-            Grid.SetColumn(deleteBtn, 2);
-
-            row.Children.Add(swatch);
-            row.Children.Add(text);
-            row.Children.Add(deleteBtn);
-            AccentColorsPanel.Children.Add(row);
+            bool isSelected = !usingSystem && c.Id == selectedId;
+            AccentColorsPanel.Children.Add(BuildAccentColorRow(
+                swatchColor: ParseColor(c.Hex),
+                label: $"{c.Name} ({c.Hex})",
+                isSelected: isSelected,
+                onSelect: () =>
+                {
+                    s.SelectedAccentColorId = c.Id;
+                    AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+                    RenderAccentColors();
+                    TabGroupManager.Shared.RefreshAllAppearances();
+                    AppendLog($"Selected accent color '{c.Name}' ({c.Hex}).");
+                },
+                onRemove: () =>
+                {
+                    bool wasSelected = s.SelectedAccentColorId == c.Id;
+                    s.AccentColors.Remove(c);
+                    if (wasSelected) s.SelectedAccentColorId = null;
+                    AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+                    RenderAccentColors();
+                    TabGroupManager.Shared.RefreshAllAppearances();
+                }));
         }
+    }
+
+    private static UIElement BuildAccentColorRow(
+        Windows.UI.Color swatchColor,
+        string label,
+        bool isSelected,
+        Action onSelect,
+        Action? onRemove)
+    {
+        var row = new Grid { ColumnSpacing = 10 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var radio = new RadioButton
+        {
+            GroupName = "TabGroupsAccentColor",
+            IsChecked = isSelected,
+            MinWidth = 0,
+            Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        radio.Click += (_, _) => onSelect();
+        Grid.SetColumn(radio, 0);
+
+        var swatch = new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(4),
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(swatchColor),
+            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[isSelected ? "TextFillColorPrimaryBrush" : "CardStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(isSelected ? 1.5 : 1),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(swatch, 1);
+
+        var text = new TextBlock
+        {
+            Text = isSelected ? $"{label} — Active" : label,
+            FontSize = 12,
+            FontWeight = isSelected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(text, 2);
+
+        row.Children.Add(radio);
+        row.Children.Add(swatch);
+        row.Children.Add(text);
+
+        if (onRemove != null)
+        {
+            var deleteBtn = new Button { Content = "Remove" };
+            deleteBtn.Click += (_, _) => onRemove();
+            Grid.SetColumn(deleteBtn, 4);
+            row.Children.Add(deleteBtn);
+        }
+
+        var container = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 6, 10, 6),
+            Background = isSelected
+                ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"]
+                : new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[isSelected ? "AccentFillColorDefaultBrush" : "DividerStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            Child = row
+        };
+        container.Tapped += (_, e) =>
+        {
+            if (e.OriginalSource is Button) return;
+            onSelect();
+        };
+        return container;
     }
 
     private void AddAccentColor_Click(object sender, RoutedEventArgs e)
@@ -601,17 +669,20 @@ public sealed partial class TabGroupsPage : Page
             return;
         }
 
-        AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors.Add(new NamedTabColor
+        var added = new NamedTabColor
         {
             Id = Guid.NewGuid().ToString("N")[..8],
             Name = name,
             Hex = hex.ToUpperInvariant()
-        });
+        };
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        s.AccentColors.Add(added);
+        s.SelectedAccentColorId = added.Id;
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
         NewColorNameBox.Text = string.Empty;
         RenderAccentColors();
         TabGroupManager.Shared.RefreshAllAppearances();
-        AppendLog($"Added accent color '{name}' ({hex.ToUpperInvariant()}).");
+        AppendLog($"Added and selected accent color '{name}' ({hex.ToUpperInvariant()}).");
     }
 
     private static Windows.UI.Color ParseColor(string hex)
