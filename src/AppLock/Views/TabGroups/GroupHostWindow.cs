@@ -109,6 +109,7 @@ public sealed class GroupHostWindow : IDisposable
     private bool _hoveredClose;
     private IntPtr _fontCaption;
     private TabPreviewFlyout? _previewFlyout;
+    private TabHostTooltip? _buttonTooltip;
     private int _previewShownForTab = -1;
     private bool _trackingMouseLeave;
     private int _draggingTabIndex = -1;
@@ -1201,6 +1202,8 @@ public sealed class GroupHostWindow : IDisposable
         ClearThumbnailCache();
         _previewFlyout?.Dispose();
         _previewFlyout = null;
+        _buttonTooltip?.Dispose();
+        _buttonTooltip = null;
 
         if (Handle != IntPtr.Zero)
         {
@@ -1676,6 +1679,32 @@ public sealed class GroupHostWindow : IDisposable
     private void OnMouseHover()
     {
         if (_disposed || Handle == IntPtr.Zero) return;
+
+        // Tooltip for the "+" button
+        if (_hoveredAddTab && _addTabRect.Right > _addTabRect.Left)
+        {
+            _previewFlyout?.Hide();
+            var addPt = new POINT { X = _addTabRect.Left, Y = _addTabRect.Bottom + 4 };
+            ClientToScreen(Handle, ref addPt);
+            _buttonTooltip ??= new TabHostTooltip();
+            _buttonTooltip.Show(addPt.X, addPt.Y, "New tab & actions");
+            return;
+        }
+
+        // Tooltip for the tab close "×" button
+        if (_hoveredCloseIndex >= 0 && _hoveredCloseIndex < _tabRects.Count)
+        {
+            _previewFlyout?.Hide();
+            var cb = _tabRects[_hoveredCloseIndex].CloseBounds;
+            var closePt = new POINT { X = cb.Left, Y = cb.Bottom + 4 };
+            ClientToScreen(Handle, ref closePt);
+            _buttonTooltip ??= new TabHostTooltip();
+            _buttonTooltip.Show(closePt.X, closePt.Y, "Close tab");
+            return;
+        }
+
+        _buttonTooltip?.Hide();
+
         var settings = ServiceContainer.Settings.TabGroups;
         if (!settings.ShowPreviewOnHover) return;
         int idx = _hoveredTabIndex;
@@ -1816,6 +1845,7 @@ public sealed class GroupHostWindow : IDisposable
             newHoverMin != _hoveredMin || newHoverMax != _hoveredMax || newHoverCaptionClose != _hoveredClose)
         {
             bool tabChanged = newHoverTab != _hoveredTabIndex;
+            bool tipTargetChanged = newHoverClose != _hoveredCloseIndex || newHoverAdd != _hoveredAddTab;
             _hoveredTabIndex = newHoverTab;
             _hoveredCloseIndex = newHoverClose;
             _hoveredOrientToggle = newHoverOrient;
@@ -1826,6 +1856,13 @@ public sealed class GroupHostWindow : IDisposable
             _hoveredMin = newHoverMin;
             _hoveredMax = newHoverMax;
             _hoveredClose = newHoverCaptionClose;
+
+            if (tipTargetChanged)
+            {
+                _buttonTooltip?.Hide();
+                if (newHoverAdd || newHoverClose >= 0)
+                    RearmMouseHoverTrack();
+            }
 
             if (tabChanged)
             {
@@ -1888,6 +1925,7 @@ public sealed class GroupHostWindow : IDisposable
     {
         _trackingMouseLeave = false;
         _previewFlyout?.Hide();
+        _buttonTooltip?.Hide();
         _previewShownForTab = -1;
         if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle || _hoveredAddTab || _hoveredTabMenu || _hoveredCloseAll || _hoveredMin || _hoveredMax || _hoveredClose)
         {
@@ -1975,7 +2013,8 @@ public sealed class GroupHostWindow : IDisposable
             {
                 if (hit.CloseBounds.Right > hit.CloseBounds.Left && PointInRect(x, y, hit.CloseBounds))
                 {
-                    DetachTabAt(i);
+                    _buttonTooltip?.Hide();
+                    CloseTabAt(i);
                 }
                 else
                 {
@@ -2027,7 +2066,7 @@ public sealed class GroupHostWindow : IDisposable
             {
                 new() { Id = "launch:notepad", Label = "Notepad", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("notepad"), tempOwnedIcons), IconGlyph = "\uE70B" },
                 new() { Id = "launch:explorer", Label = "File Explorer", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("explorer"), tempOwnedIcons), IconGlyph = "\uED25" },
-                new() { Id = "launch:browser", Label = "Browser", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("browser"), tempOwnedIcons), IconGlyph = "\uE774" },
+                new() { Id = "launch:browser", Label = "Browser", IconHandle = IntPtr.Zero, IconGlyph = "\uE774" },
                 new() { Id = "launch:word", Label = "Word", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("word"), tempOwnedIcons), IconGlyph = "\uE8A5" },
                 new() { Id = "launch:excel", Label = "Excel", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("excel"), tempOwnedIcons), IconGlyph = "\uE9D2" },
                 new() { Id = "launch:powerpoint", Label = "PowerPoint", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("powerpoint"), tempOwnedIcons), IconGlyph = "\uE737" },
@@ -2046,6 +2085,7 @@ public sealed class GroupHostWindow : IDisposable
                 new() { Id = "rename", Label = "Rename tab", Shortcut = renameShortcut, IconGlyph = "\uE8AC", Enabled = hasTarget },
                 new() { Id = "close", Label = "Close", Shortcut = "Alt + F4", IconGlyph = "\uE711", Enabled = hasTarget },
                 new() { Id = "close:others", Label = "Close other tabs", IconGlyph = "\uE8BB", Enabled = _tabs.Count > 0, SubItems = closeOtherSub },
+                new() { Id = "ungroup:tab", Label = "Ungroup this tab", IconGlyph = "\uE8B9", Enabled = hasTarget },
                 new() { Id = "ungroup", Label = "Ungroup this group", IconGlyph = "\uE8B8", Enabled = _tabs.Count > 0 },
             };
 
@@ -2119,6 +2159,9 @@ public sealed class GroupHostWindow : IDisposable
                     break;
                 case "close:all":
                     CloseAllTabs();
+                    break;
+                case "ungroup:tab":
+                    DetachTabAt(idx);
                     break;
                 case "ungroup":
                     UngroupAll();
@@ -2215,14 +2258,43 @@ public sealed class GroupHostWindow : IDisposable
                 GetAppPathFromRegistry("POWERPNT.EXE"),
                 System.IO.Path.Combine(pf, @"Microsoft Office\root\Office16\POWERPNT.EXE"),
                 System.IO.Path.Combine(pf86, @"Microsoft Office\root\Office16\POWERPNT.EXE")),
-            "browser" => FirstExisting(
-                GetAppPathFromRegistry("chrome.exe"),
-                GetAppPathFromRegistry("msedge.exe"),
-                System.IO.Path.Combine(pf, @"Google\Chrome\Application\chrome.exe"),
-                System.IO.Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe"),
-                System.IO.Path.Combine(pf, @"Microsoft\Edge\Application\msedge.exe")),
+            "browser" => ResolveDefaultBrowserExe(),
             _ => null
         };
+    }
+
+    private static string? ResolveDefaultBrowserExe()
+    {
+        try
+        {
+            using var userChoice = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+            string? progId = userChoice?.GetValue("ProgId") as string;
+            if (!string.IsNullOrWhiteSpace(progId))
+            {
+                using var cmdKey = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey($@"{progId}\shell\open\command");
+                string? cmd = cmdKey?.GetValue(null) as string;
+                if (!string.IsNullOrWhiteSpace(cmd))
+                {
+                    cmd = cmd.Trim();
+                    string exePath;
+                    if (cmd.StartsWith('"'))
+                    {
+                        int endQuote = cmd.IndexOf('"', 1);
+                        exePath = endQuote > 1 ? cmd[1..endQuote] : cmd.Trim('"');
+                    }
+                    else
+                    {
+                        int space = cmd.IndexOf(' ');
+                        exePath = space > 0 ? cmd[..space] : cmd;
+                    }
+                    if (System.IO.File.Exists(exePath))
+                        return exePath;
+                }
+            }
+        }
+        catch { }
+        return null;
     }
 
     private static string? GetAppPathFromRegistry(string exeName)
@@ -2302,6 +2374,7 @@ public sealed class GroupHostWindow : IDisposable
         string args = string.Empty;
         string? expectedProcess = null;
         string? preferredClass = null;
+        bool openingInBrowser = false;
 
         switch (key)
         {
@@ -2316,31 +2389,82 @@ public sealed class GroupHostWindow : IDisposable
                 preferredClass = "CabinetWClass";
                 break;
             case "browser":
-                exe ??= "https://www.google.com";
-                if (exe.EndsWith("msedge.exe", StringComparison.OrdinalIgnoreCase)) args = "--new-window";
-                else if (exe.EndsWith("chrome.exe", StringComparison.OrdinalIgnoreCase)) args = "--new-window";
+                openingInBrowser = true;
+                if (!string.IsNullOrWhiteSpace(exe))
+                {
+                    string name = System.IO.Path.GetFileName(exe).ToLowerInvariant();
+                    args = name.Contains("firefox") ? "-new-window" : "--new-window";
+                }
+                else
+                {
+                    exe = "https://www.google.com";
+                }
                 preferredClass = "Chrome_WidgetWin_1";
                 break;
             case "word":
-                exe ??= "winword.exe";
-                args = "/w"; // Open a new blank document
-                expectedProcess = "winword";
-                preferredClass = "OpusApp";
+                if (!string.IsNullOrWhiteSpace(exe))
+                {
+                    args = "/w"; // Open a new blank document
+                    expectedProcess = "winword";
+                    preferredClass = "OpusApp";
+                }
+                else
+                {
+                    openingInBrowser = true;
+                    exe = "https://word.new";
+                    preferredClass = "Chrome_WidgetWin_1";
+                }
                 break;
             case "excel":
-                exe ??= "excel.exe";
-                try { args = $"/t \"{EnsureBlankExcelTemplate()}\""; } catch { args = "/x"; } // Open a new blank workbook
-                expectedProcess = "excel";
-                preferredClass = "XLMAIN";
+                if (!string.IsNullOrWhiteSpace(exe))
+                {
+                    try { args = $"/t \"{EnsureBlankExcelTemplate()}\""; } catch { args = "/x"; } // Open a new blank workbook
+                    expectedProcess = "excel";
+                    preferredClass = "XLMAIN";
+                }
+                else
+                {
+                    openingInBrowser = true;
+                    exe = "https://excel.new";
+                    preferredClass = "Chrome_WidgetWin_1";
+                }
                 break;
             case "powerpoint":
-                exe ??= "powerpnt.exe";
-                args = "/B"; // Open a new blank presentation
-                expectedProcess = "powerpnt";
-                preferredClass = "PPTFrameClass";
+                if (!string.IsNullOrWhiteSpace(exe))
+                {
+                    args = "/B"; // Open a new blank presentation
+                    expectedProcess = "powerpnt";
+                    preferredClass = "PPTFrameClass";
+                }
+                else
+                {
+                    openingInBrowser = true;
+                    exe = "https://powerpoint.new";
+                    preferredClass = "Chrome_WidgetWin_1";
+                }
                 break;
             default:
                 return;
+        }
+
+        // If Office isn't installed and we fell back to web URL, launch via default browser executable with --new-window when possible.
+        if (openingInBrowser && exe.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            string? defaultBrowser = ResolveDefaultBrowserExe();
+            if (!string.IsNullOrWhiteSpace(defaultBrowser))
+            {
+                string bName = System.IO.Path.GetFileName(defaultBrowser).ToLowerInvariant();
+                args = bName.Contains("firefox") ? $"-new-window \"{exe}\"" : $"--new-window \"{exe}\"";
+                exe = defaultBrowser;
+                expectedProcess = System.IO.Path.GetFileNameWithoutExtension(defaultBrowser);
+                preferredClass = bName.Contains("firefox") ? "MozillaWindowClass" : "Chrome_WidgetWin_1";
+            }
+        }
+        else if (openingInBrowser && !string.IsNullOrWhiteSpace(exe))
+        {
+            expectedProcess = System.IO.Path.GetFileNameWithoutExtension(exe);
+            string bName = System.IO.Path.GetFileName(exe).ToLowerInvariant();
+            preferredClass = bName.Contains("firefox") ? "MozillaWindowClass" : "Chrome_WidgetWin_1";
         }
 
         try
@@ -2359,10 +2483,12 @@ public sealed class GroupHostWindow : IDisposable
         }
 
         // Wait on a background thread for the newly created window and attach it to this group.
+        int maxAttempts = string.Equals(key, "powerpoint", StringComparison.OrdinalIgnoreCase) ? 60 : 40;
+        int settleDelayMs = string.Equals(preferredClass, "PPTFrameClass", StringComparison.OrdinalIgnoreCase) ? 700 : 250;
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             var rep = new WindowReparentingService();
-            for (int attempt = 0; attempt < 40; attempt++) // up to ~10s
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 await System.Threading.Tasks.Task.Delay(250);
                 if (!WindowReparentingService.IsWindowAlive(hostHwnd)) return;
@@ -2384,8 +2510,8 @@ public sealed class GroupHostWindow : IDisposable
 
                 if (match != null)
                 {
-                    // Brief pause so Office/Notepad finishes creating its client frame.
-                    await System.Threading.Tasks.Task.Delay(250);
+                    // Brief pause so Office/PowerPoint finishes creating its frame.
+                    await System.Threading.Tasks.Task.Delay(settleDelayMs);
                     PostMessageW(hostHwnd, WM_APP_ATTACH_HWND, match.Handle, IntPtr.Zero);
                     return;
                 }
