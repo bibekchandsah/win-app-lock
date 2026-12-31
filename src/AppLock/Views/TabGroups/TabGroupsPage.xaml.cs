@@ -508,6 +508,7 @@ public sealed partial class TabGroupsPage : Page
             headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var title = new TextBlock
             {
@@ -534,6 +535,17 @@ public sealed partial class TabGroupsPage : Page
             };
             Grid.SetColumn(launchBtn, 1);
 
+            var editPanel = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
+            var editBtn = new Button { Content = "Edit" };
+            editBtn.Click += (_, _) =>
+            {
+                editPanel.Visibility = editPanel.Visibility == Visibility.Visible
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+                editBtn.Content = editPanel.Visibility == Visibility.Visible ? "Close" : "Edit";
+            };
+            Grid.SetColumn(editBtn, 2);
+
             var removeBtn = new Button { Content = "Remove" };
             removeBtn.Click += (_, _) =>
             {
@@ -541,21 +553,30 @@ public sealed partial class TabGroupsPage : Page
                 AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
                 RenderSavedGroups();
             };
-            Grid.SetColumn(removeBtn, 2);
+            Grid.SetColumn(removeBtn, 3);
 
             headerRow.Children.Add(title);
             headerRow.Children.Add(launchBtn);
+            headerRow.Children.Add(editBtn);
             headerRow.Children.Add(removeBtn);
             stack.Children.Add(headerRow);
 
-            var details = group.Members
-                .OrderBy(m => m.TabOrder)
-                .Select(m =>
+            var orderedMembers = group.Members.OrderBy(m => m.TabOrder).ToList();
+            var details = orderedMembers.Select(m =>
+            {
+                string proc = System.IO.Path.GetFileNameWithoutExtension(m.ProcessPath);
+                string label = !string.IsNullOrWhiteSpace(m.CustomTitle) ? $"{m.CustomTitle} ({proc})" : proc;
+                if (GroupPersistenceService.IsBrowserProcess(proc))
                 {
-                    string proc = System.IO.Path.GetFileNameWithoutExtension(m.ProcessPath);
-                    string label = !string.IsNullOrWhiteSpace(m.CustomTitle) ? $"{m.CustomTitle} ({proc})" : proc;
-                    return string.IsNullOrWhiteSpace(m.TargetPath) ? $"• {label}" : $"• {label} — {m.TargetPath}";
-                });
+                    var urls = GroupPersistenceService.GetEffectiveUrls(m);
+                    if (urls.Count > 1) return $"• {label} — {urls.Count} tab(s): {string.Join(", ", urls)}";
+                    if (urls.Count == 1) return $"• {label} — {urls[0]}";
+                    return $"• {label} — (no URL saved — click Edit to add)";
+                }
+                if (GroupPersistenceService.IsExplorerProcess(proc) && string.IsNullOrWhiteSpace(m.TargetPath))
+                    return $"• {label} — (no folder path saved — click Edit to add)";
+                return string.IsNullOrWhiteSpace(m.TargetPath) ? $"• {label}" : $"• {label} — {m.TargetPath}";
+            });
             stack.Children.Add(new TextBlock
             {
                 Text = string.Join("\n", details),
@@ -563,6 +584,79 @@ public sealed partial class TabGroupsPage : Page
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
             });
+
+            var editors = new List<(SavedGroupMember Member, TextBox Box, bool IsBrowser, bool IsExplorer)>();
+            foreach (var member in orderedMembers)
+            {
+                string proc = System.IO.Path.GetFileNameWithoutExtension(member.ProcessPath);
+                bool isBrowser = GroupPersistenceService.IsBrowserProcess(proc);
+                bool isExplorer = GroupPersistenceService.IsExplorerProcess(proc);
+                string header = isBrowser
+                    ? $"{proc} — URLs (one per line for multiple tabs)"
+                    : isExplorer
+                        ? $"{proc} — Folder path"
+                        : $"{proc} — Optional path or arguments";
+
+                editPanel.Children.Add(new TextBlock
+                {
+                    Text = header,
+                    FontSize = 11,
+                    Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+                });
+
+                var box = new TextBox
+                {
+                    Text = isBrowser
+                        ? string.Join(Environment.NewLine, GroupPersistenceService.GetEffectiveUrls(member))
+                        : (isExplorer ? member.TargetPath : (string.IsNullOrWhiteSpace(member.TargetPath) ? member.Arguments : member.TargetPath)),
+                    PlaceholderText = isBrowser
+                        ? "https://example.com\nhttps://github.com"
+                        : isExplorer
+                            ? @"D:\Projects"
+                            : "Optional path or command-line args",
+                    AcceptsReturn = isBrowser,
+                    TextWrapping = isBrowser ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    MinHeight = isBrowser ? 64 : 32
+                };
+                editors.Add((member, box, isBrowser, isExplorer));
+                editPanel.Children.Add(box);
+            }
+
+            var saveEditsBtn = new Button { Content = "Save changes", HorizontalAlignment = HorizontalAlignment.Left };
+            saveEditsBtn.Click += (_, _) =>
+            {
+                foreach (var (member, box, isBrowser, isExplorer) in editors)
+                {
+                    if (isBrowser)
+                    {
+                        var urls = (box.Text ?? string.Empty)
+                            .Split(new[] { '\r', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                            .Select(u => GroupPersistenceService.NormalizeBrowserUrl(u) ?? u)
+                            .Where(u => !string.IsNullOrWhiteSpace(u))
+                            .ToList();
+                        member.TargetUrls = urls;
+                        member.TargetPath = urls.FirstOrDefault() ?? string.Empty;
+                        member.Arguments = string.Empty;
+                    }
+                    else if (isExplorer)
+                    {
+                        member.TargetPath = (box.Text ?? string.Empty).Trim().Trim('"');
+                        member.TargetUrls.Clear();
+                        member.Arguments = string.Empty;
+                    }
+                    else
+                    {
+                        string val = (box.Text ?? string.Empty).Trim();
+                        member.TargetPath = val;
+                        member.Arguments = val;
+                    }
+                }
+                AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+                AppendLog($"Updated saved group '{group.Name}'.");
+                RenderSavedGroups();
+            };
+            editPanel.Children.Add(saveEditsBtn);
+            stack.Children.Add(editPanel);
 
             card.Child = stack;
             SavedGroupsPanel.Children.Add(card);

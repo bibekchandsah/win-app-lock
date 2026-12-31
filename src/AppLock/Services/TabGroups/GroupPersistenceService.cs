@@ -27,6 +27,12 @@ public sealed class GroupPersistenceService
         "chrome", "msedge", "brave", "opera", "vivaldi", "arc"
     };
 
+    public static bool IsBrowserProcess(string procName) =>
+        BrowserProcessNames.Contains(procName);
+
+    public static bool IsExplorerProcess(string procName) =>
+        procName.Equals("explorer", StringComparison.OrdinalIgnoreCase);
+
     public static SavedGroup? SaveGroup(GroupHostWindow host, string name)
     {
         var members = new List<SavedGroupMember>();
@@ -38,6 +44,7 @@ public sealed class GroupPersistenceService
 
             string procName = Path.GetFileNameWithoutExtension(path);
             string target = string.Empty;
+            var targetUrls = new List<string>();
             string args = string.Empty;
 
             if (IsExplorerWindow(procName, tab.ClassName))
@@ -46,7 +53,7 @@ public sealed class GroupPersistenceService
                 if (!string.IsNullOrWhiteSpace(folder))
                 {
                     target = folder;
-                    args = $"\"{folder}\"";
+                    args = BuildExplorerArguments(folder);
                 }
             }
             else if (BrowserProcessNames.Contains(procName))
@@ -55,9 +62,8 @@ public sealed class GroupPersistenceService
                 if (!string.IsNullOrWhiteSpace(url))
                 {
                     target = url;
-                    args = ChromiumProcessNames.Contains(procName)
-                        ? $"--new-window \"{url}\""
-                        : $"\"{url}\"";
+                    targetUrls.Add(url);
+                    args = BuildBrowserArguments(procName, targetUrls);
                 }
             }
 
@@ -66,6 +72,7 @@ public sealed class GroupPersistenceService
                 ProcessPath = path,
                 Arguments = args,
                 TargetPath = target,
+                TargetUrls = targetUrls,
                 CustomTitle = tab.CustomTitle ?? string.Empty,
                 TabOrder = i
             });
@@ -123,7 +130,9 @@ public sealed class GroupPersistenceService
                     UseShellExecute = true
                 });
 
-                string detail = string.IsNullOrWhiteSpace(member.TargetPath) ? string.Empty : $" ({member.TargetPath})";
+                string detail = member.TargetUrls.Count > 1
+                    ? $" ({member.TargetUrls.Count} tabs)"
+                    : (string.IsNullOrWhiteSpace(member.TargetPath) ? string.Empty : $" ({member.TargetPath})");
                 logs.Add($"Launched {Path.GetFileName(member.ProcessPath)}{detail}.");
             }
             catch (Exception ex)
@@ -159,17 +168,58 @@ public sealed class GroupPersistenceService
         return logs;
     }
 
+    public static List<string> GetEffectiveUrls(SavedGroupMember member)
+    {
+        var urls = new List<string>();
+        if (member.TargetUrls != null && member.TargetUrls.Count > 0)
+        {
+            foreach (var u in member.TargetUrls)
+            {
+                var trimmed = u?.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed))
+                    urls.Add(trimmed);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(member.TargetPath))
+        {
+            urls.Add(member.TargetPath.Trim());
+        }
+        return urls;
+    }
+
+    private static string BuildExplorerArguments(string path)
+    {
+        string trimmed = path.Trim().Trim('"');
+        if (trimmed.StartsWith("::{", StringComparison.Ordinal))
+            return $"/n,shell:{trimmed}";
+        if (trimmed.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+            return $"/n,{trimmed}";
+        return $"/n,\"{trimmed}\"";
+    }
+
+    private static string BuildBrowserArguments(string procName, IReadOnlyList<string> urls)
+    {
+        if (urls.Count == 0) return string.Empty;
+        string quoted = string.Join(" ", urls.Select(u => $"\"{u}\""));
+        if (ChromiumProcessNames.Contains(procName))
+            return $"--new-window {quoted}";
+        if (procName.Equals("firefox", StringComparison.OrdinalIgnoreCase))
+            return $"-new-window {quoted}";
+        return quoted;
+    }
+
     private static string BuildLaunchArguments(SavedGroupMember member, string procName)
     {
-        if (!string.IsNullOrWhiteSpace(member.TargetPath))
+        if (procName.Equals("explorer", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(member.TargetPath))
+            return BuildExplorerArguments(member.TargetPath);
+
+        if (BrowserProcessNames.Contains(procName))
         {
-            if (procName.Equals("explorer", StringComparison.OrdinalIgnoreCase))
-                return $"\"{member.TargetPath}\"";
-            if (BrowserProcessNames.Contains(procName))
-                return ChromiumProcessNames.Contains(procName)
-                    ? $"--new-window \"{member.TargetPath}\""
-                    : $"\"{member.TargetPath}\"";
+            var urls = GetEffectiveUrls(member);
+            if (urls.Count > 0)
+                return BuildBrowserArguments(procName, urls);
         }
+
         return member.Arguments ?? string.Empty;
     }
 
@@ -252,7 +302,22 @@ public sealed class GroupPersistenceService
                     if (win == null) continue;
                     long winHwnd = Convert.ToInt64(win.HWND);
                     if (winHwnd != target) continue;
-                    string? folderPath = win.Document?.Folder?.Self?.Path as string;
+
+                    string? locUrl = null;
+                    try { locUrl = win.LocationURL as string; } catch { }
+                    if (!string.IsNullOrWhiteSpace(locUrl) && locUrl.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            string local = new Uri(locUrl).LocalPath;
+                            if (!string.IsNullOrWhiteSpace(local))
+                                return local;
+                        }
+                        catch { }
+                    }
+
+                    string? folderPath = null;
+                    try { folderPath = win.Document?.Folder?.Self?.Path as string; } catch { }
                     if (!string.IsNullOrWhiteSpace(folderPath))
                         return folderPath;
                 }
@@ -312,7 +377,7 @@ public sealed class GroupPersistenceService
         return null;
     }
 
-    private static string? NormalizeBrowserUrl(string raw)
+    public static string? NormalizeBrowserUrl(string raw)
     {
         if (raw.Contains(' ')) return null;
         if (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
