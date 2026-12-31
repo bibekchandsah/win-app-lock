@@ -772,7 +772,11 @@
                         <TextBox Grid.Column="1" x:Name="NewColorHexBox" PlaceholderText="#0078D4" Text="#0078D4"/>
                         <Button Grid.Column="2" Content="Add color" Click="AddAccentColor_Click"/>
                     </Grid>
-                    <StackPanel x:Name="AccentColorsPanel" Spacing="6"/>
+                    <ScrollViewer MaxHeight="180"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="AccentColorsPanel" Spacing="6"/>
+                    </ScrollViewer>
                 </StackPanel>
             </Border>
 
@@ -887,7 +891,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not show the drop down arrow next to the new tab button" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not show the + next to the new tab" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                         <ToggleSwitch Grid.Column="1" x:Name="HideNewTabArrowToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
                     </Grid>
 

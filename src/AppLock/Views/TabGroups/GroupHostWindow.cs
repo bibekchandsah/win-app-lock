@@ -1401,38 +1401,23 @@ public sealed class GroupHostWindow : IDisposable
                     x += tabWidth + 5;
                 }
 
-                // "+" Add-tab button placed right after the last tab (like a browser / Groupy)
-                int addBtnSize = Math.Min(28, stripHeight - 8);
-                int addLeft = Math.Min(x + 2, _orientToggleRect.Left - addBtnSize - 6);
-                _addTabRect = new RECT
-                {
-                    Left = addLeft,
-                    Top = (stripHeight - addBtnSize) / 2,
-                    Right = addLeft + addBtnSize,
-                    Bottom = (stripHeight + addBtnSize) / 2
-                };
-                if (_hoveredAddTab)
-                    DrawRoundedRect(hdc, _addTabRect, 6, 0x0038383Au, 0x00505054u);
-                if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
-                SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
-                DrawTextW(hdc, "+", 1, ref _addTabRect, 0x00000025);
-
-                // Dropdown button for tab actions (close variants and ungroup).
+                // Merged "+" button (opens new tab, tab actions, and ungrouped window list).
                 if (!settings.HideNewTabArrow)
                 {
-                    int menuSize = Math.Min(24, stripHeight - 10);
-                    int menuLeft = Math.Min(_addTabRect.Right + 2, _orientToggleRect.Left - menuSize - 6);
-                    _tabMenuRect = new RECT
+                    int addBtnSize = Math.Min(28, stripHeight - 8);
+                    int addLeft = Math.Min(x + 2, _orientToggleRect.Left - addBtnSize - 6);
+                    _addTabRect = new RECT
                     {
-                        Left = menuLeft,
-                        Top = (stripHeight - menuSize) / 2,
-                        Right = menuLeft + menuSize,
-                        Bottom = (stripHeight + menuSize) / 2
+                        Left = addLeft,
+                        Top = (stripHeight - addBtnSize) / 2,
+                        Right = addLeft + addBtnSize,
+                        Bottom = (stripHeight + addBtnSize) / 2
                     };
-                    if (_hoveredTabMenu)
-                        DrawRoundedRect(hdc, _tabMenuRect, 6, 0x0038383Au, 0x00505054u);
-                    SetTextColor(hdc, _hoveredTabMenu ? 0x00FFFFFFu : 0x00CCCCCCu);
-                    DrawTextW(hdc, "\u25BE", 1, ref _tabMenuRect, 0x00000025);
+                    if (_hoveredAddTab)
+                        DrawRoundedRect(hdc, _addTabRect, 6, 0x0038383Au, 0x00505054u);
+                    if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
+                    SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
+                    DrawTextW(hdc, "+", 1, ref _addTabRect, 0x00000025);
                 }
             }
             finally
@@ -1958,13 +1943,13 @@ public sealed class GroupHostWindow : IDisposable
 
         if (_addTabRect.Right > _addTabRect.Left && PointInRect(x, y, _addTabRect))
         {
-            ShowAddWindowMenu();
+            ShowTabActionsMenu(_activeIndex);
             return;
         }
 
         if (_tabMenuRect.Right > _tabMenuRect.Left && PointInRect(x, y, _tabMenuRect))
         {
-            ShowTabActionsMenu();
+            ShowTabActionsMenu(_activeIndex);
             return;
         }
 
@@ -2029,46 +2014,133 @@ public sealed class GroupHostWindow : IDisposable
         _previewShownForTab = -1;
         int idx = targetIndex >= 0 && targetIndex < _tabs.Count ? targetIndex : _activeIndex;
         bool hasTarget = idx >= 0 && idx < _tabs.Count;
-        string renameShortcut = string.IsNullOrWhiteSpace(ServiceContainer.Settings.TabGroups.RenameTabHotkey)
+        var settings = ServiceContainer.Settings.TabGroups;
+        string renameShortcut = string.IsNullOrWhiteSpace(settings.RenameTabHotkey)
             ? string.Empty
-            : ServiceContainer.Settings.TabGroups.RenameTabHotkey;
+            : settings.RenameTabHotkey;
+
+        var newTabSub = new List<TabActionItem>
+        {
+            new() { Id = "launch:notepad", Label = "Notepad" },
+            new() { Id = "launch:explorer", Label = "File Explorer" },
+            new() { Id = "launch:browser", Label = "Browser" },
+            new() { Id = "launch:word", Label = "Word" },
+            new() { Id = "launch:excel", Label = "Excel" },
+            new() { Id = "launch:powerpoint", Label = "PowerPoint" },
+        };
+
+        var closeOtherSub = new List<TabActionItem>
+        {
+            new() { Id = "close:left", Label = "Close tabs to the left", Enabled = hasTarget && idx > 0 },
+            new() { Id = "close:right", Label = "Close tabs to the right", Enabled = hasTarget && idx < _tabs.Count - 1 },
+            new() { Id = "close:all", Label = "Close all windows in this group", Enabled = _tabs.Count > 0 },
+        };
+
         var items = new List<TabActionItem>
         {
-            new("Rename tab", renameShortcut, hasTarget),
-            new("Close tab", "Alt + F4", hasTarget),
-            new("Close other tabs", string.Empty, _tabs.Count > 1),
-            new("Close tabs to the left", string.Empty, hasTarget && idx > 0),
-            new("Close tabs to the right", string.Empty, hasTarget && idx < _tabs.Count - 1),
-            new("Close all windows in this group", string.Empty, _tabs.Count > 0),
-            new("Ungroup this group", string.Empty, _tabs.Count > 0),
+            new() { Label = "New tab", SubItems = newTabSub },
+            new() { Id = "rename", Label = "Rename tab", Shortcut = renameShortcut, Enabled = hasTarget },
+            new() { Id = "close", Label = "Close", Shortcut = "Alt + F4", Enabled = hasTarget },
+            new() { Id = "close:others", Label = "Close other tabs", Enabled = _tabs.Count > 0, SubItems = closeOtherSub },
+            new() { Id = "ungroup", Label = "Ungroup this group", Enabled = _tabs.Count > 0 },
         };
+
+        // Append eligible ungrouped running windows after a separator.
+        var available = new List<CandidateWindowInfo>();
+        foreach (var c in _reparenting.EnumerateCandidateWindows())
+        {
+            if (c.Handle == Handle || _tabs.Exists(t => t.Handle == c.Handle.ToInt64())) continue;
+            if (!TabGroupRulesEngine.CanGroupWindow(settings, c.ProcessName, c.ClassName, out _)) continue;
+            available.Add(c);
+        }
+
+        items.Add(TabActionItem.Separator());
+        if (available.Count == 0)
+        {
+            items.Add(new TabActionItem { Label = "No other eligible windows", Enabled = false });
+        }
+        else
+        {
+            for (int i = 0; i < available.Count; i++)
+            {
+                items.Add(new TabActionItem
+                {
+                    Id = $"win:{i}",
+                    Label = available[i].DisplayText,
+                    Enabled = true
+                });
+            }
+        }
+
         GetCursorPos(out var pt);
-        int choice = TabActionsMenu.Show(Handle, pt.X, pt.Y, items);
-        if (choice < 0) return;
+        string? choice = TabActionsMenu.Show(Handle, pt.X, pt.Y, items);
+        if (string.IsNullOrEmpty(choice)) return;
+
+        if (choice.StartsWith("win:", StringComparison.Ordinal) &&
+            int.TryParse(choice[4..], out int winIdx) &&
+            winIdx >= 0 && winIdx < available.Count)
+        {
+            AddWindow(available[winIdx].Handle);
+            return;
+        }
+
+        if (choice.StartsWith("launch:", StringComparison.Ordinal))
+        {
+            LaunchQuickApp(choice[7..]);
+            return;
+        }
 
         switch (choice)
         {
-            case 0:
+            case "rename":
                 PromptRenameTab(idx);
                 break;
-            case 1:
+            case "close":
                 CloseTabAt(idx);
                 break;
-            case 2:
+            case "close:others":
                 CloseTabsExcept(idx);
                 break;
-            case 3:
+            case "close:left":
                 for (int i = 0; i < idx && i < _tabs.Count; i++) CloseTabAt(i);
                 break;
-            case 4:
+            case "close:right":
                 for (int i = idx + 1; i < _tabs.Count; i++) CloseTabAt(i);
                 break;
-            case 5:
+            case "close:all":
                 CloseAllTabs();
                 break;
-            case 6:
+            case "ungroup":
                 UngroupAll();
                 break;
+        }
+    }
+
+    private static void LaunchQuickApp(string key)
+    {
+        try
+        {
+            var (file, args) = key switch
+            {
+                "notepad" => ("notepad.exe", ""),
+                "explorer" => ("explorer.exe", ""),
+                "browser" => ("https://www.google.com", ""),
+                "word" => ("winword.exe", "/n"),
+                "excel" => ("excel.exe", "/e"),
+                "powerpoint" => ("powerpnt.exe", ""),
+                _ => ("", "")
+            };
+            if (string.IsNullOrEmpty(file)) return;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = file,
+                Arguments = args,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[GroupHostWindow] Failed to launch {key}: {ex.Message}");
         }
     }
 
