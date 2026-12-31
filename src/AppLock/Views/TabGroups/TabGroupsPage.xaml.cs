@@ -417,6 +417,7 @@ public sealed partial class TabGroupsPage : Page
         s.AllowListModeEnabled = AllowListModeToggle.IsOn;
         s.AllowBlankCatchAllRules = AllowBlankRulesToggle.IsOn;
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        RefreshWindows();
     }
 
     private void SaveListsButton_Click(object sender, RoutedEventArgs e)
@@ -437,6 +438,7 @@ public sealed partial class TabGroupsPage : Page
         s.BlockedAppIds = ParseCsv(BlockedAppsBox.Text);
         s.AllowedAppIdsOnly = ParseCsv(AllowedAppsBox.Text);
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        RefreshWindows();
         if (log)
             AppendLog($"Saved lists: {s.BlockedAppIds.Count} blocked, {s.AllowedAppIdsOnly.Count} allowed.");
     }
@@ -785,7 +787,9 @@ public sealed partial class TabGroupsPage : Page
 
     private void RefreshWindows()
     {
-        _candidates = _reparenting.EnumerateCandidateWindows();
+        var settings = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        _candidates = _reparenting.EnumerateCandidateWindows()
+            .FindAll(win => TabGroupRulesEngine.CanGroupWindow(settings, win.ProcessName, win.ClassName, out _));
         FirstWindowCombo.Items.Clear();
         SecondWindowCombo.Items.Clear();
 

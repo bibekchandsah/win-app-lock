@@ -330,12 +330,17 @@ public sealed class TitleHoverRevealService : IDisposable
         string cls = WindowReparentingService.GetWindowClassName(hwnd);
         if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or HoverTabStripWindow.WindowClassName)
             return false;
+        if (cls.StartsWith("AppLock_TabGroups_", StringComparison.OrdinalIgnoreCase))
+            return false;
 
         long exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE).ToInt64();
         if ((exStyle & WS_EX_TOOLWINDOW) != 0) return false;
 
         GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == 0 || pid == (uint)Environment.ProcessId) return false;
+        if (pid == 0) return false;
+        if (pid == (uint)Environment.ProcessId &&
+            string.Equals(WindowReparentingService.GetWindowTitle(hwnd), "Window Island", StringComparison.OrdinalIgnoreCase))
+            return false;
 
         string procName = string.Empty;
         try

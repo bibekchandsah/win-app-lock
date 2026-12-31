@@ -182,10 +182,11 @@ public sealed class GroupHostWindow : IDisposable
         }
 
         int captionHeight = GetCaptionHeight();
-        left = 0;
+        int frame = IsHostMaximized() ? 0 : 4;
+        left = frame;
         top = captionHeight;
-        width = Math.Max(100, clientW);
-        height = Math.Max(80, clientH - captionHeight);
+        width = Math.Max(100, clientW - frame * 2);
+        height = Math.Max(80, clientH - captionHeight - frame);
     }
 
     private int GetCaptionHeight()
@@ -1263,6 +1264,17 @@ public sealed class GroupHostWindow : IDisposable
                 var stripRect = new RECT { Left = 0, Top = 0, Right = width, Bottom = stripHeight };
                 IntPtr bgBrush = CreateSolidBrush(bgColor);
                 FillRect(hdc, ref stripRect, bgBrush);
+
+                // Paint thin outer resize frame borders when restored so edges look clean and remain grabbable.
+                if (!IsHostMaximized())
+                {
+                    var leftFrame = new RECT { Left = 0, Top = stripHeight, Right = 4, Bottom = height };
+                    var rightFrame = new RECT { Left = Math.Max(0, width - 4), Top = stripHeight, Right = width, Bottom = height };
+                    var bottomFrame = new RECT { Left = 0, Top = Math.Max(0, height - 4), Right = width, Bottom = height };
+                    FillRect(hdc, ref leftFrame, bgBrush);
+                    FillRect(hdc, ref rightFrame, bgBrush);
+                    FillRect(hdc, ref bottomFrame, bgBrush);
+                }
                 DeleteObject(bgBrush);
 
                 // Caption buttons on the merged title bar row.
