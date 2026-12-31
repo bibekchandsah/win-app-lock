@@ -15,6 +15,7 @@ public sealed partial class TabGroupsPage : Page
     private readonly WindowReparentingService _reparenting = new();
     private readonly StringBuilder _log = new();
     private List<CandidateWindowInfo> _candidates = new();
+    private List<string> _pickerProcessNames = new();
     private bool _syncingToggle;
     private bool _syncingSettings;
     private bool _isLoaded;
@@ -420,6 +421,38 @@ public sealed partial class TabGroupsPage : Page
         RefreshWindows();
     }
 
+    private void AddBlockedAppFromPicker_Click(object sender, RoutedEventArgs e)
+    {
+        AddProcessFromPicker(BlockAppPickerCombo, BlockedAppsBox, "blocked");
+    }
+
+    private void AddAllowedAppFromPicker_Click(object sender, RoutedEventArgs e)
+    {
+        AddProcessFromPicker(AllowAppPickerCombo, AllowedAppsBox, "allowed");
+    }
+
+    private void AddProcessFromPicker(ComboBox picker, TextBox targetBox, string listLabel)
+    {
+        int idx = picker.SelectedIndex;
+        if (idx < 0 || idx >= _pickerProcessNames.Count)
+        {
+            AppendLog($"Pick a running app from the {listLabel} dropdown first.");
+            return;
+        }
+
+        string procName = _pickerProcessNames[idx];
+        var existing = ParseCsv(targetBox.Text);
+        if (existing.Exists(p => string.Equals(p, procName, StringComparison.OrdinalIgnoreCase)))
+        {
+            AppendLog($"'{procName}' is already in the {listLabel} list.");
+            return;
+        }
+
+        existing.Add(procName);
+        targetBox.Text = string.Join(", ", existing);
+        AppendLog($"Added '{procName}' to the {listLabel} list.");
+    }
+
     private void SaveListsButton_Click(object sender, RoutedEventArgs e)
     {
         SaveAppLists(log: true);
@@ -787,8 +820,11 @@ public sealed partial class TabGroupsPage : Page
 
     private void RefreshWindows()
     {
+        var allWindows = _reparenting.EnumerateCandidateWindows();
         var settings = AppLock.Services.ServiceContainer.Settings.TabGroups;
-        _candidates = _reparenting.EnumerateCandidateWindows()
+
+        // Populate group-creation dropdowns with only currently eligible (non-blocked) windows.
+        _candidates = allWindows
             .FindAll(win => TabGroupRulesEngine.CanGroupWindow(settings, win.ProcessName, win.ClassName, out _));
         FirstWindowCombo.Items.Clear();
         SecondWindowCombo.Items.Clear();
@@ -801,6 +837,35 @@ public sealed partial class TabGroupsPage : Page
 
         if (_candidates.Count > 0) FirstWindowCombo.SelectedIndex = 0;
         if (_candidates.Count > 1) SecondWindowCombo.SelectedIndex = 1;
+
+        // Populate block/allow list pickers with all running window process names (unfiltered).
+        if (BlockAppPickerCombo != null && AllowAppPickerCombo != null)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var uniqueProcs = new List<string>();
+            var displayLabels = new List<string>();
+            foreach (var win in allWindows)
+            {
+                if (string.IsNullOrWhiteSpace(win.ProcessName) || !seen.Add(win.ProcessName)) continue;
+                uniqueProcs.Add(win.ProcessName);
+                string shortTitle = string.IsNullOrWhiteSpace(win.Title) ? string.Empty : win.Title;
+                if (shortTitle.Length > 36) shortTitle = shortTitle[..33] + "...";
+                displayLabels.Add(string.IsNullOrEmpty(shortTitle) ? win.ProcessName : $"{win.ProcessName} — {shortTitle}");
+            }
+
+            _pickerProcessNames = uniqueProcs;
+            int prevBlock = BlockAppPickerCombo.SelectedIndex;
+            int prevAllow = AllowAppPickerCombo.SelectedIndex;
+            BlockAppPickerCombo.Items.Clear();
+            AllowAppPickerCombo.Items.Clear();
+            foreach (var label in displayLabels)
+            {
+                BlockAppPickerCombo.Items.Add(label);
+                AllowAppPickerCombo.Items.Add(label);
+            }
+            if (prevBlock >= 0 && prevBlock < _pickerProcessNames.Count) BlockAppPickerCombo.SelectedIndex = prevBlock;
+            if (prevAllow >= 0 && prevAllow < _pickerProcessNames.Count) AllowAppPickerCombo.SelectedIndex = prevAllow;
+        }
     }
 
     private void AppendLog(string line)

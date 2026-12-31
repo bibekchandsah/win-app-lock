@@ -1009,16 +1009,47 @@
                                   Header="Allow blank catch-all rules that group everything (off by default)"
                                   Toggled="RulesSetting_Toggled"/>
 
-                    <TextBox x:Name="BlockedAppsBox"
-                             Header="Blocked apps (comma-separated process names)"
-                             TextWrapping="Wrap"
-                             TextChanged="ListsTextBox_TextChanged"
-                             PlaceholderText="AppLock, ApplicationFrameHost, SystemSettings"/>
-                    <TextBox x:Name="AllowedAppsBox"
-                             Header="Allowed apps (used only when allow-list mode is enabled)"
-                             TextWrapping="Wrap"
-                             TextChanged="ListsTextBox_TextChanged"
-                             PlaceholderText="e.g. calc, mspaint"/>
+                    <StackPanel Spacing="6">
+                        <TextBox x:Name="BlockedAppsBox"
+                                 Header="Blocked apps (comma-separated process names)"
+                                 TextWrapping="Wrap"
+                                 TextChanged="ListsTextBox_TextChanged"
+                                 PlaceholderText="AppLock, ApplicationFrameHost, SystemSettings"/>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0"
+                                      x:Name="BlockAppPickerCombo"
+                                      HorizontalAlignment="Stretch"
+                                      PlaceholderText="Pick a running window/app to block"/>
+                            <Button Grid.Column="1"
+                                    Content="Add to blocked"
+                                    Click="AddBlockedAppFromPicker_Click"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBox x:Name="AllowedAppsBox"
+                                 Header="Allowed apps (used only when allow-list mode is enabled)"
+                                 TextWrapping="Wrap"
+                                 TextChanged="ListsTextBox_TextChanged"
+                                 PlaceholderText="e.g. calc, mspaint"/>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0"
+                                      x:Name="AllowAppPickerCombo"
+                                      HorizontalAlignment="Stretch"
+                                      PlaceholderText="Pick a running window/app to allow"/>
+                            <Button Grid.Column="1"
+                                    Content="Add to allowed"
+                                    Click="AddAllowedAppFromPicker_Click"/>
+                        </Grid>
+                    </StackPanel>
                     <Button Content="Save block/allow lists"
                             Click="SaveListsButton_Click"
                             HorizontalAlignment="Left"/>
