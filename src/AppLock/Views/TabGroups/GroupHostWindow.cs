@@ -192,7 +192,7 @@ public sealed class GroupHostWindow : IDisposable
         bool visible = s.Visibility switch
         {
             TabVisibility.AlwaysVisible => true,
-            TabVisibility.ShowOnActive => _isActiveWindow || _hoverRevealed,
+            TabVisibility.ShowOnActive => _isActiveWindow,
             TabVisibility.HideWhenMaximized => !IsHostMaximized() || _hoverRevealed,
             TabVisibility.AlwaysHide => _hoverRevealed,
             _ => true
@@ -432,7 +432,6 @@ public sealed class GroupHostWindow : IDisposable
         if (Orientation != TabOrientation.Horizontal) return false;
         var s = ServiceContainer.Settings.TabGroups;
         return s.Visibility == TabVisibility.AlwaysHide ||
-            (s.Visibility == TabVisibility.ShowOnActive && !_isActiveWindow) ||
             (s.Visibility == TabVisibility.HideWhenMaximized && IsHostMaximized());
     }
 
@@ -479,6 +478,7 @@ public sealed class GroupHostWindow : IDisposable
         _isActiveWindow = nowActive;
         if (ServiceContainer.Settings.TabGroups.Visibility == TabVisibility.ShowOnActive)
         {
+            if (!nowActive) _hoverRevealed = false;
             LayoutTabs();
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
@@ -1536,18 +1536,10 @@ public sealed class GroupHostWindow : IDisposable
             return;
         }
 
-        if (s.Visibility != TabVisibility.AlwaysHide)
-        {
-            if (_hoverRevealed)
-            {
-                _hoverRevealed = false;
-                LayoutTabs();
-                InvalidateRect(Handle, IntPtr.Zero, false);
-            }
-            return;
-        }
-
-        bool revealTop = y <= 10 || (_hoverRevealed && y <= TallerTabStripHeight);
+        bool hoverMode = s.Visibility == TabVisibility.AlwaysHide ||
+            (s.Visibility == TabVisibility.HideWhenMaximized && IsHostMaximized());
+        int revealStripHeight = s.TallerTabs ? TallerTabStripHeight : DefaultTabStripHeight;
+        bool revealTop = hoverMode && (y <= 10 || (_hoverRevealed && y <= revealStripHeight + 8));
         if (revealTop != _hoverRevealed)
         {
             _hoverRevealed = revealTop;
