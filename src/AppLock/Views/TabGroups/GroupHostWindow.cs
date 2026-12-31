@@ -319,6 +319,7 @@ public sealed class GroupHostWindow : IDisposable
             throw new InvalidOperationException($"CreateWindowExW failed: {Marshal.GetLastWin32Error()}");
 
         ApplyDarkWindowFrame();
+        ApplyGroupAppUserModelId();
         _fontRegular = CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         _fontSemibold = CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
 
@@ -818,6 +819,41 @@ public sealed class GroupHostWindow : IDisposable
         }
         ReleaseMouseHookIfUnused();
         GroupClosed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Gives this group window its own AppUserModelID so Windows shows a separate taskbar
+    /// button for each group, not one shared AppLock button.
+    /// </summary>
+    private void ApplyGroupAppUserModelId()
+    {
+        try
+        {
+            Guid iid = typeof(IPropertyStore).GUID;
+            if (SHGetPropertyStoreForWindow(Handle, ref iid, out IPropertyStore? store) != 0 || store == null)
+                return;
+            var key = new PROPERTYKEY
+            {
+                fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"),
+                pid = 5
+            };
+            var pv = new PROPVARIANT
+            {
+                vt = 31, // VT_LPWSTR
+                ptr = Marshal.StringToCoTaskMemUni($"AppLock.TabGroup.{Id}")
+            };
+            try
+            {
+                store.SetValue(ref key, ref pv);
+                store.Commit();
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(pv.ptr);
+                Marshal.ReleaseComObject(store);
+            }
+        }
+        catch { }
     }
 
     private void ApplyDarkWindowFrame()
@@ -1793,6 +1829,33 @@ public sealed class GroupHostWindow : IDisposable
     }
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+    [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore? propertyStore);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct PROPVARIANT
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr ptr;
+    }
+
+    [ComImport]
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint cProps);
+        [PreserveSig] int GetAt(uint iProp, out PROPERTYKEY pkey);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+        [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);
+        [PreserveSig] int Commit();
+    }
     [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] private static extern IntPtr GetClassLongPtrW(IntPtr hWnd, int nIndex);
