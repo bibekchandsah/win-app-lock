@@ -67,9 +67,31 @@ internal static class RenameTabDialog
     private static IntPtr _fontBold;
     private static RECT _editBorderRect;
 
+    private static uint _accentBgr = 0x00D47800u;
+    private static uint _accentPressedBgr = 0x00A65E00u;
+
+    private static void LoadSystemAccentColor()
+    {
+        try
+        {
+            var c = AppLock.MainWindow.GetWindowAccentColor();
+            _accentBgr = (uint)((c.B << 16) | (c.G << 8) | c.R);
+            byte pr = (byte)(c.R * 0.78);
+            byte pg = (byte)(c.G * 0.78);
+            byte pb = (byte)(c.B * 0.78);
+            _accentPressedBgr = (uint)((pb << 16) | (pg << 8) | pr);
+        }
+        catch
+        {
+            _accentBgr = 0x00D47800u;
+            _accentPressedBgr = 0x00A65E00u;
+        }
+    }
+
     public static (bool Accepted, bool Reset, string NewTitle) Show(IntPtr ownerHwnd, string currentLabel, string originalTitle)
     {
         EnsureClassRegistered();
+        LoadSystemAccentColor();
 
         _done = false;
         _accepted = false;
@@ -286,12 +308,14 @@ internal static class RenameTabDialog
                 bool pressed = (dis.itemState & ODS_SELECTED) != 0;
                 bool focused = (dis.itemState & ODS_FOCUS) != 0;
 
-                // BGR colors: primary #0078D4 -> 0x00D47800
+                // Paint the button's entire rectangle with dialog background so rounded corners never show white.
+                FillRect(dis.hDC, ref dis.rcItem, _bgBrush);
+
                 uint fill = isPrimary
-                    ? (pressed ? 0x00A65E00u : 0x00D47800u)
+                    ? (pressed ? _accentPressedBgr : _accentBgr)
                     : (pressed ? 0x003E3E42u : 0x002D2D30u);
                 uint border = isPrimary
-                    ? (focused ? 0x00FFFFFFu : 0x00D47800u)
+                    ? (focused ? 0x00FFFFFFu : _accentBgr)
                     : (focused ? 0x007A7A80u : 0x00444448u);
 
                 DrawRoundedBox(dis.hDC, dis.rcItem, 6, fill, border);

@@ -77,7 +77,16 @@ internal sealed class TabPreviewFlyout : IDisposable
         }
     }
 
-    public void ShowFor(int screenX, int screenY, IntPtr windowHandle, string title, string processName, IntPtr icon)
+    public void ShowFor(
+        int screenX,
+        int screenY,
+        IntPtr windowHandle,
+        string title,
+        string processName,
+        IntPtr icon,
+        IntPtr cachedThumbBmp = default,
+        int cachedThumbW = 0,
+        int cachedThumbH = 0)
     {
         if (_hwnd == IntPtr.Zero) return;
         _title = string.IsNullOrWhiteSpace(title) ? "(Untitled)" : title;
@@ -85,7 +94,40 @@ internal sealed class TabPreviewFlyout : IDisposable
         _processName = string.IsNullOrWhiteSpace(processName) ? string.Empty : processName;
         _icon = icon;
 
-        CapturePreview(windowHandle);
+        ReleasePreview();
+        if (cachedThumbBmp != IntPtr.Zero && cachedThumbW > 0 && cachedThumbH > 0)
+        {
+            // Use the exact snapshot captured when this tab was last visible.
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            if (screenDc != IntPtr.Zero)
+            {
+                _previewDc = CreateCompatibleDC(screenDc);
+                _previewBmp = CreateCompatibleBitmap(screenDc, cachedThumbW, cachedThumbH);
+                IntPtr srcDc = CreateCompatibleDC(screenDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+
+                if (_previewDc != IntPtr.Zero && _previewBmp != IntPtr.Zero && srcDc != IntPtr.Zero)
+                {
+                    SelectObject(_previewDc, _previewBmp);
+                    IntPtr oldSrc = SelectObject(srcDc, cachedThumbBmp);
+                    BitBlt(_previewDc, 0, 0, cachedThumbW, cachedThumbH, srcDc, 0, 0, SRCCOPY);
+                    SelectObject(srcDc, oldSrc);
+                    _previewWidth = cachedThumbW;
+                    _previewHeight = cachedThumbH;
+                }
+                else
+                {
+                    ReleasePreview();
+                }
+                if (srcDc != IntPtr.Zero) DeleteDC(srcDc);
+            }
+        }
+        else
+        {
+            // Only attempt PrintWindow when no cached thumbnail exists yet.
+            CapturePreview(windowHandle);
+        }
+
         _height = _previewBmp != IntPtr.Zero ? FullHeight : CompactHeight;
         ApplyRegion();
 
@@ -102,39 +144,91 @@ internal sealed class TabPreviewFlyout : IDisposable
         }
 
         SetWindowPos(_hwnd, HWND_TOPMOST, x, y, Width, _height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-
-        // When the window cannot be captured (common for hidden tabs), ask DWM for a live
-        // thumbnail instead. It works for many apps that PrintWindow cannot capture.
-        if (_previewBmp == IntPtr.Zero && windowHandle != IntPtr.Zero && IsWindow(windowHandle))
-        {
-            if (DwmRegisterThumbnail(_hwnd, windowHandle, out IntPtr thumb) == 0 && thumb != IntPtr.Zero)
-            {
-                _dwmRegistered = true;
-                _dwmThumb = thumb;
-                var props = new DWM_THUMBNAIL_PROPERTIES
-                {
-                    dwFlags = 0x00000001 | 0x00000004 | 0x00000008 | 0x00000010,
-                    rcDestination = new RECT { Left = ThumbLeft, Top = ThumbTop, Right = ThumbLeft + ThumbWidth, Bottom = ThumbTop + ThumbHeight },
-                    opacity = 255,
-                    fVisible = true,
-                    fSourceClientAreaOnly = false
-                };
-                if (DwmUpdateThumbnailProperties(thumb, ref props) == 0)
-                {
-                    _height = FullHeight;
-                    ApplyRegion();
-                    SetWindowPos(_hwnd, HWND_TOPMOST, x, y, Width, _height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                }
-                else
-                {
-                    DwmUnregisterThumbnail(thumb);
-                    _dwmRegistered = false;
-                    _dwmThumb = IntPtr.Zero;
-                }
-            }
-        }
-
         InvalidateRect(_hwnd, IntPtr.Zero, false);
+    }
+
+    /// <summary>
+    /// Captures the full window rect of <paramref name="windowHandle"/> without cropping,
+    /// then scales it down with aspect-ratio fit into a small thumbnail bitmap.
+    /// Caller owns the returned HBITMAP and must DeleteObject it.
+    /// </summary>
+    public static (IntPtr Bitmap, int Width, int Height) CaptureScaledThumbnail(IntPtr windowHandle)
+    {
+        if (windowHandle == IntPtr.Zero || !IsWindow(windowHandle) || !GetWindowRect(windowHandle, out var rc))
+            return default;
+
+        int fullW = rc.Right - rc.Left;
+        int fullH = rc.Bottom - rc.Top;
+        if (fullW < 32 || fullH < 32) return default;
+
+        IntPtr screenDc = GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero) return default;
+
+        IntPtr fullDc = IntPtr.Zero;
+        IntPtr fullBmp = IntPtr.Zero;
+        IntPtr thumbDc = IntPtr.Zero;
+        IntPtr thumbBmp = IntPtr.Zero;
+        try
+        {
+            fullDc = CreateCompatibleDC(screenDc);
+            fullBmp = CreateCompatibleBitmap(screenDc, fullW, fullH);
+            if (fullDc == IntPtr.Zero || fullBmp == IntPtr.Zero) return default;
+
+            IntPtr oldFull = SelectObject(fullDc, fullBmp);
+            bool ok = PrintWindow(windowHandle, fullDc, PRINTWINDOW_FULL);
+            if (!ok) ok = PrintWindow(windowHandle, fullDc, 0);
+            if (!ok)
+            {
+                SelectObject(fullDc, oldFull);
+                return default;
+            }
+
+            // Reject completely black or white blank captures.
+            uint p1 = GetPixel(fullDc, fullW / 4, fullH / 4);
+            uint p2 = GetPixel(fullDc, fullW / 2, fullH / 2);
+            uint p3 = GetPixel(fullDc, fullW * 3 / 4, fullH * 3 / 4);
+            bool hasPixels = (p1 != 0 && p1 != 0xFFFFFFFF) ||
+                             (p2 != 0 && p2 != 0xFFFFFFFF) ||
+                             (p3 != 0 && p3 != 0xFFFFFFFF);
+            if (!hasPixels)
+            {
+                SelectObject(fullDc, oldFull);
+                return default;
+            }
+
+            // Fit fullW x fullH inside ThumbWidth x ThumbHeight preserving aspect ratio.
+            double scale = Math.Min((double)ThumbWidth / fullW, (double)ThumbHeight / fullH);
+            int dstW = Math.Max(1, (int)Math.Round(fullW * scale));
+            int dstH = Math.Max(1, (int)Math.Round(fullH * scale));
+
+            thumbDc = CreateCompatibleDC(screenDc);
+            thumbBmp = CreateCompatibleBitmap(screenDc, dstW, dstH);
+            if (thumbDc == IntPtr.Zero || thumbBmp == IntPtr.Zero)
+            {
+                SelectObject(fullDc, oldFull);
+                return default;
+            }
+
+            IntPtr oldThumb = SelectObject(thumbDc, thumbBmp);
+            int saved = SetStretchBltMode(thumbDc, HALFTONE);
+            SetBrushOrgEx(thumbDc, 0, 0, IntPtr.Zero);
+            StretchBlt(thumbDc, 0, 0, dstW, dstH, fullDc, 0, 0, fullW, fullH, SRCCOPY);
+            SetStretchBltMode(thumbDc, saved);
+            SelectObject(thumbDc, oldThumb);
+            SelectObject(fullDc, oldFull);
+
+            IntPtr result = thumbBmp;
+            thumbBmp = IntPtr.Zero; // transferred to caller
+            return (result, dstW, dstH);
+        }
+        finally
+        {
+            if (thumbBmp != IntPtr.Zero) DeleteObject(thumbBmp);
+            if (thumbDc != IntPtr.Zero) DeleteDC(thumbDc);
+            if (fullBmp != IntPtr.Zero) DeleteObject(fullBmp);
+            if (fullDc != IntPtr.Zero) DeleteDC(fullDc);
+            ReleaseDC(IntPtr.Zero, screenDc);
+        }
     }
 
     public void Hide()
@@ -168,57 +262,26 @@ internal sealed class TabPreviewFlyout : IDisposable
     private void CapturePreview(IntPtr windowHandle)
     {
         ReleasePreview();
-        if (windowHandle == IntPtr.Zero || !IsWindow(windowHandle) || !GetClientRect(windowHandle, out var rc))
-            return;
-
-        int w = rc.Right - rc.Left;
-        int h = rc.Bottom - rc.Top;
-        if (w < 32 || h < 32) return;
-
-        // Cap the capture size to keep memory small; the card scales it down.
-        const int maxW = 640;
-        const int maxH = 400;
-        if (w > maxW) { h = Math.Max(1, h * maxW / w); w = maxW; }
-        if (h > maxH) { w = Math.Max(1, w * maxH / h); h = maxH; }
+        var (bmp, w, h) = CaptureScaledThumbnail(windowHandle);
+        if (bmp == IntPtr.Zero) return;
 
         IntPtr screenDc = GetDC(IntPtr.Zero);
-        if (screenDc == IntPtr.Zero) return;
+        if (screenDc == IntPtr.Zero)
+        {
+            DeleteObject(bmp);
+            return;
+        }
         _previewDc = CreateCompatibleDC(screenDc);
-        _previewBmp = CreateCompatibleBitmap(screenDc, w, h);
         ReleaseDC(IntPtr.Zero, screenDc);
-        if (_previewDc == IntPtr.Zero || _previewBmp == IntPtr.Zero)
+        if (_previewDc == IntPtr.Zero)
         {
-            ReleasePreview();
+            DeleteObject(bmp);
             return;
         }
-
-        IntPtr old = SelectObject(_previewDc, _previewBmp);
-        bool ok = PrintWindow(windowHandle, _previewDc, PRINTWINDOW_FULL);
-        if (!ok)
-            ok = PrintWindow(windowHandle, _previewDc, 0);
-        if (!ok)
-        {
-            ReleasePreview();
-            return;
-        }
-
-        // A hidden or non-painting window can return an empty black bitmap. Skip it.
-        uint p1 = GetPixel(_previewDc, w / 4, h / 4);
-        uint p2 = GetPixel(_previewDc, w / 2, h / 2);
-        uint p3 = GetPixel(_previewDc, w * 3 / 4, h * 3 / 4);
-        bool hasPixels = (p1 != 0 && p1 != 0xFFFFFFFF) ||
-                         (p2 != 0 && p2 != 0xFFFFFFFF) ||
-                         (p3 != 0 && p3 != 0xFFFFFFFF);
-        if (!hasPixels)
-        {
-            ReleasePreview();
-            return;
-        }
-
+        SelectObject(_previewDc, bmp);
+        _previewBmp = bmp;
         _previewWidth = w;
         _previewHeight = h;
-        // Keep our bitmap selected in the memory DC until ReleasePreview.
-        _ = old;
     }
 
     private void ReleasePreview()
@@ -271,8 +334,16 @@ internal sealed class TabPreviewFlyout : IDisposable
 
                 if (_previewBmp != IntPtr.Zero && _previewDc != IntPtr.Zero)
                 {
+                    // Center the aspect-ratio-fitted thumbnail inside the preview box.
+                    double scale = Math.Min((double)ThumbWidth / _previewWidth, (double)ThumbHeight / _previewHeight);
+                    int drawW = Math.Max(1, (int)Math.Round(_previewWidth * scale));
+                    int drawH = Math.Max(1, (int)Math.Round(_previewHeight * scale));
+                    int drawX = thumb.Left + (ThumbWidth - drawW) / 2;
+                    int drawY = thumb.Top + (ThumbHeight - drawH) / 2;
+
                     int saved = SetStretchBltMode(hdc, HALFTONE);
-                    StretchBlt(hdc, thumb.Left, thumb.Top, ThumbWidth, ThumbHeight,
+                    SetBrushOrgEx(hdc, 0, 0, IntPtr.Zero);
+                    StretchBlt(hdc, drawX, drawY, drawW, drawH,
                         _previewDc, 0, 0, _previewWidth, _previewHeight, SRCCOPY);
                     SetStretchBltMode(hdc, saved);
                 }
@@ -418,6 +489,9 @@ internal sealed class TabPreviewFlyout : IDisposable
     [DllImport("user32.dll")] private static extern bool DrawIconEx(IntPtr hdc, int xLeft, int yTop, IntPtr hIcon, int cxWidth, int cyWidth, uint istepIfAniCur, IntPtr hbrFlickerFreeDraw, uint diFlags);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, int dwRop);
+    [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr lppt);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);

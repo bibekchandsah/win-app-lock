@@ -119,6 +119,7 @@ public sealed class GroupHostWindow : IDisposable
     private IntPtr _fontSemibold;
     private IntPtr _compositeIcon;
     private readonly Dictionary<long, (IntPtr Icon, bool Owned)> _tabIcons = new();
+    private readonly Dictionary<long, (IntPtr Bitmap, int Width, int Height)> _tabThumbnails = new();
 
     private const uint WM_GETICON = 0x007F;
     private const uint WM_SETICON = 0x0080;
@@ -608,6 +609,9 @@ public sealed class GroupHostWindow : IDisposable
 
         if (result.Succeeded && result.Snapshot != null)
         {
+            // Snapshot the previously visible tab right before adding and switching to the new tab.
+            if (_tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count)
+                CacheActiveTabThumbnail();
             _tabs.Add(result.Snapshot);
             _tracking.Track(childHwnd);
             PanicRestoreService.Shared.Track(result.Snapshot);
@@ -630,9 +634,40 @@ public sealed class GroupHostWindow : IDisposable
         return result;
     }
 
+    private void CacheActiveTabThumbnail()
+    {
+        if (!ServiceContainer.Settings.TabGroups.ShowPreviewOnHover) return;
+        if (_activeIndex < 0 || _activeIndex >= _tabs.Count) return;
+        var tab = _tabs[_activeIndex];
+        var (bmp, w, h) = TabPreviewFlyout.CaptureScaledThumbnail(new IntPtr(tab.Handle));
+        if (bmp == IntPtr.Zero) return;
+        RemoveCachedThumbnail(tab.Handle);
+        _tabThumbnails[tab.Handle] = (bmp, w, h);
+    }
+
+    private void RemoveCachedThumbnail(long handle)
+    {
+        if (_tabThumbnails.TryGetValue(handle, out var old))
+        {
+            _tabThumbnails.Remove(handle);
+            if (old.Bitmap != IntPtr.Zero) DeleteObject(old.Bitmap);
+        }
+    }
+
+    private void ClearThumbnailCache()
+    {
+        foreach (var entry in _tabThumbnails.Values)
+        {
+            if (entry.Bitmap != IntPtr.Zero) DeleteObject(entry.Bitmap);
+        }
+        _tabThumbnails.Clear();
+    }
+
     public void SwitchToTab(int index)
     {
         if (index < 0 || index >= _tabs.Count) return;
+        if (index != _activeIndex)
+            CacheActiveTabThumbnail();
         _activeIndex = index;
         LayoutTabs();
         TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
@@ -648,6 +683,7 @@ public sealed class GroupHostWindow : IDisposable
         _tabs.RemoveAt(index);
         _tracking.Untrack(new IntPtr(snap.Handle));
         PanicRestoreService.Shared.Untrack(snap.Handle);
+        RemoveCachedThumbnail(snap.Handle);
         TaskbarButtonService.Shared.RestoreTab(new IntPtr(snap.Handle));
         _reparenting.RestoreWindow(snap);
 
@@ -1117,6 +1153,7 @@ public sealed class GroupHostWindow : IDisposable
         _tabs.RemoveAt(index);
         _tracking.Untrack(new IntPtr(snap.Handle));
         PanicRestoreService.Shared.Untrack(snap.Handle);
+        RemoveCachedThumbnail(snap.Handle);
         TaskbarButtonService.Shared.RestoreTab(new IntPtr(snap.Handle));
         _reparenting.RestoreWindow(snap);
 
@@ -1156,6 +1193,7 @@ public sealed class GroupHostWindow : IDisposable
         if (_fontSemibold != IntPtr.Zero) { DeleteObject(_fontSemibold); _fontSemibold = IntPtr.Zero; }
         if (_fontCaption != IntPtr.Zero) { DeleteObject(_fontCaption); _fontCaption = IntPtr.Zero; }
         ClearIconCache();
+        ClearThumbnailCache();
         _previewFlyout?.Dispose();
         _previewFlyout = null;
 
@@ -1666,7 +1704,17 @@ public sealed class GroupHostWindow : IDisposable
 
         ClientToScreen(Handle, ref pt);
         _previewFlyout ??= new TabPreviewFlyout();
-        _previewFlyout.ShowFor(pt.X, pt.Y, new IntPtr(tab.Handle), displayTitle, tab.ProcessName, GetTabIcon(tab));
+        _tabThumbnails.TryGetValue(tab.Handle, out var cached);
+        _previewFlyout.ShowFor(
+            pt.X,
+            pt.Y,
+            new IntPtr(tab.Handle),
+            displayTitle,
+            tab.ProcessName,
+            GetTabIcon(tab),
+            cached.Bitmap,
+            cached.Width,
+            cached.Height);
         _previewShownForTab = idx;
     }
 
