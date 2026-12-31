@@ -248,14 +248,9 @@ public sealed class DragGroupDetectionService : IDisposable
         int w = Math.Max(1, r.Right - r.Left);
         int h = Math.Max(1, r.Bottom - r.Top);
 
-        // Dropping into an existing group always uses the full overlay and label,
-        // whatever placement that group uses. The tab preview is for a new integrated group.
+        // Always use the accent overlay and label while dragging. The small tab preview
+        // looked clickable during a drag, so it is not used for drop hints.
         bool integrated = false;
-        if (!isHost)
-        {
-            integrated = settings.DefaultPlacement == TabPlacement.Integrated &&
-                WindowReparentingService.CanSafelyIntegrate(target, out _);
-        }
 
         string title = integrated ? WindowReparentingService.GetWindowTitle(source) : string.Empty;
         if (integrated && string.IsNullOrWhiteSpace(title))
