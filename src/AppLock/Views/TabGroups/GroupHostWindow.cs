@@ -281,7 +281,27 @@ public sealed class GroupHostWindow : IDisposable
         var colors = ServiceContainer.Settings.TabGroups.AccentColors;
         if (colors.Count > 0)
             return ParseColorRefBgr(colors[0].Hex);
+        // Use the Windows accent color the user picked in Windows Settings.
+        try
+        {
+            var ui = new Windows.UI.ViewManagement.UISettings();
+            var color = ui.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
+            uint bgr = (uint)((color.B << 16) | (color.G << 8) | color.R);
+            if (bgr != 0) return bgr;
+        }
+        catch { }
         return 0x00D47800u; // Windows Blue #0078D4
+    }
+
+    private static uint BlendBgr(uint accentBgr, uint baseBgr, int accentPercent)
+    {
+        int p = Math.Clamp(accentPercent, 0, 100);
+        uint ar = accentBgr & 0xFF, ag = (accentBgr >> 8) & 0xFF, ab = (accentBgr >> 16) & 0xFF;
+        uint br = baseBgr & 0xFF, bg = (baseBgr >> 8) & 0xFF, bb = (baseBgr >> 16) & 0xFF;
+        uint r = (uint)((ar * p + br * (100 - p)) / 100);
+        uint g = (uint)((ag * p + bg * (100 - p)) / 100);
+        uint b = (uint)((ab * p + bb * (100 - p)) / 100);
+        return (b << 16) | (g << 8) | r;
     }
 
     public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
@@ -1089,8 +1109,10 @@ public sealed class GroupHostWindow : IDisposable
                     } : default;
                     _tabRects.Add((tabRect, closeRect));
 
-                    uint tabFill = active ? 0x00323234u : (hovered ? 0x0029292Bu : 0x00222224u);
-                    uint tabBorder = active ? 0x004A4A4Eu : (hovered ? 0x003C3C40u : 0x002C2C2Fu);
+                    uint tabFill = active
+                        ? BlendBgr(accentColor, 0x00262628u, 26)
+                        : (hovered ? 0x0029292Bu : 0x00222224u);
+                    uint tabBorder = active ? accentColor : (hovered ? 0x003C3C40u : 0x002C2C2Fu);
                     DrawRoundedRect(hdc, tabRect, tabRadius, tabFill, tabBorder);
 
                     if (active)
@@ -1279,7 +1301,7 @@ public sealed class GroupHostWindow : IDisposable
                 : new RECT { Left = rowRect.Right - CloseGlyphWidth - 2, Top = rowRect.Top, Right = rowRect.Right, Bottom = rowRect.Bottom };
             _tabRects.Add((rowRect, closeRect));
 
-            IntPtr rowBrush = CreateSolidBrush(active ? 0x00464646u : 0x002B2B2Bu);
+            IntPtr rowBrush = CreateSolidBrush(active ? BlendBgr(accentColor, 0x00303030u, 28) : 0x002B2B2Bu);
             FillRect(hdc, ref rowRect, rowBrush);
             DeleteObject(rowBrush);
 
@@ -1353,7 +1375,7 @@ public sealed class GroupHostWindow : IDisposable
         var pt = new POINT { X = bounds.Left, Y = bounds.Bottom + 4 };
         ClientToScreen(Handle, ref pt);
         _previewFlyout ??= new TabPreviewFlyout();
-        _previewFlyout.ShowFor(pt.X, pt.Y, tab.WindowTitle, tab.ProcessName, GetTabIcon(tab));
+        _previewFlyout.ShowFor(pt.X, pt.Y, new IntPtr(tab.Handle), tab.WindowTitle, tab.ProcessName, GetTabIcon(tab));
     }
 
     private void OnMouseMove(int x, int y)
