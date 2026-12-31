@@ -100,6 +100,9 @@ internal sealed class DragDropIndicator : IDisposable
 
         int w = Math.Max(1, width);
         int h = Math.Max(1, height);
+        // Rounded corners like a Windows 11 window.
+        IntPtr tintRegion = CreateRoundRectRgn(0, 0, w + 1, h + 1, 16, 16);
+        if (tintRegion != IntPtr.Zero) SetWindowRgn(_tintHwnd, tintRegion, false);
         SetWindowPos(_tintHwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
         const string label = "Insert into group here";
@@ -206,18 +209,11 @@ internal sealed class DragDropIndicator : IDisposable
     {
         try
         {
-            var colors = AppLock.Services.ServiceContainer.Settings.TabGroups.AccentColors;
-            if (colors.Count > 0)
-            {
-                string clean = (colors[0].Hex ?? string.Empty).Trim().TrimStart('#');
-                if (clean.Length == 6)
-                {
-                    byte r = Convert.ToByte(clean[..2], 16);
-                    byte g = Convert.ToByte(clean.Substring(2, 2), 16);
-                    byte b = Convert.ToByte(clean.Substring(4, 2), 16);
-                    return (uint)((b << 16) | (g << 8) | r);
-                }
-            }
+            // Use the Windows accent color the user picked in Windows Settings.
+            var ui = new Windows.UI.ViewManagement.UISettings();
+            var color = ui.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
+            uint bgr = (uint)((color.B << 16) | (color.G << 8) | color.R);
+            if (bgr != 0) return bgr;
         }
         catch { }
         return 0x00D47800u; // Windows Blue #0078D4

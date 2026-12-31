@@ -305,8 +305,9 @@ public sealed class DragGroupDetectionService : IDisposable
             GetWindowThreadProcessId(hWnd, out uint pid);
             if (pid == 0) return true;
 
+            bool isHost = _isGroupHost(hWnd);
             // Ignore our own non-host windows (like the AppLock settings UI).
-            if (pid == Environment.ProcessId && !_isGroupHost(hWnd)) return true;
+            if (pid == Environment.ProcessId && !isHost) return true;
 
             string className = WindowReparentingService.GetWindowClassName(hWnd);
             if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
@@ -316,7 +317,8 @@ public sealed class DragGroupDetectionService : IDisposable
             if (pt.X < rect.Left || pt.X > rect.Right || pt.Y < rect.Top || pt.Y > rect.Bottom)
                 return true;
 
-            if (!wholeWindow)
+            // A grouped window accepts a drop anywhere on it, not only on its title bar.
+            if (!wholeWindow && !isHost)
             {
                 int titleBottom = rect.Top + TitleBarHeightFallback;
                 if (pt.Y > titleBottom) return true;
