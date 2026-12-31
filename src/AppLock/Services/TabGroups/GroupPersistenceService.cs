@@ -3,17 +3,30 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using AppLock.Models.TabGroups;
 using AppLock.Views.TabGroups;
 
 namespace AppLock.Services.TabGroups;
 
 /// <summary>
-/// Saves active Tab Group compositions (executable paths + tab order) and relaunches their apps.
-/// Honest limitation: relaunches apps only; does NOT restore unsaved documents or session state.
+/// Saves active Tab Group compositions (executable paths, Explorer folder paths,
+/// active browser URLs, custom tab titles, orientation, and tab order) and
+/// relaunches & automatically regroups them into a Tab Group window.
 /// </summary>
 public sealed class GroupPersistenceService
 {
+    private static readonly HashSet<string> BrowserProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome", "msedge", "brave", "firefox", "opera", "vivaldi", "arc"
+    };
+
+    private static readonly HashSet<string> ChromiumProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome", "msedge", "brave", "opera", "vivaldi", "arc"
+    };
+
     public static SavedGroup? SaveGroup(GroupHostWindow host, string name)
     {
         var members = new List<SavedGroupMember>();
@@ -23,10 +36,37 @@ public sealed class GroupPersistenceService
             string path = TryGetProcessPath(tab.ProcessId);
             if (string.IsNullOrWhiteSpace(path)) continue;
 
+            string procName = Path.GetFileNameWithoutExtension(path);
+            string target = string.Empty;
+            string args = string.Empty;
+
+            if (IsExplorerWindow(procName, tab.ClassName))
+            {
+                string? folder = TryGetExplorerFolderPath(new IntPtr(tab.Handle));
+                if (!string.IsNullOrWhiteSpace(folder))
+                {
+                    target = folder;
+                    args = $"\"{folder}\"";
+                }
+            }
+            else if (BrowserProcessNames.Contains(procName))
+            {
+                string? url = TryGetBrowserActiveUrl(new IntPtr(tab.Handle));
+                if (!string.IsNullOrWhiteSpace(url))
+                {
+                    target = url;
+                    args = ChromiumProcessNames.Contains(procName)
+                        ? $"--new-window \"{url}\""
+                        : $"\"{url}\"";
+                }
+            }
+
             members.Add(new SavedGroupMember
             {
                 ProcessPath = path,
-                Arguments = string.Empty,
+                Arguments = args,
+                TargetPath = target,
+                CustomTitle = tab.CustomTitle ?? string.Empty,
                 TabOrder = i
             });
         }
@@ -47,10 +87,21 @@ public sealed class GroupPersistenceService
         return saved;
     }
 
-    public static List<string> RelaunchSavedGroup(SavedGroup group)
+    public static async Task<List<string>> RelaunchSavedGroupAsync(SavedGroup group)
     {
         var logs = new List<string>();
-        foreach (var member in group.Members.OrderBy(m => m.TabOrder))
+        var ordered = group.Members.OrderBy(m => m.TabOrder).ToList();
+        if (ordered.Count == 0)
+        {
+            logs.Add("Saved group has no members.");
+            return logs;
+        }
+
+        var reparenting = new WindowReparentingService();
+        var claimed = new HashSet<IntPtr>();
+        var launchedItems = new List<(IntPtr Handle, string? CustomTitle)>();
+
+        foreach (var member in ordered)
         {
             if (string.IsNullOrWhiteSpace(member.ProcessPath) || !File.Exists(member.ProcessPath))
             {
@@ -58,25 +109,113 @@ public sealed class GroupPersistenceService
                 continue;
             }
 
+            string procName = Path.GetFileNameWithoutExtension(member.ProcessPath);
+            string args = BuildLaunchArguments(member, procName);
+            var existing = SnapshotCandidateHandles(reparenting);
+            existing.UnionWith(claimed);
+
             try
             {
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = member.ProcessPath,
-                    Arguments = member.Arguments ?? string.Empty,
+                    Arguments = args,
                     UseShellExecute = true
                 });
-                logs.Add($"Launched {Path.GetFileName(member.ProcessPath)}.");
+
+                string detail = string.IsNullOrWhiteSpace(member.TargetPath) ? string.Empty : $" ({member.TargetPath})";
+                logs.Add($"Launched {Path.GetFileName(member.ProcessPath)}{detail}.");
             }
             catch (Exception ex)
             {
                 logs.Add($"Failed to launch {Path.GetFileName(member.ProcessPath)}: {ex.Message}");
+                continue;
+            }
+
+            IntPtr found = await WaitForNewWindowAsync(reparenting, procName, existing, timeoutMs: 8000);
+            if (found != IntPtr.Zero)
+            {
+                claimed.Add(found);
+                launchedItems.Add((found, string.IsNullOrWhiteSpace(member.CustomTitle) ? null : member.CustomTitle));
+            }
+            else
+            {
+                logs.Add($"Could not detect new window for {procName} to attach.");
             }
         }
 
-        logs.Add("Note: AppLock relaunches the apps only — unsaved documents/session state are not restored.");
+        if (launchedItems.Count > 0)
+        {
+            var (host, groupLogs) = TabGroupManager.Shared.CreateGroupFromHandles(launchedItems, group.Orientation);
+            logs.AddRange(groupLogs);
+            if (host != null)
+                logs.Add($"Grouped {host.TabCount} window(s) into '{group.Name}'.");
+        }
+        else
+        {
+            logs.Add("No new windows could be detected to group.");
+        }
+
         return logs;
     }
+
+    private static string BuildLaunchArguments(SavedGroupMember member, string procName)
+    {
+        if (!string.IsNullOrWhiteSpace(member.TargetPath))
+        {
+            if (procName.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+                return $"\"{member.TargetPath}\"";
+            if (BrowserProcessNames.Contains(procName))
+                return ChromiumProcessNames.Contains(procName)
+                    ? $"--new-window \"{member.TargetPath}\""
+                    : $"\"{member.TargetPath}\"";
+        }
+        return member.Arguments ?? string.Empty;
+    }
+
+    private static HashSet<IntPtr> SnapshotCandidateHandles(WindowReparentingService reparenting)
+    {
+        var set = new HashSet<IntPtr>();
+        try
+        {
+            foreach (var c in reparenting.EnumerateCandidateWindows())
+                set.Add(c.Handle);
+        }
+        catch { }
+        return set;
+    }
+
+    private static Task<IntPtr> WaitForNewWindowAsync(
+        WindowReparentingService reparenting,
+        string expectedProcessName,
+        HashSet<IntPtr> existing,
+        int timeoutMs)
+    {
+        return Task.Run(async () =>
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                await Task.Delay(180);
+                try
+                {
+                    foreach (var c in reparenting.EnumerateCandidateWindows())
+                    {
+                        if (existing.Contains(c.Handle)) continue;
+                        if (TabGroupManager.Shared.IsWindowGrouped(c.Handle)) continue;
+                        if (c.ProcessName.Equals(expectedProcessName, StringComparison.OrdinalIgnoreCase))
+                            return c.Handle;
+                    }
+                }
+                catch { }
+            }
+            return IntPtr.Zero;
+        });
+    }
+
+    private static bool IsExplorerWindow(string procName, string className) =>
+        procName.Equals("explorer", StringComparison.OrdinalIgnoreCase) ||
+        className.Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase);
 
     private static string TryGetProcessPath(int pid)
     {
@@ -90,4 +229,144 @@ public sealed class GroupPersistenceService
             return string.Empty;
         }
     }
+
+    /// <summary>
+    /// Queries Shell.Application COM for the open folder path of a File Explorer HWND.
+    /// </summary>
+    private static string? TryGetExplorerFolderPath(IntPtr hWnd)
+    {
+        try
+        {
+            Type? shellType = Type.GetTypeFromProgID("Shell.Application");
+            if (shellType == null) return null;
+            dynamic? shell = Activator.CreateInstance(shellType);
+            if (shell == null) return null;
+            dynamic windows = shell.Windows();
+            long target = hWnd.ToInt64();
+            int count = windows.Count;
+            for (int i = 0; i < count; i++)
+            {
+                try
+                {
+                    dynamic? win = windows.Item(i);
+                    if (win == null) continue;
+                    long winHwnd = Convert.ToInt64(win.HWND);
+                    if (winHwnd != target) continue;
+                    string? folderPath = win.Document?.Folder?.Self?.Path as string;
+                    if (!string.IsNullOrWhiteSpace(folderPath))
+                        return folderPath;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>
+    /// Reads the active URL from a browser window's address bar via native IUIAutomation COM.
+    /// Zero external dependencies; works with Edge, Chrome, Brave, Firefox, Vivaldi, and Opera.
+    /// </summary>
+    private static string? TryGetBrowserActiveUrl(IntPtr hWnd)
+    {
+        try
+        {
+            var clsid = new Guid("FF48DBA4-60EF-4201-AA87-54103EEF594E"); // CUIAutomation
+            Type? uiaType = Type.GetTypeFromCLSID(clsid);
+            if (uiaType == null) return null;
+            var uia = Activator.CreateInstance(uiaType) as IUIAutomation;
+            if (uia == null) return null;
+
+            IUIAutomationElement? root = uia.ElementFromHandle(hWnd);
+            if (root == null) return null;
+
+            // UIA_ControlTypePropertyId = 30003, UIA_EditControlTypeId = 50004
+            object editControlType = 50004;
+            IUIAutomationCondition? editCond = uia.CreatePropertyCondition(30003, editControlType);
+            if (editCond == null) return null;
+
+            // TreeScope_Descendants = 4
+            IUIAutomationElementArray? edits = root.FindAll(4, editCond);
+            if (edits == null) return null;
+
+            int len = edits.Length;
+            for (int i = 0; i < len; i++)
+            {
+                try
+                {
+                    IUIAutomationElement? el = edits.GetElement(i);
+                    if (el == null) continue;
+                    // UIA_ValuePatternId = 10002
+                    if (el.GetCurrentPattern(10002) is not IUIAutomationValuePattern valuePattern) continue;
+                    string? raw = valuePattern.CurrentValue?.Trim();
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+
+                    string? normalized = NormalizeBrowserUrl(raw);
+                    if (normalized != null)
+                        return normalized;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static string? NormalizeBrowserUrl(string raw)
+    {
+        if (raw.Contains(' ')) return null;
+        if (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            raw.StartsWith("file://", StringComparison.OrdinalIgnoreCase) ||
+            raw.StartsWith("edge://", StringComparison.OrdinalIgnoreCase) ||
+            raw.StartsWith("chrome://", StringComparison.OrdinalIgnoreCase))
+        {
+            return raw;
+        }
+        // Chromium hides "https://" in the address bar (e.g. "github.com/org/repo").
+        if (raw.Contains('.') && Uri.TryCreate($"https://{raw}", UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+            return uri.AbsoluteUri;
+        return null;
+    }
+
+    #region Minimal IUIAutomation COM interop
+
+    [ComImport, Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IUIAutomation
+    {
+        void _VtblGap1_3();
+        IUIAutomationElement ElementFromHandle(IntPtr hwnd);
+        void _VtblGap2_19();
+        IUIAutomationCondition CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
+    }
+
+    [ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IUIAutomationElement
+    {
+        void _VtblGap1_3();
+        IUIAutomationElement FindFirst(int scope, IUIAutomationCondition condition);
+        IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition);
+        void _VtblGap2_10();
+        [return: MarshalAs(UnmanagedType.IUnknown)]
+        object GetCurrentPattern(int patternId);
+    }
+
+    [ComImport, Guid("14314595-B4BC-4055-95F2-58F2E42C9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IUIAutomationElementArray
+    {
+        int Length { get; }
+        IUIAutomationElement GetElement(int index);
+    }
+
+    [ComImport, Guid("352FFBA8-0973-437C-A61F-F64CAFD81DF9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IUIAutomationCondition { }
+
+    [ComImport, Guid("A94CD8B1-0844-4CD6-9D2D-640537AB39E9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IUIAutomationValuePattern
+    {
+        void SetValue([MarshalAs(UnmanagedType.BStr)] string val);
+        string CurrentValue { [return: MarshalAs(UnmanagedType.BStr)] get; }
+    }
+
+    #endregion
 }

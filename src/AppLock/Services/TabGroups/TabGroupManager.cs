@@ -452,6 +452,68 @@ public sealed class TabGroupManager
         return (host, logs);
     }
 
+    public (GroupHostWindow? Host, List<string> Logs) CreateGroupFromHandles(
+        IReadOnlyList<(IntPtr Handle, string? CustomTitle)> items,
+        TabOrientation orientation)
+    {
+        var logs = new List<string>();
+        var alive = items.Where(i => i.Handle != IntPtr.Zero && WindowReparentingService.IsWindowAlive(i.Handle)).ToList();
+        if (alive.Count == 0)
+        {
+            logs.Add("No launched windows were available to group.");
+            return (null, logs);
+        }
+
+        _tracking.Start();
+        _dragDetection.Start();
+        _hoverReveal.Start();
+        StartHotkeys();
+
+        int hostX = 140, hostY = 120, hostW = 1080, hostH = 700;
+        if (GetWindowRect(alive[0].Handle, out var wr) && wr.Right > wr.Left && wr.Bottom > wr.Top)
+        {
+            hostW = Math.Max(520, wr.Right - wr.Left);
+            hostH = Math.Max(360, wr.Bottom - wr.Top);
+            hostX = wr.Left;
+            hostY = wr.Top;
+            if (SystemParametersInfoW(0x0030 /* SPI_GETWORKAREA */, 0, out var wa, 0) &&
+                wa.Right > wa.Left && wa.Bottom > wa.Top)
+            {
+                hostW = Math.Min(hostW, wa.Right - wa.Left);
+                hostH = Math.Min(hostH, wa.Bottom - wa.Top);
+                hostX = Math.Clamp(hostX, wa.Left, Math.Max(wa.Left, wa.Right - hostW));
+                hostY = Math.Clamp(hostY, wa.Top, Math.Max(wa.Top, wa.Bottom - hostH));
+            }
+        }
+
+        var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement, hostX, hostY, hostW, hostH);
+        host.GroupClosed += (_, _) =>
+        {
+            lock (_lock) _groups.Remove(host);
+            GroupsChanged?.Invoke(this, EventArgs.Empty);
+        };
+
+        foreach (var item in alive)
+        {
+            var res = host.AddWindow(item.Handle);
+            if (!string.IsNullOrWhiteSpace(item.CustomTitle))
+                host.SetTabCustomTitle(item.Handle, item.CustomTitle);
+            logs.Add($"{GetProcessName(item.Handle)}: {res.Message}");
+        }
+
+        if (host.TabCount == 0)
+        {
+            logs.Add("No windows could be reparented; closing empty group.");
+            host.Dispose();
+            return (null, logs);
+        }
+
+        host.SetOrientation(orientation);
+        lock (_lock) _groups.Add(host);
+        GroupsChanged?.Invoke(this, EventArgs.Empty);
+        return (host, logs);
+    }
+
     public int RestoreAllAndStop()
     {
         int restored = PanicRestoreService.Shared.RestoreAllWindows();

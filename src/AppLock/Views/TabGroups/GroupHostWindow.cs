@@ -1051,6 +1051,16 @@ public sealed class GroupHostWindow : IDisposable
         PostMessageW(Handle, WM_APP_RENAME_TAB, IntPtr.Zero, IntPtr.Zero);
     }
 
+    public void SetTabCustomTitle(IntPtr hWnd, string? customTitle)
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        int idx = _tabs.FindIndex(t => t.Handle == hWnd.ToInt64());
+        if (idx < 0) return;
+        _tabs[idx].CustomTitle = string.IsNullOrWhiteSpace(customTitle) ? null : customTitle.Trim();
+        if (idx == _activeIndex) UpdateHostTitle();
+        InvalidateRect(Handle, IntPtr.Zero, false);
+    }
+
     private void PromptRenameActiveTab() => PromptRenameTab(_activeIndex);
 
     private void PromptRenameTab(int index)

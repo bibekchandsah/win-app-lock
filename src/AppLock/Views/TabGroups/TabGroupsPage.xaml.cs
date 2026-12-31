@@ -520,19 +520,33 @@ public sealed partial class TabGroupsPage : Page
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            var details = group.Members
+                .OrderBy(m => m.TabOrder)
+                .Select(m => string.IsNullOrWhiteSpace(m.TargetPath)
+                    ? System.IO.Path.GetFileNameWithoutExtension(m.ProcessPath)
+                    : $"{System.IO.Path.GetFileNameWithoutExtension(m.ProcessPath)}: {m.TargetPath}");
             var title = new TextBlock
             {
                 Text = $"{group.Name} ({group.Members.Count} app(s))",
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            ToolTipService.SetToolTip(title, string.Join("\n", details));
             Grid.SetColumn(title, 0);
 
-            var launchBtn = new Button { Content = "Relaunch" };
-            launchBtn.Click += (_, _) =>
+            var launchBtn = new Button { Content = "Relaunch & Group" };
+            launchBtn.Click += async (_, _) =>
             {
-                var logs = GroupPersistenceService.RelaunchSavedGroup(group);
-                foreach (var line in logs) AppendLog(line);
+                launchBtn.IsEnabled = false;
+                try
+                {
+                    var logs = await GroupPersistenceService.RelaunchSavedGroupAsync(group);
+                    foreach (var line in logs) AppendLog(line);
+                }
+                finally
+                {
+                    launchBtn.IsEnabled = true;
+                }
             };
             Grid.SetColumn(launchBtn, 1);
 

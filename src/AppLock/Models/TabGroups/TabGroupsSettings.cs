@@ -25,6 +25,8 @@ public sealed class SavedGroupMember
 {
     public string ProcessPath { get; set; } = string.Empty;
     public string Arguments { get; set; } = string.Empty;
+    public string TargetPath { get; set; } = string.Empty;
+    public string CustomTitle { get; set; } = string.Empty;
     public string AccentColorId { get; set; } = string.Empty;
     public int TabOrder { get; set; }
 }
