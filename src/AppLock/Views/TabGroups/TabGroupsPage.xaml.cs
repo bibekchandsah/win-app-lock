@@ -140,6 +140,7 @@ public sealed partial class TabGroupsPage : Page
             VariableTabWidthToggle.IsOn = s.VariableTabWidth;
             HideCaptionTextToggle.IsOn = s.HideCaptionText;
             ShowPreviewOnHoverToggle.IsOn = s.ShowPreviewOnHover;
+            ShowHoverBarToggle.IsOn = s.ShowHoverBar;
             ShowCloseAllButtonToggle.IsOn = s.ShowCloseAllButton;
             HideMenuButtonToggle.IsOn = s.HideMenuButton;
             SquareTabsToggle.IsOn = s.SquareTabs;
@@ -159,7 +160,8 @@ public sealed partial class TabGroupsPage : Page
         if (CloseButtonsCombo == null || HideSingleTabToggle == null || ShowTabIconsToggle == null ||
             VariableTabWidthToggle == null || HideCaptionTextToggle == null || ShowPreviewOnHoverToggle == null ||
             ShowCloseAllButtonToggle == null || HideMenuButtonToggle == null || SquareTabsToggle == null ||
-            HideNewTabArrowToggle == null || DisableTabAnimationsToggle == null || HideIntegratedUnderlineToggle == null)
+            HideNewTabArrowToggle == null || DisableTabAnimationsToggle == null || HideIntegratedUnderlineToggle == null ||
+            ShowHoverBarToggle == null)
             return;
 
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
@@ -169,6 +171,7 @@ public sealed partial class TabGroupsPage : Page
         s.VariableTabWidth = VariableTabWidthToggle.IsOn;
         s.HideCaptionText = HideCaptionTextToggle.IsOn;
         s.ShowPreviewOnHover = ShowPreviewOnHoverToggle.IsOn;
+        s.ShowHoverBar = ShowHoverBarToggle.IsOn;
         s.ShowCloseAllButton = ShowCloseAllButtonToggle.IsOn;
         s.HideMenuButton = HideMenuButtonToggle.IsOn;
         s.SquareTabs = SquareTabsToggle.IsOn;

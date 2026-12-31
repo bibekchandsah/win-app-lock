@@ -66,6 +66,7 @@ public sealed class TabGroupsSettings
     public bool VariableTabWidth { get; set; }
     public bool HideCaptionText { get; set; }
     public bool ShowPreviewOnHover { get; set; } = true;
+    public bool ShowHoverBar { get; set; } = true;
     public bool ShowCloseAllButton { get; set; } = true;
     public bool HideMenuButton { get; set; }
     public bool SquareTabs { get; set; }

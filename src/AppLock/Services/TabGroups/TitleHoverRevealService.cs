@@ -112,7 +112,24 @@ public sealed class TitleHoverRevealService : IDisposable
         // Keep the strip on screen while the user picks a window from the "+" list.
         if (_menuOpen) return;
         var settings = _getSettings();
-        if (!settings.Enabled) return;
+        if (!settings.Enabled || !settings.ShowHoverBar)
+        {
+            bool visibleNow;
+            lock (_lock)
+            {
+                visibleNow = _stripVisible;
+                _stripVisible = false;
+                _stripTarget = IntPtr.Zero;
+                _hoverHwnd = IntPtr.Zero;
+                _hoverStartUtc = DateTime.MinValue;
+            }
+            if (visibleNow && !_menuOpen)
+            {
+                var hideQueue = _dispatcher;
+                if (hideQueue != null) hideQueue.TryEnqueue(() => _strip?.Hide());
+            }
+            return;
+        }
 
         if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0)
         {

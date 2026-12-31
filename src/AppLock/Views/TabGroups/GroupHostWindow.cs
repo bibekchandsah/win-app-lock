@@ -520,6 +520,13 @@ public sealed class GroupHostWindow : IDisposable
             PanicRestoreService.Shared.Track(result.Snapshot);
             _activeIndex = _tabs.Count - 1;
             LayoutTabs();
+            // Some apps (Chromium/Electron, e.g. WhatsApp) paint blank after they become a
+            // child window. Hide and show the new tab once so it repaints its content.
+            if (!result.Snapshot.IsOverlay)
+            {
+                ShowWindow(childHwnd, 0 /* SW_HIDE */);
+                LayoutTabs();
+            }
             TaskbarButtonService.Shared.ApplyGroupButtons(_tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
             UpdateHostTitle();
             InvalidateRect(Handle, IntPtr.Zero, false);

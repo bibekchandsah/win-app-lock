@@ -248,15 +248,10 @@ public sealed class DragGroupDetectionService : IDisposable
         int w = Math.Max(1, r.Right - r.Left);
         int h = Math.Max(1, r.Bottom - r.Top);
 
-        bool integrated;
-        if (isHost)
-        {
-            var info = _getHostInfo?.Invoke(target);
-            integrated = info.HasValue &&
-                info.Value.Placement == TabPlacement.Integrated &&
-                info.Value.Orientation == TabOrientation.Horizontal;
-        }
-        else
+        // Dropping into an existing group always uses the full overlay and label,
+        // whatever placement that group uses. The tab preview is for a new integrated group.
+        bool integrated = false;
+        if (!isHost)
         {
             integrated = settings.DefaultPlacement == TabPlacement.Integrated &&
                 WindowReparentingService.CanSafelyIntegrate(target, out _);

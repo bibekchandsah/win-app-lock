@@ -790,6 +790,17 @@
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
 
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Show a Groupy bar when the mouse hovers over the top of a title bar for ungrouped windows." FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="ShowHoverBarToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
                     <StackPanel Spacing="6">
                         <TextBlock Text="Should tabs show individual close buttons?"
                                    FontSize="13"
