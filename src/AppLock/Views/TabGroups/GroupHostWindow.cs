@@ -2779,18 +2779,26 @@ public sealed class GroupHostWindow : IDisposable
 
     private void OnCloseRequested()
     {
-        bool ctrlHeld = DragGroupDetectionService.IsCtrlPressed();
-        var behavior = ServiceContainer.Settings.TabGroups.CloseBehavior;
-
-        // If configured to close only active window, or Ctrl is held as override for ClosesGroup:
-        bool closeSingleOnly = behavior == CloseBehavior.ClosesWindowOnly ? !ctrlHeld : ctrlHeld;
-        if (closeSingleOnly && _tabs.Count > 1 && _activeIndex >= 0 && _activeIndex < _tabs.Count)
+        if (_tabs.Count == 0)
         {
-            DetachTabAt(_activeIndex);
+            Dispose();
             return;
         }
 
-        Dispose();
+        bool ctrlHeld = DragGroupDetectionService.IsCtrlPressed();
+        var behavior = ServiceContainer.Settings.TabGroups.CloseBehavior;
+
+        // Ctrl inverts the configured close-button behavior:
+        // - ClosesGroup: normal click closes all windows; Ctrl+click closes only the active window.
+        // - ClosesWindowOnly: normal click closes only the active window; Ctrl+click closes all windows.
+        bool closeActiveOnly = behavior == CloseBehavior.ClosesWindowOnly ? !ctrlHeld : ctrlHeld;
+        if (closeActiveOnly && _activeIndex >= 0 && _activeIndex < _tabs.Count)
+        {
+            CloseTabAt(_activeIndex);
+            return;
+        }
+
+        CloseAllTabs();
     }
 
     private static void EnsureClassRegistered()
