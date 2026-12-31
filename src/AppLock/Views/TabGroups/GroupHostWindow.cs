@@ -50,6 +50,7 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_RBUTTONUP = 0x0205;
     private const uint WM_MOUSELEAVE = 0x02A3;
     private const uint WM_MOUSEHOVER = 0x02A1;
+    private const uint WM_MOUSEWHEEL = 0x020A;
     private const uint WM_MBUTTONDOWN = 0x0207;
     private const uint WM_DISPLAYCHANGE = 0x007E;
     private const uint WM_DPICHANGED = 0x02E0;
@@ -93,6 +94,10 @@ public sealed class GroupHostWindow : IDisposable
     private int _resizeStartX;
     private int _resizeStartWidth;
     private int _sidebarWidth;
+    private int _tabScrollOffset;
+    private int _tabMaxScroll;
+    private int _verticalScrollOffset;
+    private int _verticalMaxScroll;
     private int _hoveredTabIndex = -1;
     private int _hoveredCloseIndex = -1;
     private bool _hoveredOrientToggle;
@@ -1301,6 +1306,7 @@ public sealed class GroupHostWindow : IDisposable
                 DrawOrientToggleIcon(hdc, _orientToggleRect, toVertical: true, hovered: _hoveredOrientToggle);
 
                 bool showCloseAll = settings.ShowCloseAllButton;
+                _closeAllRect = default;
                 if (showCloseAll)
                 {
                     int closeAllSize = Math.Min(28, stripHeight - 8);
@@ -1318,13 +1324,51 @@ public sealed class GroupHostWindow : IDisposable
                     DrawTextW(hdc, "×", 1, ref _closeAllRect, 0x00000025);
                 }
 
-                int maxTabAreaRight = (showCloseAll ? _closeAllRect.Left : _orientToggleRect.Left - 30) - 8;
+                // Right-side controls boundary so tabs & "+" NEVER overlap close-all "×" or toggle button.
+                int rightControlsLeft = showCloseAll ? _closeAllRect.Left : _orientToggleRect.Left;
+                int addBtnSize = Math.Min(28, stripHeight - 8);
+                int addReserve = settings.HideNewTabArrow ? 0 : (addBtnSize + 10);
+                int tabAreaLeft = 8;
+                int maxTabAreaRight = Math.Max(tabAreaLeft, rightControlsLeft - addReserve - 6);
                 bool hideSingleTab = settings.HideSingleTab && _tabs.Count == 1 && !IsReplacingNativeTabs(_tabs[0]);
                 int tabRadius = settings.SquareTabs ? 0 : 8;
-                int x = 8;
+
+                // Measure total width of all tabs for horizontal scrolling.
+                var tabWidths = new List<int>(_tabs.Count);
+                int totalTabsWidth = 0;
                 for (int i = 0; i < _tabs.Count && !hideSingleTab; i++)
                 {
-                    if (x + 70 > maxTabAreaRight) break;
+                    string lbl = GetTabDisplayLabel(_tabs[i]);
+                    if (lbl.Length > 30) lbl = lbl[..27] + "...";
+                    int tw = settings.VariableTabWidth
+                        ? Math.Min(240, Math.Max(130, lbl.Length * 7 + TabPaddingX * 2 + CloseGlyphWidth + (settings.ShowTabIcons ? 20 : 0)))
+                        : 168;
+                    tabWidths.Add(tw);
+                    totalTabsWidth += tw + 5;
+                }
+                if (totalTabsWidth > 0) totalTabsWidth -= 5;
+
+                int visibleAreaWidth = Math.Max(1, maxTabAreaRight - tabAreaLeft);
+                _tabMaxScroll = Math.Max(0, totalTabsWidth - visibleAreaWidth);
+                _tabScrollOffset = Math.Clamp(_tabScrollOffset, 0, _tabMaxScroll);
+
+                // Clip tab strip drawing strictly inside [tabAreaLeft .. maxTabAreaRight].
+                int savedClipDc = SaveDC(hdc);
+                IntersectClipRect(hdc, tabAreaLeft, 0, maxTabAreaRight, stripHeight);
+
+                int x = tabAreaLeft - _tabScrollOffset;
+                for (int i = 0; i < _tabs.Count && !hideSingleTab; i++)
+                {
+                    int tabWidth = tabWidths[i];
+                    var rawTabRect = new RECT { Left = x, Top = 5, Right = x + tabWidth, Bottom = stripHeight - 4 };
+                    bool offscreen = rawTabRect.Right <= tabAreaLeft || rawTabRect.Left >= maxTabAreaRight;
+                    if (offscreen)
+                    {
+                        _tabRects.Add((default, default));
+                        x += tabWidth + 5;
+                        continue;
+                    }
+
                     bool active = i == _activeIndex;
                     bool hovered = i == _hoveredTabIndex;
                     bool closeHovered = i == _hoveredCloseIndex;
@@ -1340,31 +1384,37 @@ public sealed class GroupHostWindow : IDisposable
                     string label = GetTabDisplayLabel(_tabs[i]);
                     if (label.Length > 30) label = label[..27] + "...";
 
-                    int tabWidth = settings.VariableTabWidth
-                        ? Math.Min(240, Math.Max(130, label.Length * 7 + TabPaddingX * 2 + CloseGlyphWidth + (settings.ShowTabIcons ? 20 : 0)))
-                        : 168;
-                    if (x + tabWidth > maxTabAreaRight) tabWidth = Math.Max(70, maxTabAreaRight - x);
-
-                    var tabRect = new RECT { Left = x, Top = 5, Right = x + tabWidth, Bottom = stripHeight - 4 };
                     int closeBtnSize = 18;
                     var closeRect = showClose ? new RECT
                     {
-                        Left = tabRect.Right - closeBtnSize - 6,
-                        Top = tabRect.Top + (tabRect.Bottom - tabRect.Top - closeBtnSize) / 2,
-                        Right = tabRect.Right - 6,
-                        Bottom = tabRect.Top + (tabRect.Bottom - tabRect.Top + closeBtnSize) / 2
+                        Left = rawTabRect.Right - closeBtnSize - 6,
+                        Top = rawTabRect.Top + (rawTabRect.Bottom - rawTabRect.Top - closeBtnSize) / 2,
+                        Right = rawTabRect.Right - 6,
+                        Bottom = rawTabRect.Top + (rawTabRect.Bottom - rawTabRect.Top + closeBtnSize) / 2
                     } : default;
-                    _tabRects.Add((tabRect, closeRect));
+
+                    // Store clipped hit rects so clicks cannot bleed onto adjacent controls.
+                    var hitRect = new RECT
+                    {
+                        Left = Math.Max(tabAreaLeft, rawTabRect.Left),
+                        Top = rawTabRect.Top,
+                        Right = Math.Min(maxTabAreaRight, rawTabRect.Right),
+                        Bottom = rawTabRect.Bottom
+                    };
+                    var hitCloseRect = showClose && closeRect.Left >= tabAreaLeft && closeRect.Right <= maxTabAreaRight
+                        ? closeRect
+                        : default;
+                    _tabRects.Add((hitRect, hitCloseRect));
 
                     uint tabFill = active
                         ? BlendBgr(accentColor, 0x00262628u, 26)
                         : (hovered ? 0x0029292Bu : 0x00222224u);
                     uint tabBorder = active ? accentColor : (hovered ? 0x003C3C40u : 0x002C2C2Fu);
-                    DrawRoundedRect(hdc, tabRect, tabRadius, tabFill, tabBorder);
+                    DrawRoundedRect(hdc, rawTabRect, tabRadius, tabFill, tabBorder);
 
                     if (active)
                     {
-                        var accent = new RECT { Left = tabRect.Left + 10, Top = tabRect.Bottom - 2, Right = tabRect.Right - 10, Bottom = tabRect.Bottom };
+                        var accent = new RECT { Left = rawTabRect.Left + 10, Top = rawTabRect.Bottom - 2, Right = rawTabRect.Right - 10, Bottom = rawTabRect.Bottom };
                         IntPtr accentBrush = CreateSolidBrush(accentColor);
                         FillRect(hdc, ref accent, accentBrush);
                         DeleteObject(accentBrush);
@@ -1378,21 +1428,21 @@ public sealed class GroupHostWindow : IDisposable
                     if (active && _fontSemibold != IntPtr.Zero) SelectObject(hdc, _fontSemibold);
                     else if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
 
-                    int textLeft = tabRect.Left + 11;
+                    int textLeft = rawTabRect.Left + 11;
                     if (settings.ShowTabIcons)
                     {
                         IntPtr tabIcon = GetTabIcon(_tabs[i]);
                         if (tabIcon != IntPtr.Zero)
                         {
-                            int iconY = tabRect.Top + (tabRect.Bottom - tabRect.Top - 16) / 2;
-                            DrawIconEx(hdc, tabRect.Left + 8, iconY, tabIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
-                            textLeft = tabRect.Left + 29;
+                            int iconY = rawTabRect.Top + (rawTabRect.Bottom - rawTabRect.Top - 16) / 2;
+                            DrawIconEx(hdc, rawTabRect.Left + 8, iconY, tabIcon, 16, 16, 0, IntPtr.Zero, DI_NORMAL);
+                            textLeft = rawTabRect.Left + 29;
                         }
                     }
 
                     SetTextColor(hdc, active ? 0x00FFFFFFu : (hovered ? 0x00EAEAEAu : 0x00BDBDBDu));
-                    int textRight = showClose ? closeRect.Left - 4 : tabRect.Right - 8;
-                    var textRect = new RECT { Left = textLeft, Top = tabRect.Top, Right = textRight, Bottom = tabRect.Bottom };
+                    int textRight = showClose ? closeRect.Left - 4 : rawTabRect.Right - 8;
+                    var textRect = new RECT { Left = textLeft, Top = rawTabRect.Top, Right = textRight, Bottom = rawTabRect.Bottom };
                     DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
 
                     if (showClose)
@@ -1405,11 +1455,13 @@ public sealed class GroupHostWindow : IDisposable
                     x += tabWidth + 5;
                 }
 
-                // Merged "+" button (opens new tab, tab actions, and ungrouped window list).
+                RestoreDC(hdc, savedClipDc);
+
+                // Merged "+" button placed cleanly to the left of close-all "×" / toggle button.
                 if (!settings.HideNewTabArrow)
                 {
-                    int addBtnSize = Math.Min(28, stripHeight - 8);
-                    int addLeft = Math.Min(x + 2, _orientToggleRect.Left - addBtnSize - 6);
+                    int rightEdge = rightControlsLeft - addBtnSize - 6;
+                    int addLeft = Math.Max(tabAreaLeft, Math.Min(x + 2, rightEdge));
                     _addTabRect = new RECT
                     {
                         Left = addLeft,
@@ -1594,13 +1646,28 @@ public sealed class GroupHostWindow : IDisposable
             DrawTextW(hdc, dockRight ? "»" : "«", 1, ref _collapseToggleRect, 0x00000025);
         }
 
-        // Tab rows
+        // Tab rows with vertical scrolling
         int rowHeight = settings.TallerTabs ? 44 : VerticalRowHeight;
-        int y = SidebarHeaderHeight + 4;
+        int listTop = SidebarHeaderHeight + 4;
+        int footerReserve = settings.HideNewTabArrow ? 6 : 40;
+        int listBottom = Math.Max(listTop, clientH - footerReserve);
         bool hideSingleRow = settings.HideSingleTab && _tabs.Count == 1 && !IsReplacingNativeTabs(_tabs[0]);
+        int totalRowsHeight = hideSingleRow ? 0 : _tabs.Count * rowHeight;
+        _verticalMaxScroll = Math.Max(0, totalRowsHeight - (listBottom - listTop));
+        _verticalScrollOffset = Math.Clamp(_verticalScrollOffset, 0, _verticalMaxScroll);
+
+        int savedVClip = SaveDC(hdc);
+        IntersectClipRect(hdc, sb.Left, listTop, sb.Right, listBottom);
+
+        int y = listTop - _verticalScrollOffset;
         for (int i = 0; i < _tabs.Count && !hideSingleRow; i++)
         {
-            if (y > clientH - 8) break;
+            if (y + rowHeight <= listTop || y >= listBottom)
+            {
+                _tabRects.Add((default, default));
+                y += rowHeight;
+                continue;
+            }
             bool active = i == _activeIndex;
             bool hovered = i == _hoveredTabIndex;
             bool showClose = settings.TabCloseButtons switch
@@ -1615,7 +1682,17 @@ public sealed class GroupHostWindow : IDisposable
             var closeRect = _sidebarCollapsed || !showClose
                 ? default
                 : new RECT { Left = rowRect.Right - CloseGlyphWidth - 2, Top = rowRect.Top, Right = rowRect.Right, Bottom = rowRect.Bottom };
-            _tabRects.Add((rowRect, closeRect));
+            var clippedRow = new RECT
+            {
+                Left = rowRect.Left,
+                Top = Math.Max(listTop, rowRect.Top),
+                Right = rowRect.Right,
+                Bottom = Math.Min(listBottom, rowRect.Bottom)
+            };
+            var clippedClose = showClose && closeRect.Top >= listTop && closeRect.Bottom <= listBottom
+                ? closeRect
+                : default;
+            _tabRects.Add((clippedRow, clippedClose));
 
             uint rowFill = active ? BlendBgr(accentColor, 0x00303030u, 28) : (hovered ? 0x00333336u : 0x002B2B2Bu);
             uint rowBorder = active ? accentColor : (hovered ? 0x00454548u : 0x00333336u);
@@ -1665,10 +1742,12 @@ public sealed class GroupHostWindow : IDisposable
             y += rowHeight;
         }
 
-        // "+" Add-tab button at the bottom of the vertical tab list
-        if (y + 34 <= clientH)
+        RestoreDC(hdc, savedVClip);
+
+        // "+" Add-tab button pinned at the bottom of the vertical sidebar.
+        if (!settings.HideNewTabArrow && listBottom + 34 <= clientH)
         {
-            _addTabRect = new RECT { Left = sb.Left + 6, Top = y + 2, Right = sb.Right - 6, Bottom = y + 32 };
+            _addTabRect = new RECT { Left = sb.Left + 6, Top = listBottom + 4, Right = sb.Right - 6, Bottom = listBottom + 34 };
             DrawRoundedRect(hdc, _addTabRect, 6, _hoveredAddTab ? 0x0038383Au : 0x00262628u, _hoveredAddTab ? 0x00505054u : 0x00343438u);
             SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
             string addLabel = _sidebarCollapsed ? "+" : "+ Add window";
@@ -2360,17 +2439,140 @@ public sealed class GroupHostWindow : IDisposable
         return path;
     }
 
+    private void OnMouseWheel(int wheelDelta)
+    {
+        int step = (wheelDelta > 0 ? -1 : 1) * 72;
+        if (Orientation == TabOrientation.Vertical)
+        {
+            if (_verticalMaxScroll <= 0) return;
+            int next = Math.Clamp(_verticalScrollOffset + step, 0, _verticalMaxScroll);
+            if (next != _verticalScrollOffset)
+            {
+                _verticalScrollOffset = next;
+                InvalidateRect(Handle, IntPtr.Zero, false);
+            }
+        }
+        else
+        {
+            if (_tabMaxScroll <= 0) return;
+            int next = Math.Clamp(_tabScrollOffset + step, 0, _tabMaxScroll);
+            if (next != _tabScrollOffset)
+            {
+                _tabScrollOffset = next;
+                InvalidateRect(Handle, IntPtr.Zero, false);
+            }
+        }
+    }
+
+    private static IntPtr TryLaunchOfficeViaCom(string key)
+    {
+        try
+        {
+            if (key == "excel")
+            {
+                var t = Type.GetTypeFromProgID("Excel.Application");
+                if (t == null) return IntPtr.Zero;
+                dynamic app = Activator.CreateInstance(t)!;
+                app.Visible = true;
+                app.Workbooks.Add(); // Opens genuine "Book1" blank workbook
+                int hwndVal = (int)app.Hwnd;
+                return new IntPtr(hwndVal);
+            }
+            if (key == "powerpoint")
+            {
+                var t = Type.GetTypeFromProgID("PowerPoint.Application");
+                if (t == null) return IntPtr.Zero;
+                dynamic app = Activator.CreateInstance(t)!;
+                app.Visible = -1; // msoTrue
+                app.Presentations.Add(-1); // Opens genuine "Presentation1" blank presentation
+                int hwndVal = (int)app.HWND;
+                return new IntPtr(hwndVal);
+            }
+            if (key == "word")
+            {
+                var t = Type.GetTypeFromProgID("Word.Application");
+                if (t == null) return IntPtr.Zero;
+                dynamic app = Activator.CreateInstance(t)!;
+                app.Visible = true;
+                app.Documents.Add(); // Opens genuine "Document1" blank document
+                int hwndVal = (int)app.ActiveWindow.Hwnd;
+                return new IntPtr(hwndVal);
+            }
+        }
+        catch { }
+        return IntPtr.Zero;
+    }
+
     private void LaunchQuickAppAndAttach(string key)
     {
         IntPtr hostHwnd = Handle;
         if (hostHwnd == IntPtr.Zero) return;
 
-        // Snapshot existing visible top-level windows before launch.
         var before = new HashSet<long>();
         foreach (var c in _reparenting.EnumerateCandidateWindows())
             before.Add(c.Handle.ToInt64());
 
         string? exe = ResolveQuickAppExePath(key);
+
+        // For installed Office apps, use COM automation first so Excel opens a real "Book1",
+        // PowerPoint opens a real "Presentation1", Word opens "Document1", and we get the exact HWND.
+        if (key is "word" or "excel" or "powerpoint" && !string.IsNullOrWhiteSpace(exe))
+        {
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                IntPtr officeHwnd = TryLaunchOfficeViaCom(key);
+                if (officeHwnd != IntPtr.Zero && WindowReparentingService.IsWindowAlive(officeHwnd))
+                {
+                    await System.Threading.Tasks.Task.Delay(key == "powerpoint" ? 600 : 300);
+                    PostMessageW(hostHwnd, WM_APP_ATTACH_HWND, officeHwnd, IntPtr.Zero);
+                    return;
+                }
+
+                string fallbackArgs = key switch
+                {
+                    "word" => "/w",
+                    "excel" => "/x",
+                    "powerpoint" => "/B",
+                    _ => ""
+                };
+                string preferredCls = key switch
+                {
+                    "word" => "OpusApp",
+                    "excel" => "XLMAIN",
+                    "powerpoint" => "PPTFrameClass",
+                    _ => ""
+                };
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = exe,
+                        Arguments = fallbackArgs,
+                        UseShellExecute = true
+                    });
+                }
+                catch { return; }
+
+                var rep = new WindowReparentingService();
+                for (int attempt = 0; attempt < 60; attempt++)
+                {
+                    await System.Threading.Tasks.Task.Delay(250);
+                    if (!WindowReparentingService.IsWindowAlive(hostHwnd)) return;
+                    foreach (var c in rep.EnumerateCandidateWindows())
+                    {
+                        if (before.Contains(c.Handle.ToInt64()) || c.Handle == hostHwnd) continue;
+                        if (string.Equals(c.ClassName, preferredCls, StringComparison.OrdinalIgnoreCase))
+                        {
+                            await System.Threading.Tasks.Task.Delay(600);
+                            PostMessageW(hostHwnd, WM_APP_ATTACH_HWND, c.Handle, IntPtr.Zero);
+                            return;
+                        }
+                    }
+                }
+            });
+            return;
+        }
+
         string args = string.Empty;
         string? expectedProcess = null;
         string? preferredClass = null;
@@ -2402,52 +2604,24 @@ public sealed class GroupHostWindow : IDisposable
                 preferredClass = "Chrome_WidgetWin_1";
                 break;
             case "word":
-                if (!string.IsNullOrWhiteSpace(exe))
-                {
-                    args = "/w"; // Open a new blank document
-                    expectedProcess = "winword";
-                    preferredClass = "OpusApp";
-                }
-                else
-                {
-                    openingInBrowser = true;
-                    exe = "https://word.new";
-                    preferredClass = "Chrome_WidgetWin_1";
-                }
+                openingInBrowser = true;
+                exe = "https://word.new";
+                preferredClass = "Chrome_WidgetWin_1";
                 break;
             case "excel":
-                if (!string.IsNullOrWhiteSpace(exe))
-                {
-                    try { args = $"/t \"{EnsureBlankExcelTemplate()}\""; } catch { args = "/x"; } // Open a new blank workbook
-                    expectedProcess = "excel";
-                    preferredClass = "XLMAIN";
-                }
-                else
-                {
-                    openingInBrowser = true;
-                    exe = "https://excel.new";
-                    preferredClass = "Chrome_WidgetWin_1";
-                }
+                openingInBrowser = true;
+                exe = "https://excel.new";
+                preferredClass = "Chrome_WidgetWin_1";
                 break;
             case "powerpoint":
-                if (!string.IsNullOrWhiteSpace(exe))
-                {
-                    args = "/B"; // Open a new blank presentation
-                    expectedProcess = "powerpnt";
-                    preferredClass = "PPTFrameClass";
-                }
-                else
-                {
-                    openingInBrowser = true;
-                    exe = "https://powerpoint.new";
-                    preferredClass = "Chrome_WidgetWin_1";
-                }
+                openingInBrowser = true;
+                exe = "https://powerpoint.new";
+                preferredClass = "Chrome_WidgetWin_1";
                 break;
             default:
                 return;
         }
 
-        // If Office isn't installed and we fell back to web URL, launch via default browser executable with --new-window when possible.
         if (openingInBrowser && exe.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             string? defaultBrowser = ResolveDefaultBrowserExe();
@@ -2482,13 +2656,10 @@ public sealed class GroupHostWindow : IDisposable
             return;
         }
 
-        // Wait on a background thread for the newly created window and attach it to this group.
-        int maxAttempts = string.Equals(key, "powerpoint", StringComparison.OrdinalIgnoreCase) ? 60 : 40;
-        int settleDelayMs = string.Equals(preferredClass, "PPTFrameClass", StringComparison.OrdinalIgnoreCase) ? 700 : 250;
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             var rep = new WindowReparentingService();
-            for (int attempt = 0; attempt < maxAttempts; attempt++)
+            for (int attempt = 0; attempt < 40; attempt++)
             {
                 await System.Threading.Tasks.Task.Delay(250);
                 if (!WindowReparentingService.IsWindowAlive(hostHwnd)) return;
@@ -2510,8 +2681,7 @@ public sealed class GroupHostWindow : IDisposable
 
                 if (match != null)
                 {
-                    // Brief pause so Office/PowerPoint finishes creating its frame.
-                    await System.Threading.Tasks.Task.Delay(settleDelayMs);
+                    await System.Threading.Tasks.Task.Delay(250);
                     PostMessageW(hostHwnd, WM_APP_ATTACH_HWND, match.Handle, IntPtr.Zero);
                     return;
                 }
@@ -2691,6 +2861,12 @@ public sealed class GroupHostWindow : IDisposable
                 case WM_MOUSEHOVER:
                     self.OnMouseHover();
                     return IntPtr.Zero;
+                case WM_MOUSEWHEEL:
+                {
+                    short wheelDelta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
+                    self.OnMouseWheel(wheelDelta);
+                    return IntPtr.Zero;
+                }
                 case WM_LBUTTONDOWN:
                     int x = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                     int y = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
@@ -2899,6 +3075,9 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("gdi32.dll")] private static extern bool MoveToEx(IntPtr hdc, int x, int y, IntPtr lppt);
     [DllImport("gdi32.dll")] private static extern bool LineTo(IntPtr hdc, int x, int y);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateSolidBrush(uint crColor);
+    [DllImport("gdi32.dll")] private static extern int SaveDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] private static extern bool RestoreDC(IntPtr hdc, int nSavedDC);
+    [DllImport("gdi32.dll")] private static extern int IntersectClipRect(IntPtr hdc, int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
     [DllImport("gdi32.dll")] private static extern int SetBkMode(IntPtr hdc, int iBkMode);
     [DllImport("gdi32.dll")] private static extern uint SetTextColor(IntPtr hdc, uint color);
