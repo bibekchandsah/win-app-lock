@@ -125,6 +125,8 @@ public sealed class GroupHostWindow : IDisposable
     private IntPtr _fontRegular;
     private IntPtr _fontSemibold;
     private uint _fontDpi;
+    private bool _suppressChildSync;
+    private IntPtr _draggingChildHwnd;
     private IntPtr _compositeIcon;
     private readonly Dictionary<long, (IntPtr Icon, bool Owned)> _tabIcons = new();
     private readonly Dictionary<long, (IntPtr Bitmap, int Width, int Height)> _tabThumbnails = new();
@@ -433,7 +435,10 @@ public sealed class GroupHostWindow : IDisposable
         _tracking.WindowTitleChanged += OnTrackedTitleChanged;
         _tracking.WindowDestroyed += OnTrackedWindowDestroyed;
         _tracking.ForegroundChanged += OnForegroundChanged;
+        _tracking.MoveSizeStarted += OnTrackedMoveSizeStarted;
         _tracking.MoveSizeEnded += OnTrackedMoveSizeEnded;
+        _tracking.WindowLocationChanged += OnTrackedLocationChanged;
+        _tracking.WindowMinimizeStarted += OnTrackedMinimizeStarted;
 
         ShowWindow(Handle, SW_SHOW);
         UpdateWindow(Handle);
@@ -733,12 +738,128 @@ public sealed class GroupHostWindow : IDisposable
         InvalidateRect(Handle, IntPtr.Zero, false);
     }
 
+    private void OnTrackedMoveSizeStarted(object? sender, IntPtr hWnd)
+    {
+        if (_disposed || _suppressChildSync || Handle == IntPtr.Zero) return;
+        if (_activeIndex < 0 || _activeIndex >= _tabs.Count) return;
+        if (_tabs[_activeIndex].Handle != hWnd.ToInt64()) return;
+        _draggingChildHwnd = hWnd;
+    }
+
+    private void OnTrackedLocationChanged(object? sender, IntPtr hWnd)
+    {
+        if (_disposed || _suppressChildSync || Handle == IntPtr.Zero) return;
+        if (_activeIndex < 0 || _activeIndex >= _tabs.Count) return;
+        var active = _tabs[_activeIndex];
+        if (active.Handle != hWnd.ToInt64()) return;
+
+        // Child window minimized directly -> restore it inside host and minimize the parent instead.
+        if (IsIconic(hWnd))
+        {
+            ForwardMinimizeToHost(hWnd);
+            return;
+        }
+
+        // Child window maximized directly -> restore child bounds and maximize/restore the parent instead.
+        if (IsZoomed(hWnd))
+        {
+            _suppressChildSync = true;
+            try
+            {
+                ShowWindow(hWnd, 9 /* SW_RESTORE */);
+                ShowWindow(Handle, IsHostMaximized() ? 9 /* SW_RESTORE */ : 3 /* SW_MAXIMIZE */);
+            }
+            finally { _suppressChildSync = false; }
+            LayoutTabs();
+            return;
+        }
+
+        if (!GetClientRect(Handle, out var client) || !GetWindowRect(Handle, out var hostRect) || !GetWindowRect(hWnd, out var childRect))
+            return;
+
+        int clientW = Math.Max(100, client.Right - client.Left);
+        int clientH = Math.Max(80, client.Bottom - client.Top);
+        GetContentBounds(clientW, clientH, out int left, out int top, out int width, out int height);
+
+        bool replaceNative = ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace;
+        bool hideNativeTabs = !active.IsOverlay &&
+            WindowReparentingService.IsNativeTabbedWindowClass(active.ClassName) &&
+            (replaceNative || active.Placement == TabPlacement.Integrated);
+        int nativeTabCrop = hideNativeTabs ? Math.Max(32, 40 * (int)GetHostDpi() / 96) : 0;
+
+        var expectedClientTopLeft = new POINT { X = left, Y = top - nativeTabCrop };
+        ClientToScreen(Handle, ref expectedClientTopLeft);
+
+        int dx = childRect.Left - expectedClientTopLeft.X;
+        int dy = childRect.Top - expectedClientTopLeft.Y;
+        if (Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2)
+        {
+            // Keep child flush if it only resized inside the host.
+            int childW = childRect.Right - childRect.Left;
+            int childH = childRect.Bottom - childRect.Top;
+            int expectedH = height + nativeTabCrop;
+            if (Math.Abs(childW - width) > 4 || Math.Abs(childH - expectedH) > 4)
+                LayoutTabs();
+            return;
+        }
+
+        bool leftMouseDown = (GetAsyncKeyState(0x01 /* VK_LBUTTON */) & 0x8000) != 0;
+        if (_draggingChildHwnd == hWnd || leftMouseDown)
+        {
+            // Forward the drag delta to the parent host window so moving the child's
+            // title bar naturally moves the entire grouped window.
+            _suppressChildSync = true;
+            try
+            {
+                if (IsHostMaximized())
+                {
+                    ShowWindow(Handle, 9 /* SW_RESTORE */);
+                    GetWindowRect(Handle, out hostRect);
+                }
+                SetWindowPos(
+                    Handle,
+                    IntPtr.Zero,
+                    hostRect.Left + dx,
+                    hostRect.Top + dy,
+                    0,
+                    0,
+                    0x0001 | 0x0004 | 0x0010 /* SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE */);
+            }
+            finally { _suppressChildSync = false; }
+        }
+
+        LayoutTabs();
+    }
+
+    private void OnTrackedMinimizeStarted(object? sender, IntPtr hWnd)
+    {
+        if (_disposed || _suppressChildSync || Handle == IntPtr.Zero) return;
+        int idx = _tabs.FindIndex(t => t.Handle == hWnd.ToInt64());
+        if (idx < 0) return;
+        ForwardMinimizeToHost(hWnd);
+    }
+
+    private void ForwardMinimizeToHost(IntPtr childHwnd)
+    {
+        _suppressChildSync = true;
+        try
+        {
+            if (IsIconic(childHwnd))
+                ShowWindow(childHwnd, 9 /* SW_RESTORE */);
+            ShowWindow(Handle, 6 /* SW_MINIMIZE */);
+        }
+        finally { _suppressChildSync = false; }
+        LayoutTabs();
+    }
+
     private void OnTrackedMoveSizeEnded(object? sender, IntPtr hWnd)
     {
+        if (_draggingChildHwnd == hWnd)
+            _draggingChildHwnd = IntPtr.Zero;
         if (_disposed || Handle == IntPtr.Zero) return;
-        int idx = _tabs.FindIndex(t => t.IsOverlay && t.Handle == hWnd.ToInt64());
+        int idx = _tabs.FindIndex(t => t.Handle == hWnd.ToInt64());
         if (idx < 0) return;
-        // The user moved or resized the docked Office window; snap it back into the host area.
+        // Snap the child back flush into the host area whenever move/resize ends.
         LayoutTabs();
     }
 
@@ -962,23 +1083,31 @@ public sealed class GroupHostWindow : IDisposable
 
         bool replaceNative = ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace;
         int nativeTabCrop = Math.Max(32, 40 * (int)GetHostDpi() / 96);
-        for (int i = 0; i < _tabs.Count; i++)
+        _suppressChildSync = true;
+        try
         {
-            bool visible = i == _activeIndex;
-            var tab = _tabs[i];
-            if (tab.IsOverlay)
+            for (int i = 0; i < _tabs.Count; i++)
             {
-                WindowReparentingService.PositionOverlayInHost(new IntPtr(tab.Handle), Handle, left, top, width, height, visible);
+                bool visible = i == _activeIndex;
+                var tab = _tabs[i];
+                if (tab.IsOverlay)
+                {
+                    WindowReparentingService.PositionOverlayInHost(new IntPtr(tab.Handle), Handle, left, top, width, height, visible);
+                }
+                else
+                {
+                    // Hide the native Explorer/Notepad tab row in replace mode and in
+                    // integrated placement, so the host tabs do not appear twice.
+                    bool hideNativeTabs = WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName) &&
+                        (replaceNative || tab.Placement == TabPlacement.Integrated);
+                    int crop = hideNativeTabs ? nativeTabCrop : 0;
+                    WindowReparentingService.PositionChildInHost(new IntPtr(tab.Handle), left, top, width, height, visible, crop);
+                }
             }
-            else
-            {
-                // Hide the native Explorer/Notepad tab row in replace mode and in
-                // integrated placement, so the host tabs do not appear twice.
-                bool hideNativeTabs = WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName) &&
-                    (replaceNative || tab.Placement == TabPlacement.Integrated);
-                int crop = hideNativeTabs ? nativeTabCrop : 0;
-                WindowReparentingService.PositionChildInHost(new IntPtr(tab.Handle), left, top, width, height, visible, crop);
-            }
+        }
+        finally
+        {
+            _suppressChildSync = false;
         }
     }
 
@@ -1007,7 +1136,10 @@ public sealed class GroupHostWindow : IDisposable
         _tracking.WindowTitleChanged -= OnTrackedTitleChanged;
         _tracking.WindowDestroyed -= OnTrackedWindowDestroyed;
         _tracking.ForegroundChanged -= OnForegroundChanged;
+        _tracking.MoveSizeStarted -= OnTrackedMoveSizeStarted;
         _tracking.MoveSizeEnded -= OnTrackedMoveSizeEnded;
+        _tracking.WindowLocationChanged -= OnTrackedLocationChanged;
+        _tracking.WindowMinimizeStarted -= OnTrackedMinimizeStarted;
         foreach (var snap in _tabs)
             _tracking.Untrack(new IntPtr(snap.Handle));
         _tabs.Clear();
@@ -1208,7 +1340,10 @@ public sealed class GroupHostWindow : IDisposable
         _tracking.WindowTitleChanged -= OnTrackedTitleChanged;
         _tracking.WindowDestroyed -= OnTrackedWindowDestroyed;
         _tracking.ForegroundChanged -= OnForegroundChanged;
+        _tracking.MoveSizeStarted -= OnTrackedMoveSizeStarted;
         _tracking.MoveSizeEnded -= OnTrackedMoveSizeEnded;
+        _tracking.WindowLocationChanged -= OnTrackedLocationChanged;
+        _tracking.WindowMinimizeStarted -= OnTrackedMinimizeStarted;
         PanicRestoreService.Shared.UnregisterHostCloseCallback(_panicCloseCallback);
         RestoreAllHostedTabs();
 
@@ -3184,6 +3319,9 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern IntPtr SetCapture(IntPtr hWnd);

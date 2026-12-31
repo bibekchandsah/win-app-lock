@@ -13,7 +13,10 @@ public sealed class WindowTrackingService : IDisposable
     private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     private const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A;
     private const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
+    private const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
+    private const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
     private const uint EVENT_OBJECT_DESTROY = 0x8001;
+    private const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
     private const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
     private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     private const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
@@ -24,12 +27,15 @@ public sealed class WindowTrackingService : IDisposable
     private readonly WinEventDelegate _callback;
     private IntPtr _foregroundHook;
     private IntPtr _moveSizeHook;
+    private IntPtr _minimizeHook;
     private IntPtr _objectHook;
     private bool _disposed;
 
     public event EventHandler<IntPtr>? ForegroundChanged;
     public event EventHandler<IntPtr>? MoveSizeStarted;
     public event EventHandler<IntPtr>? MoveSizeEnded;
+    public event EventHandler<IntPtr>? WindowLocationChanged;
+    public event EventHandler<IntPtr>? WindowMinimizeStarted;
     public event EventHandler<(IntPtr Handle, string NewTitle)>? WindowTitleChanged;
     public event EventHandler<IntPtr>? WindowDestroyed;
 
@@ -48,6 +54,7 @@ public sealed class WindowTrackingService : IDisposable
         uint flags = WINEVENT_OUTOFCONTEXT;
         _foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _callback, 0, 0, flags);
         _moveSizeHook = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, _callback, 0, 0, flags);
+        _minimizeHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _callback, 0, 0, flags);
         _objectHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, _callback, 0, 0, flags);
     }
 
@@ -55,6 +62,7 @@ public sealed class WindowTrackingService : IDisposable
     {
         if (_foregroundHook != IntPtr.Zero) { UnhookWinEvent(_foregroundHook); _foregroundHook = IntPtr.Zero; }
         if (_moveSizeHook != IntPtr.Zero) { UnhookWinEvent(_moveSizeHook); _moveSizeHook = IntPtr.Zero; }
+        if (_minimizeHook != IntPtr.Zero) { UnhookWinEvent(_minimizeHook); _minimizeHook = IntPtr.Zero; }
         if (_objectHook != IntPtr.Zero) { UnhookWinEvent(_objectHook); _objectHook = IntPtr.Zero; }
     }
 
@@ -95,6 +103,26 @@ public sealed class WindowTrackingService : IDisposable
                 if (idObject == OBJID_WINDOW)
                     MoveSizeEnded?.Invoke(this, hwnd);
                 break;
+
+            case EVENT_SYSTEM_MINIMIZESTART:
+            {
+                if (idObject != OBJID_WINDOW) return;
+                bool minTracked;
+                lock (_lock) minTracked = _trackedHandles.Contains(hwnd);
+                if (minTracked)
+                    WindowMinimizeStarted?.Invoke(this, hwnd);
+                break;
+            }
+
+            case EVENT_OBJECT_LOCATIONCHANGE:
+            {
+                if (idObject != OBJID_WINDOW || idChild != 0) return;
+                bool locTracked;
+                lock (_lock) locTracked = _trackedHandles.Contains(hwnd);
+                if (locTracked)
+                    WindowLocationChanged?.Invoke(this, hwnd);
+                break;
+            }
 
             case EVENT_OBJECT_DESTROY:
                 if (idObject != OBJID_WINDOW) return;
