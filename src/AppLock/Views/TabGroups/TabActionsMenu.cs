@@ -9,6 +9,9 @@ internal sealed class TabActionItem
     public string Id { get; init; } = string.Empty;
     public string Label { get; init; } = string.Empty;
     public string Shortcut { get; init; } = string.Empty;
+    public string IconGlyph { get; init; } = string.Empty;
+    public IntPtr IconHandle { get; init; }
+    public string? Tooltip { get; init; }
     public bool Enabled { get; init; } = true;
     public bool IsSeparator { get; init; }
     public IReadOnlyList<TabActionItem>? SubItems { get; init; }
@@ -17,17 +20,20 @@ internal sealed class TabActionItem
 }
 
 /// <summary>
-/// Dark, theme-matched popup menu supporting separators, hover submenus (›),
-/// clickable parent rows that also open a submenu, and scrollable overflow cap.
+/// Dark, theme-matched popup menu supporting icons (HICON or Segoe Fluent Icons glyph),
+/// separators, hover submenus (›), clickable parent rows, and hover tooltips.
 /// </summary>
 internal sealed class TabActionsMenu
 {
-    private const string MenuClassName = "AppLock_TabGroups_ActionsMenu_v2";
+    private const string MenuClassName = "AppLock_TabGroups_ActionsMenu_v3";
+    private const string TipClassName = "AppLock_TabGroups_MenuTooltip_v1";
     private const int RowHeight = 32;
     private const int SeparatorHeight = 9;
     private const int PaddingV = 6;
-    private const int MainWidth = 286;
-    private const int SubWidth = 248;
+    private const int MainWidth = 312;
+    private const int SubWidth = 252;
+    private const int IconSize = 16;
+    private const int TextLeftOffset = 34;
 
     private const uint WM_DESTROY = 0x0002;
     private const uint WM_ACTIVATE = 0x0006;
@@ -41,19 +47,27 @@ internal sealed class TabActionsMenu
     private const uint WS_POPUP = 0x80000000;
     private const uint WS_EX_TOOLWINDOW = 0x00000080;
     private const uint WS_EX_TOPMOST = 0x00000008;
+    private const uint WS_EX_NOACTIVATE = 0x08000000;
+    private const uint WS_EX_TRANSPARENT = 0x00000020;
     private const uint SPI_GETWORKAREA = 0x0030;
     private const int SW_SHOW = 5;
+    private const int SW_SHOWNOACTIVATE = 4;
+    private const int SW_HIDE = 0;
     private const int TRANSPARENT = 1;
+    private const uint DI_NORMAL = 0x0003;
     private const int VK_RETURN = 0x0D;
     private const int VK_ESCAPE = 0x1B;
     private const int VK_UP = 0x26;
     private const int VK_DOWN = 0x28;
     private const uint DT_VCENTER = 0x00000004;
+    private const uint DT_CENTER = 0x00000001;
     private const uint DT_RIGHT = 0x00000002;
     private const uint DT_SINGLELINE = 0x00000020;
     private const uint DT_LEFT = 0x00000000;
     private const uint DT_NOPREFIX = 0x00000800;
     private const uint DT_END_ELLIPSIS = 0x00008000;
+    private const uint DT_WORDBREAK = 0x00000010;
+    private const uint DT_CALCRECT = 0x00000400;
 
     private static bool _classRegistered;
     private static WndProcDelegate? _wndProcRef;
@@ -62,13 +76,19 @@ internal sealed class TabActionsMenu
     private IntPtr _owner;
     private IntPtr _hwnd;
     private IntPtr _subHwnd;
+    private IntPtr _tipHwnd;
     private IntPtr _font;
+    private IntPtr _iconFont;
+    private IntPtr _tipFont;
     private readonly List<TabActionItem> _items = new();
     private readonly List<int> _itemTops = new();
     private readonly List<int> _itemHeights = new();
     private readonly List<int> _subTops = new();
     private readonly List<int> _subHeights = new();
     private IReadOnlyList<TabActionItem>? _activeSubItems;
+    private string _tipText = string.Empty;
+    private int _tipWidth;
+    private int _tipHeight;
     private int _width = MainWidth;
     private int _height;
     private int _subWidth = SubWidth;
@@ -124,6 +144,9 @@ internal sealed class TabActionsMenu
         _winX = screenX;
         _winY = screenY;
         _font = CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+        _iconFont = CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe Fluent Icons");
+        _tipFont = CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
+
         _hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             MenuClassName,
@@ -134,7 +157,7 @@ internal sealed class TabActionsMenu
 
         if (_hwnd == IntPtr.Zero)
         {
-            if (_font != IntPtr.Zero) { DeleteObject(_font); _font = IntPtr.Zero; }
+            CleanupFonts();
             return;
         }
 
@@ -159,12 +182,92 @@ internal sealed class TabActionsMenu
         }
 
         ReleaseCapture();
+        HideTooltip();
+        DestroyTooltip();
         CloseSubmenu();
-        if (_font != IntPtr.Zero) { DeleteObject(_font); _font = IntPtr.Zero; }
+        CleanupFonts();
         if (_hwnd != IntPtr.Zero)
         {
             IntPtr h = _hwnd;
             _hwnd = IntPtr.Zero;
+            _instances.Remove(h);
+            DestroyWindow(h);
+        }
+    }
+
+    private void CleanupFonts()
+    {
+        if (_font != IntPtr.Zero) { DeleteObject(_font); _font = IntPtr.Zero; }
+        if (_iconFont != IntPtr.Zero) { DeleteObject(_iconFont); _iconFont = IntPtr.Zero; }
+        if (_tipFont != IntPtr.Zero) { DeleteObject(_tipFont); _tipFont = IntPtr.Zero; }
+    }
+
+    private void UpdateTooltipFor(string? text, int anchorX, int anchorY, int anchorW, int anchorH)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            HideTooltip();
+            return;
+        }
+
+        if (_tipHwnd == IntPtr.Zero)
+        {
+            _tipHwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                TipClassName,
+                "",
+                WS_POPUP,
+                0, 0, 200, 32,
+                _hwnd, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
+            if (_tipHwnd == IntPtr.Zero) return;
+            _instances[_tipHwnd] = this;
+        }
+
+        _tipText = text;
+        IntPtr hdc = GetDC(_tipHwnd);
+        int calcW = 360;
+        var calcRect = new RECT { Left = 0, Top = 0, Right = calcW - 20, Bottom = 0 };
+        if (hdc != IntPtr.Zero)
+        {
+            IntPtr oldF = _tipFont != IntPtr.Zero ? SelectObject(hdc, _tipFont) : IntPtr.Zero;
+            DrawTextW(hdc, _tipText, _tipText.Length, ref calcRect, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+            if (oldF != IntPtr.Zero) SelectObject(hdc, oldF);
+            ReleaseDC(_tipHwnd, hdc);
+        }
+
+        _tipWidth = Math.Clamp(calcRect.Right + 22, 120, 420);
+        _tipHeight = Math.Clamp(calcRect.Bottom + 14, 28, 180);
+
+        int x = anchorX + anchorW + 8;
+        int y = anchorY + (anchorH - _tipHeight) / 2;
+        var wa = new RECT();
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, ref wa, 0);
+        if (wa.Right > wa.Left && wa.Bottom > wa.Top)
+        {
+            if (x + _tipWidth > wa.Right) x = anchorX - _tipWidth - 8;
+            if (x < wa.Left) x = wa.Left;
+            if (y + _tipHeight > wa.Bottom) y = wa.Bottom - _tipHeight;
+            if (y < wa.Top) y = wa.Top;
+        }
+
+        ApplyRoundedRegion(_tipHwnd, _tipWidth, _tipHeight);
+        SetWindowPos(_tipHwnd, new IntPtr(-1), x, y, _tipWidth, _tipHeight, 0x0010 | 0x0040); // SWP_NOACTIVATE | SWP_SHOWWINDOW
+        InvalidateRect(_tipHwnd, IntPtr.Zero, false);
+    }
+
+    private void HideTooltip()
+    {
+        if (_tipHwnd != IntPtr.Zero)
+            ShowWindow(_tipHwnd, SW_HIDE);
+        _tipText = string.Empty;
+    }
+
+    private void DestroyTooltip()
+    {
+        if (_tipHwnd != IntPtr.Zero)
+        {
+            IntPtr h = _tipHwnd;
+            _tipHwnd = IntPtr.Zero;
             _instances.Remove(h);
             DestroyWindow(h);
         }
@@ -230,7 +333,7 @@ internal sealed class TabActionsMenu
 
     private static void ApplyRoundedRegion(IntPtr hWnd, int w, int h)
     {
-        IntPtr region = CreateRoundRectRgn(0, 0, w + 1, h + 1, 14, 14);
+        IntPtr region = CreateRoundRectRgn(0, 0, w + 1, h + 1, 12, 12);
         if (region != IntPtr.Zero) SetWindowRgn(hWnd, region, true);
     }
 
@@ -260,6 +363,10 @@ internal sealed class TabActionsMenu
             {
                 _subHoverIndex = si;
                 InvalidateRect(_subHwnd, IntPtr.Zero, false);
+                if (si >= 0)
+                    UpdateTooltipFor(_activeSubItems[si].Tooltip, _subX, _subY + _subTops[si], _subWidth, _subHeights[si]);
+                else
+                    HideTooltip();
             }
             return;
         }
@@ -281,10 +388,23 @@ internal sealed class TabActionsMenu
                 _hoverIndex = idx;
                 InvalidateRect(_hwnd, IntPtr.Zero, false);
                 if (idx >= 0 && _items[idx].SubItems is { Count: > 0 })
+                {
+                    HideTooltip();
                     OpenSubmenu(idx);
+                }
                 else
+                {
                     CloseSubmenu();
+                    if (idx >= 0)
+                        UpdateTooltipFor(_items[idx].Tooltip, _winX, _winY + _itemTops[idx], _width, _itemHeights[idx]);
+                    else
+                        HideTooltip();
+                }
             }
+        }
+        else
+        {
+            HideTooltip();
         }
     }
 
@@ -292,7 +412,6 @@ internal sealed class TabActionsMenu
     {
         GetCursorPos(out var pt);
 
-        // Submenu click
         if (_subHwnd != IntPtr.Zero && _activeSubItems != null &&
             pt.X >= _subX && pt.X < _subX + _subWidth && pt.Y >= _subY && pt.Y < _subY + _subHeight)
         {
@@ -305,7 +424,6 @@ internal sealed class TabActionsMenu
             return;
         }
 
-        // Main menu click (parent rows with an Id are clickable even when they have a submenu!)
         if (pt.X >= _winX && pt.X < _winX + _width && pt.Y >= _winY && pt.Y < _winY + _height)
         {
             int idx = HitTestIndex(pt.X - _winX, pt.Y - _winY, _width, _items, _itemTops, _itemHeights);
@@ -324,7 +442,6 @@ internal sealed class TabActionsMenu
             return;
         }
 
-        // Click outside both menus dismisses.
         _closed = true;
     }
 
@@ -353,6 +470,34 @@ internal sealed class TabActionsMenu
         }
     }
 
+    private void PaintTooltip(IntPtr hWnd)
+    {
+        IntPtr hdc = BeginPaint(hWnd, out var ps);
+        try
+        {
+            IntPtr bg = CreateSolidBrush(0x00242426u);
+            IntPtr pen = CreatePen(0, 1, 0x004A4A4Eu);
+            IntPtr ob = SelectObject(hdc, bg);
+            IntPtr op = SelectObject(hdc, pen);
+            RoundRect(hdc, 0, 0, _tipWidth, _tipHeight, 12, 12);
+            SelectObject(hdc, ob);
+            SelectObject(hdc, op);
+            DeleteObject(bg);
+            DeleteObject(pen);
+
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, 0x00F2F2F2u);
+            IntPtr oldFont = _tipFont != IntPtr.Zero ? SelectObject(hdc, _tipFont) : IntPtr.Zero;
+            var tr = new RECT { Left = 11, Top = 7, Right = _tipWidth - 11, Bottom = _tipHeight - 7 };
+            DrawTextW(hdc, _tipText, _tipText.Length, ref tr, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+            if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
+        }
+        finally
+        {
+            EndPaint(hWnd, ref ps);
+        }
+    }
+
     private void PaintMenuWindow(IntPtr hWnd, int width, int height, IReadOnlyList<TabActionItem> items, List<int> tops, List<int> heights, int hoverIndex)
     {
         IntPtr hdc = BeginPaint(hWnd, out var ps);
@@ -362,71 +507,82 @@ internal sealed class TabActionsMenu
             IntPtr borderPen = CreatePen(0, 1, 0x003D3D3Du);
             IntPtr prevBrush = SelectObject(hdc, bgBrush);
             IntPtr prevPen = SelectObject(hdc, borderPen);
-            RoundRect(hdc, 0, 0, width, height, 14, 14);
+            RoundRect(hdc, 0, 0, width, height, 12, 12);
             SelectObject(hdc, prevBrush);
             SelectObject(hdc, prevPen);
             DeleteObject(bgBrush);
             DeleteObject(borderPen);
 
             SetBkMode(hdc, TRANSPARENT);
-            IntPtr oldFont = _font != IntPtr.Zero ? SelectObject(hdc, _font) : IntPtr.Zero;
-            try
+            for (int i = 0; i < items.Count; i++)
             {
-                for (int i = 0; i < items.Count; i++)
+                var item = items[i];
+                int rowTop = tops[i];
+                int rowH = heights[i];
+
+                if (item.IsSeparator)
                 {
-                    var item = items[i];
-                    int rowTop = tops[i];
-                    int rowH = heights[i];
-
-                    if (item.IsSeparator)
-                    {
-                        var sepRect = new RECT { Left = 12, Top = rowTop + rowH / 2, Right = width - 12, Bottom = rowTop + rowH / 2 + 1 };
-                        IntPtr sepBrush = CreateSolidBrush(0x003A3A3Au);
-                        FillRect(hdc, ref sepRect, sepBrush);
-                        DeleteObject(sepBrush);
-                        continue;
-                    }
-
-                    bool hovered = i == hoverIndex && item.Enabled;
-                    var rowRect = new RECT { Left = 4, Top = rowTop + 1, Right = width - 4, Bottom = rowTop + rowH - 1 };
-
-                    if (hovered)
-                    {
-                        IntPtr fill = CreateSolidBrush(0x002E2E2Eu);
-                        IntPtr pen = CreatePen(0, 1, 0x00454545u);
-                        IntPtr ob = SelectObject(hdc, fill);
-                        IntPtr op = SelectObject(hdc, pen);
-                        RoundRect(hdc, rowRect.Left, rowRect.Top, rowRect.Right, rowRect.Bottom, 6, 6);
-                        SelectObject(hdc, ob);
-                        SelectObject(hdc, op);
-                        DeleteObject(fill);
-                        DeleteObject(pen);
-                    }
-
-                    bool hasSub = item.SubItems is { Count: > 0 };
-                    uint textColor = !item.Enabled ? 0x007A7A7Au : (hovered ? 0x00FFFFFFu : 0x00EAEAEAu);
-                    SetTextColor(hdc, textColor);
-
-                    int rightReserve = hasSub ? 28 : (!string.IsNullOrEmpty(item.Shortcut) ? 104 : 12);
-                    var textRect = new RECT { Left = rowRect.Left + 12, Top = rowTop, Right = rowRect.Right - rightReserve, Bottom = rowTop + rowH };
-                    DrawTextW(hdc, item.Label, item.Label.Length, ref textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-
-                    if (hasSub)
-                    {
-                        SetTextColor(hdc, !item.Enabled ? 0x00666666u : 0x00AAAAAAu);
-                        var arrowRect = new RECT { Left = rowRect.Right - 22, Top = rowTop, Right = rowRect.Right - 8, Bottom = rowTop + rowH };
-                        DrawTextW(hdc, "›", 1, ref arrowRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                    }
-                    else if (!string.IsNullOrEmpty(item.Shortcut))
-                    {
-                        SetTextColor(hdc, 0x009A9A9Au);
-                        var scRect = new RECT { Left = rowRect.Right - 104, Top = rowTop, Right = rowRect.Right - 12, Bottom = rowTop + rowH };
-                        DrawTextW(hdc, item.Shortcut, item.Shortcut.Length, ref scRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                    }
+                    var sepRect = new RECT { Left = 12, Top = rowTop + rowH / 2, Right = width - 12, Bottom = rowTop + rowH / 2 + 1 };
+                    IntPtr sepBrush = CreateSolidBrush(0x003A3A3Au);
+                    FillRect(hdc, ref sepRect, sepBrush);
+                    DeleteObject(sepBrush);
+                    continue;
                 }
-            }
-            finally
-            {
+
+                bool hovered = i == hoverIndex && item.Enabled;
+                var rowRect = new RECT { Left = 4, Top = rowTop + 1, Right = width - 4, Bottom = rowTop + rowH - 1 };
+
+                if (hovered)
+                {
+                    IntPtr fill = CreateSolidBrush(0x002E2E2Eu);
+                    IntPtr pen = CreatePen(0, 1, 0x00454545u);
+                    IntPtr ob = SelectObject(hdc, fill);
+                    IntPtr op = SelectObject(hdc, pen);
+                    RoundRect(hdc, rowRect.Left, rowRect.Top, rowRect.Right, rowRect.Bottom, 6, 6);
+                    SelectObject(hdc, ob);
+                    SelectObject(hdc, op);
+                    DeleteObject(fill);
+                    DeleteObject(pen);
+                }
+
+                uint textColor = !item.Enabled ? 0x007A7A7Au : (hovered ? 0x00FFFFFFu : 0x00EAEAEAu);
+
+                // Draw app HICON or Segoe Fluent Icons glyph
+                if (item.IconHandle != IntPtr.Zero)
+                {
+                    int iconY = rowTop + (rowH - IconSize) / 2;
+                    DrawIconEx(hdc, rowRect.Left + 9, iconY, item.IconHandle, IconSize, IconSize, 0, IntPtr.Zero, DI_NORMAL);
+                }
+                else if (!string.IsNullOrEmpty(item.IconGlyph))
+                {
+                    IntPtr oldIf = _iconFont != IntPtr.Zero ? SelectObject(hdc, _iconFont) : IntPtr.Zero;
+                    SetTextColor(hdc, !item.Enabled ? 0x00666666u : (hovered ? 0x00FFFFFFu : 0x00CCCCCCu));
+                    var iconRect = new RECT { Left = rowRect.Left + 8, Top = rowTop, Right = rowRect.Left + 28, Bottom = rowTop + rowH };
+                    DrawTextW(hdc, item.IconGlyph, item.IconGlyph.Length, ref iconRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                    if (oldIf != IntPtr.Zero) SelectObject(hdc, oldIf);
+                }
+
+                IntPtr oldFont = _font != IntPtr.Zero ? SelectObject(hdc, _font) : IntPtr.Zero;
+                bool hasSub = item.SubItems is { Count: > 0 };
+                SetTextColor(hdc, textColor);
+
+                int rightReserve = hasSub ? 28 : (!string.IsNullOrEmpty(item.Shortcut) ? 104 : 12);
+                var textRect = new RECT { Left = rowRect.Left + TextLeftOffset, Top = rowTop, Right = rowRect.Right - rightReserve, Bottom = rowTop + rowH };
+                DrawTextW(hdc, item.Label, item.Label.Length, ref textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+                if (hasSub)
+                {
+                    SetTextColor(hdc, !item.Enabled ? 0x00666666u : 0x00AAAAAAu);
+                    var arrowRect = new RECT { Left = rowRect.Right - 22, Top = rowTop, Right = rowRect.Right - 8, Bottom = rowTop + rowH };
+                    DrawTextW(hdc, "›", 1, ref arrowRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                }
+                else if (!string.IsNullOrEmpty(item.Shortcut))
+                {
+                    SetTextColor(hdc, 0x009A9A9Au);
+                    var scRect = new RECT { Left = rowRect.Right - 104, Top = rowTop, Right = rowRect.Right - 12, Bottom = rowTop + rowH };
+                    DrawTextW(hdc, item.Shortcut, item.Shortcut.Length, ref scRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                }
+
                 if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
             }
         }
@@ -440,16 +596,30 @@ internal sealed class TabActionsMenu
     {
         if (_classRegistered) return;
         _wndProcRef = StaticWndProc;
+        IntPtr hInst = GetModuleHandleW(null);
+        IntPtr cursor = LoadCursorW(IntPtr.Zero, new IntPtr(32512));
+
         var wc = new WNDCLASSEXW
         {
             cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
             style = 0x0003,
             lpfnWndProc = _wndProcRef,
-            hInstance = GetModuleHandleW(null),
-            hCursor = LoadCursorW(IntPtr.Zero, new IntPtr(32512)),
+            hInstance = hInst,
+            hCursor = cursor,
             lpszClassName = MenuClassName
         };
         RegisterClassExW(ref wc);
+
+        var tipWc = new WNDCLASSEXW
+        {
+            cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
+            style = 0x0003,
+            lpfnWndProc = _wndProcRef,
+            hInstance = hInst,
+            hCursor = cursor,
+            lpszClassName = TipClassName
+        };
+        RegisterClassExW(ref tipWc);
         _classRegistered = true;
     }
 
@@ -457,6 +627,14 @@ internal sealed class TabActionsMenu
     {
         if (_instances.TryGetValue(hWnd, out var self))
         {
+            if (hWnd == self._tipHwnd)
+            {
+                if (msg == WM_ERASEBKGND) return new IntPtr(1);
+                if (msg == WM_PAINT) { self.PaintTooltip(hWnd); return IntPtr.Zero; }
+                if (msg == WM_DESTROY) { _instances.Remove(hWnd); return IntPtr.Zero; }
+                return DefWindowProcW(hWnd, msg, wParam, lParam);
+            }
+
             bool isSub = hWnd == self._subHwnd;
             switch (msg)
             {
@@ -556,11 +734,15 @@ internal sealed class TabActionsMenu
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll")] private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
     [DllImport("user32.dll")] private static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
     [DllImport("user32.dll")] private static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, ref RECT pvParam, uint fWinIni);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+    [DllImport("user32.dll")] private static extern bool DrawIconEx(IntPtr hdc, int xLeft, int yTop, IntPtr hIcon, int cxWidth, int cyWidth, uint istepIfAniCur, IntPtr hbrFlickerFreeDraw, uint diFlags);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
     [DllImport("user32.dll")] private static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
     [DllImport("user32.dll")] private static extern bool GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);

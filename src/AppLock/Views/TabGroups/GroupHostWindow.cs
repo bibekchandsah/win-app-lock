@@ -866,6 +866,7 @@ public sealed class GroupHostWindow : IDisposable
     }
 
     public const uint WM_APP_RENAME_TAB = 0x8001;
+    public const uint WM_APP_ATTACH_HWND = 0x8002;
 
     private static string GetTabDisplayLabel(ReparentedWindowSnapshot tab)
     {
@@ -2019,121 +2020,334 @@ public sealed class GroupHostWindow : IDisposable
             ? string.Empty
             : settings.RenameTabHotkey;
 
-        var newTabSub = new List<TabActionItem>
+        var tempOwnedIcons = new List<IntPtr>();
+        try
         {
-            new() { Id = "launch:notepad", Label = "Notepad" },
-            new() { Id = "launch:explorer", Label = "File Explorer" },
-            new() { Id = "launch:browser", Label = "Browser" },
-            new() { Id = "launch:word", Label = "Word" },
-            new() { Id = "launch:excel", Label = "Excel" },
-            new() { Id = "launch:powerpoint", Label = "PowerPoint" },
-        };
-
-        var closeOtherSub = new List<TabActionItem>
-        {
-            new() { Id = "close:left", Label = "Close tabs to the left", Enabled = hasTarget && idx > 0 },
-            new() { Id = "close:right", Label = "Close tabs to the right", Enabled = hasTarget && idx < _tabs.Count - 1 },
-            new() { Id = "close:all", Label = "Close all windows in this group", Enabled = _tabs.Count > 0 },
-        };
-
-        var items = new List<TabActionItem>
-        {
-            new() { Label = "New tab", SubItems = newTabSub },
-            new() { Id = "rename", Label = "Rename tab", Shortcut = renameShortcut, Enabled = hasTarget },
-            new() { Id = "close", Label = "Close", Shortcut = "Alt + F4", Enabled = hasTarget },
-            new() { Id = "close:others", Label = "Close other tabs", Enabled = _tabs.Count > 0, SubItems = closeOtherSub },
-            new() { Id = "ungroup", Label = "Ungroup this group", Enabled = _tabs.Count > 0 },
-        };
-
-        // Append eligible ungrouped running windows after a separator.
-        var available = new List<CandidateWindowInfo>();
-        foreach (var c in _reparenting.EnumerateCandidateWindows())
-        {
-            if (c.Handle == Handle || _tabs.Exists(t => t.Handle == c.Handle.ToInt64())) continue;
-            if (!TabGroupRulesEngine.CanGroupWindow(settings, c.ProcessName, c.ClassName, out _)) continue;
-            available.Add(c);
-        }
-
-        items.Add(TabActionItem.Separator());
-        if (available.Count == 0)
-        {
-            items.Add(new TabActionItem { Label = "No other eligible windows", Enabled = false });
-        }
-        else
-        {
-            for (int i = 0; i < available.Count; i++)
+            var newTabSub = new List<TabActionItem>
             {
-                items.Add(new TabActionItem
+                new() { Id = "launch:notepad", Label = "Notepad", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("notepad"), tempOwnedIcons), IconGlyph = "\uE70B" },
+                new() { Id = "launch:explorer", Label = "File Explorer", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("explorer"), tempOwnedIcons), IconGlyph = "\uED25" },
+                new() { Id = "launch:browser", Label = "Browser", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("browser"), tempOwnedIcons), IconGlyph = "\uE774" },
+                new() { Id = "launch:word", Label = "Word", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("word"), tempOwnedIcons), IconGlyph = "\uE8A5" },
+                new() { Id = "launch:excel", Label = "Excel", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("excel"), tempOwnedIcons), IconGlyph = "\uE9D2" },
+                new() { Id = "launch:powerpoint", Label = "PowerPoint", IconHandle = ExtractIconForPath(ResolveQuickAppExePath("powerpoint"), tempOwnedIcons), IconGlyph = "\uE737" },
+            };
+
+            var closeOtherSub = new List<TabActionItem>
+            {
+                new() { Id = "close:left", Label = "Close tabs to the left", IconGlyph = "\uE76B", Enabled = hasTarget && idx > 0 },
+                new() { Id = "close:right", Label = "Close tabs to the right", IconGlyph = "\uE76C", Enabled = hasTarget && idx < _tabs.Count - 1 },
+                new() { Id = "close:all", Label = "Close all windows in this group", IconGlyph = "\uE74D", Enabled = _tabs.Count > 0 },
+            };
+
+            var items = new List<TabActionItem>
+            {
+                new() { Label = "New tab", IconGlyph = "\uE710", SubItems = newTabSub },
+                new() { Id = "rename", Label = "Rename tab", Shortcut = renameShortcut, IconGlyph = "\uE8AC", Enabled = hasTarget },
+                new() { Id = "close", Label = "Close", Shortcut = "Alt + F4", IconGlyph = "\uE711", Enabled = hasTarget },
+                new() { Id = "close:others", Label = "Close other tabs", IconGlyph = "\uE8BB", Enabled = _tabs.Count > 0, SubItems = closeOtherSub },
+                new() { Id = "ungroup", Label = "Ungroup this group", IconGlyph = "\uE8B8", Enabled = _tabs.Count > 0 },
+            };
+
+            // Append eligible ungrouped running windows after a separator.
+            var available = new List<CandidateWindowInfo>();
+            foreach (var c in _reparenting.EnumerateCandidateWindows())
+            {
+                if (c.Handle == Handle || _tabs.Exists(t => t.Handle == c.Handle.ToInt64())) continue;
+                if (!TabGroupRulesEngine.CanGroupWindow(settings, c.ProcessName, c.ClassName, out _)) continue;
+                available.Add(c);
+            }
+
+            items.Add(TabActionItem.Separator());
+            if (available.Count == 0)
+            {
+                items.Add(new TabActionItem { Label = "No other eligible windows", Enabled = false });
+            }
+            else
+            {
+                for (int i = 0; i < available.Count; i++)
                 {
-                    Id = $"win:{i}",
-                    Label = available[i].DisplayText,
-                    Enabled = true
-                });
+                    var c = available[i];
+                    IntPtr icon = GetCandidateIcon(c, tempOwnedIcons);
+                    string fullTitle = string.IsNullOrWhiteSpace(c.Title) ? c.ProcessName : $"{c.ProcessName} — {c.Title}";
+                    items.Add(new TabActionItem
+                    {
+                        Id = $"win:{i}",
+                        Label = c.DisplayText,
+                        IconHandle = icon,
+                        IconGlyph = icon == IntPtr.Zero ? "\uE737" : string.Empty,
+                        Tooltip = fullTitle,
+                        Enabled = true
+                    });
+                }
+            }
+
+            GetCursorPos(out var pt);
+            string? choice = TabActionsMenu.Show(Handle, pt.X, pt.Y, items);
+            if (string.IsNullOrEmpty(choice)) return;
+
+            if (choice.StartsWith("win:", StringComparison.Ordinal) &&
+                int.TryParse(choice[4..], out int winIdx) &&
+                winIdx >= 0 && winIdx < available.Count)
+            {
+                AddWindow(available[winIdx].Handle);
+                return;
+            }
+
+            if (choice.StartsWith("launch:", StringComparison.Ordinal))
+            {
+                LaunchQuickAppAndAttach(choice[7..]);
+                return;
+            }
+
+            switch (choice)
+            {
+                case "rename":
+                    PromptRenameTab(idx);
+                    break;
+                case "close":
+                    CloseTabAt(idx);
+                    break;
+                case "close:others":
+                    CloseTabsExcept(idx);
+                    break;
+                case "close:left":
+                    for (int i = 0; i < idx && i < _tabs.Count; i++) CloseTabAt(i);
+                    break;
+                case "close:right":
+                    for (int i = idx + 1; i < _tabs.Count; i++) CloseTabAt(i);
+                    break;
+                case "close:all":
+                    CloseAllTabs();
+                    break;
+                case "ungroup":
+                    UngroupAll();
+                    break;
             }
         }
-
-        GetCursorPos(out var pt);
-        string? choice = TabActionsMenu.Show(Handle, pt.X, pt.Y, items);
-        if (string.IsNullOrEmpty(choice)) return;
-
-        if (choice.StartsWith("win:", StringComparison.Ordinal) &&
-            int.TryParse(choice[4..], out int winIdx) &&
-            winIdx >= 0 && winIdx < available.Count)
+        finally
         {
-            AddWindow(available[winIdx].Handle);
-            return;
-        }
-
-        if (choice.StartsWith("launch:", StringComparison.Ordinal))
-        {
-            LaunchQuickApp(choice[7..]);
-            return;
-        }
-
-        switch (choice)
-        {
-            case "rename":
-                PromptRenameTab(idx);
-                break;
-            case "close":
-                CloseTabAt(idx);
-                break;
-            case "close:others":
-                CloseTabsExcept(idx);
-                break;
-            case "close:left":
-                for (int i = 0; i < idx && i < _tabs.Count; i++) CloseTabAt(i);
-                break;
-            case "close:right":
-                for (int i = idx + 1; i < _tabs.Count; i++) CloseTabAt(i);
-                break;
-            case "close:all":
-                CloseAllTabs();
-                break;
-            case "ungroup":
-                UngroupAll();
-                break;
+            foreach (var hIcon in tempOwnedIcons)
+            {
+                if (hIcon != IntPtr.Zero) DestroyIcon(hIcon);
+            }
         }
     }
 
-    private static void LaunchQuickApp(string key)
+    private static IntPtr GetCandidateIcon(CandidateWindowInfo c, List<IntPtr> ownedIcons)
+    {
+        IntPtr icon = IntPtr.Zero;
+        if (WindowReparentingService.IsWindowAlive(c.Handle))
+        {
+            SendMessageTimeoutW(c.Handle, WM_GETICON, new IntPtr(ICON_SMALL2), IntPtr.Zero, SMTO_ABORTIFHUNG, 35, out icon);
+            if (icon == IntPtr.Zero)
+                SendMessageTimeoutW(c.Handle, WM_GETICON, new IntPtr(ICON_SMALL), IntPtr.Zero, SMTO_ABORTIFHUNG, 35, out icon);
+            if (icon == IntPtr.Zero)
+                icon = GetClassLongPtrW(c.Handle, GCLP_HICONSM);
+            if (icon == IntPtr.Zero)
+                icon = GetClassLongPtrW(c.Handle, GCLP_HICON);
+        }
+
+        if (icon == IntPtr.Zero && c.ProcessId > 0)
+        {
+            try
+            {
+                using var proc = System.Diagnostics.Process.GetProcessById(c.ProcessId);
+                icon = ExtractIconForPath(proc.MainModule?.FileName, ownedIcons);
+            }
+            catch { }
+        }
+        return icon;
+    }
+
+    private static IntPtr ExtractIconForPath(string? exePath, List<IntPtr> ownedIcons)
+    {
+        if (string.IsNullOrWhiteSpace(exePath) || !System.IO.File.Exists(exePath)) return IntPtr.Zero;
+        try
+        {
+            IntPtr[] small = new IntPtr[1];
+            IntPtr[] large = new IntPtr[1];
+            uint count = ExtractIconExW(exePath, 0, large, small, 1);
+            if (count > 0)
+            {
+                if (large[0] != IntPtr.Zero && small[0] != IntPtr.Zero)
+                {
+                    DestroyIcon(large[0]);
+                    ownedIcons.Add(small[0]);
+                    return small[0];
+                }
+                if (small[0] != IntPtr.Zero)
+                {
+                    ownedIcons.Add(small[0]);
+                    return small[0];
+                }
+                if (large[0] != IntPtr.Zero)
+                {
+                    ownedIcons.Add(large[0]);
+                    return large[0];
+                }
+            }
+        }
+        catch { }
+        return IntPtr.Zero;
+    }
+
+    private static string? ResolveQuickAppExePath(string key)
+    {
+        string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string sysDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        return key switch
+        {
+            "notepad" => System.IO.Path.Combine(sysDir, "notepad.exe"),
+            "explorer" => System.IO.Path.Combine(winDir, "explorer.exe"),
+            "word" => FirstExisting(
+                GetAppPathFromRegistry("WINWORD.EXE"),
+                System.IO.Path.Combine(pf, @"Microsoft Office\root\Office16\WINWORD.EXE"),
+                System.IO.Path.Combine(pf86, @"Microsoft Office\root\Office16\WINWORD.EXE")),
+            "excel" => FirstExisting(
+                GetAppPathFromRegistry("EXCEL.EXE"),
+                System.IO.Path.Combine(pf, @"Microsoft Office\root\Office16\EXCEL.EXE"),
+                System.IO.Path.Combine(pf86, @"Microsoft Office\root\Office16\EXCEL.EXE")),
+            "powerpoint" => FirstExisting(
+                GetAppPathFromRegistry("POWERPNT.EXE"),
+                System.IO.Path.Combine(pf, @"Microsoft Office\root\Office16\POWERPNT.EXE"),
+                System.IO.Path.Combine(pf86, @"Microsoft Office\root\Office16\POWERPNT.EXE")),
+            "browser" => FirstExisting(
+                GetAppPathFromRegistry("chrome.exe"),
+                GetAppPathFromRegistry("msedge.exe"),
+                System.IO.Path.Combine(pf, @"Google\Chrome\Application\chrome.exe"),
+                System.IO.Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe"),
+                System.IO.Path.Combine(pf, @"Microsoft\Edge\Application\msedge.exe")),
+            _ => null
+        };
+    }
+
+    private static string? GetAppPathFromRegistry(string exeName)
     {
         try
         {
-            var (file, args) = key switch
-            {
-                "notepad" => ("notepad.exe", ""),
-                "explorer" => ("explorer.exe", ""),
-                "browser" => ("https://www.google.com", ""),
-                "word" => ("winword.exe", "/n"),
-                "excel" => ("excel.exe", "/e"),
-                "powerpoint" => ("powerpnt.exe", ""),
-                _ => ("", "")
-            };
-            if (string.IsNullOrEmpty(file)) return;
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}");
+            return key?.GetValue(null) as string;
+        }
+        catch { return null; }
+    }
+
+    private static string? FirstExisting(params string?[] paths)
+    {
+        foreach (var p in paths)
+        {
+            if (!string.IsNullOrWhiteSpace(p) && System.IO.File.Exists(p))
+                return p;
+        }
+        return null;
+    }
+
+    private static string EnsureBlankExcelTemplate()
+    {
+        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "AppLock_BlankWorkbook.xlsx");
+        if (System.IO.File.Exists(path)) return path;
+
+        using var fs = new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write);
+        using var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Create);
+
+        static void AddEntry(System.IO.Compression.ZipArchive z, string name, string content)
+        {
+            var entry = z.CreateEntry(name);
+            using var writer = new System.IO.StreamWriter(entry.Open(), new System.Text.UTF8Encoding(false));
+            writer.Write(content);
+        }
+
+        AddEntry(zip, "[Content_Types].xml",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+            "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+            "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+            "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
+            "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+            "</Types>");
+        AddEntry(zip, "_rels/.rels",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>" +
+            "</Relationships>");
+        AddEntry(zip, "xl/workbook.xml",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
+            "<sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+        AddEntry(zip, "xl/_rels/workbook.xml.rels",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+            "</Relationships>");
+        AddEntry(zip, "xl/worksheets/sheet1.xml",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData/></worksheet>");
+        return path;
+    }
+
+    private void LaunchQuickAppAndAttach(string key)
+    {
+        IntPtr hostHwnd = Handle;
+        if (hostHwnd == IntPtr.Zero) return;
+
+        // Snapshot existing visible top-level windows before launch.
+        var before = new HashSet<long>();
+        foreach (var c in _reparenting.EnumerateCandidateWindows())
+            before.Add(c.Handle.ToInt64());
+
+        string? exe = ResolveQuickAppExePath(key);
+        string args = string.Empty;
+        string? expectedProcess = null;
+        string? preferredClass = null;
+
+        switch (key)
+        {
+            case "notepad":
+                exe ??= "notepad.exe";
+                expectedProcess = "notepad";
+                preferredClass = "Notepad";
+                break;
+            case "explorer":
+                exe ??= "explorer.exe";
+                expectedProcess = "explorer";
+                preferredClass = "CabinetWClass";
+                break;
+            case "browser":
+                exe ??= "https://www.google.com";
+                if (exe.EndsWith("msedge.exe", StringComparison.OrdinalIgnoreCase)) args = "--new-window";
+                else if (exe.EndsWith("chrome.exe", StringComparison.OrdinalIgnoreCase)) args = "--new-window";
+                preferredClass = "Chrome_WidgetWin_1";
+                break;
+            case "word":
+                exe ??= "winword.exe";
+                args = "/w"; // Open a new blank document
+                expectedProcess = "winword";
+                preferredClass = "OpusApp";
+                break;
+            case "excel":
+                exe ??= "excel.exe";
+                try { args = $"/t \"{EnsureBlankExcelTemplate()}\""; } catch { args = "/x"; } // Open a new blank workbook
+                expectedProcess = "excel";
+                preferredClass = "XLMAIN";
+                break;
+            case "powerpoint":
+                exe ??= "powerpnt.exe";
+                args = "/B"; // Open a new blank presentation
+                expectedProcess = "powerpnt";
+                preferredClass = "PPTFrameClass";
+                break;
+            default:
+                return;
+        }
+
+        try
+        {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
-                FileName = file,
+                FileName = exe,
                 Arguments = args,
                 UseShellExecute = true
             });
@@ -2141,7 +2355,42 @@ public sealed class GroupHostWindow : IDisposable
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[GroupHostWindow] Failed to launch {key}: {ex.Message}");
+            return;
         }
+
+        // Wait on a background thread for the newly created window and attach it to this group.
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            var rep = new WindowReparentingService();
+            for (int attempt = 0; attempt < 40; attempt++) // up to ~10s
+            {
+                await System.Threading.Tasks.Task.Delay(250);
+                if (!WindowReparentingService.IsWindowAlive(hostHwnd)) return;
+
+                CandidateWindowInfo? match = null;
+                foreach (var c in rep.EnumerateCandidateWindows())
+                {
+                    if (before.Contains(c.Handle.ToInt64())) continue;
+                    if (c.Handle == hostHwnd) continue;
+
+                    bool classMatches = !string.IsNullOrEmpty(preferredClass) &&
+                                        string.Equals(c.ClassName, preferredClass, StringComparison.OrdinalIgnoreCase);
+                    bool procMatches = !string.IsNullOrEmpty(expectedProcess) &&
+                                       string.Equals(c.ProcessName, expectedProcess, StringComparison.OrdinalIgnoreCase);
+
+                    if (classMatches) { match = c; break; }
+                    if (procMatches && match == null) match = c;
+                }
+
+                if (match != null)
+                {
+                    // Brief pause so Office/Notepad finishes creating its client frame.
+                    await System.Threading.Tasks.Task.Delay(250);
+                    PostMessageW(hostHwnd, WM_APP_ATTACH_HWND, match.Handle, IntPtr.Zero);
+                    return;
+                }
+            }
+        });
     }
 
     private void CloseTabAt(int index)
@@ -2243,6 +2492,10 @@ public sealed class GroupHostWindow : IDisposable
                 {
                 case WM_APP_RENAME_TAB:
                     self.PromptRenameActiveTab();
+                    return IntPtr.Zero;
+                case WM_APP_ATTACH_HWND:
+                    if (wParam != IntPtr.Zero && WindowReparentingService.IsWindowAlive(wParam))
+                        self.AddWindow(wParam);
                     return IntPtr.Zero;
                 case WM_DISPLAYCHANGE:
                 case WM_DPICHANGED:
