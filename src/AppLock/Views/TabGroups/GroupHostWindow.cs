@@ -51,6 +51,7 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_MOUSELEAVE = 0x02A3;
     private const uint WM_MOUSEHOVER = 0x02A1;
     private const uint WM_MOUSEWHEEL = 0x020A;
+    private const uint WM_MOUSEHWHEEL = 0x020E;
     private const uint WM_MBUTTONDOWN = 0x0207;
     private const uint WM_DISPLAYCHANGE = 0x007E;
     private const uint WM_DPICHANGED = 0x02E0;
@@ -2441,7 +2442,10 @@ public sealed class GroupHostWindow : IDisposable
 
     private void OnMouseWheel(int wheelDelta)
     {
-        int step = (wheelDelta > 0 ? -1 : 1) * 72;
+        if (wheelDelta == 0) return;
+        int step = (int)Math.Round((-wheelDelta / 120.0) * 72.0);
+        if (step == 0) step = wheelDelta > 0 ? -12 : 12;
+
         if (Orientation == TabOrientation.Vertical)
         {
             if (_verticalMaxScroll <= 0) return;
@@ -2464,8 +2468,23 @@ public sealed class GroupHostWindow : IDisposable
         }
     }
 
-    private static IntPtr TryLaunchOfficeViaCom(string key)
+    private void OnMouseHWheel(int wheelDelta)
     {
+        if (Orientation != TabOrientation.Horizontal || _tabMaxScroll <= 0 || wheelDelta == 0) return;
+        // WM_MOUSEHWHEEL convention: positive delta scrolls right, negative scrolls left.
+        int step = (int)Math.Round((wheelDelta / 120.0) * 72.0);
+        if (step == 0) step = wheelDelta > 0 ? 12 : -12;
+        int next = Math.Clamp(_tabScrollOffset + step, 0, _tabMaxScroll);
+        if (next != _tabScrollOffset)
+        {
+            _tabScrollOffset = next;
+            InvalidateRect(Handle, IntPtr.Zero, false);
+        }
+    }
+
+    private static IntPtr TryLaunchOfficeViaCom(string key, out bool comLaunched)
+    {
+        comLaunched = false;
         try
         {
             if (key == "excel")
@@ -2475,8 +2494,10 @@ public sealed class GroupHostWindow : IDisposable
                 dynamic app = Activator.CreateInstance(t)!;
                 app.Visible = true;
                 app.Workbooks.Add(); // Opens genuine "Book1" blank workbook
-                int hwndVal = (int)app.Hwnd;
-                return new IntPtr(hwndVal);
+                comLaunched = true;
+                try { return new IntPtr((int)app.Hwnd); } catch { }
+                try { return new IntPtr((long)app.Hwnd); } catch { }
+                return IntPtr.Zero;
             }
             if (key == "powerpoint")
             {
@@ -2484,9 +2505,14 @@ public sealed class GroupHostWindow : IDisposable
                 if (t == null) return IntPtr.Zero;
                 dynamic app = Activator.CreateInstance(t)!;
                 app.Visible = -1; // msoTrue
+                // Always mark launched before creating/reading HWND so we never open a duplicate window via CLI fallback.
+                comLaunched = true;
                 app.Presentations.Add(-1); // Opens genuine "Presentation1" blank presentation
-                int hwndVal = (int)app.HWND;
-                return new IntPtr(hwndVal);
+                try { return new IntPtr((int)app.ActiveWindow.HWND); } catch { }
+                try { return new IntPtr((long)app.ActiveWindow.HWND); } catch { }
+                try { return new IntPtr((int)app.HWND); } catch { }
+                try { return new IntPtr((long)app.HWND); } catch { }
+                return IntPtr.Zero;
             }
             if (key == "word")
             {
@@ -2495,8 +2521,10 @@ public sealed class GroupHostWindow : IDisposable
                 dynamic app = Activator.CreateInstance(t)!;
                 app.Visible = true;
                 app.Documents.Add(); // Opens genuine "Document1" blank document
-                int hwndVal = (int)app.ActiveWindow.Hwnd;
-                return new IntPtr(hwndVal);
+                comLaunched = true;
+                try { return new IntPtr((int)app.ActiveWindow.Hwnd); } catch { }
+                try { return new IntPtr((long)app.ActiveWindow.Hwnd); } catch { }
+                return IntPtr.Zero;
             }
         }
         catch { }
@@ -2520,7 +2548,7 @@ public sealed class GroupHostWindow : IDisposable
         {
             _ = System.Threading.Tasks.Task.Run(async () =>
             {
-                IntPtr officeHwnd = TryLaunchOfficeViaCom(key);
+                IntPtr officeHwnd = TryLaunchOfficeViaCom(key, out bool comLaunched);
                 if (officeHwnd != IntPtr.Zero && WindowReparentingService.IsWindowAlive(officeHwnd))
                 {
                     await System.Threading.Tasks.Task.Delay(key == "powerpoint" ? 600 : 300);
@@ -2528,13 +2556,6 @@ public sealed class GroupHostWindow : IDisposable
                     return;
                 }
 
-                string fallbackArgs = key switch
-                {
-                    "word" => "/w",
-                    "excel" => "/x",
-                    "powerpoint" => "/B",
-                    _ => ""
-                };
                 string preferredCls = key switch
                 {
                     "word" => "OpusApp",
@@ -2542,16 +2563,28 @@ public sealed class GroupHostWindow : IDisposable
                     "powerpoint" => "PPTFrameClass",
                     _ => ""
                 };
-                try
+
+                // Only launch via CLI if COM did NOT already start the Office app — otherwise we open two windows!
+                if (!comLaunched)
                 {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    string fallbackArgs = key switch
                     {
-                        FileName = exe,
-                        Arguments = fallbackArgs,
-                        UseShellExecute = true
-                    });
+                        "word" => "/w",
+                        "excel" => "/x",
+                        "powerpoint" => "/B",
+                        _ => ""
+                    };
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = exe,
+                            Arguments = fallbackArgs,
+                            UseShellExecute = true
+                        });
+                    }
+                    catch { return; }
                 }
-                catch { return; }
 
                 var rep = new WindowReparentingService();
                 for (int attempt = 0; attempt < 60; attempt++)
@@ -2865,6 +2898,12 @@ public sealed class GroupHostWindow : IDisposable
                 {
                     short wheelDelta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
                     self.OnMouseWheel(wheelDelta);
+                    return IntPtr.Zero;
+                }
+                case WM_MOUSEHWHEEL:
+                {
+                    short hWheelDelta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
+                    self.OnMouseHWheel(hWheelDelta);
                     return IntPtr.Zero;
                 }
                 case WM_LBUTTONDOWN:
