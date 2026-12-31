@@ -53,6 +53,8 @@ internal sealed class TabPreviewFlyout : IDisposable
     private IntPtr _previewBmp;
     private int _previewWidth;
     private int _previewHeight;
+    private IntPtr _dwmThumb;
+    private bool _dwmRegistered;
     private int _height = CompactHeight;
     private bool _disposed;
 
@@ -100,6 +102,38 @@ internal sealed class TabPreviewFlyout : IDisposable
         }
 
         SetWindowPos(_hwnd, HWND_TOPMOST, x, y, Width, _height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+        // When the window cannot be captured (common for hidden tabs), ask DWM for a live
+        // thumbnail instead. It works for many apps that PrintWindow cannot capture.
+        if (_previewBmp == IntPtr.Zero && windowHandle != IntPtr.Zero && IsWindow(windowHandle))
+        {
+            if (DwmRegisterThumbnail(_hwnd, windowHandle, out IntPtr thumb) == 0 && thumb != IntPtr.Zero)
+            {
+                _dwmRegistered = true;
+                _dwmThumb = thumb;
+                var props = new DWM_THUMBNAIL_PROPERTIES
+                {
+                    dwFlags = 0x00000001 | 0x00000004 | 0x00000008 | 0x00000010,
+                    rcDestination = new RECT { Left = ThumbLeft, Top = ThumbTop, Right = ThumbLeft + ThumbWidth, Bottom = ThumbTop + ThumbHeight },
+                    opacity = 255,
+                    fVisible = true,
+                    fSourceClientAreaOnly = false
+                };
+                if (DwmUpdateThumbnailProperties(thumb, ref props) == 0)
+                {
+                    _height = FullHeight;
+                    ApplyRegion();
+                    SetWindowPos(_hwnd, HWND_TOPMOST, x, y, Width, _height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+                else
+                {
+                    DwmUnregisterThumbnail(thumb);
+                    _dwmRegistered = false;
+                    _dwmThumb = IntPtr.Zero;
+                }
+            }
+        }
+
         InvalidateRect(_hwnd, IntPtr.Zero, false);
     }
 
@@ -189,6 +223,12 @@ internal sealed class TabPreviewFlyout : IDisposable
 
     private void ReleasePreview()
     {
+        if (_dwmRegistered && _dwmThumb != IntPtr.Zero)
+        {
+            try { DwmUnregisterThumbnail(_dwmThumb); } catch { }
+        }
+        _dwmRegistered = false;
+        _dwmThumb = IntPtr.Zero;
         if (_previewDc != IntPtr.Zero)
         {
             DeleteDC(_previewDc);
@@ -222,17 +262,20 @@ internal sealed class TabPreviewFlyout : IDisposable
             SetBkMode(hdc, TRANSPARENT);
             int textTop;
 
-            if (_previewBmp != IntPtr.Zero && _previewDc != IntPtr.Zero)
+            if ((_previewBmp != IntPtr.Zero && _previewDc != IntPtr.Zero) || _dwmRegistered)
             {
                 var thumb = new RECT { Left = ThumbLeft, Top = ThumbTop, Right = ThumbLeft + ThumbWidth, Bottom = ThumbTop + ThumbHeight };
                 IntPtr thumbBrush = CreateSolidBrush(0x0018181Au);
                 FillRect(hdc, ref thumb, thumbBrush);
                 DeleteObject(thumbBrush);
 
-                int saved = SetStretchBltMode(hdc, HALFTONE);
-                StretchBlt(hdc, thumb.Left, thumb.Top, ThumbWidth, ThumbHeight,
-                    _previewDc, 0, 0, _previewWidth, _previewHeight, SRCCOPY);
-                SetStretchBltMode(hdc, saved);
+                if (_previewBmp != IntPtr.Zero && _previewDc != IntPtr.Zero)
+                {
+                    int saved = SetStretchBltMode(hdc, HALFTONE);
+                    StretchBlt(hdc, thumb.Left, thumb.Top, ThumbWidth, ThumbHeight,
+                        _previewDc, 0, 0, _previewWidth, _previewHeight, SRCCOPY);
+                    SetStretchBltMode(hdc, saved);
+                }
 
                 var thumbBorder = CreatePen(0, 1, 0x003A3A3Eu);
                 IntPtr oldPen = SelectObject(hdc, thumbBorder);
@@ -327,6 +370,21 @@ internal sealed class TabPreviewFlyout : IDisposable
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DWM_THUMBNAIL_PROPERTIES
+    {
+        public uint dwFlags;
+        public RECT rcDestination;
+        public RECT rcSource;
+        public byte opacity;
+        [MarshalAs(UnmanagedType.Bool)] public bool fVisible;
+        [MarshalAs(UnmanagedType.Bool)] public bool fSourceClientAreaOnly;
+    }
+
+    [DllImport("dwmapi.dll")] private static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr thumb);
+    [DllImport("dwmapi.dll")] private static extern int DwmUpdateThumbnailProperties(IntPtr thumb, ref DWM_THUMBNAIL_PROPERTIES props);
+    [DllImport("dwmapi.dll")] private static extern int DwmUnregisterThumbnail(IntPtr thumb);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct PAINTSTRUCT

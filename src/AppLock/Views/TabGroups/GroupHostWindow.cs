@@ -38,6 +38,7 @@ public sealed class GroupHostWindow : IDisposable
     private const uint WM_LBUTTONDBLCLK = 0x0203;
     private const uint WM_LBUTTONUP = 0x0202;
     private const uint WM_MOUSEMOVE = 0x0200;
+    private const uint WM_RBUTTONUP = 0x0205;
     private const uint WM_MOUSELEAVE = 0x02A3;
     private const uint WM_MOUSEHOVER = 0x02A1;
     private const uint WM_MBUTTONDOWN = 0x0207;
@@ -89,6 +90,8 @@ public sealed class GroupHostWindow : IDisposable
     private bool _hoveredCollapseToggle;
     private bool _hoveredAddTab;
     private bool _hoveredCloseAll;
+    private bool _hoveredTabMenu;
+    private RECT _tabMenuRect;
     private TabPreviewFlyout? _previewFlyout;
     private bool _trackingMouseLeave;
     private int _draggingTabIndex = -1;
@@ -1008,6 +1011,7 @@ public sealed class GroupHostWindow : IDisposable
             _orientToggleRect = default;
             _collapseToggleRect = default;
             _addTabRect = default;
+            _tabMenuRect = default;
             _closeAllRect = default;
 
             var settings = ServiceContainer.Settings.TabGroups;
@@ -1173,6 +1177,21 @@ public sealed class GroupHostWindow : IDisposable
                 if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
                 SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
                 DrawTextW(hdc, "+", 1, ref _addTabRect, 0x00000025);
+
+                // Dropdown button for tab actions (close variants and ungroup).
+                int menuSize = Math.Min(24, stripHeight - 10);
+                int menuLeft = Math.Min(_addTabRect.Right + 2, _orientToggleRect.Left - menuSize - 6);
+                _tabMenuRect = new RECT
+                {
+                    Left = menuLeft,
+                    Top = (stripHeight - menuSize) / 2,
+                    Right = menuLeft + menuSize,
+                    Bottom = (stripHeight + menuSize) / 2
+                };
+                if (_hoveredTabMenu)
+                    DrawRoundedRect(hdc, _tabMenuRect, 6, 0x0038383Au, 0x00505054u);
+                SetTextColor(hdc, _hoveredTabMenu ? 0x00FFFFFFu : 0x00CCCCCCu);
+                DrawTextW(hdc, "\u25BE", 1, ref _tabMenuRect, 0x00000025);
             }
             finally
             {
@@ -1469,17 +1488,19 @@ public sealed class GroupHostWindow : IDisposable
         bool newHoverOrient = _orientToggleRect.Right > _orientToggleRect.Left && PointInRect(x, y, _orientToggleRect);
         bool newHoverCollapse = _collapseToggleRect.Right > _collapseToggleRect.Left && PointInRect(x, y, _collapseToggleRect);
         bool newHoverAdd = _addTabRect.Right > _addTabRect.Left && PointInRect(x, y, _addTabRect);
+        bool newHoverTabMenu = _tabMenuRect.Right > _tabMenuRect.Left && PointInRect(x, y, _tabMenuRect);
         bool newHoverCloseAll = _closeAllRect.Right > _closeAllRect.Left && PointInRect(x, y, _closeAllRect);
 
         if (newHoverTab != _hoveredTabIndex || newHoverClose != _hoveredCloseIndex ||
             newHoverOrient != _hoveredOrientToggle || newHoverCollapse != _hoveredCollapseToggle ||
-            newHoverAdd != _hoveredAddTab || newHoverCloseAll != _hoveredCloseAll)
+            newHoverAdd != _hoveredAddTab || newHoverTabMenu != _hoveredTabMenu || newHoverCloseAll != _hoveredCloseAll)
         {
             _hoveredTabIndex = newHoverTab;
             _hoveredCloseIndex = newHoverClose;
             _hoveredOrientToggle = newHoverOrient;
             _hoveredCollapseToggle = newHoverCollapse;
             _hoveredAddTab = newHoverAdd;
+            _hoveredTabMenu = newHoverTabMenu;
             _hoveredCloseAll = newHoverCloseAll;
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
@@ -1539,13 +1560,14 @@ public sealed class GroupHostWindow : IDisposable
     {
         _trackingMouseLeave = false;
         _previewFlyout?.Hide();
-        if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle || _hoveredAddTab || _hoveredCloseAll)
+        if (_hoveredTabIndex != -1 || _hoveredCloseIndex != -1 || _hoveredOrientToggle || _hoveredCollapseToggle || _hoveredAddTab || _hoveredTabMenu || _hoveredCloseAll)
         {
             _hoveredTabIndex = -1;
             _hoveredCloseIndex = -1;
             _hoveredOrientToggle = false;
             _hoveredCollapseToggle = false;
             _hoveredAddTab = false;
+            _hoveredTabMenu = false;
             _hoveredCloseAll = false;
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
@@ -1574,6 +1596,12 @@ public sealed class GroupHostWindow : IDisposable
         if (_addTabRect.Right > _addTabRect.Left && PointInRect(x, y, _addTabRect))
         {
             ShowAddWindowMenu();
+            return;
+        }
+
+        if (_tabMenuRect.Right > _tabMenuRect.Left && PointInRect(x, y, _tabMenuRect))
+        {
+            ShowTabActionsMenu();
             return;
         }
 
@@ -1630,6 +1658,69 @@ public sealed class GroupHostWindow : IDisposable
         var chosen = AddWindowMenu.Show(Handle, pt.X, pt.Y, available);
         if (chosen != null)
             AddWindow(chosen.Handle);
+    }
+
+    private void ShowTabActionsMenu()
+    {
+        bool hasActive = _activeIndex >= 0 && _activeIndex < _tabs.Count;
+        var items = new List<TabActionItem>
+        {
+            new("Close tab", "Alt + F4", hasActive),
+            new("Close other tabs", string.Empty, _tabs.Count > 1),
+            new("Close tabs to the left", string.Empty, hasActive && _activeIndex > 0),
+            new("Close tabs to the right", string.Empty, hasActive && _activeIndex < _tabs.Count - 1),
+            new("Close all windows in this group", string.Empty, _tabs.Count > 0),
+            new("Ungroup this group", string.Empty, _tabs.Count > 0),
+        };
+        GetCursorPos(out var pt);
+        int choice = TabActionsMenu.Show(Handle, pt.X, pt.Y, items);
+        if (choice < 0) return;
+
+        switch (choice)
+        {
+            case 0:
+                CloseTabAt(_activeIndex);
+                break;
+            case 1:
+                CloseTabsExcept(_activeIndex);
+                break;
+            case 2:
+                for (int i = 0; i < _activeIndex && i < _tabs.Count; i++) CloseTabAt(i);
+                break;
+            case 3:
+                for (int i = _activeIndex + 1; i < _tabs.Count; i++) CloseTabAt(i);
+                break;
+            case 4:
+                CloseAllTabs();
+                break;
+            case 5:
+                UngroupAll();
+                break;
+        }
+    }
+
+    private void CloseTabAt(int index)
+    {
+        if (index < 0 || index >= _tabs.Count) return;
+        var hwnd = new IntPtr(_tabs[index].Handle);
+        if (WindowReparentingService.IsWindowAlive(hwnd))
+            PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private void CloseTabsExcept(int keepIndex)
+    {
+        for (int i = 0; i < _tabs.Count; i++)
+        {
+            if (i != keepIndex) CloseTabAt(i);
+        }
+    }
+
+    private void UngroupAll()
+    {
+        // Detach restores each window to a normal top-level window without closing it.
+        int guard = 0;
+        while (_tabs.Count > 0 && !_disposed && guard++ < 64)
+            DetachTabAt(0);
     }
 
     private void OnLeftButtonUp()
@@ -1736,6 +1827,9 @@ public sealed class GroupHostWindow : IDisposable
                     return IntPtr.Zero;
                 case WM_LBUTTONUP:
                     self.OnLeftButtonUp();
+                    return IntPtr.Zero;
+                case WM_RBUTTONUP:
+                    self.ShowTabActionsMenu();
                     return IntPtr.Zero;
                 case WM_PARENTNOTIFY:
                     int notifyEvent = (int)(wParam.ToInt64() & 0xFFFF);
