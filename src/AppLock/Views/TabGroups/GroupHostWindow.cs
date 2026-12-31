@@ -923,8 +923,24 @@ public sealed class GroupHostWindow : IDisposable
             DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
             int textColor = 0x00EAEAEA;
             DwmSetWindowAttribute(Handle, DWMWA_TEXT_COLOR, ref textColor, sizeof(int));
+            // Windows 11 rounded corners for the custom caption frame.
+            int cornerPref = 2; // DWMWCP_ROUND
+            DwmSetWindowAttribute(Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref cornerPref, sizeof(int));
+            // Thin dark border around the rounded window.
+            int borderColor = 0x00404040;
+            DwmSetWindowAttribute(Handle, 34 /* DWMWA_BORDER_COLOR */, ref borderColor, sizeof(int));
         }
         catch { }
+    }
+
+    private static void FillClientBackground(IntPtr hwnd, IntPtr hdc)
+    {
+        if (hwnd == IntPtr.Zero || hdc == IntPtr.Zero) return;
+        if (!GetClientRect(hwnd, out var rc)) return;
+        bool bar = ServiceContainer.Settings.TabGroups.BackgroundBar;
+        IntPtr brush = CreateSolidBrush(bar ? 0x001E1E1Eu : 0x00171717u);
+        FillRect(hdc, ref rc, brush);
+        DeleteObject(brush);
     }
 
     private void DrawCaptionButtons(IntPtr hdc, int captionHeight)
@@ -1076,6 +1092,9 @@ public sealed class GroupHostWindow : IDisposable
             GetClientRect(Handle, out var rect);
             int width = rect.Right - rect.Left;
             int height = rect.Bottom - rect.Top;
+            // Fill the whole client area first. Uncovered pixels during resize then
+            // show the dark background instead of stale trails.
+            FillClientBackground(Handle, hdc);
             _tabRects.Clear();
             _orientToggleRect = default;
             _collapseToggleRect = default;
@@ -1985,8 +2004,14 @@ public sealed class GroupHostWindow : IDisposable
                 case WM_SIZE:
                 case WM_MOVE:
                     self.LayoutTabs();
+                    if (msg == WM_SIZE) InvalidateRect(self.Handle, IntPtr.Zero, false);
+                    return IntPtr.Zero;
+                case 0x0232: // WM_EXITSIZEMOVE
+                    self.LayoutTabs();
+                    InvalidateRect(self.Handle, IntPtr.Zero, false);
                     return IntPtr.Zero;
                 case WM_ERASEBKGND:
+                    FillClientBackground(hWnd, wParam);
                     return new IntPtr(1);
                 case WM_PAINT:
                     self.OnPaint();
