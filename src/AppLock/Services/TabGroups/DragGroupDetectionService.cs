@@ -196,10 +196,7 @@ public sealed class DragGroupDetectionService : IDisposable
     {
         try
         {
-            GetWindowThreadProcessId(hWnd, out uint pid);
-            if (pid == 0) return string.Empty;
-            using var p = Process.GetProcessById((int)pid);
-            return p.ProcessName;
+            return WindowReparentingService.ResolveWindowProcessName(hWnd, out _);
         }
         catch
         {
@@ -320,7 +317,7 @@ public sealed class DragGroupDetectionService : IDisposable
 
             if (!isHost)
             {
-                // Skip DWM-cloaked background/UWP/other-desktop windows.
+                // Skip DWM-cloaked background/other-desktop windows.
                 if (DwmGetWindowAttribute(hWnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
                     return true;
 
@@ -335,7 +332,7 @@ public sealed class DragGroupDetectionService : IDisposable
 
             string className = WindowReparentingService.GetWindowClassName(hWnd);
             if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or
-                "Windows.UI.Core.CoreWindow" or "ApplicationFrameWindow")
+                "Windows.UI.Core.CoreWindow")
                 return true;
 
             if (!isHost)
@@ -368,21 +365,15 @@ public sealed class DragGroupDetectionService : IDisposable
     private bool AreSameProcess(IntPtr a, IntPtr b)
     {
         if (_isGroupHost(b)) return false;
+        // Compare resolved app names so UWP frames (shared ApplicationFrameHost)
+        // match only when the real app process is the same.
+        string nameA = GetProcessName(a);
+        string nameB = GetProcessName(b);
+        if (!string.IsNullOrEmpty(nameA) && !string.IsNullOrEmpty(nameB))
+            return string.Equals(nameA, nameB, StringComparison.OrdinalIgnoreCase);
         GetWindowThreadProcessId(a, out uint pidA);
         GetWindowThreadProcessId(b, out uint pidB);
-        if (pidA == 0 || pidB == 0) return false;
-        if (pidA == pidB) return true;
-
-        try
-        {
-            using var pA = Process.GetProcessById((int)pidA);
-            using var pB = Process.GetProcessById((int)pidB);
-            return string.Equals(pA.ProcessName, pB.ProcessName, StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
+        return pidA != 0 && pidA == pidB;
     }
 
     public static bool IsShiftPressed() => (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;

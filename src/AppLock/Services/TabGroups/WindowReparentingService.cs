@@ -57,6 +57,62 @@ public sealed class WindowReparentingService
     private const int SECURITY_MANDATORY_HIGH_RID = 0x3000;
     private const int SECURITY_MANDATORY_SYSTEM_RID = 0x4000;
 
+    public const string UwpFrameClassName = "ApplicationFrameWindow";
+
+    public static bool IsUwpFrameClass(string? className) =>
+        string.Equals(className, UwpFrameClassName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Returns the real app process name for a window. UWP frames are owned by
+    /// ApplicationFrameHost; the real app runs in the CoreWindow child process.
+    /// </summary>
+    public static string ResolveWindowProcessName(IntPtr hWnd, out int processId)
+    {
+        GetWindowThreadProcessId(hWnd, out uint ownerPid);
+        processId = (int)ownerPid;
+        string className = GetWindowClassName(hWnd);
+        if (IsUwpFrameClass(className))
+        {
+            IntPtr core = FindUwpCoreWindow(hWnd);
+            if (core != IntPtr.Zero)
+            {
+                GetWindowThreadProcessId(core, out uint appPid);
+                string? appName = GetProcessNameById((int)appPid);
+                if (!string.IsNullOrWhiteSpace(appName)) return appName!;
+            }
+        }
+        return GetProcessNameById(processId) ?? string.Empty;
+    }
+
+    private static string? GetProcessNameById(int pid)
+    {
+        if (pid <= 0) return null;
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            return proc.ProcessName;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static IntPtr FindUwpCoreWindow(IntPtr frameHwnd)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(frameHwnd, (child, _) =>
+        {
+            if (string.Equals(GetWindowClassName(child), "Windows.UI.Core.CoreWindow", StringComparison.OrdinalIgnoreCase))
+            {
+                found = child;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     public List<CandidateWindowInfo> EnumerateCandidateWindows()
     {
         var results = new List<CandidateWindowInfo>();
@@ -89,17 +145,12 @@ public sealed class WindowReparentingService
             if (pid == currentPid && string.Equals(title, "Window Island", StringComparison.OrdinalIgnoreCase))
                 return true;
 
-            string procName = "Unknown";
-            try
-            {
-                using var proc = Process.GetProcessById((int)pid);
-                procName = proc.ProcessName;
-            }
-            catch { }
+            string procName = ResolveWindowProcessName(hWnd, out int _appPid);
+            if (string.IsNullOrWhiteSpace(procName)) procName = "Unknown";
 
             string integrity = GetProcessIntegrityLabel((int)pid, out int rid);
             bool isElevated = rid >= SECURITY_MANDATORY_HIGH_RID;
-            bool isUwpFrame = string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase);
+            bool isUwpFrame = IsUwpFrameClass(className);
 
             results.Add(new CandidateWindowInfo
             {
@@ -203,13 +254,8 @@ public sealed class WindowReparentingService
     public ReparentedWindowSnapshot CaptureSnapshot(IntPtr hWnd, TabPlacement placement)
     {
         GetWindowThreadProcessId(hWnd, out uint pid);
-        string procName = "Unknown";
-        try
-        {
-            using var p = Process.GetProcessById((int)pid);
-            procName = p.ProcessName;
-        }
-        catch { }
+        string procName = ResolveWindowProcessName(hWnd, out _);
+        if (string.IsNullOrWhiteSpace(procName)) procName = "Unknown";
 
         var wp = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
         GetWindowPlacement(hWnd, ref wp);
@@ -272,9 +318,10 @@ public sealed class WindowReparentingService
             ShowWindow(childHwnd, SW_RESTORE);
 
         // Office (Word/Excel/PowerPoint) does not relayout its ribbon/worksheet when it is
-        // reparented as a WS_CHILD. Dock those windows as owned top-level windows instead,
+        // reparented as a WS_CHILD. UWP frames (ApplicationFrameHost) also render and
+        // activate best as top-level windows. Dock them as owned top-level windows instead,
         // sitting exactly over the host content area below the tab strip.
-        if (IsOfficeWindowClass(className))
+        if (IsOfficeWindowClass(className) || IsUwpFrameClass(className))
             return ReparentAsOverlay(childHwnd, hostHwnd, snapshot, className);
 
         if (placement == TabPlacement.Integrated)
@@ -367,7 +414,7 @@ public sealed class WindowReparentingService
             Succeeded = true,
             LastWin32Error = 0,
             Snapshot = snapshot,
-            Message = $"Docked {snapshot.ProcessName} ({className}) as an owned window above the host (Office overlay mode)."
+            Message = $"Docked {snapshot.ProcessName} ({className}) as an owned window above the host (overlay mode)."
         };
     }
 
@@ -657,7 +704,7 @@ public sealed class WindowReparentingService
             reason = "Office custom ribbon chrome detected — using Place tabs above.";
             return false;
         }
-        if (string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase))
+        if (IsUwpFrameClass(className))
         {
             reason = "UWP packaged frame detected — using Place tabs above.";
             return false;
@@ -701,6 +748,9 @@ public sealed class WindowReparentingService
 
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
     [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr hWnd);

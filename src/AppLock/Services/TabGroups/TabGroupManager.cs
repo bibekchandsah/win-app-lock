@@ -384,10 +384,7 @@ public sealed class TabGroupManager
     {
         try
         {
-            GetWindowThreadProcessId(hWnd, out uint pid);
-            if (pid == 0) return string.Empty;
-            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
-            return p.ProcessName;
+            return WindowReparentingService.ResolveWindowProcessName(hWnd, out _);
         }
         catch
         {

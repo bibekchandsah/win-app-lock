@@ -57,6 +57,7 @@ public sealed class TabGroupsSettings
     public TabPlacement DefaultPlacement { get; set; } = TabPlacement.Above;
     public NativeTabHandling NativeTabs { get; set; } = NativeTabHandling.KeepBoth;
     public bool NativeTabsBlockListMigrated { get; set; }
+    public bool UwpBlockListMigrated { get; set; }
     public bool DefaultBlockListInitialized { get; set; }
     public TabOrientation DefaultOrientation { get; set; } = TabOrientation.Horizontal;
     public TabVisibility Visibility { get; set; } = TabVisibility.AlwaysVisible;

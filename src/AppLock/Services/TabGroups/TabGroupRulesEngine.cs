@@ -8,14 +8,14 @@ namespace AppLock.Services.TabGroups;
 
 /// <summary>
 /// Evaluates block/allow lists, custom grouping rules, and default exclusions
-/// (Explorer, Windows 11 Notepad, UWP frames, AppLock itself, known games/overlays).
+/// (AppLock itself, system shells, known games/overlays). UWP frames are supported
+/// and use the real app process name for rules and lists.
 /// </summary>
 public sealed class TabGroupRulesEngine
 {
     public static readonly string[] DefaultBlockedApps =
     {
         "AppLock",
-        "ApplicationFrameHost",
         "SystemSettings",
         "TextInputHost",
         "ShellExperienceHost",
@@ -34,6 +34,15 @@ public sealed class TabGroupRulesEngine
                 string.Equals(b?.Trim(), "notepad", StringComparison.OrdinalIgnoreCase));
         }
 
+        // UWP frames used to be blocked as ApplicationFrameHost. They now group by
+        // their real app process name, so remove the old host entry once.
+        if (!settings.UwpBlockListMigrated)
+        {
+            settings.UwpBlockListMigrated = true;
+            settings.BlockedAppIds.RemoveAll(b =>
+                string.Equals(b?.Trim(), "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase));
+        }
+
         if (settings.DefaultBlockListInitialized) return;
         settings.DefaultBlockListInitialized = true;
         if (settings.BlockedAppIds.Count > 0) return;
@@ -47,12 +56,6 @@ public sealed class TabGroupRulesEngine
         out string reason)
     {
         EnsureDefaultBlockList(settings);
-
-        if (string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase))
-        {
-            reason = $"{processName} is a UWP packaged frame and is excluded by default.";
-            return false;
-        }
 
         if (settings.AllowListModeEnabled)
         {

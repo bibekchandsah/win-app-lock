@@ -380,13 +380,7 @@ public sealed class TitleHoverRevealService : IDisposable
             string.Equals(WindowReparentingService.GetWindowTitle(hwnd), "Window Island", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        string procName = string.Empty;
-        try
-        {
-            using var proc = Process.GetProcessById((int)pid);
-            procName = proc.ProcessName;
-        }
-        catch { }
+        string procName = WindowReparentingService.ResolveWindowProcessName(hwnd, out _);
         if (string.IsNullOrEmpty(procName)) return false;
 
         if (!TabGroupRulesEngine.CanGroupWindow(_getSettings(), procName, cls, out _))
