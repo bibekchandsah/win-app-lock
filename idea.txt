@@ -871,7 +871,7 @@ githubRepoUpload "uploads",
   client id: 447764728363-3rf1e7u4a8o0arp1bernrds1p778gcs7.apps.googleusercontent.com
 
 
-show note button next to password manager and it will contain all notes from all path and require app lock to open,
+
 
 
 

@@ -22,11 +22,7 @@ public static class ToastReplyAutomation
     private const int UIA_ButtonControlTypeId = 50000;
     private const int UIA_EditControlTypeId = 50004;
     private const int UIA_ListItemControlTypeId = 50007;
-    private const int UIA_DocumentControlTypeId = 50030;
     private const int UIA_WindowControlTypeId = 50032;
-
-    private const int UIA_ValueIsReadOnlyPropertyId = 30046;
-    private const int UIA_IsTextEditPatternAvailablePropertyId = 30149;
 
     private const int UIA_InvokePatternId = 10000;
     private const int UIA_ValuePatternId = 10002;
@@ -141,79 +137,6 @@ public static class ToastReplyAutomation
         [PreserveSig] int Expand();
         [PreserveSig] int Collapse();
         [PreserveSig] int get_CurrentExpandCollapseState(out int retVal);
-    }
-
-    /// <summary>
-    /// Returns true only when the currently focused UI element in the foreground window
-    /// is an enabled, non-read-only text input box (Edit, editable Document, or any control
-    /// exposing a writable ValuePattern). Never logs reply text.
-    /// </summary>
-    public static bool IsFocusedElementEditableInput()
-    {
-        try
-        {
-            var type = Type.GetTypeFromCLSID(CLSID_CUIAutomation);
-            if (type == null) return false;
-            var uia = Activator.CreateInstance(type) as IUIAutomation;
-            if (uia == null) return false;
-
-            if (uia.GetFocusedElement(out var focused) != 0 || focused == null)
-                return false;
-
-            if (focused.get_CurrentIsEnabled(out int enabled) == 0 && enabled == 0)
-                return false;
-
-            if (focused.get_CurrentControlType(out int controlType) != 0)
-                return false;
-
-            // If ValuePattern is exposed, check whether it's writable (works for Edit, Document, and custom WebView2 inputs).
-            var valIid = typeof(IUIAutomationValuePattern).GUID;
-            bool hasValuePattern = focused.GetCurrentPatternAs(UIA_ValuePatternId, ref valIid, out object valObj) == 0 &&
-                                   valObj is IUIAutomationValuePattern valPattern;
-            if (hasValuePattern)
-            {
-                bool isReadOnly = ((IUIAutomationValuePattern)valObj).get_CurrentIsReadOnly(out int ro) == 0 && ro != 0;
-                if (isReadOnly) return false;
-                if (controlType == UIA_EditControlTypeId || controlType == UIA_DocumentControlTypeId)
-                    return true;
-            }
-
-            // Fallback check on the ValueIsReadOnly property (covers contenteditable / rich inputs).
-            if (focused.GetCurrentPropertyValue(UIA_ValueIsReadOnlyPropertyId, out object roVal) == 0 &&
-                roVal is bool roBool && roBool)
-            {
-                return false;
-            }
-
-            if (controlType == UIA_EditControlTypeId)
-                return true;
-
-            if (controlType == UIA_DocumentControlTypeId)
-            {
-                if (focused.GetCurrentPropertyValue(UIA_IsTextEditPatternAvailablePropertyId, out object teVal) == 0 &&
-                    teVal is bool hasTextEdit && hasTextEdit)
-                {
-                    return true;
-                }
-
-                // Some WebView2 / Chromium chat editors omit TextEditPattern; check accessible name hints.
-                if (focused.get_CurrentName(out string? name) == 0 && !string.IsNullOrWhiteSpace(name))
-                {
-                    string lower = name.ToLowerInvariant();
-                    if (lower.Contains("message") || lower.Contains("reply") || lower.Contains("type") ||
-                        lower.Contains("write") || lower.Contains("chat") || lower.Contains("comment"))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private static void SendWinN()

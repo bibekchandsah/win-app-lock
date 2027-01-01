@@ -67,57 +67,79 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
-                <StackPanel Spacing="14">
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock Text="Enable Tab Groups"
-                                       FontSize="15"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                            <TextBlock x:Name="StatusSummaryText"
-                                       Text="Off"
-                                       FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                        <ToggleSwitch Grid.Column="1"
-                                      x:Name="EnabledToggle"
-                                      OffContent="Off"
-                                      OnContent="On"
-                                      Toggled="EnabledToggle_Toggled"/>
-                    </Grid>
+                    Padding="20">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE7E8;" FontSize="14"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                  VerticalAlignment="Center"/>
+                        <TextBlock Text="Tab Groups"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="Turn grouping on or off, and restore windows when needed."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
-                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                    <StackPanel Spacing="8">
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Enable Tab Groups"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock x:Name="StatusSummaryText"
+                                               Text="Off"
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="EnabledToggle"
+                                              MinWidth="0"
+                                              OffContent=""
+                                              OnContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="EnabledToggle_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock Text="Panic restore"
-                                       FontSize="14"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                            <TextBlock x:Name="PanicStatusText"
-                                       Text="No windows are currently reparented by AppLock."
-                                       FontSize="12"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button x:Name="RestoreAllWindowsButton"
-                                    Content="Restore all windows"
-                                    Click="RestoreAllWindowsButton_Click"/>
-                            <Button x:Name="PanicRestoreButton"
-                                    Content="Disable Tab Groups &amp; restore all windows"
-                                    Click="PanicRestoreButton_Click"/>
-                        </StackPanel>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Panic restore"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock x:Name="PanicStatusText"
+                                               Text="No windows are currently reparented by AppLock."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button x:Name="RestoreAllWindowsButton"
+                                            Content="Restore all windows"
+                                            Click="RestoreAllWindowsButton_Click"/>
+                                    <Button x:Name="PanicRestoreButton"
+                                            Content="Disable Tab Groups &amp; restore all windows"
+                                            Click="PanicRestoreButton_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -126,18 +148,24 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
-                <StackPanel Spacing="14">
-                    <Grid>
+                    Padding="20">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="Create a tab group"
-                                       FontSize="15"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE710;" FontSize="14"
+                                          Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                          VerticalAlignment="Center"/>
+                                <TextBlock Text="Create a tab group"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
                             <TextBlock x:Name="ProcessIntegrityText"
                                        Text="Mode: Horizontal — Place tabs above"
                                        FontSize="12"
@@ -149,49 +177,71 @@
                                 VerticalAlignment="Center"/>
                     </Grid>
 
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Spacing="4">
-                            <TextBlock Text="First window"
-                                       FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ComboBox x:Name="FirstWindowCombo"
-                                      HorizontalAlignment="Stretch"
-                                      PlaceholderText="Select first window"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="4">
-                            <TextBlock Text="Second window"
-                                       FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ComboBox x:Name="SecondWindowCombo"
-                                      HorizontalAlignment="Stretch"
-                                      PlaceholderText="Select second window"/>
-                        </StackPanel>
-                    </Grid>
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,10">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="First window"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <ComboBox x:Name="FirstWindowCombo"
+                                              HorizontalAlignment="Stretch"
+                                              PlaceholderText="Select first window"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <TextBlock Text="Second window"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <ComboBox x:Name="SecondWindowCombo"
+                                              HorizontalAlignment="Stretch"
+                                              PlaceholderText="Select second window"/>
+                                </StackPanel>
+                            </Grid>
 
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button x:Name="CreateGroupButton"
-                                Content="Group selected windows"
-                                Style="{ThemeResource AccentButtonStyle}"
-                                Click="CreateGroupButton_Click"/>
-                        <Button x:Name="CloseAllGroupsButton"
-                                Content="Ungroup all open groups"
-                                Click="CloseAllGroupsButton_Click"
-                                IsEnabled="False"/>
-                    </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Button x:Name="CreateGroupButton"
+                                        Content="Group selected windows"
+                                        Style="{ThemeResource AccentButtonStyle}"
+                                        Click="CreateGroupButton_Click"/>
+                                <Button x:Name="CloseAllGroupsButton"
+                                        Content="Ungroup all open groups"
+                                        Click="CloseAllGroupsButton_Click"
+                                        IsEnabled="False"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
 
-                    <TextBox x:Name="ActivityLogBox"
-                             Header="Activity log"
-                             IsReadOnly="True"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             FontFamily="Consolas"
-                             FontSize="12"
-                             Height="160"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,10">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Activity log"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <TextBlock Text="Shows recent group actions and errors."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                            <TextBox x:Name="ActivityLogBox"
+                                     Margin="0,4,0,0"
+                                     IsReadOnly="True"
+                                     AcceptsReturn="True"
+                                     TextWrapping="Wrap"
+                                     FontFamily="Consolas"
+                                     FontSize="12"
+                                     Height="160"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Border>
 
@@ -200,17 +250,28 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
+                    Padding="20">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Taskbar &amp; hotkeys"
-                               FontSize="15"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE765;" FontSize="14"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                  VerticalAlignment="Center"/>
+                        <TextBlock Text="Taskbar &amp; hotkeys"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="Choose how grouped windows appear on the taskbar, and set the keys that switch or rename tabs."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
                     <TextBlock Text="How should taskbar buttons for grouped windows appear?"
                                FontSize="13"
+                               FontWeight="SemiBold"
                                TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
 
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
@@ -331,11 +392,11 @@
                         </Button>
                     </Grid>
 
-                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
-                            Padding="12">
+                            Padding="14,10">
                         <StackPanel Spacing="4">
                             <TextBlock Text="Switch between tabs"
                                        Style="{StaticResource SettingTitleTextStyle}"/>
@@ -363,11 +424,11 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
                             CornerRadius="8"
-                            Padding="12">
+                            Padding="14,10">
                         <StackPanel Spacing="4">
                             <TextBlock Text="Rename the active tab"
                                        Style="{StaticResource SettingTitleTextStyle}"/>
@@ -955,133 +1016,339 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
+                    Padding="20">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Advanced tab settings"
-                               FontSize="15"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Show a tab bar when the mouse hovers over the top of a title bar for ungrouped windows." FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="ShowHoverBarToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
-
-                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="Should tabs show individual close buttons?"
-                                   FontSize="13"
-                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ComboBox x:Name="CloseButtonsCombo"
-                                  Width="460"
-                                  HorizontalAlignment="Left"
-                                  SelectionChanged="AdvancedSetting_Changed">
-                            <ComboBoxItem Content="Always show close buttons"/>
-                            <ComboBoxItem Content="Only show a close button on the active tab"/>
-                            <ComboBoxItem Content="Never show close buttons"/>
-                            <ComboBoxItem Content="Only show a close button on mouseover"/>
-                        </ComboBox>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE713;" FontSize="14"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                  VerticalAlignment="Center"/>
+                        <TextBlock Text="Advanced tab settings"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
                     </StackPanel>
+                    <TextBlock Text="Fine-tune how tabs look and act."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
-                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                    <StackPanel Spacing="8">
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Show a tab bar on hover for ungrouped windows"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Show a tab bar when the mouse moves over the top of a window that is not in a group."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="ShowHoverBarToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Text="Do not paint a tab when only one tab exists for the group" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                            <TextBlock Text="This is not used for windows where Tab Groups is replacing the native tabs." FontSize="11.5" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                        <ToggleSwitch Grid.Column="1" x:Name="HideSingleTabToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Tab close buttons"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Choose when each tab shows its own close button."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          x:Name="CloseButtonsCombo"
+                                          Width="320"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="AdvancedSetting_Changed">
+                                    <ComboBoxItem Content="Always show close buttons"/>
+                                    <ComboBoxItem Content="Only show a close button on the active tab"/>
+                                    <ComboBoxItem Content="Never show close buttons"/>
+                                    <ComboBoxItem Content="Only show a close button on mouseover"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Make it easier to tell tabs apart by painting the window's icon on the tab" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="ShowTabIconsToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Hide the tab when the group has one window"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Do not show a tab when only one window is in the group. This does not apply when Tab Groups replaces the native tabs."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="HideSingleTabToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Allow each tab to have a different length based on caption text" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="VariableTabWidthToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Show window icons on tabs"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Paint the window icon on each tab so it is easier to tell tabs apart."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="ShowTabIconsToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Hide the caption text in the title bar of grouped windows with non custom title bars" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="HideCaptionTextToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Use different tab widths"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Let each tab change its width to fit its caption text."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="VariableTabWidthToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Show preview flyouts of inactive tabs on hover" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="ShowPreviewOnHoverToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Hide caption text in the title bar"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Hide the window caption in the title bar for grouped windows that do not have a custom title bar."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="HideCaptionTextToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Show a close all tabs button on the tab bar when tabs are above the window" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="ShowCloseAllButtonToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Show tab previews on hover"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Show a small preview of an inactive tab when you move the mouse over it."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="ShowPreviewOnHoverToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Tabs should have square corners rather than rounded ones" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="SquareTabsToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Show a Close all button"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Show a button that closes all tabs in the group. It appears when tabs are above the window."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="ShowCloseAllButtonToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not show the + next to the new tab" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="HideNewTabArrowToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Use square tab corners"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Draw tabs with square corners instead of rounded corners."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="SquareTabsToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not animate tabs" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="DisableTabAnimationsToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Hide the + button on new tabs"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Do not show the + symbol next to the new tab button."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="HideNewTabArrowToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="Do not draw line under integrated tab bar" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <ToggleSwitch Grid.Column="1" x:Name="HideIntegratedUnderlineToggle" OnContent="On" OffContent="Off" Toggled="AdvancedSetting_Toggled"/>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Turn off tab animations"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Tabs open, close, and move without animation."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="DisableTabAnimationsToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Hide the line under integrated tabs"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Do not draw a line under the tab bar when tabs are integrated into the title bar."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="HideIntegratedUnderlineToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="AdvancedSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -1090,70 +1357,212 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
+                    Padding="20">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Drag-to-group &amp; closing behavior"
-                               FontSize="15"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE7C2;" FontSize="14"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                  VerticalAlignment="Center"/>
+                        <TextBlock Text="Drag-to-group &amp; closing behavior"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="Choose how windows join groups and how tabs close."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <ComboBox Grid.Column="0"
-                                  x:Name="DragModeCombo"
-                                  Header="Manual grouping by drag and drop"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="GroupingSetting_Changed">
-                            <ComboBoxItem Content="Always group when dropped on title bar"/>
-                            <ComboBoxItem Content="Hold Shift or Ctrl to group"/>
-                            <ComboBoxItem Content="Off"/>
-                        </ComboBox>
-                        <ComboBox Grid.Column="1"
-                                  x:Name="DragDelayCombo"
-                                  Header="Hold delay threshold"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="GroupingSetting_Changed">
-                            <ComboBoxItem Content="Instant"/>
-                            <ComboBoxItem Content="Held for ~1/3 second"/>
-                            <ComboBoxItem Content="Held for ~1 second"/>
-                        </ComboBox>
-                    </Grid>
+                    <StackPanel Spacing="8">
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Manual grouping by drag and drop"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Choose when a dragged window joins a group after you drop it on another window."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          x:Name="DragModeCombo"
+                                          Width="320"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="GroupingSetting_Changed">
+                                    <ComboBoxItem Content="Always group when dropped on title bar"/>
+                                    <ComboBoxItem Content="Hold Shift or Ctrl to group"/>
+                                    <ComboBoxItem Content="Off"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
 
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <ComboBox Grid.Column="0"
-                                  x:Name="CloseBehaviorCombo"
-                                  Header="Close button behavior (hold Ctrl to override)"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="GroupingSetting_Changed">
-                            <ComboBoxItem Content="Closes the entire group"/>
-                            <ComboBoxItem Content="Closes only the active window"/>
-                        </ComboBox>
-                        <ComboBox Grid.Column="1"
-                                  x:Name="MiddleClickCombo"
-                                  Header="Middle-click on a tab"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="GroupingSetting_Changed">
-                            <ComboBoxItem Content="Nothing"/>
-                            <ComboBoxItem Content="Detach / close tab"/>
-                        </ComboBox>
-                    </Grid>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Hold delay threshold"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Choose how long you must hold a dragged window over a group before it joins."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          x:Name="DragDelayCombo"
+                                          Width="320"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="GroupingSetting_Changed">
+                                    <ComboBoxItem Content="Instant"/>
+                                    <ComboBoxItem Content="Held for ~1/3 second"/>
+                                    <ComboBoxItem Content="Held for ~1 second"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
 
-                    <ToggleSwitch x:Name="WholeWindowDropToggle"
-                                  Header="Use the entire window as a drop target (default: title bar only)"
-                                  Toggled="GroupingSetting_Toggled"/>
-                    <ToggleSwitch x:Name="DragCancelModifierToggle"
-                                  Header="Hold Ctrl, Shift, or Alt to cancel grouping in Always mode"
-                                  Toggled="GroupingSetting_Toggled"/>
-                    <ToggleSwitch x:Name="SameAppOnlyToggle"
-                                  Header="Only allow windows from the same app unless Shift is held"
-                                  Toggled="GroupingSetting_Toggled"/>
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Close button behavior"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Choose what the close button does. Hold Ctrl to do the other action."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          x:Name="CloseBehaviorCombo"
+                                          Width="320"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="GroupingSetting_Changed">
+                                    <ComboBoxItem Content="Closes the entire group"/>
+                                    <ComboBoxItem Content="Closes only the active window"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Middle-click on a tab"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Choose what happens when you click a tab with the middle mouse button."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          x:Name="MiddleClickCombo"
+                                          Width="320"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="GroupingSetting_Changed">
+                                    <ComboBoxItem Content="Nothing"/>
+                                    <ComboBoxItem Content="Detach / close tab"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Use the entire window as a drop target"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Drop a window anywhere on another window to group it. When off, drop it on the title bar only."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="WholeWindowDropToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="GroupingSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Cancel grouping with Ctrl, Shift, or Alt"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="In Always mode, hold Ctrl, Shift, or Alt when you drop a window to stop it from joining the group."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="DragCancelModifierToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="GroupingSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Group windows from the same app only"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Allow only windows from the same app to join a group. Hold Shift to group a different app."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="SameAppOnlyToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="GroupingSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -1162,40 +1571,139 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
+                    Padding="20">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Rules, block/allow list &amp; saved groups"
-                               FontSize="15"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8FD;" FontSize="14"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                  VerticalAlignment="Center"/>
+                        <TextBlock Text="Rules, block/allow list &amp; saved groups"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="Choose which apps can join groups and which apps never join."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 
-                    <ToggleSwitch x:Name="AutoGroupIdenticalToggle"
-                                  Header="Automatically group identical windows (same app + class)"
-                                  Toggled="RulesSetting_Toggled"/>
-                    <ToggleSwitch x:Name="GroupOnModifierToggle"
-                                  Header="Group newly opened windows when Ctrl is held"
-                                  Toggled="RulesSetting_Toggled"/>
-                    <ToggleSwitch x:Name="AllowListModeToggle"
-                                  Header="Only allow specified applications to be grouped (allow-list mode)"
-                                  Toggled="RulesSetting_Toggled"/>
-                    <ToggleSwitch x:Name="AllowBlankRulesToggle"
-                                  Header="Allow blank catch-all rules that group everything (off by default)"
-                                  Toggled="RulesSetting_Toggled"/>
+                    <StackPanel Spacing="8">
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Group identical windows automatically"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Group new windows from the same app with the same window class."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="AutoGroupIdenticalToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="RulesSetting_Toggled"/>
+                            </Grid>
+                        </Border>
 
-                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Group new windows when Ctrl is held"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="When you open a new window while holding Ctrl, add it to the active group."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="GroupOnModifierToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="RulesSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Only allow listed apps"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="When on, only apps in the allowed list below can join groups."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="AllowListModeToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="RulesSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Allow blank catch-all rules"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Let a rule with no app names match every app. This is off by default."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="AllowBlankRulesToggle"
+                                              MinWidth="0"
+                                              OnContent=""
+                                              OffContent=""
+                                              VerticalAlignment="Center"
+                                              Toggled="RulesSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            CornerRadius="6"
-                            Padding="12">
+                            CornerRadius="8"
+                            Padding="14,10">
                         <StackPanel Spacing="8">
                             <TextBlock Text="Custom grouping rules"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                            <TextBlock Text="A blank app list is a catch-all rule. Turn on 'Allow blank catch-all rules' to use blank rules."
-                                       FontSize="11.5"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <TextBlock Text="A blank app list is a catch-all rule. Turn on Allow blank catch-all rules to use blank rules."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
                             <StackPanel x:Name="CustomRulesPanel" Spacing="6"/>
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -1214,10 +1722,12 @@
                             <StackPanel Orientation="Horizontal" Spacing="16">
                                 <ToggleSwitch x:Name="NewRuleAlwaysGroupToggle"
                                               Header="Always group together"
-                                              OnContent="On" OffContent="Off"/>
+                                              MinWidth="0"
+                                              OnContent="" OffContent=""/>
                                 <ToggleSwitch x:Name="NewRuleNeverGroupToggle"
                                               Header="Never group"
-                                              OnContent="On" OffContent="Off"/>
+                                              MinWidth="0"
+                                              OnContent="" OffContent=""/>
                             </StackPanel>
                             <Button Content="Add rule"
                                     Click="AddCustomRule_Click"
@@ -1225,47 +1735,68 @@
                         </StackPanel>
                     </Border>
 
-                    <StackPanel Spacing="6">
-                        <TextBox x:Name="BlockedAppsBox"
-                                 Header="Blocked apps (comma-separated process names)"
-                                 TextWrapping="Wrap"
-                                 TextChanged="ListsTextBox_TextChanged"
-                                 PlaceholderText="AppLock, ApplicationFrameHost, SystemSettings"/>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <ComboBox Grid.Column="0"
-                                      x:Name="BlockAppPickerCombo"
-                                      HorizontalAlignment="Stretch"
-                                      PlaceholderText="Pick a running window/app to block"/>
-                            <Button Grid.Column="1"
-                                    Content="Add to blocked"
-                                    Click="AddBlockedAppFromPicker_Click"/>
-                        </Grid>
-                    </StackPanel>
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,10">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Blocked apps"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <TextBlock Text="Apps in this list never join a group. Use process names, separated by commas."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                            <TextBox x:Name="BlockedAppsBox"
+                                     Margin="0,4,0,0"
+                                     TextWrapping="Wrap"
+                                     TextChanged="ListsTextBox_TextChanged"
+                                     PlaceholderText="AppLock, ApplicationFrameHost, SystemSettings"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0"
+                                          x:Name="BlockAppPickerCombo"
+                                          HorizontalAlignment="Stretch"
+                                          PlaceholderText="Pick a running window/app to block"/>
+                                <Button Grid.Column="1"
+                                        Content="Add to blocked"
+                                        Click="AddBlockedAppFromPicker_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
 
-                    <StackPanel Spacing="6">
-                        <TextBox x:Name="AllowedAppsBox"
-                                 Header="Allowed apps (used only when allow-list mode is enabled)"
-                                 TextWrapping="Wrap"
-                                 TextChanged="ListsTextBox_TextChanged"
-                                 PlaceholderText="e.g. calc, mspaint"/>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <ComboBox Grid.Column="0"
-                                      x:Name="AllowAppPickerCombo"
-                                      HorizontalAlignment="Stretch"
-                                      PlaceholderText="Pick a running window/app to allow"/>
-                            <Button Grid.Column="1"
-                                    Content="Add to allowed"
-                                    Click="AddAllowedAppFromPicker_Click"/>
-                        </Grid>
-                    </StackPanel>
+                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,10">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Allowed apps"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <TextBlock Text="Apps that can join groups when allow-list mode is on. Use process names, separated by commas."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                            <TextBox x:Name="AllowedAppsBox"
+                                     Margin="0,4,0,0"
+                                     TextWrapping="Wrap"
+                                     TextChanged="ListsTextBox_TextChanged"
+                                     PlaceholderText="e.g. calc, mspaint"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0"
+                                          x:Name="AllowAppPickerCombo"
+                                          HorizontalAlignment="Stretch"
+                                          PlaceholderText="Pick a running window/app to allow"/>
+                                <Button Grid.Column="1"
+                                        Content="Add to allowed"
+                                        Click="AddAllowedAppFromPicker_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <Button x:Name="SaveListsButton"
                             Content="Save block/allow lists"
                             Click="SaveListsButton_Click"
@@ -1278,46 +1809,65 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
+                    Padding="20">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Active &amp; saved groups"
-                               FontSize="15"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0"
-                                   Text="Active groups"
-                                   FontSize="13"
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8A9;" FontSize="14"
+                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}"
+                                  VerticalAlignment="Center"/>
+                        <TextBlock Text="Active &amp; saved groups"
+                                   FontSize="14"
                                    FontWeight="SemiBold"
-                                   VerticalAlignment="Center"
-                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                        <Button Grid.Column="1"
-                                x:Name="RefreshActiveGroupsButton"
-                                Content="Refresh"
-                                Click="RefreshActiveGroups_Click"/>
-                    </Grid>
-                    <TextBlock x:Name="NoActiveGroupsText"
-                               Text="No tab groups are open right now."
-                               FontSize="12"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <StackPanel x:Name="ActiveGroupsPanel" Spacing="10"/>
-
-                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-
-                    <TextBlock Text="Saved groups"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                    <TextBlock Text="Saves Explorer folder paths and active browser URLs, then relaunches &amp; regroups them automatically."
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="See the groups that are open now and the groups you saved."
                                FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <StackPanel x:Name="SavedGroupsPanel" Spacing="8"/>
+
+                    <StackPanel Spacing="8">
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Active groups"
+                                               Style="{StaticResource SettingTitleTextStyle}"
+                                               VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1"
+                                            x:Name="RefreshActiveGroupsButton"
+                                            Content="Refresh"
+                                            Click="RefreshActiveGroups_Click"/>
+                                </Grid>
+                                <TextBlock x:Name="NoActiveGroupsText"
+                                           Text="No tab groups are open right now."
+                                           Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                <StackPanel x:Name="ActiveGroupsPanel" Spacing="10"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Saved groups"
+                                           Style="{StaticResource SettingTitleTextStyle}"/>
+                                <TextBlock Text="Saves Explorer folder paths and active browser URLs, then relaunches and regroups them automatically."
+                                           Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                <StackPanel x:Name="SavedGroupsPanel" Spacing="8" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -1326,24 +1876,36 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="18">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="What might not work (Beta limits)"
-                               FontSize="15"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                    <TextBlock Text="• UWP / Microsoft Store apps (e.g. Calculator) reject window reparenting (Win32 error 87) and are excluded by default."
-                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="• Admin-elevated apps cannot be grouped when AppLock runs non-elevated (Windows UIPI rule)."
-                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="• Exclusive-fullscreen games / DirectX apps are excluded by default to prevent black screens."
-                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="• Explorer and Windows 11 Notepad have native OS tabs. Integrated mode may fall back to tabs above, and the native tab row can stay visible."
-                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="• Saved groups relaunch apps only — unsaved documents or session state are not restored."
-                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="• Vertical tabs are deferred until horizontal mode is manually verified across mixed-DPI multi-monitor, Electron, Office, and sleep/resume scenarios (see docs/tabgroups-spike.md &amp; docs/tabgroups-compatibility.md)."
-                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    Padding="20">
+                <StackPanel Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE7BA;" FontSize="14"
+                                  Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                  VerticalAlignment="Center"/>
+                        <TextBlock Text="What might not work (Beta limits)"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="Some windows cannot be grouped. Here are the known limits."
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="• Some Microsoft Store apps still cannot be grouped. Games and admin-elevated apps can also fail to group."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="• Admin-elevated apps cannot be grouped when AppLock runs non-elevated (Windows UIPI rule)."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="• Exclusive-fullscreen games / DirectX apps are excluded by default to prevent black screens."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="• Explorer and Windows 11 Notepad have native OS tabs. Integrated mode may fall back to tabs above, and the native tab row can stay visible."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="• Saved groups relaunch apps only. Unsaved documents and session state are not restored."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="• Vertical tabs are in Beta. Test them with mixed-DPI monitors, Office apps, and sleep or resume before you use them every day."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
