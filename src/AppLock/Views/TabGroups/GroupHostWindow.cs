@@ -252,6 +252,31 @@ public sealed class GroupHostWindow : IDisposable
 
     private bool IsHostMaximized() => Handle != IntPtr.Zero && IsZoomed(Handle);
 
+    private static TabPlacement ResolveEffectivePlacement(
+        IntPtr hwnd,
+        string className,
+        TabPlacement requestedPlacement,
+        TabGroupsSettings settings)
+    {
+        bool isNativeTabbed = WindowReparentingService.IsNativeTabbedWindowClass(className);
+        if (isNativeTabbed)
+        {
+            if (settings.NativeTabs != NativeTabHandling.Replace)
+                return TabPlacement.Above;
+            return WindowReparentingService.CanSafelyIntegrate(hwnd, out _)
+                ? TabPlacement.Integrated
+                : TabPlacement.Above;
+        }
+
+        if (requestedPlacement == TabPlacement.Integrated &&
+            !WindowReparentingService.CanSafelyIntegrate(hwnd, out _))
+        {
+            return TabPlacement.Above;
+        }
+
+        return requestedPlacement;
+    }
+
     public void RefreshAppearance()
     {
         if (_disposed || Handle == IntPtr.Zero) return;
@@ -261,28 +286,27 @@ public sealed class GroupHostWindow : IDisposable
         if (Orientation == TabOrientation.Vertical && !_resizingSidebar)
             _sidebarWidth = Math.Clamp(settings.VerticalSidebarWidth, MinSidebarWidth, MaxSidebarWidth);
 
-        // Apply a changed default placement to open groups right away.
-        if (settings.DefaultPlacement != Placement)
+        // Always re-apply placement & native-tab rules to open tabs so toggling
+        // "Place tabs above / Integrate" or "Replace / Do not replace" updates immediately.
+        Placement = settings.DefaultPlacement;
+        foreach (var tab in _tabs)
         {
-            Placement = settings.DefaultPlacement;
-            foreach (var tab in _tabs)
+            if (tab.IsOverlay) continue;
+            var hwnd = new IntPtr(tab.Handle);
+            if (!WindowReparentingService.IsWindowAlive(hwnd)) continue;
+            var effective = ResolveEffectivePlacement(hwnd, tab.ClassName, Placement, settings);
+            if (effective != tab.Placement)
             {
-                if (tab.IsOverlay) continue;
-                var hwnd = new IntPtr(tab.Handle);
-                if (!WindowReparentingService.IsWindowAlive(hwnd)) continue;
-                var placement = Placement;
-                if (placement == TabPlacement.Integrated &&
-                    !WindowReparentingService.CanSafelyIntegrate(hwnd, out _))
-                    placement = TabPlacement.Above;
-                tab.Placement = placement;
-                WindowReparentingService.ApplyPlacementStyle(hwnd, tab, placement);
+                tab.Placement = effective;
+                WindowReparentingService.ApplyPlacementStyle(hwnd, tab, effective);
             }
         }
 
         UpdateHostTitle();
         LayoutTabs();
         TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
-        InvalidateRect(Handle, IntPtr.Zero, false);
+        RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0400 | 0x0001 | 0x0004 | 0x0080 | 0x0100);
+        TabsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void CycleTab(int delta = 1)
@@ -589,23 +613,19 @@ public sealed class GroupHostWindow : IDisposable
         if (_tabs.Exists(t => t.Handle == childHwnd.ToInt64()))
             return new ReparentOperationResult { Succeeded = false, Message = "Window is already in this group." };
 
-        TabPlacement effectivePlacement = Placement;
-        string fallbackNote = string.Empty;
+        var settings = ServiceContainer.Settings.TabGroups;
         string childClass = WindowReparentingService.GetWindowClassName(childHwnd);
-        bool preferIntegrated = effectivePlacement == TabPlacement.Integrated ||
-            (ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace &&
-             WindowReparentingService.IsNativeTabbedWindowClass(childClass));
-        if (preferIntegrated)
+        bool isNativeTabbed = WindowReparentingService.IsNativeTabbedWindowClass(childClass);
+        TabPlacement effectivePlacement = ResolveEffectivePlacement(childHwnd, childClass, Placement, settings);
+        string fallbackNote = string.Empty;
+        if (isNativeTabbed && settings.NativeTabs != NativeTabHandling.Replace && Placement == TabPlacement.Integrated)
         {
-            if (!WindowReparentingService.CanSafelyIntegrate(childHwnd, out string reason))
-            {
-                effectivePlacement = TabPlacement.Above;
-                fallbackNote = $" ({reason})";
-            }
-            else
-            {
-                effectivePlacement = TabPlacement.Integrated;
-            }
+            fallbackNote = " (native tabs kept visible per 'Do not replace tabs')";
+        }
+        else if (Placement == TabPlacement.Integrated && effectivePlacement == TabPlacement.Above &&
+                 !WindowReparentingService.CanSafelyIntegrate(childHwnd, out string reason))
+        {
+            fallbackNote = $" ({reason})";
         }
 
         GetClientRect(Handle, out var rect);
@@ -785,8 +805,8 @@ public sealed class GroupHostWindow : IDisposable
 
         bool replaceNative = ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace;
         bool hideNativeTabs = !active.IsOverlay &&
-            WindowReparentingService.IsNativeTabbedWindowClass(active.ClassName) &&
-            (replaceNative || active.Placement == TabPlacement.Integrated);
+            replaceNative &&
+            WindowReparentingService.IsNativeTabbedWindowClass(active.ClassName);
         int nativeTabCrop = hideNativeTabs ? Math.Max(32, 40 * (int)GetHostDpi() / 96) : 0;
 
         var expectedClientTopLeft = new POINT { X = left, Y = top - nativeTabCrop };
@@ -1135,10 +1155,11 @@ public sealed class GroupHostWindow : IDisposable
                 }
                 else
                 {
-                    // Hide the native Explorer/Notepad tab row in replace mode and in
-                    // integrated placement, so the host tabs do not appear twice.
-                    bool hideNativeTabs = WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName) &&
-                        (replaceNative || tab.Placement == TabPlacement.Integrated);
+                    // Hide the native Explorer/Notepad tab row only in Replace mode.
+                    // In "Do not replace tabs" mode, native tabs stay visible even when
+                    // default placement is Integrated.
+                    bool hideNativeTabs = replaceNative &&
+                        WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName);
                     int crop = hideNativeTabs ? nativeTabCrop : 0;
                     WindowReparentingService.PositionChildInHost(new IntPtr(tab.Handle), left, top, width, height, visible, crop);
                 }

@@ -257,9 +257,10 @@ public sealed partial class TabGroupsPage : Page
         }
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
         UpdateOptionCards();
+        TabGroupManager.Shared.RefreshAllAppearances();
         AppendAppearanceLog(s.NativeTabs == NativeTabHandling.Replace
             ? "File Explorer / Notepad tabs: replace mode (integrated when safe)."
-            : "File Explorer / Notepad tabs: keep both (native tabs and Tab Groups tabs).");
+            : "File Explorer / Notepad tabs: keep both (native tabs stay visible).");
     }
 
     private void VisibilityOption_Click(object sender, RoutedEventArgs e)
@@ -629,7 +630,7 @@ public sealed partial class TabGroupsPage : Page
                 var box = new TextBox
                 {
                     Text = (isBrowser || isExplorer)
-                        ? string.Join(Environment.NewLine, GroupPersistenceService.GetEffectiveUrls(member))
+                        ? string.Join("\r", GroupPersistenceService.GetEffectiveUrls(member))
                         : (string.IsNullOrWhiteSpace(member.TargetPath) ? member.Arguments : member.TargetPath),
                     PlaceholderText = isBrowser
                         ? "https://example.com\nhttps://github.com"
@@ -638,8 +639,11 @@ public sealed partial class TabGroupsPage : Page
                             : "Optional path or command-line args",
                     AcceptsReturn = isBrowser || isExplorer,
                     TextWrapping = (isBrowser || isExplorer) ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                    MinHeight = (isBrowser || isExplorer) ? 64 : 32
+                    MinHeight = (isBrowser || isExplorer) ? 68 : 32,
+                    MaxHeight = (isBrowser || isExplorer) ? 180 : 36
                 };
+                if (isBrowser || isExplorer)
+                    ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
                 editors.Add((member, box, isBrowser, isExplorer));
                 editPanel.Children.Add(box);
             }
