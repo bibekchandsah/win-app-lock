@@ -427,7 +427,39 @@ public sealed class WindowReparentingService
         return GetParent(hWnd) == targetParent;
     }
 
-    public static void PositionChildInHost(IntPtr childHwnd, int left, int top, int width, int height, bool visible, int cropTop = 0)
+    /// <summary>
+    /// Describes a rounded area in host client coordinates that a hosted window
+    /// must not paint in. The host draws the hovered unpinned sidebar there.
+    /// </summary>
+    public readonly struct RoundedWindowCutout
+    {
+        public RoundedWindowCutout(int left, int top, int right, int bottom, int radius, bool roundRight)
+        {
+            Left = left;
+            Top = top;
+            Right = right;
+            Bottom = bottom;
+            Radius = radius;
+            RoundRight = roundRight;
+        }
+
+        public int Left { get; }
+        public int Top { get; }
+        public int Right { get; }
+        public int Bottom { get; }
+        public int Radius { get; }
+        public bool RoundRight { get; }
+    }
+
+    public static void PositionChildInHost(
+        IntPtr childHwnd,
+        int left,
+        int top,
+        int width,
+        int height,
+        bool visible,
+        int cropTop = 0,
+        RoundedWindowCutout? cutout = null)
     {
         if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd)) return;
         ShowWindow(childHwnd, visible ? SW_SHOW : 0);
@@ -436,12 +468,22 @@ public sealed class WindowReparentingService
             int crop = Math.Max(0, cropTop);
             int w = Math.Max(100, width);
             int h = Math.Max(80, height);
-            if (crop > 0)
+            int windowH = h + crop;
+            if (crop > 0 || cutout.HasValue)
             {
-                // Move the child up by crop pixels and clip that top part with a window
-                // region. The native Explorer/Notepad tab row is then hidden, and the
-                // window still fills the host content area from its top edge.
-                IntPtr rgn = CreateRectRgn(0, crop, w, h + crop);
+                // Start with the full window area, minus the native tab row crop,
+                // then remove the rounded sidebar overlay area so the host sidebar
+                // is visible above the child and the child does not resize.
+                IntPtr rgn = CreateRectRgn(0, crop, w, windowH);
+                if (rgn != IntPtr.Zero && cutout is { } c)
+                {
+                    IntPtr cutRgn = CreateRoundedCutoutRegion(c, -left, -(top - crop), w, windowH);
+                    if (cutRgn != IntPtr.Zero)
+                    {
+                        CombineRgn(rgn, rgn, cutRgn, RGN_DIFF);
+                        DeleteObject(cutRgn);
+                    }
+                }
                 if (rgn != IntPtr.Zero)
                 {
                     if (SetWindowRgn(childHwnd, rgn, true) == 0)
@@ -458,9 +500,41 @@ public sealed class WindowReparentingService
                 left,
                 top - crop,
                 w,
-                h + crop,
+                windowH,
                 SWP_NOZORDER | SWP_NOACTIVATE);
         }
+    }
+
+    private const int RGN_OR = 2;
+    private const int RGN_DIFF = 4;
+
+    private static IntPtr CreateRoundedCutoutRegion(RoundedWindowCutout c, int offsetX, int offsetY, int windowW, int windowH)
+    {
+        int left = c.Left + offsetX;
+        int top = c.Top + offsetY;
+        int right = c.Right + offsetX;
+        int bottom = c.Bottom + offsetY;
+        // Clip the cutout to the window area so the region stays small.
+        left = Math.Max(0, left);
+        top = Math.Max(0, top);
+        right = Math.Min(windowW, right);
+        bottom = Math.Min(windowH, bottom);
+        if (right <= left || bottom <= top) return IntPtr.Zero;
+        int radius = Math.Min(c.Radius, Math.Min(right - left, bottom - top) / 2);
+        if (radius <= 0)
+            return CreateRectRgn(left, top, right, bottom);
+        IntPtr rgn = CreateRoundRectRgn(left, top, right, bottom, radius * 2, radius * 2);
+        if (rgn == IntPtr.Zero) return IntPtr.Zero;
+        // Square the corners on the host-frame side; keep the content side rounded.
+        IntPtr strip = c.RoundRight
+            ? CreateRectRgn(left, top, left + radius, bottom)
+            : CreateRectRgn(right - radius, top, right, bottom);
+        if (strip != IntPtr.Zero)
+        {
+            CombineRgn(rgn, rgn, strip, RGN_OR);
+            DeleteObject(strip);
+        }
+        return rgn;
     }
 
     /// <summary>
@@ -490,7 +564,15 @@ public sealed class WindowReparentingService
     /// <summary>
     /// Positions a top-level overlay tab (Office) over the host content area in screen coordinates.
     /// </summary>
-    public static void PositionOverlayInHost(IntPtr childHwnd, IntPtr hostHwnd, int left, int top, int width, int height, bool visible)
+    public static void PositionOverlayInHost(
+        IntPtr childHwnd,
+        IntPtr hostHwnd,
+        int left,
+        int top,
+        int width,
+        int height,
+        bool visible,
+        RoundedWindowCutout? cutout = null)
     {
         if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd)) return;
         if (!visible || IsIconic(hostHwnd))
@@ -501,14 +583,35 @@ public sealed class WindowReparentingService
 
         var origin = new POINT();
         ClientToScreen(hostHwnd, ref origin);
+        int w = Math.Max(100, width);
+        int h = Math.Max(80, height);
+        if (cutout is { } c)
+        {
+            IntPtr rgn = CreateRectRgn(0, 0, w, h);
+            if (rgn != IntPtr.Zero)
+            {
+                IntPtr cutRgn = CreateRoundedCutoutRegion(c, -left, -top, w, h);
+                if (cutRgn != IntPtr.Zero)
+                {
+                    CombineRgn(rgn, rgn, cutRgn, RGN_DIFF);
+                    DeleteObject(cutRgn);
+                }
+                if (SetWindowRgn(childHwnd, rgn, true) == 0)
+                    DeleteObject(rgn);
+            }
+        }
+        else
+        {
+            SetWindowRgn(childHwnd, IntPtr.Zero, true);
+        }
         ShowWindow(childHwnd, 4 /* SW_SHOWNOACTIVATE */);
         SetWindowPos(
             childHwnd,
             IntPtr.Zero,
             origin.X + left,
             origin.Y + top,
-            Math.Max(100, width),
-            Math.Max(80, height),
+            w,
+            h,
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
@@ -658,6 +761,10 @@ public sealed class WindowReparentingService
     private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+    [DllImport("gdi32.dll")]
+    private static extern int CombineRgn(IntPtr hrgnDst, IntPtr hrgnSrc1, IntPtr hrgnSrc2, int iMode);
     [DllImport("gdi32.dll")]
     private static extern bool DeleteObject(IntPtr hObject);
 

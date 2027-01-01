@@ -250,7 +250,11 @@ public sealed class GroupHostWindow : IDisposable
         int frame = IsHostMaximized() ? 0 : 4;
         if (Orientation == TabOrientation.Vertical)
         {
-            int sw = GetEffectiveSidebarWidth();
+            // Unpinned sidebars float above the child on hover. Keep the child
+            // at the collapsed rail width so hovering never resizes the child.
+            int sw = !ServiceContainer.Settings.TabGroups.VerticalPinned
+                ? CollapsedRailWidth
+                : GetEffectiveSidebarWidth();
             bool dockRight = ServiceContainer.Settings.TabGroups.VerticalDockSide == DockSide.Right;
             left = dockRight ? frame : sw;
             top = VerticalCaptionHeight;
@@ -282,6 +286,39 @@ public sealed class GroupHostWindow : IDisposable
         return dockRight
             ? new RECT { Left = Math.Max(0, clientW - sw), Top = VerticalCaptionHeight, Right = clientW - frame, Bottom = Math.Max(VerticalCaptionHeight, clientH - frame) }
             : new RECT { Left = frame, Top = VerticalCaptionHeight, Right = sw, Bottom = Math.Max(VerticalCaptionHeight, clientH - frame) };
+    }
+
+    private WindowReparentingService.RoundedWindowCutout? GetSidebarOverlayCutout(int clientW, int clientH)
+    {
+        if (Orientation != TabOrientation.Vertical) return null;
+        var s = ServiceContainer.Settings.TabGroups;
+        if (s.VerticalPinned) return null;
+        if (GetEffectiveSidebarWidth() <= CollapsedRailWidth) return null;
+        var sb = GetSidebarRect(clientW, clientH);
+        int radius = Math.Max(1, (int)Math.Round(8 * GetDpiScale()));
+        bool dockRight = s.VerticalDockSide == DockSide.Right;
+        return new WindowReparentingService.RoundedWindowCutout(
+            sb.Left, sb.Top, sb.Right, sb.Bottom, radius, roundRight: !dockRight);
+    }
+
+    private static IntPtr CreateRoundedSidebarRegion(RECT r, int radius, bool roundRight)
+    {
+        int w = r.Right - r.Left;
+        int h = r.Bottom - r.Top;
+        if (w <= 0 || h <= 0) return IntPtr.Zero;
+        radius = Math.Min(radius, Math.Min(w, h) / 2);
+        if (radius <= 0) return CreateRectRgn(r.Left, r.Top, r.Right, r.Bottom);
+        IntPtr rgn = CreateRoundRectRgn(r.Left, r.Top, r.Right, r.Bottom, radius * 2, radius * 2);
+        if (rgn == IntPtr.Zero) return IntPtr.Zero;
+        IntPtr strip = roundRight
+            ? CreateRectRgn(r.Left, r.Top, r.Left + radius, r.Bottom)
+            : CreateRectRgn(r.Right - radius, r.Top, r.Right, r.Bottom);
+        if (strip != IntPtr.Zero)
+        {
+            CombineRgn(rgn, rgn, strip, 2 /* RGN_OR */);
+            DeleteObject(strip);
+        }
+        return rgn;
     }
 
     private bool IsOnSidebarResizeEdge(int x, int clientW)
@@ -789,11 +826,12 @@ public sealed class GroupHostWindow : IDisposable
                 int crop = replaceNative && WindowReparentingService.IsNativeTabbedWindowClass(cls)
                     ? Math.Max(32, 40 * (int)GetHostDpi() / 96)
                     : 0;
+                var cutout = GetSidebarOverlayCutout(clientW, clientH);
                 _suppressChildSync = true;
                 try
                 {
-                    WindowReparentingService.PositionChildInHost(childHwnd, left, top, width + 1, height, true, crop);
-                    WindowReparentingService.PositionChildInHost(childHwnd, left, top, width, height, true, crop);
+                    WindowReparentingService.PositionChildInHost(childHwnd, left, top, width + 1, height, true, crop, cutout);
+                    WindowReparentingService.PositionChildInHost(childHwnd, left, top, width, height, true, crop, cutout);
                 }
                 finally { _suppressChildSync = false; }
             }
@@ -1263,6 +1301,7 @@ public sealed class GroupHostWindow : IDisposable
 
         bool replaceNative = ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace;
         int nativeTabCrop = Math.Max(32, 40 * (int)GetHostDpi() / 96);
+        var cutout = GetSidebarOverlayCutout(clientW, clientH);
         _suppressChildSync = true;
         try
         {
@@ -1272,7 +1311,7 @@ public sealed class GroupHostWindow : IDisposable
                 var tab = _tabs[i];
                 if (tab.IsOverlay)
                 {
-                    WindowReparentingService.PositionOverlayInHost(new IntPtr(tab.Handle), Handle, left, top, width, height, visible);
+                    WindowReparentingService.PositionOverlayInHost(new IntPtr(tab.Handle), Handle, left, top, width, height, visible, cutout);
                 }
                 else
                 {
@@ -1282,7 +1321,7 @@ public sealed class GroupHostWindow : IDisposable
                     bool hideNativeTabs = replaceNative &&
                         WindowReparentingService.IsNativeTabbedWindowClass(tab.ClassName);
                     int crop = hideNativeTabs ? nativeTabCrop : 0;
-                    WindowReparentingService.PositionChildInHost(new IntPtr(tab.Handle), left, top, width, height, visible, crop);
+                    WindowReparentingService.PositionChildInHost(new IntPtr(tab.Handle), left, top, width, height, visible, crop, cutout);
                 }
             }
         }
@@ -2044,6 +2083,21 @@ public sealed class GroupHostWindow : IDisposable
         double dpiScale = GetDpiScale();
         int iconSize = Math.Max(16, (int)Math.Round(16 * dpiScale));
 
+        // When the unpinned sidebar is revealed, clip painting to a rounded panel
+        // so the panel floats above the child window with rounded corners.
+        int overlaySavedDc = 0;
+        if (GetSidebarOverlayCutout(clientW, clientH) is { } overlayCut)
+        {
+            var clipRect = new RECT { Left = overlayCut.Left, Top = overlayCut.Top, Right = overlayCut.Right, Bottom = overlayCut.Bottom };
+            IntPtr clipRgn = CreateRoundedSidebarRegion(clipRect, overlayCut.Radius, overlayCut.RoundRight);
+            if (clipRgn != IntPtr.Zero)
+            {
+                overlaySavedDc = SaveDC(hdc);
+                ExtSelectClipRgn(hdc, clipRgn, 1 /* RGN_AND */);
+                DeleteObject(clipRgn);
+            }
+        }
+
         // Paint custom dark title bar with icon, title, and reliable min/max/close buttons
         // (avoids Windows 11 DWM dropping min/max buttons on non-client frame transitions).
         int capH = VerticalCaptionHeight;
@@ -2256,6 +2310,8 @@ public sealed class GroupHostWindow : IDisposable
             string addLabel = compactRail ? "+" : "+ Add window";
             DrawTextW(hdc, addLabel, addLabel.Length, ref _addTabRect, 0x00000025);
         }
+
+        if (overlaySavedDc != 0) RestoreDC(hdc, overlaySavedDc);
     }
 
     private void OnMouseHover()
@@ -3615,6 +3671,10 @@ public sealed class GroupHostWindow : IDisposable
     }
 
     [DllImport("gdi32.dll")] private static extern int SetGraphicsMode(IntPtr hdc, int iMode);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+    [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr hrgnDst, IntPtr hrgnSrc1, IntPtr hrgnSrc2, int iMode);
+    [DllImport("gdi32.dll")] private static extern int ExtSelectClipRgn(IntPtr hdc, IntPtr hrgn, int mode);
     [DllImport("gdi32.dll")] private static extern bool SetWorldTransform(IntPtr hdc, ref XFORM lpXform);
 
     [StructLayout(LayoutKind.Sequential)]
