@@ -133,6 +133,7 @@ public sealed class TabGroupManager
 
         // Neither is a group host yet — create a new group hosting both.
         var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement);
+        host.TabsChanged += (_, _) => GroupsChanged?.Invoke(this, EventArgs.Empty);
         host.GroupClosed += (_, _) =>
         {
             lock (_lock) _groups.Remove(host);
@@ -421,6 +422,7 @@ public sealed class TabGroupManager
         }
 
         var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement, hostX, hostY, hostW, hostH);
+        host.TabsChanged += (_, _) => GroupsChanged?.Invoke(this, EventArgs.Empty);
         host.GroupClosed += (_, _) =>
         {
             lock (_lock) _groups.Remove(host);
@@ -487,6 +489,7 @@ public sealed class TabGroupManager
         }
 
         var host = new GroupHostWindow(_tracking, ServiceContainer.Settings.TabGroups.DefaultPlacement, hostX, hostY, hostW, hostH);
+        host.TabsChanged += (_, _) => GroupsChanged?.Invoke(this, EventArgs.Empty);
         host.GroupClosed += (_, _) =>
         {
             lock (_lock) _groups.Remove(host);

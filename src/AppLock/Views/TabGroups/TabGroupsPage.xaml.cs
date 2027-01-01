@@ -453,9 +453,26 @@ public sealed partial class TabGroupsPage : Page
         AppendLog($"Added '{procName}' to the {listLabel} list.");
     }
 
-    private void SaveListsButton_Click(object sender, RoutedEventArgs e)
+    private async void SaveListsButton_Click(object sender, RoutedEventArgs e)
     {
         SaveAppLists(log: true);
+        if (SaveListsButton == null) return;
+        SaveListsButton.Content = "Saved";
+        await System.Threading.Tasks.Task.Delay(1500);
+        if (_isLoaded && SaveListsButton != null)
+            SaveListsButton.Content = "Save block/allow lists";
+    }
+
+    private async void RefreshActiveGroups_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshWindows();
+        RefreshUiState();
+        RenderSavedGroups();
+        if (RefreshActiveGroupsButton == null) return;
+        RefreshActiveGroupsButton.Content = "Refreshed";
+        await System.Threading.Tasks.Task.Delay(1500);
+        if (_isLoaded && RefreshActiveGroupsButton != null)
+            RefreshActiveGroupsButton.Content = "Refresh";
     }
 
     private void ListsTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -634,15 +651,17 @@ public sealed partial class TabGroupsPage : Page
                             .Select(u => GroupPersistenceService.NormalizeBrowserUrl(u) ?? u)
                             .Where(u => !string.IsNullOrWhiteSpace(u))
                             .ToList();
+                        string procName = System.IO.Path.GetFileNameWithoutExtension(member.ProcessPath);
                         member.TargetUrls = urls;
                         member.TargetPath = urls.FirstOrDefault() ?? string.Empty;
-                        member.Arguments = string.Empty;
+                        member.Arguments = urls.Count > 0 ? GroupPersistenceService.BuildBrowserArgumentsPublic(procName, urls) : string.Empty;
                     }
                     else if (isExplorer)
                     {
-                        member.TargetPath = (box.Text ?? string.Empty).Trim().Trim('"');
-                        member.TargetUrls.Clear();
-                        member.Arguments = string.Empty;
+                        string path = (box.Text ?? string.Empty).Trim().Trim('"');
+                        member.TargetPath = path;
+                        member.TargetUrls = new List<string>();
+                        member.Arguments = string.IsNullOrWhiteSpace(path) ? string.Empty : GroupPersistenceService.BuildExplorerArgumentsPublic(path);
                     }
                     else
                     {
@@ -853,6 +872,7 @@ public sealed partial class TabGroupsPage : Page
         base.OnNavigatedTo(e);
         RefreshWindows();
         RefreshUiState();
+        RenderSavedGroups();
     }
 
     private void OnStateChanged(object? sender, EventArgs e)

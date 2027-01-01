@@ -1050,7 +1050,8 @@
                                     Click="AddAllowedAppFromPicker_Click"/>
                         </Grid>
                     </StackPanel>
-                    <Button Content="Save block/allow lists"
+                    <Button x:Name="SaveListsButton"
+                            Content="Save block/allow lists"
                             Click="SaveListsButton_Click"
                             HorizontalAlignment="Left"/>
                 </StackPanel>
@@ -1068,10 +1069,22 @@
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
 
-                    <TextBlock Text="Active groups"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="Active groups"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <Button Grid.Column="1"
+                                x:Name="RefreshActiveGroupsButton"
+                                Content="Refresh"
+                                Click="RefreshActiveGroups_Click"/>
+                    </Grid>
                     <TextBlock x:Name="NoActiveGroupsText"
                                Text="No tab groups are open right now."
                                FontSize="12"

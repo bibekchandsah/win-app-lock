@@ -187,6 +187,11 @@ public sealed class GroupPersistenceService
         return urls;
     }
 
+    public static string BuildExplorerArgumentsPublic(string path) => BuildExplorerArguments(path);
+
+    public static string BuildBrowserArgumentsPublic(string procName, IReadOnlyList<string> urls) =>
+        BuildBrowserArguments(procName, urls);
+
     private static string BuildExplorerArguments(string path)
     {
         string trimmed = path.Trim().Trim('"');
