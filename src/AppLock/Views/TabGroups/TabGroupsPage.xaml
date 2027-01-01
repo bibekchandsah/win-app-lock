@@ -17,6 +17,16 @@
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}"/>
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
         </Style>
+        <Style x:Key="SettingTitleTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="SettingDescriptionTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </Style>
     </Page.Resources>
 
     <ScrollViewer Padding="28,24,28,32">
@@ -321,45 +331,69 @@
                         </Button>
                     </Grid>
 
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0"
-                                 x:Name="CycleHotkeyBox"
-                                 Header="Switch / cycle tabs hotkey (hold Shift to go backward)"
-                                 PlaceholderText="Ctrl+Tab"
-                                 TextChanged="HotkeyBox_TextChanged"/>
-                        <Button Grid.Column="1"
-                                Content="Check conflict"
-                                VerticalAlignment="Bottom"
-                                Click="CheckCycleHotkey_Click"/>
-                    </Grid>
-                    <TextBlock x:Name="CycleHotkeyStatusText"
-                               FontSize="11"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Switch between tabs"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <TextBlock Text="Press this key in a group to open the next tab. Hold Shift with it to open the previous tab."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                            <Grid ColumnSpacing="10" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0"
+                                         x:Name="CycleHotkeyBox"
+                                         PlaceholderText="e.g. Ctrl+Tab"
+                                         TextChanged="HotkeyBox_TextChanged"/>
+                                <Button Grid.Column="1"
+                                        Content="Check conflict"
+                                        VerticalAlignment="Center"
+                                        Click="CheckCycleHotkey_Click"/>
+                            </Grid>
+                            <TextBlock x:Name="CycleHotkeyStatusText"
+                                       Text="Click Check conflict to see if another app uses this shortcut."
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </Border>
 
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0"
-                                 x:Name="RenameHotkeyBox"
-                                 Header="Rename active tab hotkey"
-                                 PlaceholderText="Ctrl+Shift+F1"
-                                 TextChanged="HotkeyBox_TextChanged"/>
-                        <Button Grid.Column="1"
-                                Content="Check conflict"
-                                VerticalAlignment="Bottom"
-                                Click="CheckRenameHotkey_Click"/>
-                    </Grid>
-                    <TextBlock x:Name="RenameHotkeyStatusText"
-                               FontSize="11"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Rename the active tab"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <TextBlock Text="Press this key in a group to change the name of the active tab."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                            <Grid ColumnSpacing="10" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0"
+                                         x:Name="RenameHotkeyBox"
+                                         PlaceholderText="e.g. Ctrl+Shift+F1"
+                                         TextChanged="HotkeyBox_TextChanged"/>
+                                <Button Grid.Column="1"
+                                        Content="Check conflict"
+                                        VerticalAlignment="Center"
+                                        Click="CheckRenameHotkey_Click"/>
+                            </Grid>
+                            <TextBlock x:Name="RenameHotkeyStatusText"
+                                       Text="Click Check conflict to see if another app uses this shortcut."
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Border>
 
@@ -374,7 +408,7 @@
                                FontSize="15"
                                FontWeight="SemiBold"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                    <TextBlock Text="Edge-style sidebar docked on the left or right of the group window. Drag its inner edge to resize, click «/» to collapse to an icon rail, or click ⫿/⬌ on any group to switch between horizontal and vertical without losing tabs."
+                    <TextBlock Text="Show tabs in a sidebar on the left or right of the window. Drag the sidebar edge to change its width. Use the sidebar buttons to collapse it to an icon rail or to switch between horizontal and vertical tabs. You do not lose tabs when you switch."
                                FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -384,41 +418,70 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <ComboBox Grid.Column="0"
-                                  x:Name="DefaultOrientationCombo"
-                                  Header="Default orientation for new groups"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="VerticalSetting_Changed">
-                            <ComboBoxItem Content="Horizontal (top strip)"/>
-                            <ComboBoxItem Content="Vertical (sidebar)"/>
-                        </ComboBox>
-                        <ComboBox Grid.Column="1"
-                                  x:Name="VerticalDockSideCombo"
-                                  Header="Sidebar dock side"
-                                  HorizontalAlignment="Stretch"
-                                  SelectionChanged="VerticalSetting_Changed">
-                            <ComboBoxItem Content="Left"/>
-                            <ComboBoxItem Content="Right"/>
-                        </ComboBox>
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Text="Default orientation for new groups"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <ComboBox x:Name="DefaultOrientationCombo"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="VerticalSetting_Changed">
+                                <ComboBoxItem Content="Horizontal (top strip)"/>
+                                <ComboBoxItem Content="Vertical (sidebar)"/>
+                            </ComboBox>
+                            <TextBlock Text="Choose how new groups show their tabs. Existing groups keep their current layout."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="Sidebar position"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <ComboBox x:Name="VerticalDockSideCombo"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="VerticalSetting_Changed">
+                                <ComboBoxItem Content="Left"/>
+                                <ComboBoxItem Content="Right"/>
+                            </ComboBox>
+                            <TextBlock Text="Choose the side of the window where the sidebar sits."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                        </StackPanel>
                     </Grid>
 
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Slider Grid.Column="0"
-                                x:Name="VerticalWidthSlider"
-                                Header="Default sidebar width (px)"
-                                Minimum="160"
-                                Maximum="420"
-                                Value="240"
-                                ValueChanged="VerticalWidthSlider_ValueChanged"/>
-                        <ToggleSwitch Grid.Column="1"
-                                      x:Name="VerticalPinnedToggle"
-                                      Header="Pinned (off = auto-hide on edge)"
-                                      VerticalAlignment="Bottom"
-                                      Toggled="VerticalSetting_Toggled"/>
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="Sidebar width"
+                                           Style="{StaticResource SettingTitleTextStyle}"/>
+                                <TextBlock Grid.Column="1"
+                                           x:Name="VerticalWidthValueText"
+                                           Text="240 px"
+                                           FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </Grid>
+                            <Slider x:Name="VerticalWidthSlider"
+                                    Minimum="160"
+                                    Maximum="420"
+                                    Value="240"
+                                    ValueChanged="VerticalWidthSlider_ValueChanged"/>
+                            <TextBlock Text="Set the starting width of a new sidebar. Drag the sidebar edge to change it at any time."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="Keep the sidebar open"
+                                       Style="{StaticResource SettingTitleTextStyle}"/>
+                            <ToggleSwitch x:Name="VerticalPinnedToggle"
+                                          OnContent="On"
+                                          OffContent="Off"
+                                          Toggled="VerticalSetting_Toggled"/>
+                            <TextBlock Text="Turn on to keep the sidebar visible. Turn off to hide it until you move the mouse to the window edge."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"/>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -748,14 +811,58 @@
                         </Button>
                     </Grid>
 
-                    <StackPanel Orientation="Horizontal" Spacing="24">
-                        <ToggleSwitch x:Name="BackgroundBarToggle"
-                                      Header="Background bar under tabs"
-                                      Toggled="AppearanceSetting_Toggled"/>
-                        <ToggleSwitch x:Name="TallerTabsToggle"
-                                      Header="Taller tabs"
-                                      Toggled="AppearanceSetting_Toggled"/>
-                    </StackPanel>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Background bar under tabs"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Show a separate bar behind the tab row. This makes the tabs easier to see."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="BackgroundBarToggle"
+                                              VerticalAlignment="Center"
+                                              Toggled="AppearanceSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Taller tabs"
+                                               Style="{StaticResource SettingTitleTextStyle}"/>
+                                    <TextBlock Text="Use taller tabs in the top bar and sidebar. Each tab is easier to read and click."
+                                               Style="{StaticResource SettingDescriptionTextStyle}"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1"
+                                              x:Name="TallerTabsToggle"
+                                              VerticalAlignment="Center"
+                                              Toggled="AppearanceSetting_Toggled"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
                     <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
 

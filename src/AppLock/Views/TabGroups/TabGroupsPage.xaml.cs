@@ -288,6 +288,7 @@ public sealed partial class TabGroupsPage : Page
             DefaultOrientationCombo.SelectedIndex = (int)s.DefaultOrientation;
             VerticalDockSideCombo.SelectedIndex = (int)s.VerticalDockSide;
             VerticalWidthSlider.Value = Math.Clamp(s.VerticalSidebarWidth, 160, 420);
+            VerticalWidthValueText.Text = $"{(int)VerticalWidthSlider.Value} px";
             VerticalPinnedToggle.IsOn = s.VerticalPinned;
         }
         finally
@@ -312,7 +313,14 @@ public sealed partial class TabGroupsPage : Page
 
     private void VerticalSetting_Changed(object sender, SelectionChangedEventArgs e) => SaveVerticalSettings();
     private void VerticalSetting_Toggled(object sender, RoutedEventArgs e) => SaveVerticalSettings();
-    private void VerticalWidthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e) => SaveVerticalSettings();
+    private void VerticalWidthSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (VerticalWidthValueText != null)
+        {
+            VerticalWidthValueText.Text = $"{(int)Math.Round(e.NewValue)} px";
+        }
+        SaveVerticalSettings();
+    }
 
     private void LoadTaskbarHotkeySettings()
     {
