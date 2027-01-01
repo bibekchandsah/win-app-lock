@@ -285,14 +285,14 @@ internal sealed class TabActionsMenu
         _subParentIndex = parentIndex;
         _subHeight = MeasureItems(subItems, _subTops, _subHeights);
 
-        int x = _winX + _width - 2;
+        int x = _winX + _width - 4;
         int y = _winY + _itemTops[parentIndex] - PaddingV;
 
         var wa = new RECT();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, ref wa, 0);
         if (wa.Right > wa.Left && wa.Bottom > wa.Top)
         {
-            if (x + _subWidth > wa.Right) x = _winX - _subWidth + 2;
+            if (x + _subWidth > wa.Right) x = _winX - _subWidth + 4;
             if (y + _subHeight > wa.Bottom) y = wa.Bottom - _subHeight;
             if (x < wa.Left) x = wa.Left;
             if (y < wa.Top) y = wa.Top;
@@ -339,7 +339,7 @@ internal sealed class TabActionsMenu
 
     private static int HitTestIndex(int localX, int localY, int width, IReadOnlyList<TabActionItem> items, List<int> tops, List<int> heights)
     {
-        if (localX < 4 || localX > width - 4) return -1;
+        if (localX < 0 || localX > width) return -1;
         for (int i = 0; i < items.Count; i++)
         {
             if (items[i].IsSeparator) continue;
@@ -382,6 +382,20 @@ internal sealed class TabActionsMenu
 
             int idx = HitTestIndex(pt.X - _winX, pt.Y - _winY, _width, _items, _itemTops, _itemHeights);
             if (idx >= 0 && !_items[idx].Enabled) idx = -1;
+
+            // Keep the open submenu while the cursor moves near the boundary
+            // between the parent row and the submenu. This prevents the menu
+            // from closing on a small diagonal move toward the arrow.
+            if (_subHwnd != IntPtr.Zero && _subParentIndex >= 0 && _subParentIndex < _items.Count &&
+                idx != _subParentIndex &&
+                pt.Y >= _subY && pt.Y < _subY + _subHeight)
+            {
+                bool subOnRight = _subX >= _winX + _width - 16;
+                bool nearEdge = subOnRight
+                    ? pt.X >= _winX + _width - 48
+                    : pt.X <= _winX + 48;
+                if (nearEdge) return;
+            }
 
             if (idx != _hoverIndex)
             {
@@ -647,10 +661,12 @@ internal sealed class TabActionsMenu
                         self.PaintMenuWindow(hWnd, self._width, self._height, self._items, self._itemTops, self._itemHeights, self._hoverIndex);
                     return IntPtr.Zero;
                 case WM_MOUSEMOVE:
-                    if (!isSub) self.HandleMouseMoveScreen();
+                    // Use screen coordinates, so hover works even when the mouse
+                    // capture moves from the main menu to the submenu.
+                    self.HandleMouseMoveScreen();
                     return IntPtr.Zero;
                 case WM_LBUTTONDOWN:
-                    if (!isSub) self.HandleLeftButtonDownScreen();
+                    self.HandleLeftButtonDownScreen();
                     return IntPtr.Zero;
                 case WM_RBUTTONDOWN:
                     self._closed = true;
