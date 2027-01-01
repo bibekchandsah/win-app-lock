@@ -402,6 +402,21 @@ public sealed class WindowReparentingService
     {
         snapshot.IsOverlay = true;
 
+        // UWP frames draw a DWM title bar that ignores the sidebar cut-out region
+        // and shows as a black strip over the tab sidebar. Remove the frame styles
+        // so the UWP app fills the content area below the tab strip.
+        if (IsUwpFrameClass(className))
+        {
+            long uwpStyle = snapshot.OriginalStyle;
+            uwpStyle &= ~(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME |
+                WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_MAXIMIZE | WS_MINIMIZE);
+            uwpStyle |= WS_POPUP;
+            SetWindowLongPtr(childHwnd, GWL_STYLE, new IntPtr(uwpStyle));
+            TrySetDwmSquareBorderless(childHwnd, true);
+            SetWindowPos(childHwnd, IntPtr.Zero, 0, 0, 0, 0,
+                0x0002 /* SWP_NOMOVE */ | 0x0001 /* SWP_NOSIZE */ | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
         // Keep the window top-level and all of its frame styles intact; make the host its owner
         // so it stays above the host window and minimizes with it.
         SetLastError(0);
