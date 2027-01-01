@@ -2216,23 +2216,9 @@ public sealed class GroupHostWindow : IDisposable
         double dpiScale = GetDpiScale();
         int iconSize = Math.Max(16, (int)Math.Round(16 * dpiScale));
 
-        // When the unpinned sidebar is revealed, clip painting to a rounded panel
-        // so the panel floats above the child window with rounded corners.
-        int overlaySavedDc = 0;
-        if (GetSidebarOverlayCutout(clientW, clientH) is { } overlayCut)
-        {
-            var clipRect = new RECT { Left = overlayCut.Left, Top = overlayCut.Top, Right = overlayCut.Right, Bottom = overlayCut.Bottom };
-            IntPtr clipRgn = CreateRoundedSidebarRegion(clipRect, overlayCut.Radius, overlayCut.RoundRight);
-            if (clipRgn != IntPtr.Zero)
-            {
-                overlaySavedDc = SaveDC(hdc);
-                ExtSelectClipRgn(hdc, clipRgn, 1 /* RGN_AND */);
-                DeleteObject(clipRgn);
-            }
-        }
-
         // Paint custom dark title bar with icon, title, and reliable min/max/close buttons
         // (avoids Windows 11 DWM dropping min/max buttons on non-client frame transitions).
+        // The title bar always paints unclipped. The floating sidebar clip starts below it.
         int capH = VerticalCaptionHeight;
         int frame = IsHostMaximized() ? 0 : 4;
         var capRect = new RECT { Left = 0, Top = 0, Right = clientW, Bottom = capH };
@@ -2280,6 +2266,22 @@ public sealed class GroupHostWindow : IDisposable
         var capLine = new RECT { Left = 0, Top = capH - 1, Right = clientW, Bottom = capH };
         IntPtr divBrush = CreateSolidBrush(0x003D3D3Du);
         FillRect(hdc, ref capLine, divBrush);
+
+        // When the unpinned sidebar is revealed, clip painting to a rounded panel
+        // so the panel floats above the child window with rounded corners. The title
+        // bar above this point stays fully visible.
+        int overlaySavedDc = 0;
+        if (GetSidebarOverlayCutout(clientW, clientH) is { } overlayCut)
+        {
+            var clipRect = new RECT { Left = overlayCut.Left, Top = overlayCut.Top, Right = overlayCut.Right, Bottom = overlayCut.Bottom };
+            IntPtr clipRgn = CreateRoundedSidebarRegion(clipRect, overlayCut.Radius, overlayCut.RoundRight);
+            if (clipRgn != IntPtr.Zero)
+            {
+                overlaySavedDc = SaveDC(hdc);
+                ExtSelectClipRgn(hdc, clipRgn, 1 /* RGN_AND */);
+                DeleteObject(clipRgn);
+            }
+        }
 
         var sb = GetSidebarRect(clientW, clientH);
         FillRect(hdc, ref sb, bgBrush);
