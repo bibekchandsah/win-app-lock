@@ -979,7 +979,7 @@
                                   Header="Use the entire window as a drop target (default: title bar only)"
                                   Toggled="GroupingSetting_Toggled"/>
                     <ToggleSwitch x:Name="DragCancelModifierToggle"
-                                  Header="Hold Ctrl or Shift to cancel grouping with the entire-window drop target"
+                                  Header="Hold Ctrl, Shift, or Alt to cancel grouping in Always mode"
                                   Toggled="GroupingSetting_Toggled"/>
                     <ToggleSwitch x:Name="SameAppOnlyToggle"
                                   Header="Only allow windows from the same app unless Shift is held"

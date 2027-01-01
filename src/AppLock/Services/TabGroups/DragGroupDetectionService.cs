@@ -19,6 +19,7 @@ public sealed class DragGroupDetectionService : IDisposable
     private const int VK_LBUTTON = 0x01;
     private const int VK_SHIFT = 0x10;
     private const int VK_CONTROL = 0x11;
+    private const int VK_MENU = 0x12;
     private const int TitleBarHeightFallback = 42;
     private const int PollIntervalMs = 50;
 
@@ -123,12 +124,12 @@ public sealed class DragGroupDetectionService : IDisposable
         var settings = _getSettings();
         if (!settings.Enabled || settings.DragGroupMode == DragGroupMode.Off) return;
 
-        // In Always mode with the whole-window target, Ctrl or Shift cancels grouping
-        // so the user can drag a window without the grouping effect.
+        // In Always mode, Ctrl, Shift, or Alt cancels grouping so the user can
+        // drag a window without the grouping effect. This works for both the
+        // title-bar target and the whole-window target.
         if (settings.DragCancelWithModifier &&
             settings.DragGroupMode == DragGroupMode.Always &&
-            settings.UseWholeWindowAsDropTarget &&
-            (IsShiftPressed() || IsCtrlPressed()))
+            (IsShiftPressed() || IsCtrlPressed() || IsAltPressed()))
             return;
 
         if (settings.DragGroupMode == DragGroupMode.ModifierKey && !IsShiftPressed() && !IsCtrlPressed())
@@ -216,8 +217,7 @@ public sealed class DragGroupDetectionService : IDisposable
 
         if (settings.DragCancelWithModifier &&
             settings.DragGroupMode == DragGroupMode.Always &&
-            settings.UseWholeWindowAsDropTarget &&
-            (IsShiftPressed() || IsCtrlPressed()))
+            (IsShiftPressed() || IsCtrlPressed() || IsAltPressed()))
         {
             StopIndicator();
             return;
@@ -387,6 +387,7 @@ public sealed class DragGroupDetectionService : IDisposable
 
     public static bool IsShiftPressed() => (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     public static bool IsCtrlPressed() => (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    public static bool IsAltPressed() => (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
 
     private void StopPolling()
     {
