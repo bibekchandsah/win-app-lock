@@ -90,7 +90,10 @@ public sealed class GroupHostWindow : IDisposable
     private bool _disposed;
     private bool _isActiveWindow = true;
     private bool _hoverRevealed;
-    private bool _sidebarCollapsed;
+    private bool IsSidebarCollapsed =>
+        Orientation == TabOrientation.Vertical &&
+        !ServiceContainer.Settings.TabGroups.VerticalPinned &&
+        !_hoverRevealed;
     private bool _resizingSidebar;
     private int _resizeStartX;
     private int _resizeStartWidth;
@@ -172,9 +175,7 @@ public sealed class GroupHostWindow : IDisposable
     {
         var s = ServiceContainer.Settings.TabGroups;
         if (!s.VerticalPinned && !_hoverRevealed)
-            return 8; // thin edge hover zone for auto-hide
-        if (_sidebarCollapsed)
-            return CollapsedRailWidth;
+            return CollapsedRailWidth; // narrow icon rail; expands on hover
         return Math.Clamp(_sidebarWidth, MinSidebarWidth, MaxSidebarWidth);
     }
 
@@ -221,7 +222,7 @@ public sealed class GroupHostWindow : IDisposable
 
     private bool IsOnSidebarResizeEdge(int x, int clientW)
     {
-        if (Orientation != TabOrientation.Vertical || _sidebarCollapsed) return false;
+        if (Orientation != TabOrientation.Vertical || IsSidebarCollapsed) return false;
         var s = ServiceContainer.Settings.TabGroups;
         if (!s.VerticalPinned && !_hoverRevealed) return false;
         int sw = GetEffectiveSidebarWidth();
@@ -283,8 +284,12 @@ public sealed class GroupHostWindow : IDisposable
         var settings = ServiceContainer.Settings.TabGroups;
 
         // Apply a changed sidebar width to open vertical groups right away.
-        if (Orientation == TabOrientation.Vertical && !_resizingSidebar)
-            _sidebarWidth = Math.Clamp(settings.VerticalSidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+        if (Orientation == TabOrientation.Vertical)
+        {
+            if (!_resizingSidebar)
+                _sidebarWidth = Math.Clamp(settings.VerticalSidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+            if (!settings.VerticalPinned) _hoverRevealed = false;
+        }
 
         // Always re-apply placement & native-tab rules to open tabs so toggling
         // "Place tabs above / Integrate" or "Replace / Do not replace" updates immediately.
@@ -322,9 +327,17 @@ public sealed class GroupHostWindow : IDisposable
         uint tid = GetWindowThreadProcessId(target, out _);
         uint cur = GetCurrentThreadId();
         bool attached = tid != 0 && tid != cur && AttachThreadInput(cur, tid, true);
-        SetForegroundWindow(host);
-        SetFocus(target);
-        if (attached) AttachThreadInput(cur, tid, false);
+        try
+        {
+            if (GetForegroundWindow() != host)
+                SetForegroundWindow(host);
+            if (GetFocus() != target)
+                SetFocus(target);
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(cur, tid, false);
+        }
     }
 
     private void FocusActiveTab()
@@ -355,14 +368,9 @@ public sealed class GroupHostWindow : IDisposable
         if (target == IntPtr.Zero || target == Handle) return;
         // Only forward focus into windows that belong to this group host.
         if (GetAncestor(target, 2 /* GA_ROOT */) != Handle) return;
-        // Do not clobber internal mouse-down / Omnibox focus inside Chromium or Gecko
-        // windows once the host is already the foreground window.
-        string cls = WindowReparentingService.GetWindowClassName(target);
-        bool isBrowserSurface =
-            cls.StartsWith("Chrome_", StringComparison.OrdinalIgnoreCase) ||
-            cls.Equals("MozillaWindowClass", StringComparison.OrdinalIgnoreCase);
-        if (isBrowserSurface && GetForegroundWindow() == Handle)
-            return;
+        // FocusForeignWindow attaches thread input and only calls SetFocus when the
+        // target is not already focused, so browser Omnibox typing works without
+        // resetting an already-focused Chromium/Gecko control.
         FocusForeignWindow(Handle, target);
     }
 
@@ -1373,6 +1381,39 @@ public sealed class GroupHostWindow : IDisposable
         DeleteObject(pen);
     }
 
+    private void DrawPinToggleIcon(IntPtr hdc, RECT btn, bool pinned, bool hovered, uint accentColor)
+    {
+        DrawRoundedRect(hdc, btn, 6, hovered ? 0x00454545u : 0x002E2E2Eu, hovered ? 0x00606060u : 0x003D3D3Du);
+        int cx = (btn.Left + btn.Right) / 2;
+        int cy = (btn.Top + btn.Bottom) / 2;
+        uint color = pinned ? accentColor : 0x00B0B0B0u;
+        IntPtr brush = CreateSolidBrush(pinned ? color : 0x002E2E2Eu);
+        IntPtr pen = CreatePen(PS_SOLID, 2, color);
+        IntPtr oldBrush = SelectObject(hdc, brush);
+        IntPtr oldPen = SelectObject(hdc, pen);
+
+        // Simple pushpin: top cap, body and needle. A diagonal slash marks unpinned.
+        RoundRect(hdc, cx - 5, cy - 7, cx + 5, cy - 3, 4, 4);
+        MoveToEx(hdc, cx - 2, cy - 3, IntPtr.Zero);
+        LineTo(hdc, cx - 2, cy);
+        MoveToEx(hdc, cx + 2, cy - 3, IntPtr.Zero);
+        LineTo(hdc, cx + 2, cy);
+        MoveToEx(hdc, cx - 4, cy, IntPtr.Zero);
+        LineTo(hdc, cx + 4, cy);
+        MoveToEx(hdc, cx, cy, IntPtr.Zero);
+        LineTo(hdc, cx, cy + 7);
+        if (!pinned)
+        {
+            MoveToEx(hdc, cx - 7, cy + 7, IntPtr.Zero);
+            LineTo(hdc, cx + 7, cy - 7);
+        }
+
+        SelectObject(hdc, oldBrush);
+        SelectObject(hdc, oldPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+    }
+
     private void DrawOrientToggleIcon(IntPtr hdc, RECT btn, bool toVertical, bool hovered)
     {
         DrawRoundedRect(hdc, btn, 6, hovered ? 0x00454545u : 0x002E2E2Eu, hovered ? 0x00606060u : 0x003D3D3Du);
@@ -1983,18 +2024,7 @@ public sealed class GroupHostWindow : IDisposable
         FillRect(hdc, ref divider, divBrush);
         DeleteObject(divBrush);
 
-        // Auto-hide collapsed edge strip — nothing else to draw until hovered
-        if (!settings.VerticalPinned && !_hoverRevealed)
-        {
-            int midY = sb.Top + (sb.Bottom - sb.Top) / 2;
-            var hint = new RECT { Left = sb.Left + 2, Top = midY - 24, Right = sb.Right - 2, Bottom = midY + 24 };
-            IntPtr accentBrush = CreateSolidBrush(accentColor);
-            FillRect(hdc, ref hint, accentBrush);
-            DeleteObject(accentBrush);
-            return;
-        }
-
-        // Header bar with collapse toggle + switch-to-horizontal button
+        // Header bar with pin toggle + switch-to-horizontal button
         int headerTop = sb.Top;
         int headerBottom = headerTop + SidebarHeaderHeight;
         var headerBrush = CreateSolidBrush(0x002C2C2Cu);
@@ -2002,17 +2032,13 @@ public sealed class GroupHostWindow : IDisposable
         FillRect(hdc, ref headerRect, headerBrush);
         DeleteObject(headerBrush);
 
-        if (_sidebarCollapsed)
+        if (IsSidebarCollapsed)
         {
-            _collapseToggleRect = new RECT { Left = sb.Left + 6, Top = headerTop + 4, Right = sb.Right - 6, Bottom = headerBottom - 4 };
-            DrawRoundedRect(
-                hdc,
-                _collapseToggleRect,
-                6,
-                _hoveredCollapseToggle ? 0x00454545u : 0x002E2E2Eu,
-                _hoveredCollapseToggle ? 0x00606060u : 0x003D3D3Du);
-            SetTextColor(hdc, _hoveredCollapseToggle ? 0x00FFFFFFu : 0x00EAEAEAu);
-            DrawTextW(hdc, dockRight ? "«" : "»", 1, ref _collapseToggleRect, 0x00000025);
+            _orientToggleRect = default;
+            int pinSize = Math.Min(28, Math.Max(20, sb.Right - sb.Left - 8));
+            int pinLeft = sb.Left + Math.Max(2, (sb.Right - sb.Left - pinSize) / 2);
+            _collapseToggleRect = new RECT { Left = pinLeft, Top = headerTop + 4, Right = pinLeft + pinSize, Bottom = headerBottom - 4 };
+            DrawPinToggleIcon(hdc, _collapseToggleRect, pinned: false, _hoveredCollapseToggle, accentColor);
         }
         else
         {
@@ -2025,9 +2051,7 @@ public sealed class GroupHostWindow : IDisposable
             _collapseToggleRect = new RECT { Left = sb.Right - 30, Top = headerTop + 5, Right = sb.Right - 6, Bottom = headerBottom - 5 };
 
             DrawOrientToggleIcon(hdc, _orientToggleRect, toVertical: false, hovered: _hoveredOrientToggle);
-            DrawRoundedRect(hdc, _collapseToggleRect, 6, _hoveredCollapseToggle ? 0x00454545u : 0x002E2E2Eu, _hoveredCollapseToggle ? 0x00606060u : 0x003D3D3Du);
-            SetTextColor(hdc, 0x00EAEAEAu);
-            DrawTextW(hdc, dockRight ? "»" : "«", 1, ref _collapseToggleRect, 0x00000025);
+            DrawPinToggleIcon(hdc, _collapseToggleRect, pinned: settings.VerticalPinned, _hoveredCollapseToggle, accentColor);
         }
 
         // Tab rows with vertical scrolling
@@ -2063,9 +2087,10 @@ public sealed class GroupHostWindow : IDisposable
                 _ => true
             };
             var rowRect = new RECT { Left = sb.Left + 4, Top = y, Right = sb.Right - 4, Bottom = y + rowHeight - 2 };
-            var closeRect = _sidebarCollapsed || !showClose
+            var closeRect = IsSidebarCollapsed || !showClose
                 ? default
                 : new RECT { Left = rowRect.Right - CloseGlyphWidth - 2, Top = rowRect.Top, Right = rowRect.Right, Bottom = rowRect.Bottom };
+            bool closeHovered = showClose && i == _hoveredCloseIndex;
             var clippedRow = new RECT
             {
                 Left = rowRect.Left,
@@ -2090,11 +2115,16 @@ public sealed class GroupHostWindow : IDisposable
                 DeleteObject(accentBrush);
             }
 
+            if (showClose && closeHovered)
+            {
+                DrawRoundedRect(hdc, closeRect, settings.SquareTabs ? 0 : 5, 0x003B3BE0u, 0x003B3BE0u);
+            }
+
             IntPtr rowIcon = settings.ShowTabIcons ? GetTabIcon(_tabs[i]) : IntPtr.Zero;
             if (_fontRegular != IntPtr.Zero || _fontSemibold != IntPtr.Zero)
                 SelectObject(hdc, active && _fontSemibold != IntPtr.Zero ? _fontSemibold : _fontRegular);
             SetTextColor(hdc, active ? 0x00FFFFFFu : 0x00CCCCCCu);
-            if (_sidebarCollapsed)
+            if (IsSidebarCollapsed)
             {
                 if (rowIcon != IntPtr.Zero)
                 {
@@ -2124,7 +2154,10 @@ public sealed class GroupHostWindow : IDisposable
                 var textRect = new RECT { Left = vTextLeft, Top = rowRect.Top, Right = vTextRight, Bottom = rowRect.Bottom };
                 DrawTextW(hdc, label, label.Length, ref textRect, 0x00008024);
                 if (showClose)
+                {
+                    SetTextColor(hdc, closeHovered ? 0x00FFFFFFu : (active ? 0x00DDDDDDu : 0x00999999u));
                     DrawTextW(hdc, "×", 1, ref closeRect, 0x00000025);
+                }
             }
 
             y += rowHeight;
@@ -2138,7 +2171,7 @@ public sealed class GroupHostWindow : IDisposable
             _addTabRect = new RECT { Left = sb.Left + 6, Top = listBottom + 4, Right = sb.Right - 6, Bottom = listBottom + 34 };
             DrawRoundedRect(hdc, _addTabRect, 6, _hoveredAddTab ? 0x0038383Au : 0x00262628u, _hoveredAddTab ? 0x00505054u : 0x00343438u);
             SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
-            string addLabel = _sidebarCollapsed ? "+" : "+ Add window";
+            string addLabel = IsSidebarCollapsed ? "+" : "+ Add window";
             DrawTextW(hdc, addLabel, addLabel.Length, ref _addTabRect, 0x00000025);
         }
     }
@@ -2155,6 +2188,18 @@ public sealed class GroupHostWindow : IDisposable
             ClientToScreen(Handle, ref addPt);
             _buttonTooltip ??= new TabHostTooltip();
             _buttonTooltip.Show(addPt.X, addPt.Y, "New tab & actions");
+            return;
+        }
+
+        // Tooltip for the pin / unpin sidebar button
+        if (_hoveredCollapseToggle && _collapseToggleRect.Right > _collapseToggleRect.Left)
+        {
+            _previewFlyout?.Hide();
+            var pinPt = new POINT { X = _collapseToggleRect.Left, Y = _collapseToggleRect.Bottom + 4 };
+            ClientToScreen(Handle, ref pinPt);
+            _buttonTooltip ??= new TabHostTooltip();
+            string pinTip = ServiceContainer.Settings.TabGroups.VerticalPinned ? "Unpin sidebar" : "Pin sidebar";
+            _buttonTooltip.Show(pinPt.X, pinPt.Y, pinTip);
             return;
         }
 
@@ -2323,7 +2368,7 @@ public sealed class GroupHostWindow : IDisposable
             newHoverMin != _hoveredMin || newHoverMax != _hoveredMax || newHoverCaptionClose != _hoveredClose)
         {
             bool tabChanged = newHoverTab != _hoveredTabIndex;
-            bool tipTargetChanged = newHoverClose != _hoveredCloseIndex || newHoverAdd != _hoveredAddTab || newHoverCloseAll != _hoveredCloseAll;
+            bool tipTargetChanged = newHoverClose != _hoveredCloseIndex || newHoverAdd != _hoveredAddTab || newHoverCloseAll != _hoveredCloseAll || newHoverCollapse != _hoveredCollapseToggle;
             _hoveredTabIndex = newHoverTab;
             _hoveredCloseIndex = newHoverClose;
             _hoveredOrientToggle = newHoverOrient;
@@ -2338,7 +2383,7 @@ public sealed class GroupHostWindow : IDisposable
             if (tipTargetChanged)
             {
                 _buttonTooltip?.Hide();
-                if (newHoverAdd || newHoverClose >= 0 || newHoverCloseAll)
+                if (newHoverAdd || newHoverClose >= 0 || newHoverCloseAll || newHoverCollapse)
                     RearmMouseHoverTrack();
             }
 
@@ -2371,9 +2416,8 @@ public sealed class GroupHostWindow : IDisposable
             if (!s.VerticalPinned)
             {
                 bool dockRight = s.VerticalDockSide == DockSide.Right;
-                int revealEdge = dockRight ? clientW - 14 : 14;
-                bool nearEdge = dockRight ? x >= revealEdge : x <= revealEdge;
-                int expandedLimit = _sidebarCollapsed ? CollapsedRailWidth : Math.Clamp(_sidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+                bool nearEdge = dockRight ? x >= clientW - CollapsedRailWidth : x <= CollapsedRailWidth;
+                int expandedLimit = Math.Clamp(_sidebarWidth, MinSidebarWidth, MaxSidebarWidth);
                 bool insideExpanded = _hoverRevealed && (dockRight ? x >= clientW - expandedLimit : x <= expandedLimit);
                 bool shouldReveal = nearEdge || insideExpanded;
 
@@ -2402,6 +2446,14 @@ public sealed class GroupHostWindow : IDisposable
     private void OnMouseLeave()
     {
         _trackingMouseLeave = false;
+        if (Orientation == TabOrientation.Vertical &&
+            !ServiceContainer.Settings.TabGroups.VerticalPinned && _hoverRevealed)
+        {
+            // Unpinned sidebar collapses back to the icon rail when the mouse leaves it.
+            _hoverRevealed = false;
+            LayoutTabs();
+            InvalidateRect(Handle, IntPtr.Zero, false);
+        }
         _previewFlyout?.Hide();
         _buttonTooltip?.Hide();
         _previewShownForTab = -1;
@@ -2478,9 +2530,11 @@ public sealed class GroupHostWindow : IDisposable
 
         if (_collapseToggleRect.Right > _collapseToggleRect.Left && PointInRect(x, y, _collapseToggleRect))
         {
-            _sidebarCollapsed = !_sidebarCollapsed;
-            LayoutTabs();
-            InvalidateRect(Handle, IntPtr.Zero, false);
+            var s = ServiceContainer.Settings.TabGroups;
+            s.VerticalPinned = !s.VerticalPinned;
+            ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
+            if (!s.VerticalPinned) _hoverRevealed = false;
+            TabGroupManager.Shared.RefreshAllAppearances();
             return;
         }
 
@@ -3433,6 +3487,7 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr SetCapture(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetFocus();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
