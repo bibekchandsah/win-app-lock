@@ -49,11 +49,12 @@ public sealed class GroupPersistenceService
 
             if (IsExplorerWindow(procName, tab.ClassName))
             {
-                string? folder = TryGetExplorerFolderPath(new IntPtr(tab.Handle));
-                if (!string.IsNullOrWhiteSpace(folder))
+                var folders = TryGetExplorerFolderPaths(new IntPtr(tab.Handle));
+                if (folders.Count > 0)
                 {
-                    target = folder;
-                    args = BuildExplorerArguments(folder);
+                    targetUrls.AddRange(folders);
+                    target = folders[0];
+                    args = BuildExplorerArguments(folders[0]);
                 }
             }
             else if (BrowserProcessNames.Contains(procName))
@@ -117,6 +118,41 @@ public sealed class GroupPersistenceService
             }
 
             string procName = Path.GetFileNameWithoutExtension(member.ProcessPath);
+            if (IsExplorerProcess(procName))
+            {
+                var folders = GetEffectiveUrls(member);
+                if (folders.Count > 1)
+                {
+                    foreach (var folder in folders)
+                    {
+                        var existingF = SnapshotCandidateHandles(reparenting);
+                        existingF.UnionWith(claimed);
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo
+                            {
+                                FileName = member.ProcessPath,
+                                Arguments = BuildExplorerArguments(folder),
+                                UseShellExecute = true
+                            });
+                            logs.Add($"Launched explorer ({folder}).");
+                        }
+                        catch (Exception ex)
+                        {
+                            logs.Add($"Failed to launch explorer ({folder}): {ex.Message}");
+                            continue;
+                        }
+                        IntPtr fHwnd = await WaitForNewWindowAsync(reparenting, procName, existingF, timeoutMs: 8000);
+                        if (fHwnd != IntPtr.Zero)
+                        {
+                            claimed.Add(fHwnd);
+                            launchedItems.Add((fHwnd, null));
+                        }
+                    }
+                    continue;
+                }
+            }
+
             string args = BuildLaunchArguments(member, procName);
             var existing = SnapshotCandidateHandles(reparenting);
             existing.UnionWith(claimed);
@@ -286,16 +322,18 @@ public sealed class GroupPersistenceService
     }
 
     /// <summary>
-    /// Queries Shell.Application COM for the open folder path of a File Explorer HWND.
+    /// Queries Shell.Application COM for all open folder paths belonging to a File Explorer HWND
+    /// (captures multiple native Windows 11 Explorer tabs that share the same window handle).
     /// </summary>
-    private static string? TryGetExplorerFolderPath(IntPtr hWnd)
+    private static List<string> TryGetExplorerFolderPaths(IntPtr hWnd)
     {
+        var results = new List<string>();
         try
         {
             Type? shellType = Type.GetTypeFromProgID("Shell.Application");
-            if (shellType == null) return null;
+            if (shellType == null) return results;
             dynamic? shell = Activator.CreateInstance(shellType);
-            if (shell == null) return null;
+            if (shell == null) return results;
             dynamic windows = shell.Windows();
             long target = hWnd.ToInt64();
             int count = windows.Count;
@@ -308,6 +346,7 @@ public sealed class GroupPersistenceService
                     long winHwnd = Convert.ToInt64(win.HWND);
                     if (winHwnd != target) continue;
 
+                    string? found = null;
                     string? locUrl = null;
                     try { locUrl = win.LocationURL as string; } catch { }
                     if (!string.IsNullOrWhiteSpace(locUrl) && locUrl.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
@@ -316,21 +355,27 @@ public sealed class GroupPersistenceService
                         {
                             string local = new Uri(locUrl).LocalPath;
                             if (!string.IsNullOrWhiteSpace(local))
-                                return local;
+                                found = local;
                         }
                         catch { }
                     }
 
-                    string? folderPath = null;
-                    try { folderPath = win.Document?.Folder?.Self?.Path as string; } catch { }
-                    if (!string.IsNullOrWhiteSpace(folderPath))
-                        return folderPath;
+                    if (string.IsNullOrWhiteSpace(found))
+                    {
+                        try { found = win.Document?.Folder?.Self?.Path as string; } catch { }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(found) &&
+                        !results.Contains(found, StringComparer.OrdinalIgnoreCase))
+                    {
+                        results.Add(found);
+                    }
                 }
                 catch { }
             }
         }
         catch { }
-        return null;
+        return results;
     }
 
     /// <summary>

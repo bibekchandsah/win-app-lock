@@ -378,6 +378,20 @@ public sealed class WindowReparentingService
         else
             ShowWindow(hWnd, SW_SHOW);
 
+        // Force modern WinUI 3 / XAML / Chromium / Explorer windows to re-measure
+        // their native title bar and client surface (same effect as adding a new tab).
+        if (snapshot.OriginalShowCmd != 3 && !snapshot.IsOverlay)
+        {
+            SetWindowPos(hWnd, IntPtr.Zero, snapshot.OriginalLeft, snapshot.OriginalTop, width + 1, height,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            SetWindowPos(hWnd, IntPtr.Zero, snapshot.OriginalLeft, snapshot.OriginalTop, width, height,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
+        RedrawWindow(hWnd, IntPtr.Zero, IntPtr.Zero,
+            0x0400 /* RDW_FRAME */ | 0x0001 /* RDW_INVALIDATE */ | 0x0004 /* RDW_ERASE */ |
+            0x0080 /* RDW_ALLCHILDREN */ | 0x0100 /* RDW_UPDATENOW */);
+
         return GetParent(hWnd) == targetParent;
     }
 
@@ -603,6 +617,8 @@ public sealed class WindowReparentingService
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")]
+    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
     [DllImport("user32.dll")]
     private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
     [DllImport("gdi32.dll")]

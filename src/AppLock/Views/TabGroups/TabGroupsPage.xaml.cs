@@ -590,8 +590,13 @@ public sealed partial class TabGroupsPage : Page
                     if (urls.Count == 1) return $"• {label} — {urls[0]}";
                     return $"• {label} — (no URL saved — click Edit to add)";
                 }
-                if (GroupPersistenceService.IsExplorerProcess(proc) && string.IsNullOrWhiteSpace(m.TargetPath))
+                if (GroupPersistenceService.IsExplorerProcess(proc))
+                {
+                    var paths = GroupPersistenceService.GetEffectiveUrls(m);
+                    if (paths.Count > 1) return $"• {label} — {paths.Count} folder(s): {string.Join(", ", paths)}";
+                    if (paths.Count == 1) return $"• {label} — {paths[0]}";
                     return $"• {label} — (no folder path saved — click Edit to add)";
+                }
                 return string.IsNullOrWhiteSpace(m.TargetPath) ? $"• {label}" : $"• {label} — {m.TargetPath}";
             });
             stack.Children.Add(new TextBlock
@@ -611,7 +616,7 @@ public sealed partial class TabGroupsPage : Page
                 string header = isBrowser
                     ? $"{proc} — URLs (one per line for multiple tabs)"
                     : isExplorer
-                        ? $"{proc} — Folder path"
+                        ? $"{proc} — Folder paths (one per line for multiple tabs)"
                         : $"{proc} — Optional path or arguments";
 
                 editPanel.Children.Add(new TextBlock
@@ -623,17 +628,17 @@ public sealed partial class TabGroupsPage : Page
 
                 var box = new TextBox
                 {
-                    Text = isBrowser
+                    Text = (isBrowser || isExplorer)
                         ? string.Join(Environment.NewLine, GroupPersistenceService.GetEffectiveUrls(member))
-                        : (isExplorer ? member.TargetPath : (string.IsNullOrWhiteSpace(member.TargetPath) ? member.Arguments : member.TargetPath)),
+                        : (string.IsNullOrWhiteSpace(member.TargetPath) ? member.Arguments : member.TargetPath),
                     PlaceholderText = isBrowser
                         ? "https://example.com\nhttps://github.com"
                         : isExplorer
-                            ? @"D:\Projects"
+                            ? "D:\\Projects\nC:\\Users"
                             : "Optional path or command-line args",
-                    AcceptsReturn = isBrowser,
-                    TextWrapping = isBrowser ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                    MinHeight = isBrowser ? 64 : 32
+                    AcceptsReturn = isBrowser || isExplorer,
+                    TextWrapping = (isBrowser || isExplorer) ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    MinHeight = (isBrowser || isExplorer) ? 64 : 32
                 };
                 editors.Add((member, box, isBrowser, isExplorer));
                 editPanel.Children.Add(box);
@@ -658,10 +663,14 @@ public sealed partial class TabGroupsPage : Page
                     }
                     else if (isExplorer)
                     {
-                        string path = (box.Text ?? string.Empty).Trim().Trim('"');
-                        member.TargetPath = path;
-                        member.TargetUrls = new List<string>();
-                        member.Arguments = string.IsNullOrWhiteSpace(path) ? string.Empty : GroupPersistenceService.BuildExplorerArgumentsPublic(path);
+                        var paths = (box.Text ?? string.Empty)
+                            .Split(new[] { '\r', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                            .Select(p => p.Trim().Trim('"'))
+                            .Where(p => !string.IsNullOrWhiteSpace(p))
+                            .ToList();
+                        member.TargetUrls = paths;
+                        member.TargetPath = paths.FirstOrDefault() ?? string.Empty;
+                        member.Arguments = paths.Count > 0 ? GroupPersistenceService.BuildExplorerArgumentsPublic(paths[0]) : string.Empty;
                     }
                     else
                     {
