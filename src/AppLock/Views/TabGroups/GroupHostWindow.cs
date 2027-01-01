@@ -28,6 +28,7 @@ public sealed class GroupHostWindow : IDisposable
     private const int ResizeGripWidth = 6;
     private const int SidebarAnimDurationMs = 180;
     private const nuint SidebarAnimTimerId = 1;
+    private const nuint HoverPollTimerId = 2;
     private const uint WM_TIMER = 0x0113;
 
     private const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
@@ -357,7 +358,7 @@ public sealed class GroupHostWindow : IDisposable
         bool visible = s.Visibility switch
         {
             TabVisibility.AlwaysVisible => true,
-            TabVisibility.ShowOnActive => _isActiveWindow,
+            TabVisibility.ShowOnActive => _isActiveWindow || _hoverRevealed,
             TabVisibility.HideWhenMaximized => !IsHostMaximized() || _hoverRevealed,
             TabVisibility.AlwaysHide => _hoverRevealed,
             _ => true
@@ -600,6 +601,7 @@ public sealed class GroupHostWindow : IDisposable
 
         ShowWindow(Handle, SW_SHOW);
         UpdateWindow(Handle);
+        SetTimer(Handle, HoverPollTimerId, 80, IntPtr.Zero);
     }
 
     /// <summary>
@@ -674,7 +676,54 @@ public sealed class GroupHostWindow : IDisposable
         if (Orientation != TabOrientation.Horizontal) return false;
         var s = ServiceContainer.Settings.TabGroups;
         return s.Visibility == TabVisibility.AlwaysHide ||
+            s.Visibility == TabVisibility.ShowOnActive ||
             (s.Visibility == TabVisibility.HideWhenMaximized && IsHostMaximized());
+    }
+
+    /// <summary>
+    /// Polls the cursor so hover reveal works without mouse movement. The low-level
+    /// mouse hook only fires on movement, so a still cursor at the top edge would
+    /// otherwise not reveal the strip.
+    /// </summary>
+    private void OnHoverPollTick()
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        if (Orientation != TabOrientation.Horizontal) return;
+        if (!IsHoverRevealMode())
+        {
+            if (_hoverRevealed)
+            {
+                _hoverRevealed = false;
+                LayoutTabs();
+                InvalidateRect(Handle, IntPtr.Zero, false);
+            }
+            return;
+        }
+        if (IsIconic(Handle)) return;
+        if (!GetCursorPos(out var pt) || !GetWindowRect(Handle, out var wr)) return;
+
+        var s = ServiceContainer.Settings.TabGroups;
+        double scale = GetDpiScale();
+        int edge = (int)Math.Round(12 * scale);
+        int stripHeight = s.TallerTabs ? TallerTabStripHeight : DefaultTabStripHeight;
+        int keepBelow = stripHeight + (int)Math.Round(8 * scale);
+
+        // Only reveal while the pointer is over this group (host or a docked overlay),
+        // so a covered inactive group does not reveal behind another window.
+        IntPtr under = WindowFromPoint(pt);
+        IntPtr root = under != IntPtr.Zero ? GetAncestor(under, 2 /* GA_ROOT */) : IntPtr.Zero;
+        bool overOwn = root == Handle ||
+            _tabs.Exists(t => t.IsOverlay && t.Handle == root.ToInt64());
+        bool insideX = pt.X >= wr.Left && pt.X <= wr.Right;
+        bool nearTop = overOwn && insideX && pt.Y >= wr.Top && pt.Y <= wr.Top + edge;
+        bool keepOpen = _hoverRevealed && overOwn && insideX && pt.Y <= wr.Top + keepBelow;
+        bool should = nearTop || keepOpen;
+        if (_draggingTabIndex >= 0) should = _hoverRevealed;
+        if (should == _hoverRevealed) return;
+
+        _hoverRevealed = should;
+        LayoutTabs();
+        InvalidateRect(Handle, IntPtr.Zero, false);
     }
 
     private void OnGlobalHoverMove(int x, int y)
@@ -820,9 +869,60 @@ public sealed class GroupHostWindow : IDisposable
             InvalidateRect(Handle, IntPtr.Zero, false);
             TabsChanged?.Invoke(this, EventArgs.Empty);
             FocusActiveTab();
+            if (result.Snapshot.IsOverlay && WindowReparentingService.IsUwpFrameClass(result.Snapshot.ClassName))
+                ScheduleUwpOverlayRepaint(childHwnd);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// UWP frames can paint blank right after they are shown as a docked overlay.
+    /// Re-show them like a tab switch after a short delay so content paints at once.
+    /// </summary>
+    private void ScheduleUwpOverlayRepaint(IntPtr childHwnd)
+    {
+        var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        if (dq == null)
+        {
+            NudgeUwpOverlayRedraw(childHwnd);
+            return;
+        }
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(180);
+            dq.TryEnqueue(() => NudgeUwpOverlayRedraw(childHwnd));
+        });
+    }
+
+    private void NudgeUwpOverlayRedraw(IntPtr childHwnd)
+    {
+        if (_disposed || Handle == IntPtr.Zero || !WindowReparentingService.IsWindowAlive(childHwnd)) return;
+        if (_activeIndex < 0 || _activeIndex >= _tabs.Count) return;
+        var active = _tabs[_activeIndex];
+        if (active.Handle != childHwnd.ToInt64() || !active.IsOverlay) return;
+        if (!WindowReparentingService.IsUwpFrameClass(active.ClassName)) return;
+        IntPtr fg = GetForegroundWindow();
+        if (fg != childHwnd && fg != Handle) return;
+        if (!GetClientRect(Handle, out var client)) return;
+
+        int clientW = Math.Max(100, client.Right - client.Left);
+        int clientH = Math.Max(80, client.Bottom - client.Top);
+        GetContentBounds(clientW, clientH, out int left, out int top, out int width, out int height);
+        var cutout = GetSidebarOverlayCutout(clientW, clientH);
+        _suppressChildSync = true;
+        try
+        {
+            ShowWindow(childHwnd, 0 /* SW_HIDE */);
+            WindowReparentingService.PositionOverlayInHost(childHwnd, Handle, left, top, width, height, true, cutout);
+            WindowReparentingService.PositionOverlayInHost(childHwnd, Handle, left, top, width + 1, height, true, cutout);
+            WindowReparentingService.PositionOverlayInHost(childHwnd, Handle, left, top, width, height, true, cutout);
+        }
+        finally { _suppressChildSync = false; }
+        RedrawWindow(childHwnd, IntPtr.Zero, IntPtr.Zero,
+            0x0400 | 0x0001 | 0x0004 | 0x0080 | 0x0100);
+        if (GetForegroundWindow() != childHwnd)
+            SetForegroundWindow(childHwnd);
     }
 
     private void NudgeChildRedraw(IntPtr childHwnd)
@@ -896,6 +996,12 @@ public sealed class GroupHostWindow : IDisposable
         UpdateHostTitle();
         InvalidateRect(Handle, IntPtr.Zero, false);
         FocusActiveTab();
+        if (_activeIndex >= 0 && _activeIndex < _tabs.Count)
+        {
+            var active = _tabs[_activeIndex];
+            if (active.IsOverlay && WindowReparentingService.IsUwpFrameClass(active.ClassName))
+                ScheduleUwpOverlayRepaint(new IntPtr(active.Handle));
+        }
     }
 
     public void DetachTabAt(int index)
@@ -1000,10 +1106,11 @@ public sealed class GroupHostWindow : IDisposable
             return;
         }
 
-        if (_draggingChildHwnd == hWnd)
+        if (_draggingChildHwnd == hWnd || active.IsOverlay)
         {
             // Forward the drag delta to the parent host window so moving the child's
-            // title bar naturally moves the entire grouped window.
+            // title bar naturally moves the entire grouped window. Docked overlay tabs
+            // (Office/UWP) are top-level windows, so always forward their drag.
             _suppressChildSync = true;
             try
             {
@@ -1118,6 +1225,11 @@ public sealed class GroupHostWindow : IDisposable
                 icon = GetClassLongPtrW(hChild, GCLP_HICONSM);
             if (icon == IntPtr.Zero)
                 icon = GetClassLongPtrW(hChild, GCLP_HICON);
+        }
+
+        if (icon == IntPtr.Zero && WindowReparentingService.IsUwpFrameClass(tab.ClassName))
+        {
+            icon = WindowReparentingService.ResolveUwpIcon(hChild, small: true, out owned);
         }
 
         if (icon == IntPtr.Zero && cached.Icon != IntPtr.Zero && cached.Owned)
@@ -1612,6 +1724,7 @@ public sealed class GroupHostWindow : IDisposable
     public void Dispose()
     {
         if (Handle != IntPtr.Zero) KillTimer(Handle, SidebarAnimTimerId);
+        if (Handle != IntPtr.Zero) KillTimer(Handle, HoverPollTimerId);
         _sidebarAnimating = false;
         if (_disposed) return;
         _disposed = true;
@@ -2595,6 +2708,7 @@ public sealed class GroupHostWindow : IDisposable
         }
 
         bool hoverMode = s.Visibility == TabVisibility.AlwaysHide ||
+            s.Visibility == TabVisibility.ShowOnActive ||
             (s.Visibility == TabVisibility.HideWhenMaximized && IsHostMaximized());
         int revealStripHeight = s.TallerTabs ? TallerTabStripHeight : DefaultTabStripHeight;
         bool revealTop = hoverMode && (y <= 10 || (_hoverRevealed && y <= revealStripHeight + 8));
@@ -2887,6 +3001,12 @@ public sealed class GroupHostWindow : IDisposable
                 icon = GetClassLongPtrW(c.Handle, GCLP_HICONSM);
             if (icon == IntPtr.Zero)
                 icon = GetClassLongPtrW(c.Handle, GCLP_HICON);
+        }
+
+        if (icon == IntPtr.Zero && WindowReparentingService.IsUwpFrameClass(c.ClassName))
+        {
+            icon = WindowReparentingService.ResolveUwpIcon(c.Handle, small: true, out bool uwpOwned);
+            if (icon != IntPtr.Zero && uwpOwned) ownedIcons.Add(icon);
         }
 
         if (icon == IntPtr.Zero && c.ProcessId > 0)
@@ -3498,6 +3618,11 @@ public sealed class GroupHostWindow : IDisposable
                     if (wParam.ToInt64() == (long)SidebarAnimTimerId)
                     {
                         self.OnSidebarAnimTick();
+                        return IntPtr.Zero;
+                    }
+                    if (wParam.ToInt64() == (long)HoverPollTimerId)
+                    {
+                        self.OnHoverPollTick();
                         return IntPtr.Zero;
                     }
                     break;

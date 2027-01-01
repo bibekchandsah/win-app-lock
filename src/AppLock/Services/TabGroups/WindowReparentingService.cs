@@ -98,6 +98,133 @@ public sealed class WindowReparentingService
         }
     }
 
+    /// <summary>
+    /// Resolves an icon for a UWP ApplicationFrameWindow. UWP frames usually expose no
+    /// window icon, so use the real app's shell icon (AUMID), then its exe icon.
+    /// </summary>
+    public static IntPtr ResolveUwpIcon(IntPtr frameHwnd, bool small, out bool owned)
+    {
+        owned = false;
+        if (frameHwnd == IntPtr.Zero || !IsWindow(frameHwnd)) return IntPtr.Zero;
+        if (!IsUwpFrameClass(GetWindowClassName(frameHwnd))) return IntPtr.Zero;
+
+        IntPtr core = FindUwpCoreWindow(frameHwnd);
+        uint appPid = 0;
+        if (core != IntPtr.Zero) GetWindowThreadProcessId(core, out appPid);
+        if (appPid == 0) GetWindowThreadProcessId(frameHwnd, out appPid);
+
+        // The shell icon of the app entry is the real UWP tile icon.
+        string aumid = GetApplicationUserModelIdForProcess((int)appPid);
+        if (!string.IsNullOrEmpty(aumid))
+        {
+            IntPtr shellIcon = GetShellIconForAumid(aumid, !small, out owned);
+            if (shellIcon != IntPtr.Zero) return shellIcon;
+        }
+
+        // Fall back to the icon resource in the real app executable.
+        string? exePath = GetProcessImagePath((int)appPid);
+        if (!string.IsNullOrEmpty(exePath))
+        {
+            IntPtr exeIcon = ExtractIconFromFile(exePath!, small, out owned);
+            if (exeIcon != IntPtr.Zero) return exeIcon;
+        }
+
+        // Last fallback: an icon exposed by the CoreWindow child itself.
+        if (core != IntPtr.Zero)
+        {
+            IntPtr icon = IntPtr.Zero;
+            SendMessageTimeoutW(core, 0x007F /* WM_GETICON */, new IntPtr(0), IntPtr.Zero, 0x0002, 50, out icon);
+            if (icon == IntPtr.Zero)
+                SendMessageTimeoutW(core, 0x007F, new IntPtr(1), IntPtr.Zero, 0x0002, 50, out icon);
+            if (icon != IntPtr.Zero) return icon;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private static string GetApplicationUserModelIdForProcess(int pid)
+    {
+        if (pid <= 0) return string.Empty;
+        IntPtr hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (hProc == IntPtr.Zero) return string.Empty;
+        try
+        {
+            uint length = 256;
+            var sb = new StringBuilder((int)length);
+            if (GetApplicationUserModelId(hProc, ref length, sb) != 0 || sb.Length == 0) return string.Empty;
+            return sb.ToString();
+        }
+        catch { return string.Empty; }
+        finally { CloseHandle(hProc); }
+    }
+
+    private static string? GetProcessImagePath(int pid)
+    {
+        if (pid <= 0) return null;
+        IntPtr hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (hProc == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new StringBuilder(1024);
+            uint size = (uint)sb.Capacity;
+            if (QueryFullProcessImageNameW(hProc, 0, sb, ref size)) return sb.ToString();
+            return null;
+        }
+        catch { return null; }
+        finally { CloseHandle(hProc); }
+    }
+
+    private static IntPtr GetShellIconForAumid(string aumid, bool large, out bool owned)
+    {
+        owned = false;
+        string target = "shell:AppsFolder\\" + aumid;
+        if (SHParseDisplayName(target, IntPtr.Zero, out IntPtr pidl, 0, out _) != 0 || pidl == IntPtr.Zero)
+            return IntPtr.Zero;
+        try
+        {
+            var info = new SHFILEINFO { szDisplayName = string.Empty, szTypeName = string.Empty };
+            uint flags = 0x000000100 /* SHGFI_ICON */ | 0x000000008 /* SHGFI_PIDL */ |
+                (large ? 0x000000000u /* SHGFI_LARGEICON */ : 0x000000001u /* SHGFI_SMALLICON */);
+            IntPtr res = SHGetFileInfoPidl(pidl, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(), flags);
+            if (res != IntPtr.Zero && info.hIcon != IntPtr.Zero)
+            {
+                owned = true;
+                return info.hIcon;
+            }
+            return IntPtr.Zero;
+        }
+        catch { return IntPtr.Zero; }
+        finally { Marshal.FreeCoTaskMem(pidl); }
+    }
+
+    private static IntPtr ExtractIconFromFile(string path, bool small, out bool owned)
+    {
+        owned = false;
+        try
+        {
+            if (!System.IO.File.Exists(path)) return IntPtr.Zero;
+            IntPtr[] smallArr = new IntPtr[1];
+            IntPtr[] largeArr = new IntPtr[1];
+            if (ExtractIconExW(path, 0, largeArr, smallArr, 1) == 0) return IntPtr.Zero;
+            IntPtr chosen;
+            IntPtr other;
+            if (small)
+            {
+                chosen = smallArr[0] != IntPtr.Zero ? smallArr[0] : largeArr[0];
+                other = smallArr[0] != IntPtr.Zero ? largeArr[0] : IntPtr.Zero;
+            }
+            else
+            {
+                chosen = largeArr[0] != IntPtr.Zero ? largeArr[0] : smallArr[0];
+                other = largeArr[0] != IntPtr.Zero ? smallArr[0] : IntPtr.Zero;
+            }
+            if (other != IntPtr.Zero && other != chosen) DestroyIcon(other);
+            if (chosen != IntPtr.Zero) owned = true;
+            return chosen;
+        }
+        catch { return IntPtr.Zero; }
+    }
+
     private static IntPtr FindUwpCoreWindow(IntPtr frameHwnd)
     {
         IntPtr found = IntPtr.Zero;
@@ -750,6 +877,18 @@ public sealed class WindowReparentingService
         public int X, Y;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEINFO
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+        public string szTypeName;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct WINDOWPLACEMENT
     {
@@ -859,6 +998,27 @@ public sealed class WindowReparentingService
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetApplicationUserModelId(IntPtr hProcess, ref uint applicationUserModelIdLength, StringBuilder applicationUserModelId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool QueryFullProcessImageNameW(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref uint lpdwSize);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHParseDisplayName(string pszName, IntPtr pbc, out IntPtr ppidl, uint sfgaoIn, out uint psfgaoOut);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHGetFileInfoW")]
+    private static extern IntPtr SHGetFileInfoPidl(IntPtr pidl, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ExtractIconExW(string lpszFile, int nIconIndex, IntPtr[]? phiconLarge, IntPtr[]? phiconSmall, uint nIcons);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
     [DllImport("kernel32.dll")]
     private static extern void SetLastError(uint dwErrCode);

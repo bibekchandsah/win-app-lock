@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AppLock.Models.TabGroups;
+using AppLock.Services.TabGroups;
 
 namespace AppLock.Views.TabGroups;
 
@@ -315,6 +316,13 @@ internal sealed class AddWindowMenu
                 icon = GetClassLongPtrW(hwnd, GCLP_HICONSM);
             if (icon == IntPtr.Zero)
                 icon = GetClassLongPtrW(hwnd, GCLP_HICON);
+        }
+
+        if (icon == IntPtr.Zero && hwnd != IntPtr.Zero && IsWindow(hwnd) &&
+            WindowReparentingService.IsUwpFrameClass(WindowReparentingService.GetWindowClassName(hwnd)))
+        {
+            icon = WindowReparentingService.ResolveUwpIcon(hwnd, small: true, out owned);
+            if (icon != IntPtr.Zero) return icon;
         }
 
         if (icon == IntPtr.Zero && pid > 0)
