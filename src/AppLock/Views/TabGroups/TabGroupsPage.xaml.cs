@@ -72,6 +72,7 @@ public sealed partial class TabGroupsPage : Page
             CloseBehaviorCombo.SelectedIndex = (int)s.CloseBehavior;
             MiddleClickCombo.SelectedIndex = (int)s.MiddleClickTab;
             WholeWindowDropToggle.IsOn = s.UseWholeWindowAsDropTarget;
+            DragCancelModifierToggle.IsOn = s.DragCancelWithModifier;
             SameAppOnlyToggle.IsOn = s.SameAppOnlyUnlessShift;
         }
         finally
@@ -84,13 +85,15 @@ public sealed partial class TabGroupsPage : Page
     {
         if (!_isLoaded || _syncingSettings) return;
         if (DragModeCombo == null || DragDelayCombo == null || CloseBehaviorCombo == null ||
-            MiddleClickCombo == null || WholeWindowDropToggle == null || SameAppOnlyToggle == null) return;
+            MiddleClickCombo == null || WholeWindowDropToggle == null ||
+            DragCancelModifierToggle == null || SameAppOnlyToggle == null) return;
         var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
         if (DragModeCombo.SelectedIndex >= 0) s.DragGroupMode = (DragGroupMode)DragModeCombo.SelectedIndex;
         if (DragDelayCombo.SelectedIndex >= 0) s.DragDelayThreshold = (DragDelay)DragDelayCombo.SelectedIndex;
         if (CloseBehaviorCombo.SelectedIndex >= 0) s.CloseBehavior = (CloseBehavior)CloseBehaviorCombo.SelectedIndex;
         if (MiddleClickCombo.SelectedIndex >= 0) s.MiddleClickTab = (MiddleClickTabAction)MiddleClickCombo.SelectedIndex;
         s.UseWholeWindowAsDropTarget = WholeWindowDropToggle.IsOn;
+        s.DragCancelWithModifier = DragCancelModifierToggle.IsOn;
         s.SameAppOnlyUnlessShift = SameAppOnlyToggle.IsOn;
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
     }

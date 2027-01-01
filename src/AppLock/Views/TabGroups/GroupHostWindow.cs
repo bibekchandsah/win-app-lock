@@ -1451,8 +1451,8 @@ public sealed class GroupHostWindow : IDisposable
     private void DrawPinToggleIcon(IntPtr hdc, RECT btn, bool pinned, bool hovered, uint accentColor)
     {
         DrawRoundedRect(hdc, btn, 6, hovered ? 0x00454545u : 0x002E2E2Eu, hovered ? 0x00606060u : 0x003D3D3Du);
-        // Segoe MDL2 Assets: E718 = Pin, E77A = Unpin. The glyph points left by
-        // default; rotate it 90 degrees so the needle points down.
+        // Segoe MDL2 Assets: E718 = Pin, E77A = Unpin. Rotate the left-pointing
+        // glyph 45 degrees so the needle points to the bottom-left corner.
         string glyph = pinned ? "\uE77A" : "\uE718";
         uint color = hovered ? 0x00FFFFFFu : (pinned ? accentColor : 0x00CCCCCCu);
         SetTextColor(hdc, color);
@@ -1463,14 +1463,16 @@ public sealed class GroupHostWindow : IDisposable
         bool rotated = false;
         if (oldMode != 0)
         {
+            const float c = 0.70710678f;
+            const float s = 0.70710678f;
             var xf = new XFORM
             {
-                eM11 = 0,
-                eM12 = -1,
-                eM21 = 1,
-                eM22 = 0,
-                eDx = cx - cy,
-                eDy = cx + cy
+                eM11 = c,
+                eM12 = -s,
+                eM21 = s,
+                eM22 = c,
+                eDx = cx - cx * c - cy * s,
+                eDy = cy + cx * s - cy * c
             };
             rotated = SetWorldTransform(hdc, ref xf);
         }

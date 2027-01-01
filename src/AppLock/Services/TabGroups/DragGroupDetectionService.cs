@@ -123,10 +123,15 @@ public sealed class DragGroupDetectionService : IDisposable
         var settings = _getSettings();
         if (!settings.Enabled || settings.DragGroupMode == DragGroupMode.Off) return;
 
-        // With the whole-window drop target on, a normal window move can pass over
-        // any window. Require Shift or Ctrl so a plain drag never groups by accident.
-        if ((settings.DragGroupMode == DragGroupMode.ModifierKey || settings.UseWholeWindowAsDropTarget) &&
-            !IsShiftPressed() && !IsCtrlPressed())
+        // In Always mode with the whole-window target, Ctrl or Shift cancels grouping
+        // so the user can drag a window without the grouping effect.
+        if (settings.DragCancelWithModifier &&
+            settings.DragGroupMode == DragGroupMode.Always &&
+            settings.UseWholeWindowAsDropTarget &&
+            (IsShiftPressed() || IsCtrlPressed()))
+            return;
+
+        if (settings.DragGroupMode == DragGroupMode.ModifierKey && !IsShiftPressed() && !IsCtrlPressed())
             return;
 
         if (settings.SameAppOnlyUnlessShift && !IsShiftPressed() && !AreSameProcess(source, target))
@@ -209,11 +214,16 @@ public sealed class DragGroupDetectionService : IDisposable
             return;
         }
 
-        // With the whole-window drop target on, a normal window move can pass over
-        // any window. Require Shift or Ctrl so the drop hint only shows for a
-        // deliberate group gesture.
-        if ((settings.DragGroupMode == DragGroupMode.ModifierKey || settings.UseWholeWindowAsDropTarget) &&
-            !IsShiftPressed() && !IsCtrlPressed())
+        if (settings.DragCancelWithModifier &&
+            settings.DragGroupMode == DragGroupMode.Always &&
+            settings.UseWholeWindowAsDropTarget &&
+            (IsShiftPressed() || IsCtrlPressed()))
+        {
+            StopIndicator();
+            return;
+        }
+
+        if (settings.DragGroupMode == DragGroupMode.ModifierKey && !IsShiftPressed() && !IsCtrlPressed())
         {
             StopIndicator();
             return;

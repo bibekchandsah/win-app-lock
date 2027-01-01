@@ -976,7 +976,10 @@
                     </Grid>
 
                     <ToggleSwitch x:Name="WholeWindowDropToggle"
-                                  Header="Use the entire window as a drop target (hold Shift or Ctrl to group; default: title bar only)"
+                                  Header="Use the entire window as a drop target (default: title bar only)"
+                                  Toggled="GroupingSetting_Toggled"/>
+                    <ToggleSwitch x:Name="DragCancelModifierToggle"
+                                  Header="Hold Ctrl or Shift to cancel grouping with the entire-window drop target"
                                   Toggled="GroupingSetting_Toggled"/>
                     <ToggleSwitch x:Name="SameAppOnlyToggle"
                                   Header="Only allow windows from the same app unless Shift is held"

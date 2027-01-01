@@ -86,6 +86,7 @@ public sealed class TabGroupsSettings
     public DragGroupMode DragGroupMode { get; set; } = DragGroupMode.Always;
     public DragDelay DragDelayThreshold { get; set; } = DragDelay.ThirdSecond;
     public bool UseWholeWindowAsDropTarget { get; set; }
+    public bool DragCancelWithModifier { get; set; } = true;
     public bool SameAppOnlyUnlessShift { get; set; }
     public bool ShiftOrRightMouseToMoveTabs { get; set; }
     public MiddleClickTabAction MiddleClickTab { get; set; } = MiddleClickTabAction.None;
