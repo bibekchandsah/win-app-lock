@@ -946,6 +946,17 @@ public sealed partial class TabGroupsPage : Page
             _syncingToggle = false;
         }
 
+        _syncingSettings = true;
+        try
+        {
+            if (VerticalPinnedToggle != null)
+                VerticalPinnedToggle.IsOn = AppLock.Services.ServiceContainer.Settings.TabGroups.VerticalPinned;
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+
         StatusSummaryText.Text = TabGroupManager.Shared.GetOthersCardSubtitle();
 
         int tracked = PanicRestoreService.Shared.TrackedCount;

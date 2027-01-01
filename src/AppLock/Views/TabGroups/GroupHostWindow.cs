@@ -26,6 +26,9 @@ public sealed class GroupHostWindow : IDisposable
     private const int SidebarHeaderHeight = 36;
     private const int VerticalRowHeight = 36;
     private const int ResizeGripWidth = 6;
+    private const int SidebarAnimDurationMs = 180;
+    private const nuint SidebarAnimTimerId = 1;
+    private const uint WM_TIMER = 0x0113;
 
     private const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
     private const uint WS_CLIPCHILDREN = 0x02000000;
@@ -117,10 +120,16 @@ public sealed class GroupHostWindow : IDisposable
     private bool _hoveredMax;
     private bool _hoveredClose;
     private IntPtr _fontCaption;
+    private IntPtr _fontPin;
     private TabPreviewFlyout? _previewFlyout;
     private TabHostTooltip? _buttonTooltip;
     private int _previewShownForTab = -1;
     private bool _trackingMouseLeave;
+    private bool _sidebarAnimating;
+    private float _sidebarAnimFrom;
+    private float _sidebarAnimTo;
+    private long _sidebarAnimStartMs;
+    private int _sidebarWidthRendered;
     private int _draggingTabIndex = -1;
     private int _dragStartX;
     private int _dragStartY;
@@ -157,6 +166,8 @@ public sealed class GroupHostWindow : IDisposable
         Orientation = orientation;
         _resizingSidebar = false;
         _hoverRevealed = false;
+        _sidebarAnimating = false;
+        if (Handle != IntPtr.Zero) KillTimer(Handle, SidebarAnimTimerId);
         _hoveredMin = false;
         _hoveredMax = false;
         _hoveredClose = false;
@@ -171,12 +182,65 @@ public sealed class GroupHostWindow : IDisposable
         TabsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private int GetEffectiveSidebarWidth()
+    private int GetTargetSidebarWidth()
     {
         var s = ServiceContainer.Settings.TabGroups;
         if (!s.VerticalPinned && !_hoverRevealed)
             return CollapsedRailWidth; // narrow icon rail; expands on hover
         return Math.Clamp(_sidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+    }
+
+    private int GetEffectiveSidebarWidth()
+    {
+        int target = GetTargetSidebarWidth();
+        if (!_sidebarAnimating)
+        {
+            _sidebarWidthRendered = target;
+            return target;
+        }
+
+        double t = Math.Clamp((Environment.TickCount64 - _sidebarAnimStartMs) / (double)SidebarAnimDurationMs, 0, 1);
+        double eased = 1 - Math.Pow(1 - t, 3);
+        int width = (int)Math.Round(_sidebarAnimFrom + (_sidebarAnimTo - _sidebarAnimFrom) * eased);
+        if (t >= 1)
+        {
+            _sidebarAnimating = false;
+            width = (int)Math.Round(_sidebarAnimTo);
+            if (Handle != IntPtr.Zero) KillTimer(Handle, SidebarAnimTimerId);
+        }
+        _sidebarWidthRendered = width;
+        return width;
+    }
+
+    private void StartSidebarAnimation(int fromWidth)
+    {
+        if (Orientation != TabOrientation.Vertical || Handle == IntPtr.Zero)
+        {
+            _sidebarAnimating = false;
+            return;
+        }
+        int target = GetTargetSidebarWidth();
+        if (fromWidth == target)
+        {
+            _sidebarAnimating = false;
+            _sidebarWidthRendered = target;
+            return;
+        }
+        _sidebarAnimFrom = fromWidth;
+        _sidebarAnimTo = target;
+        _sidebarAnimStartMs = Environment.TickCount64;
+        _sidebarAnimating = true;
+        SetTimer(Handle, SidebarAnimTimerId, 15, IntPtr.Zero);
+    }
+
+    private void OnSidebarAnimTick()
+    {
+        if (_disposed || Handle == IntPtr.Zero) return;
+        GetEffectiveSidebarWidth();
+        LayoutTabs();
+        InvalidateRect(Handle, IntPtr.Zero, false);
+        if (!_sidebarAnimating)
+            KillTimer(Handle, SidebarAnimTimerId);
     }
 
     private const int VerticalCaptionHeight = 32;
@@ -282,6 +346,7 @@ public sealed class GroupHostWindow : IDisposable
     {
         if (_disposed || Handle == IntPtr.Zero) return;
         var settings = ServiceContainer.Settings.TabGroups;
+        int sidebarFromWidth = Orientation == TabOrientation.Vertical ? GetEffectiveSidebarWidth() : 0;
 
         // Apply a changed sidebar width to open vertical groups right away.
         if (Orientation == TabOrientation.Vertical)
@@ -289,6 +354,7 @@ public sealed class GroupHostWindow : IDisposable
             if (!_resizingSidebar)
                 _sidebarWidth = Math.Clamp(settings.VerticalSidebarWidth, MinSidebarWidth, MaxSidebarWidth);
             if (!settings.VerticalPinned) _hoverRevealed = false;
+            StartSidebarAnimation(sidebarFromWidth);
         }
 
         // Always re-apply placement & native-tab rules to open tabs so toggling
@@ -445,6 +511,7 @@ public sealed class GroupHostWindow : IDisposable
         Placement = placement;
         Orientation = ServiceContainer.Settings.TabGroups.DefaultOrientation;
         _sidebarWidth = Math.Clamp(ServiceContainer.Settings.TabGroups.VerticalSidebarWidth, MinSidebarWidth, MaxSidebarWidth);
+        _sidebarWidthRendered = _sidebarWidth;
         EnsureClassRegistered();
 
         Handle = CreateWindowExW(
@@ -1384,34 +1451,14 @@ public sealed class GroupHostWindow : IDisposable
     private void DrawPinToggleIcon(IntPtr hdc, RECT btn, bool pinned, bool hovered, uint accentColor)
     {
         DrawRoundedRect(hdc, btn, 6, hovered ? 0x00454545u : 0x002E2E2Eu, hovered ? 0x00606060u : 0x003D3D3Du);
-        int cx = (btn.Left + btn.Right) / 2;
-        int cy = (btn.Top + btn.Bottom) / 2;
-        uint color = pinned ? accentColor : 0x00B0B0B0u;
-        IntPtr brush = CreateSolidBrush(pinned ? color : 0x002E2E2Eu);
-        IntPtr pen = CreatePen(PS_SOLID, 2, color);
-        IntPtr oldBrush = SelectObject(hdc, brush);
-        IntPtr oldPen = SelectObject(hdc, pen);
-
-        // Simple pushpin: top cap, body and needle. A diagonal slash marks unpinned.
-        RoundRect(hdc, cx - 5, cy - 7, cx + 5, cy - 3, 4, 4);
-        MoveToEx(hdc, cx - 2, cy - 3, IntPtr.Zero);
-        LineTo(hdc, cx - 2, cy);
-        MoveToEx(hdc, cx + 2, cy - 3, IntPtr.Zero);
-        LineTo(hdc, cx + 2, cy);
-        MoveToEx(hdc, cx - 4, cy, IntPtr.Zero);
-        LineTo(hdc, cx + 4, cy);
-        MoveToEx(hdc, cx, cy, IntPtr.Zero);
-        LineTo(hdc, cx, cy + 7);
-        if (!pinned)
-        {
-            MoveToEx(hdc, cx - 7, cy + 7, IntPtr.Zero);
-            LineTo(hdc, cx + 7, cy - 7);
-        }
-
-        SelectObject(hdc, oldBrush);
-        SelectObject(hdc, oldPen);
-        DeleteObject(brush);
-        DeleteObject(pen);
+        // Segoe MDL2 Assets: E718 = Pin, E77A = Unpin.
+        string glyph = pinned ? "\uE77A" : "\uE718";
+        uint color = hovered ? 0x00FFFFFFu : (pinned ? accentColor : 0x00CCCCCCu);
+        SetTextColor(hdc, color);
+        IntPtr oldFont = _fontPin != IntPtr.Zero ? SelectObject(hdc, _fontPin) : IntPtr.Zero;
+        var rect = btn;
+        DrawTextW(hdc, glyph, glyph.Length, ref rect, 0x00000025 | 0x00000800);
+        if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
     }
 
     private void DrawOrientToggleIcon(IntPtr hdc, RECT btn, bool toVertical, bool hovered)
@@ -1482,6 +1529,8 @@ public sealed class GroupHostWindow : IDisposable
 
     public void Dispose()
     {
+        if (Handle != IntPtr.Zero) KillTimer(Handle, SidebarAnimTimerId);
+        _sidebarAnimating = false;
         if (_disposed) return;
         _disposed = true;
         _tracking.WindowTitleChanged -= OnTrackedTitleChanged;
@@ -1497,6 +1546,7 @@ public sealed class GroupHostWindow : IDisposable
         if (_fontRegular != IntPtr.Zero) { DeleteObject(_fontRegular); _fontRegular = IntPtr.Zero; }
         if (_fontSemibold != IntPtr.Zero) { DeleteObject(_fontSemibold); _fontSemibold = IntPtr.Zero; }
         if (_fontCaption != IntPtr.Zero) { DeleteObject(_fontCaption); _fontCaption = IntPtr.Zero; }
+        if (_fontPin != IntPtr.Zero) { DeleteObject(_fontPin); _fontPin = IntPtr.Zero; }
         ClearIconCache();
         ClearThumbnailCache();
         _previewFlyout?.Dispose();
@@ -1913,10 +1963,13 @@ public sealed class GroupHostWindow : IDisposable
         if (_fontRegular != IntPtr.Zero) DeleteObject(_fontRegular);
         if (_fontSemibold != IntPtr.Zero) DeleteObject(_fontSemibold);
         if (_fontCaption != IntPtr.Zero) DeleteObject(_fontCaption);
+        if (_fontPin != IntPtr.Zero) DeleteObject(_fontPin);
 
         _fontRegular = CreateFontW(-textPx, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         _fontSemibold = CreateFontW(-textPx, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
         _fontCaption = CreateFontW(-capPx, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe MDL2 Assets");
+        int pinPx = Math.Max(14, (int)Math.Round(14 * scale));
+        _fontPin = CreateFontW(-pinPx, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe MDL2 Assets");
     }
 
     private void OnDisplayOrDpiChanged()
@@ -2024,6 +2077,9 @@ public sealed class GroupHostWindow : IDisposable
         FillRect(hdc, ref divider, divBrush);
         DeleteObject(divBrush);
 
+        // Use the current animated width for compact layout, not the target state.
+        bool compactRail = (sb.Right - sb.Left) < 96;
+
         // Header bar with pin toggle + switch-to-horizontal button
         int headerTop = sb.Top;
         int headerBottom = headerTop + SidebarHeaderHeight;
@@ -2032,13 +2088,13 @@ public sealed class GroupHostWindow : IDisposable
         FillRect(hdc, ref headerRect, headerBrush);
         DeleteObject(headerBrush);
 
-        if (IsSidebarCollapsed)
+        if (compactRail)
         {
             _orientToggleRect = default;
             int pinSize = Math.Min(28, Math.Max(20, sb.Right - sb.Left - 8));
             int pinLeft = sb.Left + Math.Max(2, (sb.Right - sb.Left - pinSize) / 2);
             _collapseToggleRect = new RECT { Left = pinLeft, Top = headerTop + 4, Right = pinLeft + pinSize, Bottom = headerBottom - 4 };
-            DrawPinToggleIcon(hdc, _collapseToggleRect, pinned: false, _hoveredCollapseToggle, accentColor);
+            DrawPinToggleIcon(hdc, _collapseToggleRect, pinned: settings.VerticalPinned, _hoveredCollapseToggle, accentColor);
         }
         else
         {
@@ -2087,7 +2143,7 @@ public sealed class GroupHostWindow : IDisposable
                 _ => true
             };
             var rowRect = new RECT { Left = sb.Left + 4, Top = y, Right = sb.Right - 4, Bottom = y + rowHeight - 2 };
-            var closeRect = IsSidebarCollapsed || !showClose
+            var closeRect = compactRail || !showClose
                 ? default
                 : new RECT { Left = rowRect.Right - CloseGlyphWidth - 2, Top = rowRect.Top, Right = rowRect.Right, Bottom = rowRect.Bottom };
             bool closeHovered = showClose && i == _hoveredCloseIndex;
@@ -2124,7 +2180,7 @@ public sealed class GroupHostWindow : IDisposable
             if (_fontRegular != IntPtr.Zero || _fontSemibold != IntPtr.Zero)
                 SelectObject(hdc, active && _fontSemibold != IntPtr.Zero ? _fontSemibold : _fontRegular);
             SetTextColor(hdc, active ? 0x00FFFFFFu : 0x00CCCCCCu);
-            if (IsSidebarCollapsed)
+            if (compactRail)
             {
                 if (rowIcon != IntPtr.Zero)
                 {
@@ -2171,7 +2227,7 @@ public sealed class GroupHostWindow : IDisposable
             _addTabRect = new RECT { Left = sb.Left + 6, Top = listBottom + 4, Right = sb.Right - 6, Bottom = listBottom + 34 };
             DrawRoundedRect(hdc, _addTabRect, 6, _hoveredAddTab ? 0x0038383Au : 0x00262628u, _hoveredAddTab ? 0x00505054u : 0x00343438u);
             SetTextColor(hdc, _hoveredAddTab ? 0x00FFFFFFu : 0x00CCCCCCu);
-            string addLabel = IsSidebarCollapsed ? "+" : "+ Add window";
+            string addLabel = compactRail ? "+" : "+ Add window";
             DrawTextW(hdc, addLabel, addLabel.Length, ref _addTabRect, 0x00000025);
         }
     }
@@ -2423,7 +2479,9 @@ public sealed class GroupHostWindow : IDisposable
 
                 if (shouldReveal != _hoverRevealed)
                 {
+                    int sidebarFromWidth = GetEffectiveSidebarWidth();
                     _hoverRevealed = shouldReveal;
+                    StartSidebarAnimation(sidebarFromWidth);
                     LayoutTabs();
                     InvalidateRect(Handle, IntPtr.Zero, false);
                 }
@@ -2450,7 +2508,9 @@ public sealed class GroupHostWindow : IDisposable
             !ServiceContainer.Settings.TabGroups.VerticalPinned && _hoverRevealed)
         {
             // Unpinned sidebar collapses back to the icon rail when the mouse leaves it.
+            int sidebarFromWidth = GetEffectiveSidebarWidth();
             _hoverRevealed = false;
+            StartSidebarAnimation(sidebarFromWidth);
             LayoutTabs();
             InvalidateRect(Handle, IntPtr.Zero, false);
         }
@@ -2535,6 +2595,7 @@ public sealed class GroupHostWindow : IDisposable
             ServiceContainer.SettingsStore.Save(ServiceContainer.Settings);
             if (!s.VerticalPinned) _hoverRevealed = false;
             TabGroupManager.Shared.RefreshAllAppearances();
+            TabsChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -3328,6 +3389,13 @@ public sealed class GroupHostWindow : IDisposable
                         InvalidateRect(self.Handle, IntPtr.Zero, false);
                     }
                     return IntPtr.Zero;
+                case WM_TIMER:
+                    if (wParam.ToInt64() == (long)SidebarAnimTimerId)
+                    {
+                        self.OnSidebarAnimTick();
+                        return IntPtr.Zero;
+                    }
+                    break;
                 case WM_SIZE:
                 case WM_MOVE:
                     self.LayoutTabs();
@@ -3484,6 +3552,8 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")] private static extern nuint SetTimer(IntPtr hWnd, nuint nIDEvent, uint uElapse, IntPtr lpTimerFunc);
+    [DllImport("user32.dll")] private static extern bool KillTimer(IntPtr hWnd, nuint uIDEvent);
     [DllImport("user32.dll")] private static extern IntPtr SetCapture(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hWnd);
