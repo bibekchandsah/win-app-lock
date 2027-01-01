@@ -608,16 +608,16 @@ public sealed partial class TabGroupsPage : Page
                 Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
             });
 
-            var editors = new List<(SavedGroupMember Member, TextBox Box, bool IsBrowser, bool IsExplorer)>();
+            var editors = new List<(SavedGroupMember Member, List<TextBox> ItemBoxes, TextBox? SingleBox, bool IsBrowser, bool IsExplorer)>();
             foreach (var member in orderedMembers)
             {
                 string proc = System.IO.Path.GetFileNameWithoutExtension(member.ProcessPath);
                 bool isBrowser = GroupPersistenceService.IsBrowserProcess(proc);
                 bool isExplorer = GroupPersistenceService.IsExplorerProcess(proc);
                 string header = isBrowser
-                    ? $"{proc} — URLs (one per line for multiple tabs)"
+                    ? $"{proc} — URLs (each tab in its own row)"
                     : isExplorer
-                        ? $"{proc} — Folder paths (one per line for multiple tabs)"
+                        ? $"{proc} — Folder paths (each folder in its own row)"
                         : $"{proc} — Optional path or arguments";
 
                 editPanel.Children.Add(new TextBlock
@@ -627,38 +627,80 @@ public sealed partial class TabGroupsPage : Page
                     Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
                 });
 
-                var box = new TextBox
-                {
-                    Text = (isBrowser || isExplorer)
-                        ? string.Join("\r", GroupPersistenceService.GetEffectiveUrls(member))
-                        : (string.IsNullOrWhiteSpace(member.TargetPath) ? member.Arguments : member.TargetPath),
-                    PlaceholderText = isBrowser
-                        ? "https://example.com\nhttps://github.com"
-                        : isExplorer
-                            ? "D:\\Projects\nC:\\Users"
-                            : "Optional path or command-line args",
-                    AcceptsReturn = isBrowser || isExplorer,
-                    TextWrapping = (isBrowser || isExplorer) ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                    MinHeight = (isBrowser || isExplorer) ? 68 : 32,
-                    MaxHeight = (isBrowser || isExplorer) ? 180 : 36
-                };
                 if (isBrowser || isExplorer)
-                    ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
-                editors.Add((member, box, isBrowser, isExplorer));
-                editPanel.Children.Add(box);
+                {
+                    var itemsPanel = new StackPanel { Spacing = 6 };
+                    var itemBoxes = new List<TextBox>();
+
+                    void AddEntryRow(string initialValue)
+                    {
+                        var entryRow = new Grid { ColumnSpacing = 6 };
+                        entryRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        entryRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                        var tb = new TextBox
+                        {
+                            Text = initialValue,
+                            PlaceholderText = isBrowser ? "https://example.com" : @"D:\Projects"
+                        };
+                        Grid.SetColumn(tb, 0);
+
+                        var delBtn = new Button { Content = "×", Padding = new Thickness(8, 4, 8, 4) };
+                        delBtn.Click += (_, _) =>
+                        {
+                            itemBoxes.Remove(tb);
+                            itemsPanel.Children.Remove(entryRow);
+                        };
+                        Grid.SetColumn(delBtn, 1);
+
+                        entryRow.Children.Add(tb);
+                        entryRow.Children.Add(delBtn);
+                        itemBoxes.Add(tb);
+                        itemsPanel.Children.Add(entryRow);
+                    }
+
+                    var existingItems = GroupPersistenceService.GetEffectiveUrls(member);
+                    if (existingItems.Count == 0)
+                        AddEntryRow(string.Empty);
+                    else
+                        foreach (var item in existingItems)
+                            AddEntryRow(item);
+
+                    editPanel.Children.Add(itemsPanel);
+
+                    var addRowBtn = new Button
+                    {
+                        Content = isBrowser ? "+ Add URL" : "+ Add folder path",
+                        HorizontalAlignment = HorizontalAlignment.Left
+                    };
+                    addRowBtn.Click += (_, _) => AddEntryRow(string.Empty);
+                    editPanel.Children.Add(addRowBtn);
+
+                    editors.Add((member, itemBoxes, null, isBrowser, isExplorer));
+                }
+                else
+                {
+                    var box = new TextBox
+                    {
+                        Text = string.IsNullOrWhiteSpace(member.TargetPath) ? member.Arguments : member.TargetPath,
+                        PlaceholderText = "Optional path or command-line args"
+                    };
+                    editors.Add((member, new List<TextBox>(), box, false, false));
+                    editPanel.Children.Add(box);
+                }
             }
 
             var saveEditsBtn = new Button { Content = "Save changes", HorizontalAlignment = HorizontalAlignment.Left };
             saveEditsBtn.Click += (_, _) =>
             {
-                foreach (var (member, box, isBrowser, isExplorer) in editors)
+                foreach (var (member, itemBoxes, singleBox, isBrowser, isExplorer) in editors)
                 {
                     if (isBrowser)
                     {
-                        var urls = (box.Text ?? string.Empty)
-                            .Split(new[] { '\r', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                            .Select(u => GroupPersistenceService.NormalizeBrowserUrl(u) ?? u)
+                        var urls = itemBoxes
+                            .Select(tb => (tb.Text ?? string.Empty).Trim())
                             .Where(u => !string.IsNullOrWhiteSpace(u))
+                            .Select(u => GroupPersistenceService.NormalizeBrowserUrl(u) ?? u)
                             .ToList();
                         string procName = System.IO.Path.GetFileNameWithoutExtension(member.ProcessPath);
                         member.TargetUrls = urls;
@@ -667,9 +709,8 @@ public sealed partial class TabGroupsPage : Page
                     }
                     else if (isExplorer)
                     {
-                        var paths = (box.Text ?? string.Empty)
-                            .Split(new[] { '\r', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                            .Select(p => p.Trim().Trim('"'))
+                        var paths = itemBoxes
+                            .Select(tb => (tb.Text ?? string.Empty).Trim().Trim('"'))
                             .Where(p => !string.IsNullOrWhiteSpace(p))
                             .ToList();
                         member.TargetUrls = paths;
@@ -678,7 +719,7 @@ public sealed partial class TabGroupsPage : Page
                     }
                     else
                     {
-                        string val = (box.Text ?? string.Empty).Trim();
+                        string val = (singleBox?.Text ?? string.Empty).Trim();
                         member.TargetPath = val;
                         member.Arguments = val;
                     }

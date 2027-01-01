@@ -664,12 +664,22 @@ public sealed class GroupHostWindow : IDisposable
             PanicRestoreService.Shared.Track(result.Snapshot);
             _activeIndex = _tabs.Count - 1;
             LayoutTabs();
-            // Some apps (Chromium/Electron, e.g. WhatsApp) paint blank after they become a
-            // child window. Hide and show the new tab once so it repaints its content.
+            // Some apps (WebView2/Chromium like WhatsApp, WinUI 3 like Notepad) paint blank
+            // right after reparenting until a resize/redraw cycle happens. Force hide/show,
+            // a 1px layout nudge, and a full RedrawWindow so content appears immediately.
             if (!result.Snapshot.IsOverlay)
             {
                 ShowWindow(childHwnd, 0 /* SW_HIDE */);
                 LayoutTabs();
+                NudgeChildRedraw(childHwnd);
+                _ = System.Threading.Tasks.Task.Run(async () =>
+                {
+                    await System.Threading.Tasks.Task.Delay(180);
+                    if (!_disposed && Handle != IntPtr.Zero && WindowReparentingService.IsWindowAlive(childHwnd))
+                    {
+                        NudgeChildRedraw(childHwnd);
+                    }
+                });
             }
             TaskbarButtonService.Shared.ApplyGroupButtons(Handle, _tabs, _activeIndex, ServiceContainer.Settings.TabGroups.TaskbarButtons);
             UpdateHostTitle();
@@ -679,6 +689,36 @@ public sealed class GroupHostWindow : IDisposable
         }
 
         return result;
+    }
+
+    private void NudgeChildRedraw(IntPtr childHwnd)
+    {
+        if (childHwnd == IntPtr.Zero || !WindowReparentingService.IsWindowAlive(childHwnd)) return;
+        try
+        {
+            if (GetClientRect(Handle, out var rect))
+            {
+                int clientW = Math.Max(100, rect.Right - rect.Left);
+                int clientH = Math.Max(80, rect.Bottom - rect.Top);
+                GetContentBounds(clientW, clientH, out int left, out int top, out int width, out int height);
+                bool replaceNative = ServiceContainer.Settings.TabGroups.NativeTabs == NativeTabHandling.Replace;
+                string cls = WindowReparentingService.GetWindowClassName(childHwnd);
+                int crop = replaceNative && WindowReparentingService.IsNativeTabbedWindowClass(cls)
+                    ? Math.Max(32, 40 * (int)GetHostDpi() / 96)
+                    : 0;
+                _suppressChildSync = true;
+                try
+                {
+                    WindowReparentingService.PositionChildInHost(childHwnd, left, top, width + 1, height, true, crop);
+                    WindowReparentingService.PositionChildInHost(childHwnd, left, top, width, height, true, crop);
+                }
+                finally { _suppressChildSync = false; }
+            }
+            RedrawWindow(childHwnd, IntPtr.Zero, IntPtr.Zero,
+                0x0400 /* RDW_FRAME */ | 0x0001 /* RDW_INVALIDATE */ | 0x0004 /* RDW_ERASE */ |
+                0x0080 /* RDW_ALLCHILDREN */ | 0x0100 /* RDW_UPDATENOW */);
+        }
+        catch { }
     }
 
     private void CacheActiveTabThumbnail()

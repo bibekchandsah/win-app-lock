@@ -288,6 +288,7 @@ public sealed class DragGroupDetectionService : IDisposable
 
     private IntPtr FindDropTargetUnderCursor(POINT pt, IntPtr draggedHwnd, bool wholeWindow)
     {
+        var settings = _getSettings();
         IntPtr found = IntPtr.Zero;
         EnumWindows((hWnd, _) =>
         {
@@ -300,11 +301,35 @@ public sealed class DragGroupDetectionService : IDisposable
             // Ignore our own non-host windows (like the AppLock settings UI).
             if (pid == Environment.ProcessId && !isHost) return true;
 
+            if (!isHost)
+            {
+                // Skip DWM-cloaked background/UWP/other-desktop windows.
+                if (DwmGetWindowAttribute(hWnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                    return true;
+
+                // Skip tool windows (floating helper/overlay windows) and owned popup windows of the dragged window.
+                long exStyle = GetWindowLongPtrW(hWnd, -20 /* GWL_EXSTYLE */).ToInt64();
+                if ((exStyle & 0x00000080L /* WS_EX_TOOLWINDOW */) != 0) return true;
+                if (GetWindow(hWnd, 4 /* GW_OWNER */) == draggedHwnd) return true;
+
+                // Skip untitled invisible helper windows.
+                if (GetWindowTextLengthW(hWnd) == 0) return true;
+            }
+
             string className = WindowReparentingService.GetWindowClassName(hWnd);
-            if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            if (className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or
+                "Windows.UI.Core.CoreWindow" or "ApplicationFrameWindow")
                 return true;
 
+            if (!isHost)
+            {
+                string procName = GetProcessName(hWnd);
+                if (!TabGroupRulesEngine.CanGroupWindow(settings, procName, className, out string _))
+                    return true;
+            }
+
             if (!GetWindowRect(hWnd, out var rect)) return true;
+            if (rect.Right - rect.Left < 120 || rect.Bottom - rect.Top < 80) return true;
             if (pt.X < rect.Left || pt.X > rect.Right || pt.Y < rect.Top || pt.Y > rect.Bottom)
                 return true;
 
@@ -378,6 +403,10 @@ public sealed class DragGroupDetectionService : IDisposable
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLengthW(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
