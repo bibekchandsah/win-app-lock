@@ -427,7 +427,7 @@ public sealed class WindowReparentingService
                 top - crop,
                 w,
                 h + crop,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
 

@@ -355,6 +355,14 @@ public sealed class GroupHostWindow : IDisposable
         if (target == IntPtr.Zero || target == Handle) return;
         // Only forward focus into windows that belong to this group host.
         if (GetAncestor(target, 2 /* GA_ROOT */) != Handle) return;
+        // Do not clobber internal mouse-down / Omnibox focus inside Chromium or Gecko
+        // windows once the host is already the foreground window.
+        string cls = WindowReparentingService.GetWindowClassName(target);
+        bool isBrowserSurface =
+            cls.StartsWith("Chrome_", StringComparison.OrdinalIgnoreCase) ||
+            cls.Equals("MozillaWindowClass", StringComparison.OrdinalIgnoreCase);
+        if (isBrowserSurface && GetForegroundWindow() == Handle)
+            return;
         FocusForeignWindow(Handle, target);
     }
 
@@ -865,8 +873,7 @@ public sealed class GroupHostWindow : IDisposable
             return;
         }
 
-        bool leftMouseDown = (GetAsyncKeyState(0x01 /* VK_LBUTTON */) & 0x8000) != 0;
-        if (_draggingChildHwnd == hWnd || leftMouseDown)
+        if (_draggingChildHwnd == hWnd)
         {
             // Forward the drag delta to the parent host window so moving the child's
             // title bar naturally moves the entire grouped window.
@@ -888,9 +895,8 @@ public sealed class GroupHostWindow : IDisposable
                     0x0001 | 0x0004 | 0x0010 /* SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE */);
             }
             finally { _suppressChildSync = false; }
+            LayoutTabs();
         }
-
-        LayoutTabs();
     }
 
     private void OnTrackedMinimizeStarted(object? sender, IntPtr hWnd)
