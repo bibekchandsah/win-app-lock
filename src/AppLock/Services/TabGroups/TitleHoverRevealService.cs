@@ -16,7 +16,9 @@ namespace AppLock.Services.TabGroups;
 public sealed class TitleHoverRevealService : IDisposable
 {
     private const int DwellMs = 1200;
-    private const int PollMs = 100;
+    private const int PollMs = 50;
+    private const int HideDelayMs = 600;
+    private const int StripKeepPadding = 56;
     private const int VK_LBUTTON = 0x01;
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_TOOLWINDOW = 0x00000080L;
@@ -32,6 +34,7 @@ public sealed class TitleHoverRevealService : IDisposable
     private HoverTabStripWindow? _strip;
     private IntPtr _hoverHwnd;
     private DateTime _hoverStartUtc;
+    private DateTime _lastNearUtc = DateTime.MinValue;
     private IntPtr _suppressedHwnd;
     private IntPtr _stripTarget;
     private bool _stripVisible;
@@ -131,12 +134,7 @@ public sealed class TitleHoverRevealService : IDisposable
             return;
         }
 
-        if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0)
-        {
-            ResetHover();
-            return;
-        }
-
+        bool buttonDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
         if (!GetCursorPos(out var pt)) return;
 
         IntPtr under = WindowFromPoint(pt);
@@ -156,23 +154,38 @@ public sealed class TitleHoverRevealService : IDisposable
 
         if (visible)
         {
-            if (overStrip) return;
-
-            if (root == stripTarget && SafeInTitleBar(stripTarget, pt))
+            if (!WindowReparentingService.IsWindowAlive(stripTarget) ||
+                !IsWindowVisible(stripTarget) || IsIconic(stripTarget))
             {
-                var dq = _dispatcher;
-                if (dq != null) dq.TryEnqueue(() => _strip?.SyncPosition());
+                HideStripNow();
                 return;
             }
 
-            lock (_lock)
+            // Follow the target window every tick. This keeps the strip attached
+            // while the window is moved, and also while the cursor is on the strip.
+            var dq = _dispatcher;
+            if (dq != null) dq.TryEnqueue(() => _strip?.SyncPosition());
+
+            bool keep = overStrip || buttonDown ||
+                (root == stripTarget && SafeInTitleBar(stripTarget, pt)) ||
+                IsNearStrip(pt);
+            if (keep)
             {
-                _stripVisible = false;
-                _stripTarget = IntPtr.Zero;
-                _hoverHwnd = IntPtr.Zero;
+                lock (_lock) _lastNearUtc = DateTime.UtcNow;
+                return;
             }
-            var hideQueue = _dispatcher;
-            if (hideQueue != null) hideQueue.TryEnqueue(() => _strip?.Hide());
+
+            // Small grace time so the cursor can travel from the title bar to the strip.
+            if ((DateTime.UtcNow - _lastNearUtc).TotalMilliseconds < HideDelayMs)
+                return;
+
+            HideStripNow();
+        }
+
+        if (buttonDown)
+        {
+            ResetHover();
+            return;
         }
 
         if (suppressed != IntPtr.Zero && (root != suppressed || !SafeInTitleBar(suppressed, pt)))
@@ -207,10 +220,11 @@ public sealed class TitleHoverRevealService : IDisposable
             _hoverHwnd = IntPtr.Zero;
             _stripVisible = true;
             _stripTarget = root;
+            _lastNearUtc = DateTime.UtcNow;
         }
 
         var queue = _dispatcher;
-        if (queue == null || !queue.TryEnqueue(() => ShowStripOnUi(root)))
+        if (queue == null || !queue.TryEnqueue(() => ShowStripOnUi(root, pt.X)))
         {
             lock (_lock)
             {
@@ -218,6 +232,28 @@ public sealed class TitleHoverRevealService : IDisposable
                 _stripTarget = IntPtr.Zero;
             }
         }
+    }
+
+    private void HideStripNow()
+    {
+        lock (_lock)
+        {
+            _stripVisible = false;
+            _stripTarget = IntPtr.Zero;
+            _hoverHwnd = IntPtr.Zero;
+        }
+        var hideQueue = _dispatcher;
+        if (hideQueue != null) hideQueue.TryEnqueue(() => _strip?.Hide());
+        else _strip?.Hide();
+    }
+
+    private bool IsNearStrip(POINT pt)
+    {
+        var strip = _strip;
+        if (strip == null || !strip.TryGetScreenRect(out int left, out int top, out int right, out int bottom))
+            return false;
+        return pt.X >= left - StripKeepPadding && pt.X <= right + StripKeepPadding &&
+            pt.Y >= top - StripKeepPadding && pt.Y <= bottom + StripKeepPadding;
     }
 
     private void ResetHover()
@@ -229,7 +265,7 @@ public sealed class TitleHoverRevealService : IDisposable
         }
     }
 
-    private void ShowStripOnUi(IntPtr target)
+    private void ShowStripOnUi(IntPtr target, int cursorX)
     {
         if (!_running) { ResetStripState(); return; }
         if (!WindowReparentingService.IsWindowAlive(target) || !IsWindowVisible(target) || IsIconic(target) ||
@@ -240,7 +276,7 @@ public sealed class TitleHoverRevealService : IDisposable
         }
 
         _strip ??= new HoverTabStripWindow(OnStripAddClicked, OnStripCloseClicked);
-        _strip.ShowFor(target);
+        _strip.ShowFor(target, cursorX);
     }
 
     private void ResetStripState()
@@ -331,6 +367,8 @@ public sealed class TitleHoverRevealService : IDisposable
         if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or HoverTabStripWindow.WindowClassName)
             return false;
         if (cls.StartsWith("AppLock_TabGroups_", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (WindowReparentingService.IsTransientPopupWindow(hwnd, cls))
             return false;
 
         long exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE).ToInt64();

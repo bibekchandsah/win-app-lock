@@ -60,6 +60,7 @@ internal sealed class HoverTabStripWindow : IDisposable
     private int _height = StripHeight;
     private int _posX;
     private int _posY;
+    private int _anchorOffsetX;
     private bool _trackingLeave;
     private bool _hoverTab;
     private bool _hoverClose;
@@ -92,13 +93,15 @@ internal sealed class HoverTabStripWindow : IDisposable
             _instances[_hwnd] = this;
     }
 
-    public void ShowFor(IntPtr target)
+    public void ShowFor(IntPtr target, int cursorX)
     {
         if (_hwnd == IntPtr.Zero || target == IntPtr.Zero) return;
         if (_target != target)
             ReplaceIcon(ResolveTargetIcon(target));
 
         _target = target;
+        if (GetWindowRect(target, out var targetRect))
+            _anchorOffsetX = Math.Max(0, cursorX - targetRect.Left);
         _title = WindowReparentingService.GetWindowTitle(target);
         if (string.IsNullOrWhiteSpace(_title)) _title = "Window";
         if (_title.Length > 28) _title = _title[..25] + "...";
@@ -110,7 +113,7 @@ internal sealed class HoverTabStripWindow : IDisposable
         IntPtr region = CreateRoundRectRgn(0, 0, _width + 1, _height + 1, 12, 12);
         if (region != IntPtr.Zero) SetWindowRgn(_hwnd, region, false);
 
-        ComputePosition(target, _width, _height, out _posX, out _posY);
+        ComputePosition(target, _width, _height, _anchorOffsetX, out _posX, out _posY);
         SetWindowPos(_hwnd, HWND_TOPMOST, _posX, _posY, _width, _height,
             SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
@@ -122,11 +125,22 @@ internal sealed class HoverTabStripWindow : IDisposable
     {
         if (_hwnd == IntPtr.Zero || _target == IntPtr.Zero) return;
         if (!WindowReparentingService.IsWindowAlive(_target)) return;
-        ComputePosition(_target, _width, _height, out int x, out int y);
+        ComputePosition(_target, _width, _height, _anchorOffsetX, out int x, out int y);
         if (x == _posX && y == _posY) return;
         _posX = x;
         _posY = y;
         SetWindowPos(_hwnd, HWND_TOPMOST, x, y, _width, _height, SWP_NOACTIVATE);
+    }
+
+    public bool TryGetScreenRect(out int left, out int top, out int right, out int bottom)
+    {
+        left = top = right = bottom = 0;
+        if (_hwnd == IntPtr.Zero || !GetWindowRect(_hwnd, out var r)) return false;
+        left = r.Left;
+        top = r.Top;
+        right = r.Right;
+        bottom = r.Bottom;
+        return true;
     }
 
     public void Hide()
@@ -167,13 +181,14 @@ internal sealed class HoverTabStripWindow : IDisposable
         _ownedIcon = owned;
     }
 
-    private static void ComputePosition(IntPtr target, int width, int height, out int x, out int y)
+    private static void ComputePosition(IntPtr target, int width, int height, int anchorOffsetX, out int x, out int y)
     {
         x = 0;
         y = 0;
         if (!GetWindowRect(target, out var r)) return;
 
-        x = r.Left;
+        int maxX = Math.Max(r.Left, r.Right - width);
+        x = Math.Min(maxX, Math.Max(r.Left, r.Left + anchorOffsetX - width / 2));
         y = r.Top - height - 2;
 
         var wa = new RECT();

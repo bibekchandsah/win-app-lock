@@ -81,6 +81,9 @@ public sealed class WindowReparentingService
                 return true;
             if (className.StartsWith("AppLock_TabGroups_", StringComparison.OrdinalIgnoreCase))
                 return true;
+            // Skip dropdowns, menus and other popup windows.
+            if (IsTransientPopupWindow(hWnd, className, title))
+                return true;
             // For our own process, skip floating helper overlays like Window Island;
             // let the main AppLock window be governed by TabGroupRulesEngine (block/allow list).
             if (pid == currentPid && string.Equals(title, "Window Island", StringComparison.OrdinalIgnoreCase))
@@ -114,6 +117,35 @@ public sealed class WindowReparentingService
 
         results.Sort((a, b) => string.Compare(a.ProcessName, b.ProcessName, StringComparison.OrdinalIgnoreCase));
         return results;
+    }
+
+    /// <summary>
+    /// Returns true for dropdowns, combo popups, flyouts and other owned popup
+    /// windows. These must never appear in pickers or the hover tab strip.
+    /// </summary>
+    public static bool IsTransientPopupWindow(IntPtr hWnd, string? className = null, string? title = null)
+    {
+        className ??= GetWindowClassName(hWnd);
+        title ??= GetWindowTitle(hWnd);
+        if (className.Contains("popup", StringComparison.OrdinalIgnoreCase) ||
+            className.Contains("dropdown", StringComparison.OrdinalIgnoreCase) ||
+            className.Contains("combobox", StringComparison.OrdinalIgnoreCase) ||
+            className.Contains("flyout", StringComparison.OrdinalIgnoreCase) ||
+            className.Contains("tooltip", StringComparison.OrdinalIgnoreCase) ||
+            className.Contains("menu", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (title.Equals("PopupHost", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("DropDown", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("ComboBox", StringComparison.OrdinalIgnoreCase))
+            return true;
+        long style = GetWindowLongPtr(hWnd, GWL_STYLE).ToInt64();
+        long exStyle = GetWindowLongPtr(hWnd, GWL_EXSTYLE).ToInt64();
+        bool isPopupFrame = (style & 0x80000000L) != 0;
+        if (isPopupFrame && GetWindow(hWnd, 4 /* GW_OWNER */) != IntPtr.Zero)
+            return true;
+        if (isPopupFrame && (exStyle & 0x00000080L) != 0) // WS_EX_TOOLWINDOW
+            return true;
+        return false;
     }
 
     public static bool IsCurrentProcessElevated()
@@ -593,6 +625,9 @@ public sealed class WindowReparentingService
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetParent(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
