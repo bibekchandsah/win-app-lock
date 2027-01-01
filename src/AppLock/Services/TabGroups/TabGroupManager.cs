@@ -20,6 +20,9 @@ public sealed class TabGroupManager
     private readonly WindowTrackingService _tracking = new();
     private readonly DragGroupDetectionService _dragDetection;
     private readonly TitleHoverRevealService _hoverReveal;
+    private Microsoft.UI.Dispatching.DispatcherQueue? _uiQueue;
+    private readonly HashSet<long> _seenNewWindows = new();
+    private long _lastActiveGroupHandle;
 
     public event EventHandler? GroupsChanged;
     public event EventHandler<string>? LogMessage;
@@ -37,6 +40,229 @@ public sealed class TabGroupManager
             IsGroupHostWindow,
             IsWindowGrouped);
         _hoverReveal.AddWindowRequested += OnHoverAddWindowRequested;
+        _tracking.ForegroundChanged += OnTrackingForegroundChanged;
+        _tracking.WindowShown += OnWindowShown;
+    }
+
+    private void CaptureUiQueue()
+    {
+        _uiQueue ??= Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        _uiQueue ??= App.MainWindowInstance?.DispatcherQueue;
+    }
+
+    private void OnTrackingForegroundChanged(object? sender, IntPtr hwnd)
+    {
+        try
+        {
+            lock (_lock)
+            {
+                var g = _groups.FirstOrDefault(x => x.Handle == hwnd || x.Tabs.Any(t => t.Handle == hwnd.ToInt64()));
+                if (g != null) _lastActiveGroupHandle = g.Handle.ToInt64();
+            }
+        }
+        catch { }
+    }
+
+    private void OnWindowShown(object? sender, IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero) return;
+            var settings = ServiceContainer.Settings.TabGroups;
+            if (!settings.Enabled) return;
+
+            bool ctrlHeld = (GetAsyncKeyState(VK_CONTROL_KEY) & 0x8000) != 0;
+            bool hasAutoRules = false;
+            foreach (var r in settings.CustomRules)
+            {
+                if (r.AlwaysGroupTogether && (r.AppIds.Count > 0 || settings.AllowBlankCatchAllRules))
+                {
+                    hasAutoRules = true;
+                    break;
+                }
+            }
+            if (!settings.AutoGroupIdenticalWindows &&
+                !(settings.GroupNewWindowsOnModifierKey && ctrlHeld) &&
+                !hasAutoRules)
+                return;
+
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return;
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0 || pid == Environment.ProcessId) return;
+            if (GetWindow(hwnd, 4 /* GW_OWNER */) != IntPtr.Zero) return;
+            string cls = WindowReparentingService.GetWindowClassName(hwnd);
+            if (string.IsNullOrEmpty(cls) || cls.StartsWith("AppLock_TabGroups_", StringComparison.OrdinalIgnoreCase)) return;
+            if (WindowReparentingService.IsTransientPopupWindow(hwnd, cls)) return;
+
+            long key = hwnd.ToInt64();
+            lock (_lock)
+            {
+                if (!_seenNewWindows.Add(key)) return;
+                if (_seenNewWindows.Count > 2000) _seenNewWindows.Clear();
+            }
+
+            IntPtr fgAtShow = GetForegroundWindow();
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                await System.Threading.Tasks.Task.Delay(650);
+                void Run() => HandleNewWindowShown(hwnd, ctrlHeld, fgAtShow);
+                var dq = _uiQueue ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() ?? App.MainWindowInstance?.DispatcherQueue;
+                if (dq != null) dq.TryEnqueue(Run);
+                else Run();
+            });
+        }
+        catch { }
+    }
+
+    private void HandleNewWindowShown(IntPtr hwnd, bool ctrlHeld, IntPtr fgAtShow)
+    {
+        try
+        {
+            var settings = ServiceContainer.Settings.TabGroups;
+            if (!settings.Enabled || !WindowReparentingService.IsWindowAlive(hwnd)) return;
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsWindowGrouped(hwnd)) return;
+
+            var candidates = new WindowReparentingService().EnumerateCandidateWindows();
+            CandidateWindowInfo? candidate = null;
+            foreach (var c in candidates)
+            {
+                if (c.Handle == hwnd) { candidate = c; break; }
+            }
+            if (candidate == null) return;
+            if (!TabGroupRulesEngine.CanGroupWindow(settings, candidate.ProcessName, candidate.ClassName, out _)) return;
+
+            // Ctrl held when the window opened: join the active group.
+            if (settings.GroupNewWindowsOnModifierKey && ctrlHeld)
+            {
+                GroupHostWindow? ctrlGroup = null;
+                lock (_lock)
+                {
+                    if (fgAtShow != IntPtr.Zero && fgAtShow != hwnd)
+                    {
+                        ctrlGroup = _groups.FirstOrDefault(g => g.Handle == fgAtShow ||
+                            g.Tabs.Any(t => t.Handle == fgAtShow.ToInt64()));
+                    }
+                    if (ctrlGroup == null && _lastActiveGroupHandle != 0)
+                        ctrlGroup = _groups.FirstOrDefault(g => g.Handle.ToInt64() == _lastActiveGroupHandle);
+                }
+                if (ctrlGroup != null)
+                {
+                    var res = ctrlGroup.AddWindow(hwnd);
+                    LogMessage?.Invoke(this, $"Ctrl group-new into {ctrlGroup.Id}: {res.Message}");
+                    GroupsChanged?.Invoke(this, EventArgs.Empty);
+                    return;
+                }
+
+                // No group yet: pair the new window with the window that had focus at open time.
+                if (fgAtShow != IntPtr.Zero && fgAtShow != hwnd && !IsWindowGrouped(fgAtShow))
+                {
+                    CandidateWindowInfo? focused = null;
+                    foreach (var c in candidates)
+                    {
+                        if (c.Handle == fgAtShow) { focused = c; break; }
+                    }
+                    if (focused != null &&
+                        TabGroupRulesEngine.CanGroupWindow(settings, focused.ProcessName, focused.ClassName, out _))
+                    {
+                        var (host, logs) = CreateGroup(new[] { focused, candidate });
+                        LogMessage?.Invoke(this, host == null
+                            ? $"Ctrl group-new failed: {string.Join(" | ", logs)}"
+                            : $"Ctrl group-new created {host.Id}: {string.Join(" | ", logs)}");
+                        return;
+                    }
+                }
+            }
+
+            // Match an existing group by identical window or custom rule.
+            GroupHostWindow? matchGroup = null;
+            string matchReason = string.Empty;
+            lock (_lock)
+            {
+                foreach (var g in _groups)
+                {
+                    foreach (var tab in g.Tabs)
+                    {
+                        if (AutoGroupMatch(settings, candidate, tab.ProcessName, tab.ClassName, out matchReason))
+                        {
+                            matchGroup = g;
+                            break;
+                        }
+                    }
+                    if (matchGroup != null) break;
+                }
+            }
+            if (matchGroup != null)
+            {
+                var res = matchGroup.AddWindow(hwnd);
+                LogMessage?.Invoke(this, $"Auto-group ({matchReason}) into {matchGroup.Id}: {res.Message}");
+                GroupsChanged?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            // No group yet: pair with an ungrouped matching window and create a group.
+            CandidateWindowInfo? other = null;
+            string otherReason = string.Empty;
+            if (fgAtShow != IntPtr.Zero && fgAtShow != hwnd && !IsWindowGrouped(fgAtShow))
+            {
+                foreach (var c in candidates)
+                {
+                    if (c.Handle != fgAtShow || IsWindowGrouped(c.Handle)) continue;
+                    if (!TabGroupRulesEngine.CanGroupWindow(settings, c.ProcessName, c.ClassName, out _)) continue;
+                    if (AutoGroupMatch(settings, candidate, c.ProcessName, c.ClassName, out otherReason))
+                    {
+                        other = c;
+                        break;
+                    }
+                }
+            }
+            if (other == null)
+            {
+                foreach (var c in candidates)
+                {
+                    if (c.Handle == hwnd || IsWindowGrouped(c.Handle)) continue;
+                    if (!TabGroupRulesEngine.CanGroupWindow(settings, c.ProcessName, c.ClassName, out _)) continue;
+                    if (AutoGroupMatch(settings, candidate, c.ProcessName, c.ClassName, out otherReason))
+                    {
+                        other = c;
+                        break;
+                    }
+                }
+            }
+            if (other != null)
+            {
+                var (created, logs) = CreateGroup(new[] { other, candidate });
+                LogMessage?.Invoke(this, created == null
+                    ? $"Auto-group ({otherReason}) failed: {string.Join(" | ", logs)}"
+                    : $"Auto-group ({otherReason}) created {created.Id}: {string.Join(" | ", logs)}");
+            }
+        }
+        catch (Exception ex)
+        {
+            LogMessage?.Invoke(this, $"Auto-group error: {ex.Message}");
+        }
+    }
+
+    private static bool AutoGroupMatch(
+        TabGroupsSettings settings,
+        CandidateWindowInfo newWindow,
+        string otherProcess,
+        string otherClass,
+        out string reason)
+    {
+        if (settings.AutoGroupIdenticalWindows &&
+            string.Equals(newWindow.ProcessName, otherProcess, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(newWindow.ClassName, otherClass, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "same app + class";
+            return true;
+        }
+        if (TabGroupRulesEngine.ShouldGroupTogether(settings, newWindow.ProcessName, otherProcess))
+        {
+            reason = "custom rule";
+            return true;
+        }
+        reason = string.Empty;
+        return false;
     }
 
     public bool IsWindowGrouped(IntPtr hWnd)
@@ -183,6 +409,12 @@ public sealed class TabGroupManager
     private static extern bool GetCursorPos(out POINT lpPoint);
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, out RECT pvParam, uint fWinIni);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 
     public int ActiveGroupCount
     {
@@ -226,6 +458,7 @@ public sealed class TabGroupManager
     public void EnsureStarted()
     {
         if (!ServiceContainer.Settings.TabGroups.Enabled) return;
+        CaptureUiQueue();
         _tracking.Start();
         _dragDetection.Start();
         _hoverReveal.Start();
@@ -397,6 +630,7 @@ public sealed class TabGroupManager
         if (!IsEnabled)
             IsEnabled = true;
 
+        CaptureUiQueue();
         _tracking.Start();
         _dragDetection.Start();
         _hoverReveal.Start();
@@ -466,6 +700,7 @@ public sealed class TabGroupManager
             return (null, logs);
         }
 
+        CaptureUiQueue();
         _tracking.Start();
         _dragDetection.Start();
         _hoverReveal.Start();

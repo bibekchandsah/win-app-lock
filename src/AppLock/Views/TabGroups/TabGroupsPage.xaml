@@ -1012,6 +1012,49 @@
                                   Header="Allow blank catch-all rules that group everything (off by default)"
                                   Toggled="RulesSetting_Toggled"/>
 
+                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Custom grouping rules"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="A blank app list is a catch-all rule. Turn on 'Allow blank catch-all rules' to use blank rules."
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <StackPanel x:Name="CustomRulesPanel" Spacing="6"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0"
+                                         x:Name="NewRuleNameBox"
+                                         Header="Rule name"
+                                         PlaceholderText="e.g. Work apps"/>
+                                <TextBox Grid.Column="1"
+                                         x:Name="NewRuleAppsBox"
+                                         Header="Apps (comma-separated)"
+                                         PlaceholderText="notepad, calc"/>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="16">
+                                <ToggleSwitch x:Name="NewRuleAlwaysGroupToggle"
+                                              Header="Always group together"
+                                              OnContent="On" OffContent="Off"/>
+                                <ToggleSwitch x:Name="NewRuleNeverGroupToggle"
+                                              Header="Never group"
+                                              OnContent="On" OffContent="Off"/>
+                            </StackPanel>
+                            <Button Content="Add rule"
+                                    Click="AddCustomRule_Click"
+                                    HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </Border>
+
                     <StackPanel Spacing="6">
                         <TextBox x:Name="BlockedAppsBox"
                                  Header="Blocked apps (comma-separated process names)"

@@ -193,6 +193,13 @@ public sealed class GroupHostWindow : IDisposable
     private int GetEffectiveSidebarWidth()
     {
         int target = GetTargetSidebarWidth();
+        if (ServiceContainer.Settings.TabGroups.DisableTabAnimations)
+        {
+            _sidebarAnimating = false;
+            _sidebarWidthRendered = target;
+            if (Handle != IntPtr.Zero) KillTimer(Handle, SidebarAnimTimerId);
+            return target;
+        }
         if (!_sidebarAnimating)
         {
             _sidebarWidthRendered = target;
@@ -224,6 +231,13 @@ public sealed class GroupHostWindow : IDisposable
         {
             _sidebarAnimating = false;
             _sidebarWidthRendered = target;
+            return;
+        }
+        if (ServiceContainer.Settings.TabGroups.DisableTabAnimations)
+        {
+            _sidebarAnimating = false;
+            _sidebarWidthRendered = target;
+            if (Handle != IntPtr.Zero) KillTimer(Handle, SidebarAnimTimerId);
             return;
         }
         _sidebarAnimFrom = fromWidth;
@@ -1262,7 +1276,8 @@ public sealed class GroupHostWindow : IDisposable
         string title = _tabs.Count > 0 && _activeIndex < _tabs.Count
             ? $"{GetTabDisplayLabel(_tabs[_activeIndex])} — Tab Group ({_tabs.Count}) [Beta]"
             : "AppLock Tab Group (Beta)";
-        if (ServiceContainer.Settings.TabGroups.HideCaptionText) title = string.Empty;
+        // Keep the real title for the taskbar and Alt+Tab. HideCaptionText only
+        // suppresses the caption text painted in the host title bar.
         SetWindowTextW(Handle, title);
 
         if (_tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count)
@@ -1707,12 +1722,15 @@ public sealed class GroupHostWindow : IDisposable
                     // Tabs are hidden: show the window title in the caption row instead.
                     if (_fontSemibold != IntPtr.Zero) SelectObject(hdc, _fontSemibold);
                     SetTextColor(hdc, 0x00EAEAEAu);
-                    string capTitle = _tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count
-                        ? _tabs[_activeIndex].WindowTitle
-                        : "Tab Group";
-                    if (capTitle.Length > 60) capTitle = capTitle[..57] + "...";
-                    var capText = new RECT { Left = 12, Top = 0, Right = Math.Max(40, width - captionButtonsWidth - 6), Bottom = stripHeight };
-                    DrawTextW(hdc, capTitle, capTitle.Length, ref capText, 0x00008824);
+                    if (!settings.HideCaptionText)
+                    {
+                        string capTitle = _tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count
+                            ? _tabs[_activeIndex].WindowTitle
+                            : "Tab Group";
+                        if (capTitle.Length > 60) capTitle = capTitle[..57] + "...";
+                        var capText = new RECT { Left = 12, Top = 0, Right = Math.Max(40, width - captionButtonsWidth - 6), Bottom = stripHeight };
+                        DrawTextW(hdc, capTitle, capTitle.Length, ref capText, 0x00008824);
+                    }
                     return;
                 }
 
@@ -2138,10 +2156,13 @@ public sealed class GroupHostWindow : IDisposable
         string capTitle = _tabs.Count > 0 && _activeIndex >= 0 && _activeIndex < _tabs.Count
             ? $"{_tabs[_activeIndex].WindowTitle} — Tab Group ({_tabs.Count}) [Beta]"
             : "AppLock Tab Group (Beta)";
-        if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
-        SetTextColor(hdc, 0x00EAEAEAu);
-        var capText = new RECT { Left = capTextLeft, Top = 0, Right = Math.Max(capTextLeft + 20, clientW - captionButtonsWidth - 8), Bottom = capH };
-        DrawTextW(hdc, capTitle, capTitle.Length, ref capText, 0x00008824);
+        if (!settings.HideCaptionText)
+        {
+            if (_fontRegular != IntPtr.Zero) SelectObject(hdc, _fontRegular);
+            SetTextColor(hdc, 0x00EAEAEAu);
+            var capText = new RECT { Left = capTextLeft, Top = 0, Right = Math.Max(capTextLeft + 20, clientW - captionButtonsWidth - 8), Bottom = capH };
+            DrawTextW(hdc, capTitle, capTitle.Length, ref capText, 0x00008824);
+        }
 
         var capLine = new RECT { Left = 0, Top = capH - 1, Right = clientW, Bottom = capH };
         IntPtr divBrush = CreateSolidBrush(0x003D3D3Du);

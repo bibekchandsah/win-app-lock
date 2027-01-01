@@ -15,6 +15,7 @@ public sealed class WindowTrackingService : IDisposable
     private const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
     private const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
     private const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+    private const uint EVENT_OBJECT_SHOW = 0x8002;
     private const uint EVENT_OBJECT_DESTROY = 0x8001;
     private const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
     private const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
@@ -38,6 +39,7 @@ public sealed class WindowTrackingService : IDisposable
     public event EventHandler<IntPtr>? WindowMinimizeStarted;
     public event EventHandler<(IntPtr Handle, string NewTitle)>? WindowTitleChanged;
     public event EventHandler<IntPtr>? WindowDestroyed;
+    public event EventHandler<IntPtr>? WindowShown;
 
     public bool IsRunning => _foregroundHook != IntPtr.Zero || _objectHook != IntPtr.Zero;
 
@@ -123,6 +125,11 @@ public sealed class WindowTrackingService : IDisposable
                     WindowLocationChanged?.Invoke(this, hwnd);
                 break;
             }
+
+            case EVENT_OBJECT_SHOW:
+                if (idObject == OBJID_WINDOW && idChild == 0)
+                    WindowShown?.Invoke(this, hwnd);
+                break;
 
             case EVENT_OBJECT_DESTROY:
                 if (idObject != OBJID_WINDOW) return;

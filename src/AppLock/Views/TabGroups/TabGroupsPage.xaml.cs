@@ -403,12 +403,111 @@ public sealed partial class TabGroupsPage : Page
             AllowBlankRulesToggle.IsOn = s.AllowBlankCatchAllRules;
             BlockedAppsBox.Text = string.Join(", ", s.BlockedAppIds);
             AllowedAppsBox.Text = string.Join(", ", s.AllowedAppIdsOnly);
+            RenderCustomRules();
             RenderSavedGroups();
         }
         finally
         {
             _syncingSettings = false;
         }
+    }
+
+    private void RenderCustomRules()
+    {
+        if (CustomRulesPanel == null) return;
+        CustomRulesPanel.Children.Clear();
+        var rules = AppLock.Services.ServiceContainer.Settings.TabGroups.CustomRules;
+        if (rules.Count == 0)
+        {
+            CustomRulesPanel.Children.Add(new TextBlock
+            {
+                Text = "No custom rules yet.",
+                FontSize = 11.5,
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+            });
+            return;
+        }
+
+        foreach (var rule in rules)
+        {
+            var r = rule;
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string apps = r.AppIds.Count == 0 ? "(blank catch-all)" : string.Join(", ", r.AppIds);
+            string flags = r.NeverGroup
+                ? "Never group"
+                : (r.AlwaysGroupTogether ? "Always group together" : "No action");
+            if (r.NeverGroup && r.AlwaysGroupTogether) flags = "Never group (wins over always)";
+            string displayName = string.IsNullOrWhiteSpace(r.Name) ? "Rule" : r.Name;
+            var text = new TextBlock
+            {
+                Text = $"{displayName}: {apps} — {flags}",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"]
+            };
+            Grid.SetColumn(text, 0);
+
+            var remove = new Button { Content = "Remove" };
+            remove.Click += (_, _) =>
+            {
+                AppLock.Services.ServiceContainer.Settings.TabGroups.CustomRules.Remove(r);
+                AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+                RenderCustomRules();
+                RefreshWindows();
+                AppendLog($"Removed custom rule '{displayName}'.");
+            };
+            Grid.SetColumn(remove, 1);
+
+            row.Children.Add(text);
+            row.Children.Add(remove);
+            CustomRulesPanel.Children.Add(row);
+        }
+    }
+
+    private void AddCustomRule_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoaded || _syncingSettings) return;
+        if (NewRuleNameBox == null || NewRuleAppsBox == null ||
+            NewRuleAlwaysGroupToggle == null || NewRuleNeverGroupToggle == null) return;
+        var s = AppLock.Services.ServiceContainer.Settings.TabGroups;
+        var apps = ParseCsv(NewRuleAppsBox.Text);
+        if (apps.Count == 0 && !s.AllowBlankCatchAllRules)
+        {
+            AppendLog("Blank catch-all rules are off. Turn on 'Allow blank catch-all rules' first.");
+            return;
+        }
+        bool always = NewRuleAlwaysGroupToggle.IsOn;
+        bool never = NewRuleNeverGroupToggle.IsOn;
+        if (!always && !never)
+        {
+            AppendLog("Turn on 'Always group together' or 'Never group' for the rule.");
+            return;
+        }
+
+        string name = (NewRuleNameBox.Text ?? string.Empty).Trim();
+        if (name.Length == 0) name = $"Rule {s.CustomRules.Count + 1}";
+        s.CustomRules.Add(new TabGroupRule
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = name,
+            AppIds = apps,
+            AlwaysGroupTogether = always,
+            NeverGroup = never
+        });
+        AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        RenderCustomRules();
+        RefreshWindows();
+        NewRuleNameBox.Text = string.Empty;
+        NewRuleAppsBox.Text = string.Empty;
+        NewRuleAlwaysGroupToggle.IsOn = false;
+        NewRuleNeverGroupToggle.IsOn = false;
+        AppendLog(apps.Count == 0
+            ? $"Added blank catch-all rule '{name}'."
+            : $"Added custom rule '{name}' ({apps.Count} app(s)).");
     }
 
     private void RulesSetting_Toggled(object sender, RoutedEventArgs e)
@@ -422,7 +521,11 @@ public sealed partial class TabGroupsPage : Page
         s.AllowListModeEnabled = AllowListModeToggle.IsOn;
         s.AllowBlankCatchAllRules = AllowBlankRulesToggle.IsOn;
         AppLock.Services.ServiceContainer.SettingsStore.Save(AppLock.Services.ServiceContainer.Settings);
+        RenderCustomRules();
         RefreshWindows();
+        AppendLog(s.AllowBlankCatchAllRules
+            ? "Blank catch-all rules are allowed."
+            : "Blank catch-all rules are blocked.");
     }
 
     private void AddBlockedAppFromPicker_Click(object sender, RoutedEventArgs e)
