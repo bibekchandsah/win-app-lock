@@ -123,7 +123,10 @@ public sealed class DragGroupDetectionService : IDisposable
         var settings = _getSettings();
         if (!settings.Enabled || settings.DragGroupMode == DragGroupMode.Off) return;
 
-        if (settings.DragGroupMode == DragGroupMode.ModifierKey && !IsShiftPressed() && !IsCtrlPressed())
+        // With the whole-window drop target on, a normal window move can pass over
+        // any window. Require Shift or Ctrl so a plain drag never groups by accident.
+        if ((settings.DragGroupMode == DragGroupMode.ModifierKey || settings.UseWholeWindowAsDropTarget) &&
+            !IsShiftPressed() && !IsCtrlPressed())
             return;
 
         if (settings.SameAppOnlyUnlessShift && !IsShiftPressed() && !AreSameProcess(source, target))
@@ -206,7 +209,11 @@ public sealed class DragGroupDetectionService : IDisposable
             return;
         }
 
-        if (settings.DragGroupMode == DragGroupMode.ModifierKey && !IsShiftPressed() && !IsCtrlPressed())
+        // With the whole-window drop target on, a normal window move can pass over
+        // any window. Require Shift or Ctrl so the drop hint only shows for a
+        // deliberate group gesture.
+        if ((settings.DragGroupMode == DragGroupMode.ModifierKey || settings.UseWholeWindowAsDropTarget) &&
+            !IsShiftPressed() && !IsCtrlPressed())
         {
             StopIndicator();
             return;

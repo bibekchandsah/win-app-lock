@@ -1451,13 +1451,37 @@ public sealed class GroupHostWindow : IDisposable
     private void DrawPinToggleIcon(IntPtr hdc, RECT btn, bool pinned, bool hovered, uint accentColor)
     {
         DrawRoundedRect(hdc, btn, 6, hovered ? 0x00454545u : 0x002E2E2Eu, hovered ? 0x00606060u : 0x003D3D3Du);
-        // Segoe MDL2 Assets: E718 = Pin, E77A = Unpin.
+        // Segoe MDL2 Assets: E718 = Pin, E77A = Unpin. The glyph points left by
+        // default; rotate it 90 degrees so the needle points down.
         string glyph = pinned ? "\uE77A" : "\uE718";
         uint color = hovered ? 0x00FFFFFFu : (pinned ? accentColor : 0x00CCCCCCu);
         SetTextColor(hdc, color);
         IntPtr oldFont = _fontPin != IntPtr.Zero ? SelectObject(hdc, _fontPin) : IntPtr.Zero;
+        int cx = (btn.Left + btn.Right) / 2;
+        int cy = (btn.Top + btn.Bottom) / 2;
+        int oldMode = SetGraphicsMode(hdc, GM_ADVANCED);
+        bool rotated = false;
+        if (oldMode != 0)
+        {
+            var xf = new XFORM
+            {
+                eM11 = 0,
+                eM12 = -1,
+                eM21 = 1,
+                eM22 = 0,
+                eDx = cx - cy,
+                eDy = cx + cy
+            };
+            rotated = SetWorldTransform(hdc, ref xf);
+        }
         var rect = btn;
         DrawTextW(hdc, glyph, glyph.Length, ref rect, 0x00000025 | 0x00000800);
+        if (rotated)
+        {
+            var identity = new XFORM { eM11 = 1, eM12 = 0, eM21 = 0, eM22 = 1, eDx = 0, eDy = 0 };
+            SetWorldTransform(hdc, ref identity);
+        }
+        if (oldMode != 0) SetGraphicsMode(hdc, oldMode);
         if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
     }
 
@@ -3579,6 +3603,18 @@ public sealed class GroupHostWindow : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
     [DllImport("user32.dll")] private static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int DrawTextW(IntPtr hdc, string lpchText, int cchText, ref RECT lprc, uint format);
+    private const int GM_COMPATIBLE = 1;
+    private const int GM_ADVANCED = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XFORM
+    {
+        public float eM11, eM12, eM21, eM22, eDx, eDy;
+    }
+
+    [DllImport("gdi32.dll")] private static extern int SetGraphicsMode(IntPtr hdc, int iMode);
+    [DllImport("gdi32.dll")] private static extern bool SetWorldTransform(IntPtr hdc, ref XFORM lpXform);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X, Y; }
 
